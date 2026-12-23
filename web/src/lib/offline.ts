@@ -1,51 +1,24 @@
 import type { components } from '../api/schema'
-import { formatBytes, relativeTime } from './format'
+import { dayName } from './days'
+import { formatBytes, plural, relativeTime } from './format'
+import { inWordsFirst } from './wording'
 
 /**
- * Activity › Downloads:
- * how each download and transfer reads. A download is not a play, so these
- * never touch History's wording.
+ * Activity › Downloads: what each device holds, how much of it there is and
+ * where each title stands. A download is not a play, so these never touch
+ * History's wording.
  */
 export type OfflineDownload = components['schemas']['OfflineDownload']
 export type OfflineTransfer = components['schemas']['OfflineTransfer']
-export type OfflineItem = components['schemas']['OfflineItem']
 
-/** Who may download: the three choices on Settings › Users. */
-export const WHO_CAN_DOWNLOAD = [
-  ['none', 'No one'],
-  ['admins', 'Admins only'],
-  ['everyone', 'Everyone with an account'],
-] as const
-
-const QUALITY_NAMES: Record<string, string> = { original: 'Original', '1080': '1080p', '720': '720p', '480': '480p' }
-
-/** The quality chip: "Original", or "720p · Transcode", in green for what keeps the original video and orange for a transcode. */
-export function qualityChip(quality: string, mode: string): { label: string; transcode: boolean } {
-  const name = QUALITY_NAMES[quality] ?? (quality ? `${quality}p` : 'Original')
-  return mode === 'transcode' ? { label: `${name} · Transcode`, transcode: true } : { label: name, transcode: false }
-}
-
-/** "Harbor Lights" and "S03 E07 · The Long Dark"; a movie is "Movie" and its year. */
-export function downloadTitle(it: OfflineItem): { title: string; subtitle: string } {
-  if (it.type === 'episode') {
-    const se = it.seasonNumber != null && it.episodeNumber != null ? `S${String(it.seasonNumber).padStart(2, '0')} E${String(it.episodeNumber).padStart(2, '0')}` : ''
-    return { title: it.showTitle || it.title, subtitle: [se, it.title].filter(Boolean).join(' · ') }
-  }
-  if (it.type === 'movie') return { title: it.title, subtitle: ['Movie', it.year].filter(Boolean).join(' · ') }
-  return { title: it.title, subtitle: 'Not matched' }
+/** A copy's quality: "Original", "720p". */
+export function copyWords(quality: string): string {
+  return !quality || quality === 'original' ? 'Original' : `${quality}p`
 }
 
 /** "8.1 GB", or "about 1.7 GB" while the size is the server's estimate. */
 export function sizeLabel(bytes: number, estimated: boolean): string {
   return `${estimated ? 'about ' : ''}${formatBytes(bytes)}`
-}
-
-/** A transfer's progress line: "5.0 of 8.1 GB" or "0.6 of about 1.7 GB". */
-export function progressLine(t: Pick<OfflineTransfer, 'progress' | 'sizeBytes' | 'sizeEstimated'>): string {
-  // The part done in the unit of the whole, as the whole is shown.
-  const i = t.sizeBytes > 0 ? Math.min(Math.floor(Math.log(t.sizeBytes) / Math.log(1024)), 4) : 0
-  const done = (t.sizeBytes * Math.min(Math.max(t.progress, 0), 1)) / 1024 ** i
-  return `${i === 0 ? Math.round(done) : done.toFixed(1)} of ${sizeLabel(t.sizeBytes, t.sizeEstimated)}`
 }
 
 /** "about 11 min left" at the transfer's rate; "" before there is one or once done. */
@@ -58,32 +31,73 @@ export function timeLeft(t: Pick<OfflineTransfer, 'progress' | 'sizeBytes' | 'ba
   return `about ${Math.round(min / 60)} h left`
 }
 
-/** What the device has, in the "On the device" column: "Downloading 34%" while a transfer runs. */
-export function deviceState(d: Pick<OfflineDownload, 'deviceState'>, transfer?: Pick<OfflineTransfer, 'progress'>): string {
-  if (transfer && d.deviceState !== 'downloaded') return `Downloading ${Math.floor(transfer.progress * 100)}%`
-  switch (d.deviceState) {
-    case 'queued':
-      return 'Queued'
-    case 'downloading':
-      return 'Downloading'
-    case 'removed':
-      return 'Removed'
-  }
-  return 'Downloaded'
+/** One device and what it holds: a person's, by the name it gives itself. */
+export type DeviceDownloads = {
+  key: string
+  name: string
+  user?: { id: number; name: string }
+  /** Those being fetched first, then the newest. */
+  rows: { download: OfflineDownload; transfer?: OfflineTransfer }[]
+  bytes: number
+  /** When the app there last reached the server; none before it has. */
+  seen?: string
 }
 
-/** The mark under a download's state, and its tone: warn (orange), accent (gold) or muted. */
-export type Mark = { text: string; tone: 'warn' | 'accent' | 'muted' }
+/** Everyone's downloads by device, the one fetching something first and then the one seen last. */
+export function byDevice(items: readonly OfflineDownload[], transfers: readonly OfflineTransfer[]): DeviceDownloads[] {
+  const running = new Map(transfers.map((t) => [t.downloadId, t]))
+  const devices = new Map<string, DeviceDownloads>()
+  for (const download of items) {
+    const key = `${download.user?.id ?? 0}/${download.deviceName ?? ''}`
+    const d = devices.get(key) ?? { key, name: download.deviceName || 'A device', user: download.user, rows: [], bytes: 0 }
+    // A finished one isn't being fetched, whatever the last report of it said.
+    const transfer = download.deviceState === 'downloaded' ? undefined : running.get(download.id)
+    d.rows.push({ download, transfer })
+    d.bytes += download.sizeBytes
+    if (download.syncedAt && (!d.seen || download.syncedAt > d.seen)) d.seen = download.syncedAt
+    devices.set(key, d)
+  }
+  const busy = (d: DeviceDownloads) => Number(d.rows.some((r) => r.transfer))
+  for (const d of devices.values()) d.rows.sort((a, b) => Number(!!b.transfer) - Number(!!a.transfer))
+  return [...devices.values()].sort((a, b) => busy(b) - busy(a) || (b.seen ?? '').localeCompare(a.seen ?? ''))
+}
+
+/** "3 devices hold 11 downloads, 18.6 GB in all. One is being made now." */
+export function downloadsLead(devices: readonly DeviceDownloads[]): string {
+  const rows = devices.flatMap((d) => d.rows)
+  const running = rows.filter((r) => r.transfer)
+  const made = running.every((r) => r.transfer?.mode === 'transcode')
+  const now = running.length ? ` ${inWordsFirst(running.length)} ${running.length === 1 ? 'is' : 'are'} ${made ? 'being made' : 'downloading'} now.` : ''
+  return `${plural(devices.length, 'device')} ${devices.length === 1 ? 'holds' : 'hold'} ${plural(rows.length, 'download')}, ${formatBytes(devices.reduce((n, d) => n + d.bytes, 0))} in all.${now}`
+}
+
+/** "5 titles · 6.4 GB · last seen 40 min ago". */
+export function deviceLine(d: Pick<DeviceDownloads, 'rows' | 'bytes' | 'seen'>, now: Date): string {
+  return [plural(d.rows.length, 'title'), formatBytes(d.bytes), d.seen ? `last seen ${seenWords(d.seen, now)}` : 'not seen yet'].join(' · ')
+}
+
+/** "40 min ago" within the day, "yesterday", "on Sunday", "on December 2". */
+function seenWords(iso: string, now: Date): string {
+  if (now.getTime() - Date.parse(iso) < 12 * 3_600_000) return relativeTime(iso, now.getTime())
+  const day = dayName(iso, now)
+  return /^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : `on ${day}`
+}
+
+export type Standing = { text: string; tone: 'plain' | 'warn' | 'accent' | 'muted'; share?: number; note?: string }
 
 /**
- * What the server has decided that the device learns at its next sync:
- * revoked, the file gone or replaced, or a
- * download starting over. viewer is the signed-in admin's name, for "Revoked by you".
+ * Where a title stands on its device: being fetched, there, waiting, or what
+ * the server has decided that the device learns the next time it is reached.
+ * viewer is the signed-in admin's name, for "Revoked by you".
  */
-export function downloadMark(d: OfflineDownload, viewer?: string): Mark | null {
+export function standing(d: OfflineDownload, transfer: OfflineTransfer | undefined, now: Date, viewer?: string): Standing {
+  if (transfer) {
+    const pct = Math.min(100, Math.floor(transfer.progress * 100))
+    return { text: `${transfer.mode === 'transcode' ? 'Making a smaller copy' : 'Downloading'} · ${pct}%`, tone: 'plain', share: pct / 100, note: timeLeft(transfer) }
+  }
   switch (d.state) {
     case 'ready':
-      return null
+      return { text: d.deviceState === 'removed' ? 'Deleted on the device' : d.deviceState === 'queued' || d.deviceState === 'downloading' ? 'Waiting for the device' : 'On the device', tone: 'muted' }
     case 'gone':
       return { text: 'Removed from the server', tone: 'warn' }
     case 'replaced':
@@ -91,45 +105,31 @@ export function downloadMark(d: OfflineDownload, viewer?: string): Mark | null {
     case 'restart':
       return { text: 'Starting over: the server made it again differently', tone: 'muted' }
   }
-  const when = d.revokedAt ? `, ${shortDate(d.revokedAt)}` : ''
-  if (d.revokedBy === 'access') return { text: 'Can no longer download · removed at its next sync', tone: 'muted' }
+  if (d.revokedBy === 'access') return { text: 'Can no longer download. It goes the next time the app there is opened', tone: 'muted' }
   const by = d.revokedBy === 'admin' && d.revokedByName ? ` by ${d.revokedByName === viewer ? 'you' : d.revokedByName}` : ''
-  return { text: `Revoked${by}${when} · removed at its next sync`, tone: 'muted' }
-}
-
-/** "Oct 28", or "just now" within the minute. */
-function shortDate(iso: string): string {
-  const d = new Date(iso)
-  if (Date.now() - d.getTime() < 60_000) return 'just now'
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  const when = d.revokedAt ? `, ${dayName(d.revokedAt, now).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}` : ''
+  return { text: `Revoked${by}${when}. It goes the next time the app there is opened`, tone: 'muted' }
 }
 
 /** Whether Revoke is offered: anything not revoked already. */
 export const canRevoke = (d: Pick<OfflineDownload, 'state'>) => d.state !== 'revoked'
 
-/** "Last sync": now while it is downloading, else how long ago. */
-export function lastSync(d: Pick<OfflineDownload, 'syncedAt'>, active: boolean): string {
-  if (active) return 'Now'
-  const r = relativeTime(d.syncedAt)
-  return r === 'just now' ? 'Now' : r.replace(/^(.)/, (c) => c.toUpperCase())
+/** What revoking asks: one title's download, or everything a device holds. */
+export function revokeWords(count: number, device: string, person?: string): { title: string; body: string; after: string } {
+  const one = count === 1
+  return {
+    title: one ? 'Revoke this download?' : `Revoke all ${count} downloads?`,
+    body: `${device} deletes ${one ? 'it' : 'them'} the next time it connects to this server. Until then ${one ? 'it still plays' : 'they still play'} there.`,
+    after: `${person ?? 'They'} can download ${one ? 'it' : 'them'} again while they may download.`,
+  }
 }
 
-/** The summary over every download: "9 downloads on 5 devices · 26.5 GB". */
-export function downloadsSummary(items: OfflineDownload[]): string {
-  const devices = new Set(items.map((d) => `${d.user?.id ?? 0}/${d.deviceName ?? ''}`)).size
-  const bytes = items.reduce((n, d) => n + d.sizeBytes, 0)
-  const count = `${items.length} ${items.length === 1 ? 'download' : 'downloads'}`
-  return `${count} on ${devices} ${devices === 1 ? 'device' : 'devices'} · ${formatBytes(bytes)} · newest first`
-}
-
-/** The transfers now: "2 · 1 original, 1 transcode", and the bandwidth home and away. */
-export function transfersSummary(transfers: OfflineTransfer[]): { downloading: string; home: number; away: number } {
-  if (transfers.length === 0) return { downloading: 'None', home: 0, away: 0 }
-  const tx = transfers.filter((t) => t.mode === 'transcode').length
-  const kinds = [transfers.length - tx > 0 ? `${transfers.length - tx} original` : '', tx > 0 ? `${tx} transcode` : ''].filter(Boolean)
-  const home = transfers.filter((t) => t.network === 'local').reduce((n, t) => n + t.bandwidth, 0)
-  const away = transfers.filter((t) => t.network !== 'local').reduce((n, t) => n + t.bandwidth, 0)
-  return { downloading: `${transfers.length} · ${kinds.join(', ')}`, home, away }
+/** Who may download, of everyone: "8 of 15 people are allowed to download." */
+export function allowedWords(access: 'none' | 'admins' | 'everyone', people: readonly { isAdmin: boolean }[]): string {
+  const n = access === 'none' ? 0 : access === 'admins' ? people.filter((p) => p.isAdmin).length : people.length
+  if (n === 0) return 'Nobody is allowed to download.'
+  if (n === people.length) return n === 1 ? 'You are allowed to download.' : `All ${n} people are allowed to download.`
+  return `${n} of ${people.length} people ${n === 1 ? 'is' : 'are'} allowed to download.`
 }
 
 /** How often the downloads list refetches: often while something downloads. */

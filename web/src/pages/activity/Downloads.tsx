@@ -1,315 +1,199 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { liveActivityQuery } from '../../api/activity'
-import { offlineDownloadsQuery, useRevokeDownload } from '../../api/offline'
+import { activityUsersQuery, episodeLink, itemLink } from '../../api/activity'
+import { offlineDownloadsQuery, offlineSettingsQuery, useRevokeDownload } from '../../api/offline'
 import { useAuth } from '../../authContext'
-import { Avatar, StreamFacts } from '../../components/activity/StreamDetail'
-import { cardTech, tile } from '../../components/activity/styles'
-import { copyWords, downloadsInShort, NETWORK_WORDS, rateWords, transferWhy } from '../../lib/activityWords'
-import { formatBytes } from '../../lib/format'
+import { Failed, Meter, PlainTable, type Column } from '../../components/activity/Parts'
+import { PersonLink } from '../../components/activity/ViewingRow'
 import { Dialog } from '../../components/Dialog'
+import { Icon } from '../../components/Icon'
+import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { Poster } from '../../components/Poster'
-import {
-  canRevoke,
-  deviceState,
-  downloadMark,
-  downloadTitle,
-  lastSync,
-  progressLine,
-  sizeLabel,
-  timeLeft,
-  type Mark,
-  type OfflineDownload,
-  type OfflineTransfer,
-} from '../../lib/offline'
+import { useNow } from '../../components/useNow'
+import { dayName } from '../../lib/days'
+import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, revokeWords, sizeLabel, standing, type DeviceDownloads, type Standing } from '../../lib/offline'
+import { itemWords } from '../../lib/viewings'
 import { useActivityAdmin, useActivityManage } from './shared'
 
-/** ffmpeg's speed: "1.4×", "38×". */
-const speed = (x: number) => `${x < 10 ? x.toFixed(1) : Math.round(x)}×`
-
-const MARK_TONES: Record<Mark['tone'], string> = { warn: 'text-warn', accent: 'text-accent', muted: 'text-neutral-400' }
-
-/** How many rows Every download shows before Show all. */
-const FIRST_ROWS = 8
+type Row = DeviceDownloads['rows'][number]
+/** What Revoke was asked for, until it is answered. */
+type Asking = { ids: string[]; device: string; person?: string; what?: string }
 
 /**
- * Activity › Downloads (admins): what is on people's devices in short, what
- * is downloading now, and every download kept, with Revoke (from an admin
- * network). A download is not a play, so none of this is in History.
+ * Activity › Downloads (admins): what each device holds to watch without a
+ * connection, whose it is and how much space it takes, with Revoke from an
+ * admin network. A download is not a play, so none of this is in History.
  */
 export function Downloads() {
   const admin = useActivityAdmin()
   const manage = useActivityManage()
-  const auth = useAuth()
   const list = useQuery({ ...offlineDownloadsQuery, enabled: admin })
-  const live = useQuery({ ...liveActivityQuery, enabled: admin })
-  const revoke = useRevokeDownload()
-  const [asking, setAsking] = useState<OfflineDownload | null>(null)
-  const [person, setPerson] = useState<number | undefined>()
-  const [all, setAll] = useState(false)
+  const [asking, setAsking] = useState<Asking | null>(null)
   if (!admin) return <p className="mt-6 text-neutral-400">Only the server&rsquo;s admins see everyone&rsquo;s downloads.</p>
   if (list.isPending) return <p className="mt-6 text-neutral-400">Loading…</p>
-  if (list.isError) return <p className="mt-6 text-red-400">{list.error.message}</p>
-  const { items, transfers } = list.data
-  const byDownload = new Map(transfers.map((t) => [t.downloadId, t]))
-  const short = downloadsInShort(items)
-  const smaller = transfers.filter((t) => t.mode === 'transcode').length
-  const tc = live.data?.transcoder
-  const people = [...new Map(items.filter((d) => d.user).map((d) => [d.user!.id, d.user!.name])).entries()]
-  const shown = items.filter((d) => person === undefined || d.user?.id === person)
-  const rows = all ? shown : shown.slice(0, FIRST_ROWS)
+  if (list.isError) return <Failed message={list.error.message} onRetry={() => void list.refetch()} />
+  const devices = byDevice(list.data.items, list.data.transfers)
+  if (!devices.length) return <None />
   return (
-    <div>
-      <section aria-label="Downloads in short" className="mt-[22px] grid max-w-[760px] grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-3.5">
-        <div className={tile}>
-          <span className="text-[13px] text-neutral-400">On devices</span>
-          <span className="text-[26px] font-semibold leading-tight tracking-[-.02em]">
-            {short.titles === 0 ? 'Nothing yet' : short.titles === 1 ? '1 title' : `${short.titles} titles`}
-            {short.bytes > 0 ? ` · ${formatBytes(short.bytes)}` : ''}
-          </span>
-          {short.titles > 0 && (
-            <span className="text-[13px] text-neutral-300">
-              On {short.devices === 1 ? '1 device' : `${short.devices} devices`}, for {short.people === 1 ? '1 person' : `${short.people} people`}
-            </span>
-          )}
-        </div>
-        <div className={tile}>
-          <span className="text-[13px] text-neutral-400">Downloading now</span>
-          <span className="text-[26px] font-semibold leading-tight tracking-[-.02em]">{transfers.length}</span>
-          <span className="text-[13px] text-neutral-300">
-            {smaller ? `The server is making ${smaller === 1 ? 'one smaller copy' : `${smaller} smaller copies`}` : transfers.length ? 'Each sent as it is' : 'Nothing is downloading'}
-            {tc && tc.max > 0 && smaller > 0 ? ` · ${tc.sessions} of ${tc.max} converter sessions in use` : ''}
-          </span>
-        </div>
-      </section>
-
-      {transfers.length > 0 && (
-        <section aria-labelledby="h-downloading" className="mt-8">
-          <div className="rowh">
-            <h2 id="h-downloading">Downloading now</h2>
-          </div>
-          <div className="mt-3.5 flex max-w-[760px] flex-col gap-4">
-            {transfers.map((t) => (
-              <TransferCard key={t.downloadId} t={t} />
-            ))}
-          </div>
-          <p className="mt-3 max-w-[760px] text-[13px] text-neutral-400">
-            A download is not a play: it has no row in History. A smaller copy takes one converter session at low priority and gives way when someone starts watching.
-          </p>
-        </section>
-      )}
-
-      <section aria-labelledby="h-every" className="mt-8">
-        <div className="rowh">
-          <h2 id="h-every">Every download</h2>
-          {items.length > 0 && <span className="note">{shown.length === 1 ? '1 title' : `${shown.length} titles`} · newest first</span>}
-          {people.length > 1 && (
-            <select aria-label="Person" value={person ?? ''} onChange={(e) => setPerson(e.target.value ? Number(e.target.value) : undefined)} className="ml-auto min-h-[34px] rounded-lg border border-line-2 bg-surface px-2.5 text-[13px] text-neutral-200">
-              <option value="">Everyone</option>
-              {people.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-        {items.length === 0 ? (
-          <div className="mt-3.5 rounded-xl border border-dashed border-line-2 px-6 py-8 text-center text-neutral-400">No one has downloaded anything yet.</div>
-        ) : (
-          <div className="panel mt-3.5">
-            {/* relative: the sr-only labels are absolute and would otherwise widen the page on a phone. */}
-            <div className="relative overflow-x-auto">
-              <table className="tbl min-w-[900px]">
-                <thead>
-                  <tr>
-                    <th scope="col">Person</th>
-                    <th scope="col">Device</th>
-                    <th scope="col">Title</th>
-                    <th scope="col">Copy</th>
-                    <th scope="col" className="text-right!">
-                      Size
-                    </th>
-                    <th scope="col">Last synced</th>
-                    <th scope="col">
-                      <span className="sr-only">Revoke</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((d) => (
-                    <DownloadRow key={d.id} d={d} transfer={byDownload.get(d.id)} me={auth.user ?? undefined} onRevoke={manage ? () => setAsking(d) : undefined} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-line px-3.5 py-3">
-              {shown.length > FIRST_ROWS && (
-                <button type="button" onClick={() => setAll((a) => !a)} className="btn btn-sm">
-                  {all ? 'Show fewer' : `Show all ${shown.length}`}
-                </button>
-              )}
-              <span className="text-[13px] text-neutral-400">
-                Revoking removes a download from the device the next time it connects. The person can download it again while they may download; who may is under{' '}
-                <Link to="/settings/users" className="text-neutral-200 underline">
-                  Settings › Users
-                </Link>
-                .
-              </span>
-            </div>
-          </div>
-        )}
-        {revoke.isError && <p className="mt-2 text-sm text-red-400">{revoke.error.message}</p>}
-      </section>
-
-      {asking && (
-        <RevokeDialog
-          d={asking}
-          busy={revoke.isPending}
-          onClose={() => setAsking(null)}
-          onConfirm={() => revoke.mutate(asking.id, { onSuccess: () => setAsking(null) })}
-        />
-      )}
+    <div className="pt-5">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <p className="mr-auto text-[17px] font-semibold tracking-[-.01em]">{downloadsLead(devices)}</p>
+        <WhoCanDownload />
+      </div>
+      <div className="mt-4 grid gap-4">
+        {devices.map((d) => (
+          <Device key={d.key} device={d} manage={manage} ask={setAsking} />
+        ))}
+      </div>
+      <p className="mt-4 max-w-[760px] text-[13px] text-neutral-400">Revoking a download removes it from the device the next time the app there reaches this server. The file in the library is not touched.</p>
+      {asking && <Revoke {...asking} onClose={() => setAsking(null)} />}
     </div>
   )
 }
 
-function TransferCard({ t }: { t: OfflineTransfer }) {
-  const { title, subtitle } = downloadTitle(t.item)
-  const pct = Math.min(100, Math.round(t.progress * 100))
-  const left = timeLeft(t)
-  const smaller = t.mode === 'transcode'
+function WhoCanDownload() {
   return (
-    <article className="panel">
-      <div className="flex gap-4 p-4">
-        <div className="w-[72px] shrink-0 self-start sm:w-[88px]">
-          <Poster path={t.item.posterPath} size="w185" alt="" />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          <div>
-            <h3 className="text-base font-semibold leading-snug">{title}</h3>
-            <p className="text-[12.5px] text-neutral-400">{subtitle}</p>
-          </div>
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]">
-            <span className="inline-flex items-center gap-2 font-semibold">
-              <Avatar name={t.user.name} />
-              {t.user.name}
-            </span>
-            <span className="text-neutral-400">
-              · {[t.deviceName, NETWORK_WORDS[t.network] ?? ''].filter(Boolean).join(' · ')}
-            </span>
-          </p>
-          <div>
-            <span className="meter" role="img" aria-label={`${pct}% downloaded`}>
-              <i style={{ width: `${pct}%` }} />
-            </span>
-            <p className="mt-1.5 text-[13px] tabular-nums text-neutral-300">{[progressLine(t), left].filter(Boolean).join(' · ')}</p>
-          </div>
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13px]">
-            <span className={`pill ${smaller ? 'pill-warn' : ''}`}>{smaller ? 'Smaller copy' : 'Original'}</span>
-            <span className="text-neutral-400">{transferWhy(t)}</span>
-          </p>
-        </div>
-      </div>
-      <details className={cardTech}>
-        <summary>Transfer details</summary>
-        <div className="tech-body pt-1">
-          <StreamFacts
-            facts={[
-              ['Copy', copyWords(t.quality, t.mode)],
-              ...(t.encoder ? [['Encoder', `${t.encoder}${t.speed ? ` · ${speed(t.speed)} speed` : ''}`] as [string, string]] : []),
-              ['Sending at', rateWords(t.bandwidth)],
-              ['Started', new Date(t.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })],
-            ]}
-          />
-        </div>
-      </details>
-    </article>
+    <Link to="/settings/users" className="btn btn-sm">
+      Who can download
+    </Link>
   )
 }
 
-function DownloadRow({
-  d,
-  transfer,
-  me,
-  onRevoke,
-}: {
-  d: OfflineDownload
-  transfer?: OfflineTransfer
-  me?: { id: number; name: string }
-  /** Away from an admin network there is no Revoke. */
-  onRevoke?: () => void
-}) {
-  const { title, subtitle } = downloadTitle(d.item)
-  const who = d.user?.name ?? ''
-  const mark = downloadMark(d, me?.name)
-  const state = deviceState(d, transfer)
+const TONES: Record<Standing['tone'], string> = { plain: 'text-neutral-200', warn: 'text-warn', accent: 'text-accent', muted: 'text-neutral-400' }
+
+function Device({ device: d, manage, ask }: { device: DeviceDownloads; manage: boolean; ask: (what: Asking) => void }) {
+  const auth = useAuth()
+  const now = new Date(useNow(60_000))
+  const id = useId()
+  const person = d.user?.name
+  const revocable = manage ? d.rows.filter((r) => canRevoke(r.download)).map((r) => r.download.id) : []
+  const items: MoreItem[] = [
+    ...(d.user
+      ? [
+          { label: `${d.user.name}’s activity`, link: { to: '/activity/users/$userId' as const, params: { userId: String(d.user.id) } } },
+          { label: `Settings for ${d.user.name}`, link: { to: '/settings/users/$' as const, params: { _splat: String(d.user.id) } } },
+        ]
+      : []),
+    ...(revocable.length > 1 ? [{ label: `Revoke all ${revocable.length} downloads…`, divider: true, onSelect: () => ask({ ids: revocable, device: d.name, person }) }] : []),
+  ]
+  const columns: Column<Row>[] = [
+    { head: 'Title', className: 'w-[38%] @max-[720px]:w-[46%]', cell: ({ download }) => <Title item={download.item} /> },
+    { head: 'Quality', wide: true, className: 'w-[13%]', cell: ({ download }) => copyWords(download.quality) },
+    { head: 'Size', className: 'w-[13%] @max-[720px]:w-[18%]', cell: ({ download }) => sizeLabel(download.sizeBytes, download.sizeEstimated) },
+    { head: 'Downloaded', wide: true, className: 'w-[13%]', cell: ({ download, transfer }) => <span className="text-neutral-400">{transfer ? 'Now' : download.completedAt ? dayName(download.completedAt, now) : 'Not yet'}</span> },
+    { head: 'Where it stands', cell: ({ download, transfer }) => <Stands {...standing(download, transfer, now, auth.user?.name)} /> },
+    { head: 'More', said: true, className: 'w-[52px] text-right', cell: ({ download }) => <RowMenu row={download} onRevoke={manage && canRevoke(download) ? (what) => ask({ ids: [download.id], device: d.name, person, what }) : undefined} /> },
+  ]
   return (
-    <tr>
-      <td>
-        {d.user ? (
-          <Link to="/activity/users/$userId" params={{ userId: String(d.user.id) }} className="flex items-center gap-2 font-medium hover:text-accent">
-            <Avatar name={who} />
-            {who}
-            {d.user.id === me?.id ? ' (you)' : ''}
-          </Link>
-        ) : (
-          <span className="text-neutral-400">Someone removed</span>
-        )}
-      </td>
-      <td className="whitespace-nowrap text-neutral-300">{d.deviceName}</td>
-      <td>
-        <span className="block font-medium">{title}</span>
-        <span className="block text-[12.5px] text-neutral-400">{subtitle}</span>
-      </td>
-      <td className="whitespace-nowrap text-neutral-300">{copyWords(d.quality, d.mode)}</td>
-      <td className="whitespace-nowrap text-right tabular-nums">{sizeLabel(d.sizeBytes, d.sizeEstimated)}</td>
-      <td>
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-neutral-300">
-          <span className="whitespace-nowrap">{transfer ? state : lastSync(d, false)}</span>
-          {mark && (
-            <span className={`inline-flex items-center gap-1.5 text-[13px] ${MARK_TONES[mark.tone]}`}>
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
-              {mark.text}
-            </span>
+    <section aria-labelledby={id} className="panel @container relative has-[[role=menu]]:z-20">
+      <div className="flex items-start gap-3 px-3.5 py-3.5">
+        <div className="min-w-0 flex-1">
+          <h2 id={id} className="text-base font-[650]">
+            {d.name}
+          </h2>
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]">
+            {d.user ? <PersonLink person={d.user} className="font-semibold" /> : <span className="text-neutral-400">Someone removed</span>}
+            <span className="text-neutral-400">{deviceLine(d, now)}</span>
+          </p>
+        </div>
+        {items.length > 0 && <MoreMenu label={`More for ${d.name}`} look="row" align="right" items={items} />}
+      </div>
+      <div className="border-t border-line">
+        <PlainTable label={`Downloads on ${d.name}`} columns={columns} rows={d.rows} rowKey={(r) => r.download.id} />
+      </div>
+    </section>
+  )
+}
+
+function Title({ item }: { item: Row['download']['item'] }) {
+  const { title, subtitle } = itemWords(item)
+  const link = itemLink(item)
+  return (
+    <span className="flex items-center gap-3">
+      <span className="w-[34px] shrink-0 @max-[720px]:hidden" aria-hidden="true">
+        <Poster path={item.posterPath} size="w92" alt="" className="rounded" />
+      </span>
+      <span className="min-w-0 break-words">
+        <span className="block text-sm font-medium">
+          {link ? (
+            <Link {...link} className="hover:text-accent">
+              {title}
+            </Link>
+          ) : (
+            title
           )}
         </span>
-      </td>
-      <td className="text-right">
-        {onRevoke && canRevoke(d) && (
-          <button type="button" onClick={onRevoke} aria-label={`Revoke ${title}${subtitle ? `, ${subtitle}` : ''}, on ${d.deviceName}`} className="btn btn-sm">
-            Revoke
-          </button>
-        )}
-      </td>
-    </tr>
+        <span className="block text-[12.5px] text-neutral-400">{subtitle}</span>
+      </span>
+    </span>
   )
 }
 
-function RevokeDialog({ d, busy, onClose, onConfirm }: { d: OfflineDownload; busy: boolean; onClose: () => void; onConfirm: () => void }) {
-  const { title, subtitle } = downloadTitle(d.item)
+function Stands({ text, tone, share, note }: Standing) {
   return (
-    <Dialog title="Revoke this download?" subtitle={[title, subtitle].filter(Boolean).join(' · ')} onClose={onClose} width="max-w-[34rem]">
+    <span className={`flex max-w-[220px] flex-col gap-1.5 ${TONES[tone]}`}>
+      {text}
+      {share !== undefined && <Meter share={share} label={text} />}
+      {note && <span className="text-[12.5px] text-neutral-400">{note}</span>}
+    </span>
+  )
+}
+
+function RowMenu({ row, onRevoke }: { row: Row['download']; onRevoke?: (what: string) => void }) {
+  const { title, subtitle } = itemWords(row.item)
+  const page = episodeLink(row.item) ?? itemLink(row.item)
+  const what = [title, subtitle].filter(Boolean).join(', ')
+  const items: MoreItem[] = [
+    ...(page ? [{ label: `Open the ${row.item.type}`, link: page }] : []),
+    ...(onRevoke ? [{ label: 'Revoke this download…', divider: !!page, onSelect: () => onRevoke(what) }] : []),
+  ]
+  return items.length ? <MoreMenu label={`More for ${what}`} look="row" align="right" items={items} /> : null
+}
+
+function Revoke({ ids, device, person, what, onClose }: Asking & { onClose: () => void }) {
+  const revoke = useRevokeDownload()
+  const { title, body, after } = revokeWords(ids.length, device, person)
+  return (
+    <Dialog title={title} subtitle={what ?? `On ${device}`} onClose={onClose} width="max-w-[34rem]">
       <div className="space-y-4 px-6 pb-6 pt-4">
-        <p className="text-[15px] leading-relaxed text-neutral-200">
-          {d.deviceName || 'The device'} deletes it the next time it connects to this server. Until then it still plays there.
-        </p>
-        <p className="text-sm leading-relaxed text-neutral-400">{d.user?.name ?? 'They'} can download it again while they may download.</p>
+        <p className="text-[15px] leading-relaxed text-neutral-200">{body}</p>
+        <p className="text-sm leading-relaxed text-neutral-400">{after}</p>
+        {revoke.isError && (
+          <p role="alert" className="text-sm text-red-400">
+            {revoke.error.message}
+          </p>
+        )}
         <div className="flex flex-wrap justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="btn">
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={busy}
-            className="btn btn-primary"
-          >
-            Revoke
+          <button type="button" onClick={() => revoke.mutate(ids, { onSuccess: onClose })} disabled={revoke.isPending} className="btn btn-primary">
+            {revoke.isPending ? 'Revoking…' : 'Revoke'}
           </button>
         </div>
       </div>
     </Dialog>
+  )
+}
+
+/** Nobody has downloaded anything: what would show here, and who may. */
+function None() {
+  const settings = useQuery(offlineSettingsQuery)
+  const people = useQuery(activityUsersQuery)
+  return (
+    <section aria-labelledby="h-none" className="panel mt-5 flex flex-col items-center gap-3 px-6 py-14 text-center">
+      <span aria-hidden="true" className="grid size-14 place-items-center rounded-full bg-raise text-neutral-300">
+        <Icon name="download" size={24} />
+      </span>
+      <h2 id="h-none" className="text-[19px] font-[650]">
+        No downloads yet
+      </h2>
+      <p className="max-w-[520px] text-[14.5px] leading-[1.55] text-neutral-300">
+        When someone saves a movie or an episode to a phone or tablet to watch without a connection, it shows here with the device it is on and the space it takes.
+      </p>
+      {settings.data && people.data && <p className="text-[13.5px] text-neutral-400">{allowedWords(settings.data.access, people.data.items)}</p>}
+      <WhoCanDownload />
+    </section>
   )
 }

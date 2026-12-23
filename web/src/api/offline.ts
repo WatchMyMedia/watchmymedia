@@ -32,11 +32,14 @@ export const offlineDownloadsQuery = queryOptions({
   refetchInterval: (q) => downloadsPoll(q.state.data?.transfers.length ?? 0),
 })
 
-/** Revoke a download: its device deletes it at its next sync. */
+/** Revoke downloads: their devices delete them at their next sync. */
 export function useRevokeDownload() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (id: string) => unwrap(await api.DELETE('/api/offline/downloads/{id}', { params: { path: { id }, query: { revoke: true } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['offline', 'downloads'] }),
+    mutationFn: async (ids: readonly string[]) => {
+      for (const id of ids) unwrap(await api.DELETE('/api/offline/downloads/{id}', { params: { path: { id }, query: { revoke: true } } }))
+    },
+    // Whatever was revoked before one failed is revoked.
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['offline', 'downloads'] }),
   })
 }
