@@ -6215,7 +6215,7 @@ export interface components {
             plays: number;
             popularMovies: components["schemas"]["ActivityStatItem"][];
             popularShows: components["schemas"]["ActivityStatItem"][];
-            /** @description With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, and when plays that old aren't kept. */
+            /** @description With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, when plays that old aren't kept, and when the server's history starts later than that period does. */
             previous?: components["schemas"]["ActivityTotals"];
             recent: components["schemas"]["ActivityHistoryRow"][];
             topDevices: components["schemas"]["ActivityStatItem"][];

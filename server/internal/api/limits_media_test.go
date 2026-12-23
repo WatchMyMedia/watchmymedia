@@ -741,7 +741,7 @@ func TestLimitsMediaActivityFiltersAndTotals(t *testing.T) {
 	w := seedLimitsWorld(t, e.testEnv)
 	converted := activity.Stream{Mode: "transcode", Reasons: []string{"client cannot decode hevc video"}}
 	now := e.time()
-	for _, ago := range []int{35, 0} { // in the period before, and in this one
+	for _, ago := range []int{59, 0} { // the day the period before starts, and in this one
 		e.at(now.AddDate(0, 0, -ago))
 		for id, title := range map[int64]string{w.visibleMovie: "Lantern Kite", w.ratedMovie: "Zebrahidden Night"} {
 			e.start(w.memberID, filmItem(id, title), 0, converted).watch(time.Minute).wait(6 * time.Second).watch(time.Minute).stop()

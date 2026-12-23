@@ -771,6 +771,50 @@ func TestHoursCountViewings(t *testing.T) {
 	}
 }
 
+// A period before the server's own history says nothing: it isn't sent to be
+// compared with. One before a person's own does, that they watched nothing.
+func TestNoPeriodBeforeHistoryBegan(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 20, 20, 0, 0, 0, historyZone)
+	for ago, want := range map[int]bool{58: false, 59: true, 60: true} { // 30 days, today among them, and the 30 before
+		t.Run(fmt.Sprint(ago, " days ago"), func(t *testing.T) {
+			t.Parallel()
+			e := newHistoryEnv(t, activity.Config{})
+			read := func(who string, c *http.Client, days int) *activity.Totals {
+				t.Helper()
+				var cards activity.Cards
+				r := e.get(c, fmt.Sprintf("/stats/cards?days=%d&compare=true", days), &cards)
+				if sent := strings.Contains(string(r.Body), `"previous"`); sent != (cards.Previous != nil) {
+					t.Errorf("%s, %d days: %s", who, days, r.Body)
+				}
+				return cards.Previous
+			}
+			e.at(now)
+			if got := read("nobody has watched", e.client, 30); got != nil {
+				t.Errorf("without any history: %s", asJSON(t, got))
+			}
+			e.at(now.AddDate(0, 0, -ago))
+			e.start(1, filmItem(1, "A film"), 0, activity.Stream{}).watch(10 * time.Minute).stop()
+			e.at(now.Add(-time.Hour))
+			e.start(e.memberID, filmItem(2, "Another"), 0, activity.Stream{}).watch(10 * time.Minute).stop()
+			e.at(now)
+			if got := read("everyone", e.client, 30); (got != nil) != want || want && ago < 60 && got.Plays != 1 {
+				t.Errorf("the 30 days before: %s, want them %t", asJSON(t, got), want)
+			}
+			// The member's own history begins today, the server's doesn't.
+			if got := read("the member", e.member, 30); (got != nil) != want || want && *got != (activity.Totals{}) {
+				t.Errorf("the member's 30 days before: %s, want them %t", asJSON(t, got), want)
+			}
+			if got := read("everyone", e.client, 365); got != nil {
+				t.Errorf("the year before: %s", asJSON(t, got))
+			}
+			if got := read("everyone", e.client, 7); got == nil || *got != (activity.Totals{}) {
+				t.Errorf("the week before: %s", asJSON(t, got))
+			}
+		})
+	}
+}
+
 // The cards say what a period came to, and with compare=true what the same
 // number of days before it did.
 func TestStatsAgainstThePeriodBefore(t *testing.T) {

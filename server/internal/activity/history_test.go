@@ -125,6 +125,9 @@ func TestDaysWhereClocksChange(t *testing.T) {
 			}
 			starts = append(starts, at)
 		}
+		// History goes back further than any period here and the one before.
+		c.t = now.AddDate(0, 0, -10).UTC()
+		play(t, tr, c, playOpts{user: 1, item: movie(99, "Heat"), length: 30 * time.Second})
 		// Each day's first minute, and the last before it.
 		for i, at := range starts {
 			for j, when := range []time.Time{at, at.Add(-time.Minute)} {
@@ -455,7 +458,8 @@ func TestStatsCountWhyPlaysWereConverted(t *testing.T) {
 	}
 }
 
-// Automatic's step, kept with the play, says whether it was sent smaller.
+// Automatic's step, kept with the play, says whether it was sent smaller,
+// whichever play with the same reasons was read before.
 func TestConversionKindsReadAutomaticsStep(t *testing.T) {
 	t.Parallel()
 	const reasons = `["1920x1080 exceeds the client's 1280x720", "client cannot decode hevc video"]`
