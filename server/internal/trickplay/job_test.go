@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +24,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/ffexec/ffexectest"
 )
 
 // smallLayout keeps the fake sheets tiny: 2 × 2 tiles of 32 × 18, one
@@ -355,6 +358,75 @@ func TestFailures(t *testing.T) {
 	}
 	if _, ok := l2.row(f.ID); ok {
 		t.Error("recorded a file ffmpeg never ran on")
+	}
+}
+
+// An ffmpeg stopped at the time limit having had almost no CPU was starved,
+// and leaves no picture that looks made.
+func TestStarvedSheetIsErrBusy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	t.Parallel()
+	l := newTestLib(t)
+	asleep := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := ffexectest.WriteScript(asleep, "#!/bin/sh\nexec sleep 30\n"); err != nil {
+		t.Fatal(err)
+	}
+	l.g.ffmpeg, l.g.SheetTimeout = asleep, 300*time.Millisecond
+	out := filepath.Join(t.TempDir(), SheetName(0))
+	err := l.g.ffmpegSheet(t.Context(), sheetJob{path: "/m/film.mkv", tiles: 4, out: out})
+	if !errors.Is(err, errBusy) {
+		t.Errorf("%v, want errBusy", err)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a sheet was left behind: %v", err)
+	}
+}
+
+// A sheet stopped at its time limit having had almost no CPU says the
+// machine was busy, not that the file is bad: nothing is recorded, the
+// sheets made are kept, and the run stops rather than starve the next file.
+// The next run takes the starved file after the others, once it is due.
+func TestStarvedSheetsAreTriedAgain(t *testing.T) {
+	t.Parallel()
+	l := newTestLib(t)
+	ctx := t.Context()
+	starved := l.add("starved.mkv", 90_000, time.Now())
+	other := l.add("other.mkv", 90_000, time.Now().Add(-time.Hour))
+	// The first sheet is made, and the second gets no CPU.
+	busy := true
+	l.g.makeSheet = func(ctx context.Context, s sheetJob) error {
+		if busy && s.sheet == 1 {
+			return errBusy
+		}
+		return l.fake.make(ctx, s)
+	}
+	if err := l.g.RunOnce(ctx); !errors.Is(err, errBusy) {
+		t.Fatalf("run on a busy machine -> %v, want errBusy", err)
+	}
+	for _, f := range []db.MediaFile{starved, other} {
+		if r, ok := l.row(f.ID); ok {
+			t.Errorf("%s recorded: %+v", f.Path, r)
+		}
+	}
+	if s, _ := l.g.Status(ctx); s.Failed != 0 || s.Pending != 2 || s.Running {
+		t.Errorf("status %+v, want both files still to do", s)
+	}
+	busy = false
+	later := time.Now().Add(l.g.BusyWait)
+	l.g.now = func() time.Time { return later }
+	if err := l.g.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"starved.mkv:0", "other.mkv:0", "other.mkv:1", "other.mkv:2", "starved.mkv:1", "starved.mkv:2"}
+	if got := l.fake.list(); !slices.Equal(got, want) {
+		t.Errorf("sheets made %v, want %v", got, want)
+	}
+	for _, f := range []db.MediaFile{starved, other} {
+		if r, _ := l.row(f.ID); r.Status != "done" {
+			t.Errorf("%s: %+v", f.Path, r)
+		}
 	}
 }
 
@@ -801,4 +873,126 @@ func TestRunFollowsTheSetting(t *testing.T) {
 		cancel()
 		<-stopped
 	})
+}
+
+// After a run the busy machine stopped, no run starts for BusyWait, library
+// changes or not. A file it goes on happening to is put off on its own,
+// twice as long each time up to Every, while new files get theirs as ever,
+// and is recorded as failed after starvedTries: its drive is the trouble.
+// An admin turning thumbnails on waits for none of it.
+func TestRunWaitsForAQuieterMachine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newTestLib(t)
+		l.g.Delay, l.g.BusyWait, l.g.Every = time.Minute, 30*time.Minute, 100*time.Minute
+		start := time.Now()
+		stuck := l.add("stuck.mkv", 90_000, start)
+		var mu sync.Mutex
+		var at []time.Duration
+		l.g.makeSheet = func(ctx context.Context, s sheetJob) error {
+			if s.path != stuck.Path {
+				return l.fake.make(ctx, s)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			at = append(at, time.Since(start))
+			return errBusy
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		stopped := make(chan struct{})
+		go func() {
+			l.g.Run(ctx)
+			close(stopped)
+		}()
+		until := func(minute int, what string, want ...time.Duration) {
+			t.Helper()
+			time.Sleep(time.Until(start.Add(time.Duration(minute)*time.Minute + time.Second)))
+			synctest.Wait()
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(at, want) {
+				t.Fatalf("%s: tried at %v, want %v", what, at, want)
+			}
+			at = nil
+		}
+		status := func(f db.MediaFile) string {
+			r, _ := l.row(f.ID)
+			return r.Status
+		}
+		until(1, "the first run", 1*time.Minute)
+		first := l.add("first.mkv", 90_000, time.Now())
+		l.g.bus.Publish(events.Event{Type: "library.changed"})
+		until(30, "a library change while the job waits")
+		if got := status(first); got != "" {
+			t.Errorf("a file made while the machine was busy: %q", got)
+		}
+		until(32, "after BusyWait", 31*time.Minute)
+		if got := status(first); got != "done" {
+			t.Errorf("the other file after the wait: %q", got)
+		}
+		second := l.add("second.mkv", 90_000, time.Now())
+		l.g.bus.Publish(events.Event{Type: "library.changed"})
+		until(34, "a library change while only the file is put off")
+		if got := status(second); got != "done" {
+			t.Errorf("a new file while another is put off: %q, want it made at once", got)
+		}
+		until(92, "after twice BusyWait", 91*time.Minute)
+		until(192, "after Every, less than four times BusyWait", 191*time.Minute)
+		l.g.SetEnabled(false)
+		l.g.SetEnabled(true)
+		until(193, "turned on again", 192*time.Minute+time.Second)
+		if got := status(stuck); got != "" {
+			t.Errorf("before the last try: %q", got)
+		}
+		until(700, "the tries after it, as from the first", 222*time.Minute+time.Second, 282*time.Minute+time.Second,
+			382*time.Minute+time.Second, 482*time.Minute+time.Second, 582*time.Minute+time.Second)
+		if r, _ := l.row(stuck.ID); r.Status != "failed" || !strings.HasPrefix(r.Error, "ran out of time 6 times") {
+			t.Errorf("after the last try: %+v", r)
+		}
+		cancel()
+		<-stopped
+	})
+}
+
+// Of two files put off, one that never gets anywhere does not keep the
+// other from its turn, and a file no longer to do is forgotten.
+func TestStarvedFilesTakeTurns(t *testing.T) {
+	t.Parallel()
+	l := newTestLib(t)
+	ctx := t.Context()
+	now := time.Now()
+	l.g.now = func() time.Time { return now }
+	stuck := l.add("stuck.mkv", 90_000, now)
+	other := l.add("other.mkv", 90_000, now.Add(-time.Hour))
+	busy := true
+	l.g.makeSheet = func(ctx context.Context, s sheetJob) error {
+		if busy || s.path == stuck.Path {
+			return errBusy
+		}
+		return l.fake.make(ctx, s)
+	}
+	for range 2 { // a run each, as each stops at a file it first happens to
+		if err := l.g.RunOnce(ctx); !errors.Is(err, errBusy) {
+			t.Fatalf("run on a busy machine -> %v, want errBusy", err)
+		}
+	}
+	busy = false
+	now = now.Add(l.g.BusyWait)
+	if err := l.g.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := l.row(other.ID); r.Status != "done" {
+		t.Errorf("the file behind the stuck one: %+v", r)
+	}
+	if n := len(l.g.starved); n != 1 {
+		t.Errorf("%d files put off, want the stuck one", n)
+	}
+	if _, err := l.conn.ExecContext(ctx, `UPDATE media_files SET status = 'missing' WHERE id = ?`, stuck.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.g.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(l.g.starved); n != 0 || !l.g.nextStarved().IsZero() {
+		t.Errorf("%d files put off after the file went missing, want none", n)
+	}
 }

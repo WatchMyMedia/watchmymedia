@@ -144,9 +144,17 @@ func (x *soundIndex) gridSnap(dts int64) int64 {
 	return d
 }
 
-// soundUs is a served sound time as file time, µs.
+// soundUs is a served sound time as file time, µs. The run must have made
+// sound: before, its timescale may still be 0.
 func (x *soundIndex) soundUs(t int64) int64 {
 	return t*1_000_000/x.scale - vodTimeOffset*1_000_000
+}
+
+// past reports whether the run has made sound past us, file time. A run
+// just started has made none, and has no timescale (scale is 0) to tell a
+// time by until its init segment is read (indexSoundLocked).
+func (x *soundIndex) past(us int64) bool {
+	return len(x.samples) > 0 && x.soundUs(x.end) > us
 }
 
 // startSoundLocked starts a sound run for segment k, soundLead before it
@@ -293,7 +301,7 @@ func (v *vodState) goOnFromLocked(r *vodRun, fromUs int64) (next int, ok bool) {
 		if o == r || o.failed() != nil || o.sound.from > end {
 			continue
 		}
-		if o.sound.soundUs(o.sound.end) > end || o.sound.finished || v.soundMakingLocked(o) {
+		if o.sound.past(end) || o.sound.finished || v.soundMakingLocked(o) {
 			return 0, false
 		}
 	}
@@ -425,33 +433,10 @@ func (v *vodState) waitSound(ctx context.Context, k int, fromUs, to int64) (*vod
 	defer timer.Stop()
 	starts := 0
 	for {
-		v.mu.Lock()
-		r := v.soundServingLocked(fromUs, to)
-		if cur := v.soundRun; r == nil || (r == cur && !r.paused && len(r.sound.samples) > 0 &&
-			fromUs > r.sound.soundUs(r.sound.end)+vodLookahead.Microseconds()) {
-			if cur != nil && starts > 0 && cur.failed() != nil {
-				err := cur.failed()
-				v.mu.Unlock()
-				return nil, fmt.Errorf("segment %d: %w", k, err)
-			}
-			if starts++; starts > 3 {
-				// Other requests keep starting runs elsewhere.
-				v.mu.Unlock()
-				return nil, fmt.Errorf("segment %d: the sound run was replaced %d times", k, starts-1)
-			}
-			err := v.startSoundLocked(k, fromUs)
-			v.mu.Unlock()
-			if err != nil {
-				return nil, err
-			}
-			continue
+		r, ch, err := v.trySound(k, fromUs, to, &starts)
+		if r != nil || err != nil {
+			return r, err
 		}
-		v.goOnSoundLocked(r, fromUs)
-		if v.soundHasLocked(r, fromUs, to) {
-			return r, nil
-		}
-		ch := v.waitLocked()
-		v.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -459,6 +444,43 @@ func (v *vodState) waitSound(ctx context.Context, k int, fromUs, to int64) (*vod
 			return nil, fmt.Errorf("segment %d: the sound was not converted in time", k)
 		case <-ch:
 		}
+	}
+}
+
+// trySound looks once for a sound run that has the sound from fromUs to to,
+// and starts one where none is making it, counted in starts. It returns the
+// run with v.mu held, or else what changes when there is more sound
+// (waitLocked), with v.mu let go of. A panic lets go of it too: the API
+// recovers from one, and with the lock still held every later request of
+// the play waited for good.
+func (v *vodState) trySound(k int, fromUs, to int64, starts *int) (has *vodRun, ch <-chan struct{}, err error) {
+	v.mu.Lock()
+	defer func() {
+		if has == nil {
+			v.mu.Unlock()
+		}
+	}()
+	for {
+		r := v.soundServingLocked(fromUs, to)
+		if cur := v.soundRun; r == nil || (r == cur && !r.paused && len(r.sound.samples) > 0 &&
+			fromUs > r.sound.soundUs(r.sound.end)+vodLookahead.Microseconds()) {
+			if cur != nil && *starts > 0 && cur.failed() != nil {
+				return nil, nil, fmt.Errorf("segment %d: %w", k, cur.failed())
+			}
+			if *starts++; *starts > 3 {
+				// Other requests keep starting runs elsewhere.
+				return nil, nil, fmt.Errorf("segment %d: the sound run was replaced %d times", k, *starts-1)
+			}
+			if err := v.startSoundLocked(k, fromUs); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
+		v.goOnSoundLocked(r, fromUs)
+		if v.soundHasLocked(r, fromUs, to) {
+			return r, nil, nil
+		}
+		return nil, v.waitLocked(), nil
 	}
 }
 
