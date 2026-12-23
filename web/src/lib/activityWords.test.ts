@@ -45,6 +45,11 @@ describe('Now playing in words', () => {
     expect(nowSentence({ plays: [play(1)], live: [], transcoder: { sessions: 2, max: 2 } })).toEqual({ headline: '1 person is watching. Every converter slot is in use.', warn: true })
     expect(nowSentence({ plays: [play(1, { stream: { mode: 'transcode', reasons: [] }, transcode: { speed: 0.7, positionMs: 0 } })], live: [] }).headline).toMatch(/falling behind/)
     expect(nowSentence({ plays: [play(1, { state: 'buffering' })], live: [] }).headline).toMatch(/waiting for the picture/)
+    // A member may see only their own plays, so nothing is said of everyone else.
+    expect(nowSentence({ plays: [], live: [], you: 1 }).headline).toBe('You aren’t watching anything right now.')
+    expect(nowSentence({ plays: [play(1)], live: [], you: 1 }).headline).toBe('You are watching. The server is keeping up.')
+    expect(nowSentence({ plays: [play(1, { state: 'buffering' })], live: [], you: 1 }).headline).toBe('You are watching. Your player is waiting for the picture.')
+    expect(nowSentence({ plays: [play(2)], live: [], you: 1 }).headline).toBe('1 person is watching. The server is keeping up.')
   })
 
   it('says the bandwidth home and away', () => {

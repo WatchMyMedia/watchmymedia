@@ -75,15 +75,20 @@ export function activityCapacity(t: Pick<TranscoderLoad, 'sessions' | 'max' | 's
 /**
  * Now playing's first sentence: how many people are watching, and whether
  * the server keeps up: "3 people are watching. The server is keeping up."
+ * `you` is a member, who may not be shown anyone else's plays: with only their
+ * own in sight it speaks of them, not of everyone.
  */
 export function nowSentence(input: {
   plays: Pick<LivePlay, 'user' | 'state' | 'stream' | 'transcode' | 'stalls'>[]
   live: Pick<LiveSession, 'userId' | 'userName'>[]
   transcoder?: Pick<TranscoderLoad, 'sessions' | 'max' | 'workers' | 'serverTakesPlays'>
+  you?: number
 }): { headline: string; warn: boolean } {
-  const people = new Set([...input.plays.map((p) => `u${p.user.id}`), ...input.live.map((s) => `u${s.userId ?? s.userName}`)]).size
-  if (people === 0) return { headline: 'Nobody is watching right now.', warn: false }
-  const who = people === 1 ? '1 person is watching.' : `${people} people are watching.`
+  const watching = new Set([...input.plays.map((p) => `u${p.user.id}`), ...input.live.map((s) => `u${s.userId ?? s.userName}`)])
+  const people = watching.size
+  if (people === 0) return { headline: input.you ? 'You aren’t watching anything right now.' : 'Nobody is watching right now.', warn: false }
+  const alone = people === 1 && watching.has(`u${input.you}`)
+  const who = alone ? 'You are watching.' : people === 1 ? '1 person is watching.' : `${people} people are watching.`
   const t = input.transcoder
   // With workers joined, every machine that takes plays counts, and the sentence names them.
   const workers = !!t?.workers?.length
@@ -93,7 +98,7 @@ export function nowSentence(input: {
   } else if (t && t.max > 0 && t.sessions >= t.max) return { headline: `${who} Every converter slot is in use.`, warn: true }
   if (input.plays.some((p) => p.stream.mode === 'transcode' && p.transcode && p.transcode.speed > 0 && p.transcode.speed < 1))
     return { headline: `${who} A conversion is falling behind.`, warn: true }
-  if (input.plays.some((p) => p.state === 'buffering')) return { headline: `${who} Someone is waiting for the picture.`, warn: true }
+  if (input.plays.some((p) => p.state === 'buffering')) return { headline: `${who} ${alone ? 'Your player' : 'Someone'} is waiting for the picture.`, warn: true }
   return { headline: `${who} ${workers ? 'The server and its workers are' : 'The server is'} keeping up.`, warn: false }
 }
 

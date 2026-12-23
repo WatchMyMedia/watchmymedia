@@ -95,8 +95,12 @@ export function HistoryRow({ at, dated = false, person, poster, stacked = false,
   )
 }
 
-/** A person beside their initial, linked to their page while they have an account; `plain` leaves the initial out of a narrow line. */
-export function PersonLink({ person, plain = false, className = '' }: { person: { id: number; name: string }; plain?: boolean; className?: string }) {
+/**
+ * A person beside their initial, linked to their page while they have an
+ * account, unless only admins may open it; `plain` leaves the initial out of a
+ * narrow line.
+ */
+export function PersonLink({ person, plain = false, linked = true, className = '' }: { person: { id: number; name: string }; plain?: boolean; linked?: boolean; className?: string }) {
   const body = (
     <>
       <span className={plain ? '@max-[720px]:hidden' : 'inline-flex'}>
@@ -106,7 +110,7 @@ export function PersonLink({ person, plain = false, className = '' }: { person: 
     </>
   )
   const box = `inline-flex min-w-0 items-center gap-2 ${className}`
-  return person.id ? (
+  return linked && person.id ? (
     <Link to="/activity/users/$userId" params={{ userId: String(person.id) }} className={`${box} hover:text-accent`}>
       {body}
     </Link>

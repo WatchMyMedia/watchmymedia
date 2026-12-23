@@ -84,10 +84,21 @@ describe('Now playing', () => {
   it('a member sees their own, with no server beside it and nothing to stop', async () => {
     answer(server, { '/api/activity': live([livePlay()]) })
     const p = await draw(<NowPlaying />, { auth: person(false) })
+    expect(p.words()).toMatch(/^You are watching\. The server is keeping up\./)
     expect(document.querySelector('aside')).toBeNull()
+    // Nobody needs telling who they are.
+    expect(p.words()).not.toContain('SSam')
     expect(p.words()).not.toContain('Transcoding settings')
     await press(document.querySelector('[aria-label^="More for"]')!)
     expect(menu()).toEqual(['Open the episode'])
+  })
+
+  it('a member shown the whole household’s plays is told whose they are, with no way into anyone’s page', async () => {
+    const p = await draw(<NowPlaying />, { auth: person(false) })
+    expect(p.words()).toContain('Leo')
+    expect(document.querySelector('a[href^="/activity/users/"]')).toBeNull()
+    await press(document.querySelector('[aria-label="More for Leo’s play"]')!)
+    expect(menu()).toEqual(['Open the movie'])
   })
 
   it('quiet, it says when the last play ended and what was watched earlier today', async () => {

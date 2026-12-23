@@ -26,6 +26,8 @@ describe('The section’s head', () => {
     expect(tabs()).toEqual(['Now playing1', 'History', 'Stats'])
     expect(current()).toBe('History')
     expect(p.words()).toContain('Only you and this server’s admins can see this.')
+    // Now playing may be everyone's to see, so it makes no such promise.
+    expect((await draw(<ActivityLayout />, { path: '/activity', auth: person(false) })).words()).not.toContain('Only you')
   })
 
   it('counts what Plex brought as History', async () => {

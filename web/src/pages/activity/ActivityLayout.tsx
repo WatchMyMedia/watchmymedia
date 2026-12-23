@@ -45,9 +45,11 @@ function SectionHead({ path }: { path: string }) {
     on: t.under ? t.under.some((u) => path.startsWith(u)) : path.replace(/\/$/, '') === t.to,
     count: t.under ? undefined : watching,
   }))
+  // Now playing can be shown to the whole household, by a setting only admins are told of.
+  const note = admin || path.replace(/\/$/, '') === '/activity' ? undefined : 'Only you and this server’s admins can see this.'
   return (
     <>
-      <ActivityHead title={admin ? 'Activity' : 'Your activity'} tabs={tabs} note={admin ? undefined : 'Only you and this server’s admins can see this.'} />
+      <ActivityHead title={admin ? 'Activity' : 'Your activity'} tabs={tabs} note={note} />
       {/* Admins away from home read everything; the actions need home. */}
       {admin && !manage && <p className="mt-3 text-[13px] text-neutral-400">{adminAwayWording(adminLimit ?? 'network').long}</p>}
     </>

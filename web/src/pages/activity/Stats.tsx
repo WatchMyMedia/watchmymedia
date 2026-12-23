@@ -113,7 +113,7 @@ export function Stats({ search }: { search: StatsSearch }) {
           <div className="mt-[30px] grid grid-cols-[repeat(auto-fit,minmax(min(460px,100%),1fr))] items-start gap-x-5 gap-y-7">
             <HowItPlayed cards={c} days={days} bucket={bucket} user={user} history={history} />
             <div className="min-w-0">
-              <WhenPeopleWatch days={days} by={by} user={user} />
+              <WhenPeopleWatch days={days} by={by} user={user} who={!admin ? 'you' : user ? 'they' : 'people'} />
               {!!c?.topDevices.length && (
                 <section aria-labelledby="h-what" className={`mt-7 ${fade}`}>
                   <Heading id="h-what" title="On what" note={c.topDevices.length < TOP ? `${c.topDevices.length} ${c.topDevices.length === 1 ? 'device' : 'devices'}` : 'the five used most'} />
@@ -277,7 +277,7 @@ function HowItPlayed({ cards, history, ...scope }: Scope & { cards: Cards | unde
   )
 }
 
-function WhenPeopleWatch({ days, by, user }: { days: number; by: 'time' | 'plays'; user?: number }) {
+function WhenPeopleWatch({ days, by, user, who }: { days: number; by: 'time' | 'plays'; user?: number; who: 'you' | 'they' | 'people' }) {
   const heat = useQuery(heatmapQuery({ days, by, user }))
   const values = heat.data?.values.map((row) => row ?? new Array<number>(24).fill(0)) ?? []
   const words = (v: number) => (by === 'time' ? watchedWords(v) : viewingsWords(v))
@@ -285,7 +285,7 @@ function WhenPeopleWatch({ days, by, user }: { days: number; by: 'time' | 'plays
   return (
     <ChartSection
       id="h-when"
-      title={user ? 'When they watch' : 'When people watch'}
+      title={who === 'you' ? 'When you watch' : who === 'they' ? 'When they watch' : 'When people watch'}
       note={busiestWords(values)}
       dimmed={heat.isPlaceholderData}
       chart={heat.data ? <Heatmap label={`${by === 'time' ? 'Time watched' : 'Viewings started'} by weekday and hour`} values={values} max={heat.data.max} format={words} /> : null}

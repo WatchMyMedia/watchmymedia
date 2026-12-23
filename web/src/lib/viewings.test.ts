@@ -97,7 +97,7 @@ describe('what came of a viewing', () => {
     const over = (positionMin: number, durationMin: number) => resultWords({ completed: false, positionMs: positionMin * MIN, durationMs: durationMin * MIN, playedMs: 0 }).text
     expect(resultWords(viewing({ playedMs: 112 * MIN }))).toEqual({ done: true, text: 'Finished', time: '1 h 52 min' })
     expect(resultWords(stopped)).toEqual({ done: false, text: 'Stopped at 12 of 44 min', time: '' })
-    expect([over(58.9, 121), over(64, 121), over(12, 0), over(0.5, 44)]).toEqual(['Stopped at 58 min of 2 h 1 min', 'Stopped at 1 h 4 min of 2 h 1 min', 'Stopped at 12 min', 'Stopped in the first minute'])
+    expect([over(57.8, 121), over(64, 121), over(12, 0), over(0.4, 44)]).toEqual(['Stopped at 58 min of 2 h 1 min', 'Stopped at 1 h 4 min of 2 h 1 min', 'Stopped at 12 min', 'Stopped in the first minute'])
     expect([reachedPercent(stopped), reachedPercent(viewing({ percent: 91 })), reachedPercent({ completed: false, percent: 140 })]).toEqual([27, 100, 100])
   })
 

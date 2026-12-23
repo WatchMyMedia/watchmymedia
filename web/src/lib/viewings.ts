@@ -50,7 +50,8 @@ export function itemShort(it: Item): string {
 
 /** "12 of 44 min", "58 min of 2 h 1 min", "12 min" with no length known; empty under a minute. */
 function reached(positionMs: number, durationMs: number): string {
-  const at = Math.floor(positionMs / 60_000) * 60_000
+  // Rounded as the time watched beside it is, or one viewing would say two numbers.
+  const at = Math.round(positionMs / 60_000) * 60_000
   if (at <= 0) return ''
   if (durationMs <= 0) return watchedWords(at)
   return Math.round(durationMs / 60_000) < 60 ? `${at / 60_000} of ${watchedWords(durationMs)}` : `${watchedWords(at)} of ${watchedWords(durationMs)}`

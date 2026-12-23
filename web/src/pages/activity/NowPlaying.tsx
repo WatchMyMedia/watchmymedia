@@ -5,7 +5,7 @@ import { episodeLink, historyQuery, itemLink, liveActivityQuery, useStopPlay, ty
 import { liveTVActivityQuery, liveTVCapabilitiesQuery, liveTVRecordingsQuery } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { useAuth } from '../../authContext'
-import { Disclosure, Facts, Heading, Meter } from '../../components/activity/Parts'
+import { Disclosure, Facts, Failed, Heading, Meter } from '../../components/activity/Parts'
 import { StopDialog } from '../../components/activity/StopDialog'
 import { StreamColumns } from '../../components/activity/StreamDetail'
 import { EntryRow, OpenLink, PersonLink } from '../../components/activity/ViewingRow'
@@ -43,17 +43,18 @@ const KEPT = 5 * 60_000
 export function NowPlaying() {
   const admin = useActivityAdmin()
   const manage = useActivityManage()
+  const auth = useAuth()
   const live = useQuery(liveActivityQuery)
   const caps = useQuery(liveTVCapabilitiesQuery)
   const tv = !!caps.data?.enabled && !!caps.data.allowed
   const liveTV = useQuery({ ...liveTVActivityQuery, enabled: tv })
   if (live.isPending) return <p className="mt-6 text-neutral-400">Loading…</p>
-  if (live.isError) return <p className="mt-6 text-red-400">{live.error.message}</p>
+  if (live.isError) return <Failed message={live.error.message} onRetry={() => void live.refetch()} />
   const plays = live.data.plays
   const sessions = liveTV.data?.items ?? []
   const recordings = (liveTV.data?.recordings ?? []).filter((r) => r.state === 'recording')
   const count = plays.length + sessions.length
-  const sentence = nowSentence({ plays, live: sessions, transcoder: admin ? live.data.transcoder : undefined })
+  const sentence = nowSentence({ plays, live: sessions, transcoder: admin ? live.data.transcoder : undefined, you: admin ? undefined : auth.user?.id })
   const tuners = tunersOf()
   return (
     <div className="pt-[22px]">
@@ -131,6 +132,7 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
   const link = itemLink(p.item)
   const episode = episodeLink(p.item)
   const page = episode ?? link
+  const auth = useAuth()
   const [stopping, setStopping] = useState(false)
   const stop = useStopPlay()
   const machine = p.transcode?.machine
@@ -166,7 +168,7 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
             subtitle
           )
         }
-        person={admin && <PersonLink person={p.user} className="font-semibold" />}
+        person={(admin || p.user.id !== auth.user?.id) && <PersonLink person={p.user} linked={admin} className="font-semibold" />}
         place={[p.device.name, placeWords(p.network)].filter(Boolean).join(' · ')}
         how={<HowFar play={p} asOf={asOf} />}
         decision={playDecision({ mode: p.stream.mode, reasons: p.stream.reasons, step: p.stream.step, quality: p.stream.quality, network: p.network, device: p.device.name, machine })}
