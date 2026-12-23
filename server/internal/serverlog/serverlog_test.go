@@ -205,33 +205,44 @@ func TestNothingSecretIsKept(t *testing.T) {
 	e.flush()
 
 	for _, table := range []string{"log_lines", "log_found"} {
-		rows, err := e.conn.QueryContext(t.Context(), "SELECT * FROM "+table)
-		if err != nil {
-			t.Fatal(err)
+		rows := e.table(table)
+		if len(rows) == 0 {
+			t.Errorf("%s has nothing", table)
 		}
-		cols, _ := rows.Columns()
-		n := 0
-		for rows.Next() {
-			n++
-			row, into := make([]any, len(cols)), make([]any, len(cols))
-			for i := range row {
-				into[i] = &row[i]
-			}
-			if err := rows.Scan(into...); err != nil {
-				t.Fatal(err)
-			}
-			text := strings.ToLower(fmt.Sprint(row...))
+		for _, text := range rows {
 			for _, s := range secrets {
-				if strings.Contains(text, s) {
+				if strings.Contains(strings.ToLower(text), s) {
 					t.Errorf("%s keeps %q in %s", table, s, text)
 				}
 			}
 		}
-		if err := rows.Err(); err != nil || n == 0 {
-			t.Fatalf("%s: %d rows, %v", table, n, err)
-		}
-		_ = rows.Close()
 	}
+}
+
+// table is every row of a table, each as one string.
+func (e *env) table(name string) []string {
+	e.t.Helper()
+	rows, err := e.conn.QueryContext(e.t.Context(), "SELECT * FROM "+name) //nolint:gosec // a table's name, from a test
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	cols, _ := rows.Columns()
+	var all []string
+	for rows.Next() {
+		row, into := make([]any, len(cols)), make([]any, len(cols))
+		for i := range row {
+			into[i] = &row[i]
+		}
+		if err := rows.Scan(into...); err != nil {
+			e.t.Fatal(err)
+		}
+		all = append(all, fmt.Sprint(row...))
+	}
+	if err := rows.Err(); err != nil {
+		e.t.Fatal(err)
+	}
+	return all
 }
 
 func TestLimits(t *testing.T) {

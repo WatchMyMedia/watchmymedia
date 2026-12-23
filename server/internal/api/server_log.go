@@ -348,8 +348,7 @@ func registerServerLog(h huma.API, deps Deps) {
 		}
 		u, _ := auth.UserFrom(ctx)
 		token, k, err := deps.Auth.IssueLogKey(ctx, u, in.Body.Name, m.Run)
-		var ie *auth.InvalidError
-		if errors.As(err, &ie) {
+		if ie, ok := errors.AsType[*auth.InvalidError](err); ok {
 			return nil, huma.Error422UnprocessableEntity(ie.Reason)
 		}
 		if err != nil {
@@ -787,15 +786,15 @@ func logViewing(p db.ListLogPlaysRow) *LogViewing {
 
 // writeLogText writes a line as the download has it.
 func writeLogText(w io.Writer, l LogLine) {
-	about := ""
+	var about strings.Builder
 	for _, a := range []struct{ name, id string }{{"play", l.Play}, {"session", l.Session}, {"on", l.Device}} {
 		if a.id != "" {
-			about += " " + a.name + "=" + a.id
+			about.WriteString(" " + a.name + "=" + a.id)
 		}
 	}
 	text := l.Text
 	if l.Source == logline.SourceMark {
 		text = strings.TrimSpace("MARKED: " + text)
 	}
-	_, _ = fmt.Fprintf(w, "%d %s %-7s [%s/%s] %s%s\n", l.ID, l.At.Format("2006-01-02T15:04:05.000Z07:00"), strings.ToUpper(l.Level), l.Part, l.Area, text, about)
+	_, _ = fmt.Fprintf(w, "%d %s %-7s [%s/%s] %s%s\n", l.ID, l.At.Format("2006-01-02T15:04:05.000Z07:00"), strings.ToUpper(l.Level), l.Part, l.Area, text, about.String())
 }

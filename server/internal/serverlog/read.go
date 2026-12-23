@@ -60,9 +60,9 @@ func (l *Line) row() db.AddLogLineParams {
 }
 
 func lineFromRow(r db.LogLine) Line {
-	l := Line{ID: r.ID, NearMark: r.NearMark != 0, Line: logline.Line{At: db.ParseTime(r.At), Level: slog.Level(r.Level), Part: logline.Part(r.Part),
+	l := Line{ID: r.ID, NearMark: r.NearMark != 0, At: db.ParseTime(r.At), Level: slog.Level(r.Level), Part: logline.Part(r.Part),
 		Area: r.Area, Source: r.Source, Detailed: r.Detailed != 0, Play: r.Play, Session: r.Session, Channel: r.Channel,
-		Recording: r.Recording, Machine: r.Machine, Text: r.Text}}
+		Recording: r.Recording, Machine: r.Machine, Text: r.Text}
 	if r.UserID != nil {
 		l.User = *r.UserID
 	}
