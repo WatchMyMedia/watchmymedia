@@ -7,7 +7,7 @@ import { LibraryBrowse } from './pages/LibraryBrowse'
 import { Movie } from './pages/Movie'
 import { Search } from './pages/Search'
 import { ShowPage } from './pages/ShowPage'
-import { validateHistorySearch, validateStatsSearch } from './pages/activity/shared'
+import { validateHistorySearch, validatePlexHistorySearch, validateStatsSearch } from './pages/activity/shared'
 import { episodeRedirect, validateBrowseSearch, validateEditSearch, validateGuideSearch, validateListSearch, validateNewListSearch, validatePlaySearch, validateSeasonSearch, type BrowseSearch } from './lib/routeSearch'
 import { validateSetupSearch } from './lib/setupRules'
 import { settingsRedirect } from './lib/settingsRoutes'
@@ -59,10 +59,10 @@ const ActivityLayout = lazyRouteComponent(() => import('./pages/activity/Activit
 const NowPlaying = lazyRouteComponent(() => import('./pages/activity/NowPlaying'), 'NowPlaying')
 const History = lazyRouteComponent(() => import('./pages/activity/History'), 'History')
 const Stats = lazyRouteComponent(() => import('./pages/activity/Stats'), 'Stats')
-const Users = lazyRouteComponent(() => import('./pages/activity/Users'), 'Users')
-const UserDetail = lazyRouteComponent(() => import('./pages/activity/Users'), 'UserDetail')
+const People = lazyRouteComponent(() => import('./pages/activity/People'), 'People')
+const Person = lazyRouteComponent(() => import('./pages/activity/Person'), 'Person')
 const Downloads = lazyRouteComponent(() => import('./pages/activity/Downloads'), 'Downloads')
-const PlayLog = lazyRouteComponent(() => import('./pages/activity/PlayLog'), 'PlayLog')
+const Viewing = lazyRouteComponent(() => import('./pages/activity/Viewing'), 'Viewing')
 
 /** Lets the router preload the lazy page a route's component renders. */
 function rendering(component: RouteComponent, page: { preload?: () => Promise<void> | undefined }): RouteComponent {
@@ -394,7 +394,14 @@ const historyRoute = createRoute({
     return <History search={historyRoute.useSearch()} />
   }, History),
 })
-const plexHistoryRoute = createRoute({ getParentRoute: () => activityRoute, path: '/plex-history', component: PlexHistory })
+const plexHistoryRoute = createRoute({
+  getParentRoute: () => activityRoute,
+  path: '/plex-history',
+  validateSearch: validatePlexHistorySearch,
+  component: rendering(function PlexHistoryRoute() {
+    return <PlexHistory search={plexHistoryRoute.useSearch()} />
+  }, PlexHistory),
+})
 const statsRoute = createRoute({
   getParentRoute: () => activityRoute,
   path: '/stats',
@@ -403,24 +410,32 @@ const statsRoute = createRoute({
     return <Stats search={statsRoute.useSearch()} />
   }, Stats),
 })
-const activityUsersRoute = createRoute({ getParentRoute: () => activityRoute, path: '/users', component: Users })
+const activityUsersRoute = createRoute({ getParentRoute: () => activityRoute, path: '/users', component: People })
 const activityDownloadsRoute = createRoute({ getParentRoute: () => activityRoute, path: '/downloads', component: Downloads })
-// One play's log lines, under History: the sitting it is in, then the play.
-const playLogRoute = createRoute({
+// One viewing, a page inside History; with one of its sittings after it, that sitting's log lines are open.
+const viewingRoute = createRoute({
+  getParentRoute: () => activityRoute,
+  path: '/history/$groupId',
+  component: rendering(function ViewingRoute() {
+    const { groupId } = viewingRoute.useParams()
+    return <Viewing key={groupId} groupId={Number(groupId)} />
+  }, Viewing),
+})
+const viewingLogRoute = createRoute({
   getParentRoute: () => activityRoute,
   path: '/history/$groupId/$playId',
-  component: rendering(function PlayLogRoute() {
-    const { groupId, playId } = playLogRoute.useParams()
-    return <PlayLog key={playId} groupId={Number(groupId)} playId={Number(playId)} />
-  }, PlayLog),
+  component: rendering(function ViewingLogRoute() {
+    const { groupId, playId } = viewingLogRoute.useParams()
+    return <Viewing key={`${groupId}/${playId}`} groupId={Number(groupId)} playId={Number(playId)} />
+  }, Viewing),
 })
 const activityUserRoute = createRoute({
   getParentRoute: () => activityRoute,
   path: '/users/$userId',
   component: rendering(function ActivityUserRoute() {
     const { userId } = activityUserRoute.useParams()
-    return <UserDetail key={userId} userId={Number(userId)} />
-  }, UserDetail),
+    return <Person key={userId} userId={Number(userId)} />
+  }, Person),
 })
 
 const routeTree = rootRoute.addChildren([
@@ -487,7 +502,7 @@ const routeTree = rootRoute.addChildren([
   recordingPlayerRoute,
   linkRoute,
   connectRoute,
-  activityRoute.addChildren([nowPlayingRoute, historyRoute, playLogRoute, plexHistoryRoute, statsRoute, activityUsersRoute, activityUserRoute, activityDownloadsRoute]),
+  activityRoute.addChildren([nowPlayingRoute, historyRoute, viewingRoute, viewingLogRoute, plexHistoryRoute, statsRoute, activityUsersRoute, activityUserRoute, activityDownloadsRoute]),
 ])
 
 // The query cache decides what is fresh, so the router runs loaders on
