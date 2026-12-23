@@ -59,6 +59,28 @@ describe('Now playing', () => {
     expect(p.words()).not.toMatch(/tuner/i)
   })
 
+  it('says how many tuners are in use and by what, to admins alone', async () => {
+    const onAir = { ...show, state: 'recording', start: ago(20), number: '4.1' }
+    const channels = { items: [news], recordings: [onAir], tuners: { inUse: 2, total: 2 } }
+    answer(server, { '/api/live-tv/capabilities': tuner, '/api/live-tv/activity': channels })
+    const p = await draw(<NowPlaying />)
+    expect(document.querySelector('aside')!.textContent).toContain('Live TV tuners2 of 2 in useSam is watching 7.1 and 4.1 is recording. A new channel or recording waits for one.')
+    expect(p.words()).toContain('Both tuners are in use')
+    // Two on one channel hold one tuner, by the server's own count.
+    answer(server, { '/api/live-tv/activity': { items: [news, { ...news, id: 's2', userId: 3, userName: 'Leo' }], recordings: [], tuners: { inUse: 1, total: 2 } } })
+    const one = await draw(<NowPlaying />)
+    expect(document.querySelector('aside')!.textContent).toContain('Live TV tuners1 of 2 in use')
+    expect(one.words()).not.toContain('Both tuners are in use')
+    // A member is sent no count, and has no panel to draw one in.
+    answer(server, { '/api/live-tv/activity': { items: [], recordings: [onAir] } })
+    expect((await draw(<NowPlaying />, { auth: person(false) })).words()).not.toMatch(/tuner/i)
+  })
+
+  it('leaves which day is today to the server', async () => {
+    await draw(<NowPlaying />)
+    expect(server.to('GET', '/api/history').map((s) => s.query)).toEqual([{ days: '1', grouped: 'true', limit: '12' }])
+  })
+
   it('a play’s menu opens its title and its person, and asks before it stops it', async () => {
     const p = await draw(<NowPlaying />)
     await press(document.querySelector('[aria-label="More for Leo’s play"]')!)

@@ -11,6 +11,8 @@ const data = (over: { transcoder?: object; upload?: object; plays?: object[] } =
     upload: { configuredBps: 40_000_000, reservedBps: 4_200_000, deliveredBps: 26_000_000, activeViews: 1, enforcing: true, ...over.upload },
   }) as unknown as Data
 const worker = (over: object = {}) => ({ name: 'Den Mac', state: 'ready', encoder: 'h264_videotoolbox', used: 1, limit: 7, ...over })
+/** So many tuners in use of a total, and what of Live TV holds them. */
+const tuners = (inUse: number, total: number, sessions: object[] = [], recordings: object[] = []): Tuners => ({ inUse, total, sessions, recordings }) as unknown as Tuners
 const cell = (d: Data, label: string, tuners?: Tuners) => capacities(d, tuners).find((c) => c.label === label)
 
 describe('An amount of a whole', () => {
@@ -52,17 +54,17 @@ describe('What the server has room for', () => {
   })
   it('says who holds the tuners, and nothing where the server doesn’t tell', () => {
     expect(cell(data(), 'Live TV tuners')).toBeUndefined()
-    const both: Tuners = { total: 2, holders: [{ channel: '7.1', person: 'Leo' }, { channel: '4.1' }] }
+    const both = tuners(2, 2, [{ userName: 'Leo', channel: { number: '7.1' } }], [{ number: '4.1' }])
     expect(cell(data(), 'Live TV tuners', both)).toMatchObject({ value: '2 of 2 in use', full: true, note: 'Leo is watching 7.1 and 4.1 is recording. A new channel or recording waits for one.' })
-    expect(cell(data(), 'Live TV tuners', { total: 2, holders: [] })).toMatchObject({ value: '0 of 2 in use', note: 'Both are free.' })
-    expect(cell(data(), 'Live TV tuners', { total: 4, holders: [{ channel: '4.1' }] })?.note).toBe('4.1 is recording. Three are free.')
+    expect(cell(data(), 'Live TV tuners', tuners(0, 2))).toMatchObject({ value: '0 of 2 in use', note: 'Both are free.' })
+    expect(cell(data(), 'Live TV tuners', tuners(1, 4, [], [{ number: '4.1' }]))?.note).toBe('4.1 is recording. Three are free.')
   })
 })
 
 describe('What has run out', () => {
   it('is said once each', () => {
     expect(ranOut(data())).toEqual([])
-    expect(ranOut(data({ upload: { reservedBps: 40_000_000 }, transcoder: { cache: { ...cache, freeBytes: GB, scanComplete: false } } }), { total: 2, holders: [{ channel: '7.1' }, { channel: '4.1' }] })).toEqual([
+    expect(ranOut(data({ upload: { reservedBps: 40_000_000 }, transcoder: { cache: { ...cache, freeBytes: GB, scanComplete: false } } }), tuners(2, 2))).toEqual([
       'Both tuners are in use',
       'The limit away from home is fully used, so a new stream there may be sent smaller',
       'Space for converted files is low, so a new stream may be refused',

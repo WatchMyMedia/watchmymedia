@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayFrom, dayHeading, dayKey, dayName, midSentence, noonOn, onDay, spanWords, whenShort, whenWords } from './days'
+import { dayFrom, dayHeading, dayKey, dayName, midSentence, noonOn, onDay, spanWords, untilTomorrow, whenShort, whenWords } from './days'
 
 const now = new Date(2026, 11, 23, 18, 0)
 const at = (month: number, day: number, hour = 12, minute = 0, year = 2026) => new Date(year, month - 1, day, hour, minute).toISOString()
@@ -9,6 +9,10 @@ describe('days in words', () => {
     const name = (iso: string) => dayName(iso, now, 'en-US')
     expect([name(at(12, 23, 1)), name(at(12, 22, 23)), name(at(12, 20)), name(at(12, 17))]).toEqual(['Today', 'Yesterday', 'Sunday', 'Thursday'])
     expect([name(at(12, 16)), name(at(10, 30)), name(at(11, 20, 12, 0, 2025))]).toEqual(['December 16', 'October 30', 'November 20, 2025'])
+  })
+
+  it('counts down to the day turning', () => {
+    expect([untilTomorrow(now), untilTomorrow(new Date(2026, 11, 24))]).toEqual([6 * 3_600_000, 24 * 3_600_000])
   })
 
   it('heads a day with its date once it has only a weekday', () => {

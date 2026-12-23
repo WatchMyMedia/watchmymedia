@@ -20,7 +20,7 @@ import type { MoreItem } from '../../components/MoreMenu'
 import { Poster } from '../../components/Poster'
 import { useNow } from '../../components/useNow'
 import { bandwidthLine, clockWords, lastEndedWords, nowSentence, placeWords, playDecision, rateWords, speedWords, timeWords, watchedWords } from '../../lib/activityWords'
-import { dayFrom } from '../../lib/days'
+import { untilTomorrow } from '../../lib/days'
 import { endsAt } from '../../lib/endTime'
 import { formatBytes } from '../../lib/format'
 import { recordingProgress } from '../../lib/liveRecordings'
@@ -49,12 +49,11 @@ export function NowPlaying() {
   const admin = useActivityAdmin()
   const manage = useActivityManage()
   const auth = useAuth()
-  const { live, plays, sessions, recordings, records } = useLiveNow()
+  const { live, plays, sessions, recordings, tuners, records } = useLiveNow()
   if (live.isPending) return <p className="mt-6 text-neutral-400">Loading…</p>
   if (live.isError) return <Failed of={live} />
   const count = plays.length + sessions.length
   const sentence = nowSentence({ plays, live: sessions, transcoder: admin ? live.data.transcoder : undefined, you: admin ? undefined : auth.user?.id })
-  const tuners = tunersOf()
   return (
     <div className="pt-[22px]">
       <Lead sentence={sentence} bandwidth={bandwidthLine(live.data.summary.bandwidth)} quiet={count === 0} warnings={admin ? ranOut(live.data, tuners) : []} />
@@ -99,15 +98,10 @@ export function NowPlaying() {
   )
 }
 
-/** The server's tuners and who holds them; nothing until it tells. */
-function tunersOf(): Tuners | undefined {
-  return undefined
-}
-
 /** Who is watching and whether the server keeps up; then the rates, or when the last play ended; then what has run out. */
 function Lead({ sentence, bandwidth, quiet, warnings }: { sentence: { headline: string; warn: boolean }; bandwidth: string; quiet: boolean; warnings: string[] }) {
   const now = useNow(30_000)
-  const { data } = useInfiniteQuery(earlierTodayQuery())
+  const { data } = useInfiniteQuery(earlierTodayQuery)
   const last = lastEndedWords(data?.pages[0]?.items.map((r) => r.stoppedAt) ?? [], now)
   const note = quiet ? last : bandwidth
   return (
@@ -253,18 +247,19 @@ function NextRecording() {
   )
 }
 
-const earlierTodayQuery = () => ({ ...historyQuery({ from: dayFrom(0), to: dayFrom(0) }, 12), staleTime: KEPT })
+/** Today's, by the server's calendar; asked for again as the day turns, on a page left open. */
+const earlierTodayQuery = { ...historyQuery({ days: 1 }, 12), staleTime: KEPT, refetchInterval: () => untilTomorrow() }
 
 /** Up to four of today's viewings, a run of episodes as one, with the day's total. */
 function EarlierToday({ admin }: { admin: boolean }) {
   const auth = useAuth()
-  const today = useInfiniteQuery(earlierTodayQuery())
+  const today = useInfiniteQuery(earlierTodayQuery)
   const page = today.data?.pages[0]
   if (!page) return null
   const entries = dayEntries(page.items, true).slice(0, 4)
   return (
     <section aria-labelledby="h-earlier">
-      <Heading id="h-earlier" title="Earlier today" note={page.total ? totalWords({ viewings: page.total, playedMs: page.playedMs }) : undefined}>
+      <Heading id="h-earlier" title="Earlier today" note={page.total ? totalWords({ plays: page.total, playedMs: page.playedMs }) : undefined}>
         <Link to="/activity/history" className="more">
           History
           <PageChevron />

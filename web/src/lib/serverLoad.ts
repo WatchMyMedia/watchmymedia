@@ -24,8 +24,9 @@ export type Capacity = {
   parts?: { name: string; note: string; value: string; /** Why it takes no plays, for one that takes none. */ why?: string }[]
 }
 
-/** The server's tuners and who holds each: someone watching, or a recording. */
-export type Tuners = { total: number; holders: readonly { channel: string; person?: string }[] }
+type LiveNow = components['schemas']['LiveTVActivityOutputBody']
+/** The server's tuners, how many are in use, and what of Live TV holds them. */
+export type Tuners = NonNullable<LiveNow['tuners']> & { sessions: readonly LiveNow['items'][number][]; recordings: readonly NonNullable<LiveNow['recordings']>[number][] }
 
 /** "4.2 of 40 Mb/s": an amount of a whole, its unit said once where both have the same. */
 export function ofWords(part: string, whole: string): string {
@@ -99,13 +100,12 @@ function away(u: NonNullable<LiveActivity['upload']>): Capacity {
   }
 }
 
-function tunersInUse({ total, holders }: Tuners): Capacity {
-  const used = holders.length
-  const full = used >= total
-  const what = holders.map((h) => (h.person ? `${h.person} is watching ${h.channel}` : `${h.channel} is recording`))
-  const free = total - used
+function tunersInUse({ total, inUse, sessions, recordings }: Tuners): Capacity {
+  const full = inUse >= total
+  const what = [...sessions.map((s) => `${s.userName} is watching ${s.channel.number}`), ...recordings.map((r) => `${r.number} is recording`)]
+  const free = total - inUse
   const rest = full ? 'A new channel or recording waits for one.' : free === total ? (total === 1 ? 'It is free.' : total === 2 ? 'Both are free.' : 'All are free.') : `${inWordsFirst(free)} ${free === 1 ? 'is' : 'are'} free.`
-  return { label: 'Live TV tuners', value: `${used} of ${total} in use`, share: share(used, total), full, note: [what.length ? `${listed(what)}.` : '', rest].filter(Boolean).join(' ') }
+  return { label: 'Live TV tuners', value: `${inUse} of ${total} in use`, share: share(inUse, total), full, note: [what.length ? `${listed(what)}.` : '', rest].filter(Boolean).join(' ') }
 }
 
 /** What has run out, for the line under the first sentence. Converting is said by the sentence itself. */
@@ -113,7 +113,7 @@ export function ranOut({ transcoder: t, upload }: Pick<LiveActivity, 'transcoder
   const { cache } = t
   const total = tuners?.total ?? 0
   return [
-    ...(tuners && total > 0 && tuners.holders.length >= total ? [total === 1 ? 'The tuner is in use' : total === 2 ? 'Both tuners are in use' : `All ${inWords(total)} tuners are in use`] : []),
+    ...(tuners && total > 0 && tuners.inUse >= total ? [total === 1 ? 'The tuner is in use' : total === 2 ? 'Both tuners are in use' : `All ${inWords(total)} tuners are in use`] : []),
     ...(upload?.enforcing && upload.configuredBps > 0 && upload.reservedBps >= upload.configuredBps ? ['The limit away from home is fully used, so a new stream there may be sent smaller'] : []),
     ...(cache && lowOnSpace(cache) ? ['Space for converted files is low, so a new stream may be refused'] : []),
     ...(cache && !cache.scanComplete ? ['Space for converted files couldn’t be measured. The server’s log says why'] : []),

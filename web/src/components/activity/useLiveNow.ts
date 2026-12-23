@@ -13,11 +13,16 @@ export function useLiveNow() {
   // Live TV that is off, or not for this person, has nothing to ask.
   const tv = !!caps.data?.enabled && !!caps.data.allowed
   const channels = useQuery({ ...liveTVActivityQuery, enabled: tv })
+  const sessions = channels.data?.items ?? []
+  const recordings = channels.data?.recordings?.filter((r) => r.state === 'recording') ?? []
+  const tuners = channels.data?.tuners
   return {
     live,
     plays: live.data?.plays ?? [],
-    sessions: channels.data?.items ?? [],
-    recordings: channels.data?.recordings?.filter((r) => r.state === 'recording') ?? [],
+    sessions,
+    recordings,
+    /** The server's tuners and what holds them, which admins are told where there is one. */
+    tuners: tuners && { ...tuners, sessions, recordings },
     /** Whether this server records Live TV for this person at all. */
     records: tv && !!caps.data?.recording,
   }
