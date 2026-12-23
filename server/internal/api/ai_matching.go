@@ -564,7 +564,7 @@ func registerMatching(h huma.API, deps Deps) {
 				return nil, huma.Error404NotFound("TMDB has no such show")
 			}
 			if err != nil {
-				return nil, huma.Error502BadGateway("TMDB could not be asked: " + err.Error())
+				return nil, otherService("TMDB", huma.Error502BadGateway("TMDB could not be asked: "+err.Error()))
 			}
 			return &TMDBShowEpisodesOutput{Body: tmdbShowEpisodes(show)}, nil
 		})

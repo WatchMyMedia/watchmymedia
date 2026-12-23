@@ -33,8 +33,13 @@ const (
 	MaxNote = 200
 )
 
-// ErrReaders refuses one reader too many.
-var ErrReaders = errors.New("two readers follow the log already")
+var (
+	// ErrReaders refuses one reader too many.
+	ErrReaders = errors.New("two readers follow the log already")
+	// ErrNotRead is what a reader's Send returns when the lines are to
+	// blame and not the connection.
+	ErrNotRead = errors.New("the log could not be read")
+)
 
 // Line is a line as it is kept.
 type Line struct {
@@ -48,7 +53,7 @@ type Line struct {
 
 func (l *Line) row() db.AddLogLineParams {
 	r := db.AddLogLineParams{At: db.FormatTime(l.At), Level: int64(l.Level), Part: string(l.Part), Area: l.Area, Source: l.Source,
-		Detailed: db.BoolInt(l.Detailed), NearMark: db.BoolInt(l.NearMark), Play: l.Play, Session: l.Session, Channel: l.Channel,
+		Depth: l.under().depth, NearMark: db.BoolInt(l.NearMark), Play: l.Play, Session: l.Session, Channel: l.Channel,
 		Recording: l.Recording, Machine: l.Machine, Text: l.Text}
 	if l.User != 0 {
 		r.UserID = &l.User
@@ -61,7 +66,7 @@ func (l *Line) row() db.AddLogLineParams {
 
 func lineFromRow(r db.LogLine) Line {
 	l := Line{ID: r.ID, NearMark: r.NearMark != 0, At: db.ParseTime(r.At), Level: slog.Level(r.Level), Part: logline.Part(r.Part),
-		Area: r.Area, Source: r.Source, Detailed: r.Detailed != 0, Play: r.Play, Session: r.Session, Channel: r.Channel,
+		Area: r.Area, Source: r.Source, Detailed: r.Depth == detailed, Outside: r.Depth == outside, Play: r.Play, Session: r.Session, Channel: r.Channel,
 		Recording: r.Recording, Machine: r.Machine, Text: r.Text}
 	if r.UserID != nil {
 		l.User = *r.UserID
@@ -183,6 +188,7 @@ func (l *Log) Mark(ctx context.Context, note string, by int64) (Line, error) {
 			return err
 		}
 		l.markedAt, l.markFrom = now, from
+		l.counts = nil // lines go from under one limit to another
 		kept := l.keep([]*logline.Line{{At: now, Level: slog.LevelInfo, Part: logline.Everything, Area: logline.AreaMarked,
 			Source: logline.SourceMark, User: by, Text: logline.Clean(note)}})
 		if len(kept) == 0 {
@@ -305,6 +311,8 @@ const (
 	KeyEnded Ending = "key-ended"
 	// SignedOut: the reader's own sign-in ended, or may no longer read.
 	SignedOut Ending = "signed-out"
+	// Replaced: another reader with the same key took this one's place.
+	Replaced Ending = "replaced"
 	// TooSlow: the reader fell too far behind.
 	TooSlow Ending = "too-slow"
 	// Stopping: the server is stopping.
@@ -315,32 +323,40 @@ const (
 
 // Reader is a place among Readers. Leave gives it back.
 type Reader struct {
-	l    *Log
-	left bool
+	l     *Log
+	byKey bool
+	// replaced closes when another takes the place.
+	replaced chan struct{}
 }
 
-// Join takes a place to follow the log, or returns ErrReaders.
-func (l *Log) Join() (*Reader, error) {
+// Join takes a place to follow the log, or returns ErrReaders. When none is
+// free, a reader with the log's key, of which there is one, takes the oldest
+// place that a reader with it holds: one whose connection died, as when a
+// laptop is closed, would hold it until the network says so.
+func (l *Log) Join(byKey bool) (*Reader, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !l.running {
 		return nil, ErrStopped
 	}
-	if l.readers >= Readers {
-		return nil, ErrReaders
+	if len(l.readers) >= Readers {
+		i := slices.IndexFunc(l.readers, func(r *Reader) bool { return byKey && r.byKey })
+		if i < 0 {
+			return nil, ErrReaders
+		}
+		close(l.readers[i].replaced)
+		l.readers = slices.Delete(l.readers, i, i+1)
 	}
-	l.readers++
-	return &Reader{l: l}, nil
+	r := &Reader{l: l, byKey: byKey, replaced: make(chan struct{})}
+	l.readers = append(l.readers, r)
+	return r, nil
 }
 
-// Leave gives the reader's place back.
+// Leave gives the reader's place back, unless another has it.
 func (r *Reader) Leave() {
 	r.l.mu.Lock()
 	defer r.l.mu.Unlock()
-	if !r.left {
-		r.left = true
-		r.l.readers--
-	}
+	r.l.readers = slices.DeleteFunc(r.l.readers, func(o *Reader) bool { return o == r })
 }
 
 // Follow is how a reader follows the log.
@@ -349,7 +365,8 @@ type Follow struct {
 	After int64
 	Part  logline.Part
 	// Send gives the reader lines, or none to show that the connection is
-	// up. An error ends the following: nobody is there.
+	// up. An error ends the following: nobody is there, or with ErrNotRead
+	// there was nothing to give.
 	Send func([]Line) error
 	// Allowed says why the reader may not read on, "" while it may.
 	Allowed func(context.Context) Ending
@@ -375,6 +392,9 @@ func (r *Reader) Follow(ctx context.Context, f Follow) (why Ending, last int64) 
 		}
 		return f.Send(lines)
 	}
+	if why := f.Allowed(ctx); why != "" {
+		return ended(ctx, why), f.After
+	}
 	// A line past the newest is from before a restored database.
 	last = l.newest.Load()
 	if f.After > 0 {
@@ -389,13 +409,18 @@ func (r *Reader) Follow(ctx context.Context, f Follow) (why Ending, last int64) 
 		}
 		slices.Reverse(newest)
 		if err := send(newest); err != nil {
-			return ended(ctx, Stopping), last
+			return unsent(ctx, err), 0
 		}
 	}
 	beat := time.NewTicker(f.Beat)
 	defer beat.Stop()
 	caughtUp := false
 	for {
+		select {
+		case <-r.replaced:
+			return ended(ctx, Replaced), last
+		default:
+		}
 		l.mu.Lock()
 		wake := l.wake
 		l.mu.Unlock()
@@ -411,9 +436,10 @@ func (r *Reader) Follow(ctx context.Context, f Follow) (why Ending, last int64) 
 		// while this much is sent.
 		caughtUp = caughtUp || n < readSome
 		if n > 0 {
+			was := last
 			last = lines[n-1].ID
 			if err := send(lines); err != nil {
-				return ended(ctx, Stopping), last
+				return unsent(ctx, err), was
 			}
 			if caughtUp && l.newest.Load()-last > tooFar {
 				return TooSlow, last
@@ -425,6 +451,7 @@ func (r *Reader) Follow(ctx context.Context, f Follow) (why Ending, last int64) 
 		select {
 		case <-ctx.Done():
 			return Stopping, last
+		case <-r.replaced: // said at the top
 		case <-wake:
 		case <-beat.C:
 			if err := f.Send(nil); err != nil {
@@ -432,6 +459,14 @@ func (r *Reader) Follow(ctx context.Context, f Follow) (why Ending, last int64) 
 			}
 		}
 	}
+}
+
+// unsent is why a reader ends whose Send returned err.
+func unsent(ctx context.Context, err error) Ending {
+	if errors.Is(err, ErrNotRead) {
+		return ended(ctx, Failed)
+	}
+	return Stopping
 }
 
 // ended is why, unless the request itself was ended under it.

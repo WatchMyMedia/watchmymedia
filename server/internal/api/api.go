@@ -198,16 +198,12 @@ type Deps struct {
 	approvals *approvalSignIns
 }
 
-// statusClientClosedRequest is nginx's 499: the client went away before the
-// answer, so nobody reads it. The request log shows it in place of a 500.
-const statusClientClosedRequest = 499
-
 // clientGone reports whether a request failed because its client went away:
 // its context ended (an app closing a page or moving on cancels what it had
 // asked), or the client stopped partway through sending its body, which
 // huma reports as "cannot read request body".
 func clientGone(ctx context.Context, msg string, errs []error) bool {
-	if ctx != nil && ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return true
 	}
 	return msg == "cannot read request body" && errors.Is(errors.Join(errs...), io.ErrUnexpectedEOF)
@@ -221,18 +217,17 @@ func init() {
 	// at debug level and answered 499.
 	huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
 		if status >= http.StatusInternalServerError && len(errs) > 0 {
-			path, reqID := slog.StringValue(""), ""
-			var reqCtx context.Context
+			path, reqID, reqCtx := slog.StringValue(""), "", context.Background()
 			if ctx != nil {
 				u := ctx.URL()
 				reqCtx = ctx.Context()
 				path, reqID = routeOf(reqCtx, ctx.Method(), u.Path).value(), middleware.GetReqID(reqCtx)
 			}
 			if clientGone(reqCtx, msg, errs) {
-				slog.Debug("request ended by its client", "path", path, "err", errors.Join(errs...), "req_id", reqID)
+				slog.DebugContext(reqCtx, "request ended by its client", "path", path, "err", errors.Join(errs...), "req_id", reqID)
 				status, msg = statusClientClosedRequest, "client closed request"
 			} else {
-				slog.Error("request failed", "path", path, "err", errors.Join(errs...), "req_id", reqID)
+				slog.ErrorContext(reqCtx, "request failed", logline.CodeKey, logline.CodeAnswerWhy, "path", path, "err", errors.Join(errs...), "req_id", reqID)
 			}
 			errs = nil
 		}
@@ -297,6 +292,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	r := chi.NewMux()
 	parts := routeParts{}
 	r.Use(middleware.RequestID)
+	r.Use(noteRequest(deps.Auth == nil))
 	r.Use(logPanics(deps.Log))
 	r.Use(middleware.Recoverer)
 	r.Use(deps.Net.Middleware)
@@ -318,6 +314,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 			refused = deps.approvals.refused(deps)
 		}
 		r.Use(deps.Auth.Middleware(exemptPath, mediaPath, cast, offlineRoute, logRoute, refused))
+		r.Use(noteKnown)
 		r.Use(viewerMiddleware(deps))
 	}
 	if deps.Upload != nil {
@@ -330,6 +327,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	cfg.SchemasPath = Prefix + "/schemas"
 	cfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaName)
 	cfg.CreateHooks = nil // no $schema field injected into every response
+	cfg.Transformers = append(cfg.Transformers, noteAnswer)
 	// DefaultConfig hands out huma's package-wide format map: delete from
 	// a copy, or two routers built at once race on it.
 	cfg.Formats = maps.Clone(cfg.Formats)

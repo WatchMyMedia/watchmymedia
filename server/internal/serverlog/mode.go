@@ -2,6 +2,7 @@ package serverlog
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -74,26 +75,38 @@ func (l *Log) TurnOn(ctx context.Context, parts []logline.Part, by int64) (Mode,
 		now := l.o.Now().UTC()
 		text, _ := json.Marshal(covered)
 		if m := l.mode.Load(); m != nil {
-			on = *m
-			on.Parts, on.Until = covered, latest(on.Until, now.Add(onFor))
-			if err := l.o.Queries.SetLogRunParts(context.Background(), db.SetLogRunPartsParams{Parts: string(text), ID: on.Run}); err != nil {
-				return err
-			}
-			return l.set(&on)
+			return l.set(&on, func(ctx context.Context, q *db.Queries) error {
+				on = *m
+				on.Parts, on.Until = covered, latest(on.Until, now.Add(onFor))
+				return q.SetLogRunParts(ctx, db.SetLogRunPartsParams{Parts: string(text), ID: on.Run})
+			})
 		}
-		run, err := l.o.Queries.StartLogRun(context.Background(), db.StartLogRunParams{Parts: string(text), StartedAt: db.FormatTime(now), StartedBy: &by, AfterLine: l.newest.Load()})
-		if err != nil {
+		if l.over != nil {
+			return errors.New("the end of the last time detailed logging was on can't be saved")
+		}
+		if err := l.set(&on, func(ctx context.Context, q *db.Queries) error {
+			run, err := q.StartLogRun(ctx, db.StartLogRunParams{Parts: string(text), StartedAt: db.FormatTime(now), StartedBy: &by, AfterLine: l.newest.Load(), Salt: rand.Text()})
+			on = Mode{Run: run.ID, Parts: covered, Since: now, Until: now.Add(onFor), After: run.AfterLine}
 			return err
-		}
-		on = Mode{Run: run.ID, Parts: covered, Since: now, Until: now.Add(onFor), After: run.AfterLine}
-		if err := l.set(&on); err != nil {
-			l.closeRun(run.ID, now)
+		}); err != nil {
 			return err
 		}
 		l.finder = newFinder()
 		return nil
 	})
 	return on, err
+}
+
+// During runs fn with detailed logging on, which can't end before fn does,
+// or returns ErrOff. What must not outlive it is made here.
+func (l *Log) During(ctx context.Context, fn func(Mode) error) error {
+	return l.run(ctx, func() error {
+		m, on := l.Mode()
+		if !on {
+			return ErrOff
+		}
+		return fn(m)
+	})
 }
 
 // AddHour moves detailed logging's end an hour on, to a day ahead at most.
@@ -106,7 +119,7 @@ func (l *Log) AddHour(ctx context.Context) (Mode, error) {
 		}
 		on = *m
 		on.Until = latest(on.Until, earliest(on.Until.Add(onFor), l.o.Now().UTC().Add(longestOn)))
-		return l.set(&on)
+		return l.set(&on, nil)
 	})
 	return on, err
 }
@@ -123,15 +136,31 @@ func (l *Log) TurnOff(ctx context.Context) (was bool, err error) {
 	return was, err
 }
 
-// set keeps m in the settings and starts going by it.
-func (l *Log) set(m *Mode) error {
-	if err := settings.SetLasting(context.Background(), l.o.Settings, settings.KeyDetailedLog, l.o.Now(), []Mode{*m}); err != nil {
+// set keeps m in the settings, in one transaction with what first writes of
+// its run, and starts going by it.
+func (l *Log) set(m *Mode, first func(context.Context, *db.Queries) error) error {
+	ctx := context.Background()
+	if err := l.o.Queries.Transaction(ctx, func(q *db.Queries) error {
+		if first != nil {
+			if err := first(ctx, q); err != nil {
+				return err
+			}
+		}
+		return settings.SetLasting(ctx, settings.New(q), settings.KeyDetailedLog, l.o.Now(), []Mode{*m})
+	}); err != nil {
 		return err
 	}
 	l.mode.Store(m)
 	l.ends.Reset(max(m.Until.Sub(l.o.Now()), 0))
 	l.changed()
 	return nil
+}
+
+// over is a run that has ended, and when.
+type over struct {
+	run   int64
+	at    time.Time
+	tried bool
 }
 
 // end turns detailed logging off, as of at: the lines so far are kept with
@@ -144,54 +173,89 @@ func (l *Log) end(at time.Time) {
 	}
 	l.finder = nil
 	l.ends.Stop()
-	l.closeRun(m.Run, at)
-	if err := l.o.Settings.Set(context.Background(), settings.KeyDetailedLog, ""); err != nil {
-		l.o.Log.Error("detailed logging's end could not be saved; it is off", "err", err)
-	}
+	l.over = &over{run: m.Run, at: at}
+	l.finish()
 	l.tell()
 	l.changed()
 }
 
-// closeRun ends run as of at, and the key that was made for it.
-func (l *Log) closeRun(run int64, at time.Time) {
+// finish saves the end of a run that is over: its time, the setting that
+// would have it go on after a restart, and the key made for it, all or none
+// of them. It is tried again each time the writer looks at the clock until
+// it works. Until then the key is refused all the same, by the mode, which
+// is off (Mode).
+func (l *Log) finish() {
+	if l.over == nil {
+		return
+	}
 	ctx := context.Background()
-	text := db.FormatTime(at)
 	if err := db.RetryBusy(ctx, time.Minute, func() error {
-		return l.o.Queries.EndLogRun(ctx, db.EndLogRunParams{EndedAt: &text, ID: run})
+		return l.o.Queries.Transaction(ctx, func(q *db.Queries) error { return closeRuns(ctx, q, l.over.at, l.over.run, 0) })
 	}); err != nil {
-		l.o.Log.Error("the end of detailed logging could not be saved", "err", err)
+		if !l.over.tried {
+			l.over.tried = true
+			l.o.Log.Error("the end of detailed logging could not be saved; it is off, and saving it is tried again each minute", "err", err)
+		}
+		return
 	}
-	if _, err := l.o.Queries.DeleteLogKey(ctx); err != nil {
-		// It is refused all the same: it reads only during its own run.
-		l.o.Log.Error("the log's key could not be deleted; it no longer works", "err", err)
+	l.over = nil
+}
+
+// closeRuns ends run as of at, and whatever is there of any run but on: the
+// key, and with none on, the setting.
+func closeRuns(ctx context.Context, q *db.Queries, at time.Time, run, on int64) error {
+	if run != 0 {
+		text := db.FormatTime(at)
+		if err := q.EndLogRun(ctx, db.EndLogRunParams{EndedAt: &text, ID: run}); err != nil {
+			return err
+		}
 	}
+	if on == 0 {
+		if err := settings.New(q).Set(ctx, settings.KeyDetailedLog, ""); err != nil {
+			return err
+		}
+	}
+	return q.DeleteLogKeyOfOtherRuns(ctx, on)
 }
 
 // resume takes detailed logging up again after a restart inside its hour,
-// and closes what ended while the server was off.
+// and closes what ended while the server was off. A run is taken up only
+// while the database has it open: one that ended stays so, whatever else is
+// left of it.
 func (l *Log) resume(ctx context.Context) error {
 	now := l.o.Now()
 	standing, ended, err := settings.GetLasting[Mode](ctx, l.o.Settings, settings.KeyDetailedLog, now)
 	if err != nil && !errors.Is(err, settings.ErrUnreadable) {
 		return err
 	}
-	var on *Mode
-	if len(standing) > 0 {
-		on = &standing[0]
-	}
 	open, err := l.o.Queries.ListOpenLogRuns(ctx)
 	if err != nil {
 		return err
 	}
-	for _, r := range open {
-		if on != nil && r.ID == on.Run {
-			continue
+	var on *Mode
+	if len(standing) > 0 && slices.ContainsFunc(open, func(r db.LogRun) bool { return r.ID == standing[0].Run }) {
+		on = &standing[0]
+	}
+	if err := l.o.Queries.Transaction(ctx, func(q *db.Queries) error {
+		goes := int64(0)
+		if on != nil {
+			goes = on.Run
 		}
-		at := now
-		if len(ended) > 0 && ended[0].Run == r.ID {
-			at = ended[0].Until
+		for _, r := range open {
+			if r.ID == goes {
+				continue
+			}
+			at := now
+			if len(ended) > 0 && ended[0].Run == r.ID {
+				at = ended[0].Until
+			}
+			if err := closeRuns(ctx, q, at, r.ID, goes); err != nil {
+				return err
+			}
 		}
-		l.closeRun(r.ID, at)
+		return closeRuns(ctx, q, now, 0, goes)
+	}); err != nil {
+		return err
 	}
 	if on == nil {
 		return nil

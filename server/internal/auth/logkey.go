@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"watchmymedia/server/internal/db"
@@ -24,6 +25,8 @@ const (
 	logKeyHint = 4
 	// logKeyUsed is how often at most its last use is written down.
 	logKeyUsed = time.Minute
+	// LogKeyEnded is what is said to a request with a key that has ended.
+	LogKeyEnded = "this key has ended; an admin makes a new one while detailed logging is on"
 	// MaxLogKeyName is the longest name a key is given, in bytes.
 	MaxLogKeyName = 80
 )
@@ -90,7 +93,20 @@ func (s *Service) logKey(ctx context.Context) (LogKey, error) {
 	if r.LastUsedAt != nil {
 		k.LastUsedAt = db.ParseTime(*r.LastUsedAt)
 	}
+	s.logKeyUse.Lock()
+	defer s.logKeyUse.Unlock()
+	if s.logKeyUse.hash == k.hash && s.logKeyUse.at.After(k.LastUsedAt) {
+		k.LastUsedAt = s.logKeyUse.at
+	}
 	return k, nil
+}
+
+// logKeyUse is when the log's key was last used, until SaveLogKeyUse writes
+// it down.
+type logKeyUse struct {
+	sync.Mutex
+	hash      string
+	at, saved time.Time
 }
 
 // LogKeyStands reports whether k is still the log's key: not ended, not
@@ -99,21 +115,39 @@ func (s *Service) logKey(ctx context.Context) (LogKey, error) {
 func (s *Service) LogKeyStands(ctx context.Context, k LogKey) (bool, error) {
 	now, ok, err := s.LogKey(ctx)
 	if ok = ok && now.hash == k.hash; ok {
-		s.logKeyRead(ctx, &now)
+		s.logKeyRead(now)
 	}
 	return ok, err
 }
 
-// logKeyRead notes that k was used just now, once in logKeyUsed at most.
-func (s *Service) logKeyRead(ctx context.Context, k *LogKey) {
-	now := time.Now().UTC()
-	if now.Sub(k.LastUsedAt) <= logKeyUsed {
-		return
+// logKeyRead notes that k was used just now. It is written down with the
+// log's next lines: a key that is only waiting for them must not wake the
+// disk.
+func (s *Service) logKeyRead(k LogKey) {
+	u := &s.logKeyUse
+	u.Lock()
+	defer u.Unlock()
+	if u.hash != k.hash {
+		u.hash, u.saved = k.hash, time.Time{}
 	}
-	used := db.FormatTime(now)
-	if s.q.UseLogKey(ctx, db.UseLogKeyParams{LastUsedAt: &used, TokenHash: k.hash}) == nil {
-		k.LastUsedAt = now
+	u.at = time.Now().UTC()
+}
+
+// SaveLogKeyUse writes down with q when the log's key was last used, unless
+// what is there is right to a minute.
+func (s *Service) SaveLogKeyUse(ctx context.Context, q *db.Queries) error {
+	u := &s.logKeyUse
+	u.Lock()
+	defer u.Unlock()
+	if u.at.Sub(u.saved) <= logKeyUsed {
+		return nil
 	}
+	used := db.FormatTime(u.at)
+	if err := q.UseLogKey(ctx, db.UseLogKeyParams{LastUsedAt: &used, TokenHash: u.hash}); err != nil {
+		return err
+	}
+	u.saved = u.at
+	return nil
 }
 
 // AuthenticateLogKey checks a log key, and notes that it was used.
@@ -128,7 +162,7 @@ func (s *Service) AuthenticateLogKey(ctx context.Context, token string) (LogKey,
 	if subtle.ConstantTimeCompare([]byte(k.hash), []byte(hashToken(token))) != 1 {
 		return LogKey{}, ErrUnauthenticated
 	}
-	s.logKeyRead(ctx, &k)
+	s.logKeyRead(k)
 	return k, nil
 }
 

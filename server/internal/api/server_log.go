@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -101,6 +103,7 @@ var logEndings = map[serverlog.Ending]string{
 	serverlog.ModeEnded: "Detailed logging ended, and this key with it.",
 	serverlog.KeyEnded:  "This key was ended.",
 	serverlog.SignedOut: "This sign-in ended, or the log may no longer be read from here.",
+	serverlog.Replaced:  "Another reader with this key took this one's place.",
 	serverlog.TooSlow:   "This reader fell too far behind. Ask again with after set to last.",
 	serverlog.Stopping:  "The server is stopping. Ask again in a moment with after set to last.",
 	serverlog.Failed:    "The log could not be read. Ask again with after set to last.",
@@ -209,7 +212,7 @@ type LogLineOutput struct{ Body LogLine }
 // marked, while detailed logging was on.
 type LogFound struct {
 	ID        int64       `json:"id" doc:"listLogLines takes it, as found."`
-	Kind      string      `json:"kind" example:"part-failed" doc:"part-failed, player-error, server-error, waited, slow-start, refused, slow-answers, stalled, worker, lines-lost or mark. A plain string."`
+	Kind      string      `json:"kind" example:"part-failed" doc:"part-failed, player-error, server-error, other-service, waited, slow-start, refused, slow-answers, stalled, worker, lines-lost or mark. A plain string."`
 	Severity  string      `json:"severity" enum:"error,warning,mark"`
 	Title     string      `json:"title" example:"A part of the video could not be made"`
 	Text      string      `json:"text" doc:"Its newest line, in short. A marked moment's note, which may be empty."`
@@ -235,19 +238,20 @@ type LogFoundOutput struct{ Body LogFoundList }
 
 func registerServerLog(h huma.API, deps Deps) {
 	l := deps.ServerLog
-	huma.Register(h, logReaderOp(h, huma.Operation{
+	huma.Register(h, logReaderOp(h, deps, huma.Operation{
 		OperationID: "followLog",
 		Method:      http.MethodGet,
 		Path:        logPath,
 		Summary:     "Follow the server's log (admin, or the log's key)",
-		Description: "The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line says why the reply ended: {\"ended\": reason, \"text\": in words, \"last\": the last line it came to}, where reason is detailed-logging-ended, key-ended, signed-out, too-slow, server-stopping or failed. Two readers at most: 429 to a third. The log's key opens this route and no other.",
+		Description: "The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line says why the reply ended: {\"ended\": reason, \"text\": in words, \"last\": the last line it came to}, where reason is detailed-logging-ended, key-ended, signed-out, replaced, too-slow, server-stopping or failed. Two readers at most: a third is answered 429, unless it comes with the log's key and so did one of the two, whose place it takes. The log's key opens this route and no other.",
 		Tags:        []string{"log"},
 		Responses:   map[string]*huma.Response{"200": {Description: "Lines of JSON", Content: map[string]*huma.MediaType{"application/x-ndjson": {}}}},
 	}), func(ctx context.Context, in *FollowLogInput) (*huma.StreamResponse, error) {
 		if l == nil {
 			return nil, logErr(serverlog.ErrStopped)
 		}
-		reader, err := l.Join()
+		_, byKey := auth.LogKeyFrom(ctx)
+		reader, err := l.Join(byKey)
 		if err != nil {
 			return nil, logErr(err)
 		}
@@ -271,7 +275,7 @@ func registerServerLog(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, logErr(err)
 		}
-		out, err := logReader{deps: deps}.lines(ctx, lines)
+		out, err := adminReader(deps).lines(ctx, lines)
 		if err != nil {
 			return nil, err
 		}
@@ -305,14 +309,14 @@ func registerServerLog(h huma.API, deps Deps) {
 				return nil, logErr(err)
 			}
 			if was {
-				logByAdmin(ctx, deps, "detailed logging turned off")
+				logBy(ctx, deps.Log, slog.LevelInfo, "detailed logging turned off", u)
 			}
 		case "addHour":
 			m, err := l.AddHour(ctx)
 			if err != nil {
 				return nil, logErr(err)
 			}
-			logByAdmin(ctx, deps, "detailed logging goes on longer", "until", m.Until)
+			logBy(ctx, deps.Log, slog.LevelInfo, "detailed logging goes on longer", u, "until", m.Until)
 		default:
 			parts := make([]logline.Part, len(in.Body.Parts))
 			for i, p := range in.Body.Parts {
@@ -322,7 +326,7 @@ func registerServerLog(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, logErr(err)
 			}
-			logByAdmin(ctx, deps, "detailed logging turned on", "parts", m.Parts, "until", m.Until)
+			logBy(ctx, deps.Log, slog.LevelInfo, "detailed logging turned on", u, "parts", m.Parts, "until", m.Until)
 		}
 		return logState(ctx, deps)
 	})
@@ -333,7 +337,7 @@ func registerServerLog(h huma.API, deps Deps) {
 		Path:          logPath + "/key",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Make the key that follows the log (admin)",
-		Description:   "The key opens followLog and nothing else, and ends with detailed logging, when an admin ends it, or when the admin who made it stops being one. There is one at a time: a new one takes the last one's place. Away from home it asks for the password (problem type confirm-password). While detailed logging is off: 409, with the problem type detailed-logging-off.",
+		Description:   "The key opens followLog and nothing else. It ends with detailed logging, when an admin ends it, and when the admin who made it stops being one, gets a new password or is signed out everywhere. There is one at a time: a new one takes the last one's place. Away from home it asks for the password (problem type confirm-password). While detailed logging is off: 409, with the problem type detailed-logging-off.",
 		Tags:          []string{"log"},
 	}), func(ctx context.Context, in *MakeLogKeyInput) (*NewLogKeyOutput, error) {
 		if err := requireConfirmed(ctx, deps, "makeLogKey", nil); err != nil {
@@ -342,20 +346,21 @@ func registerServerLog(h huma.API, deps Deps) {
 		if l == nil || deps.Auth == nil {
 			return nil, logErr(serverlog.ErrStopped)
 		}
-		m, on := l.Mode()
-		if !on {
-			return nil, logErr(serverlog.ErrOff)
-		}
 		u, _ := auth.UserFrom(ctx)
-		token, k, err := deps.Auth.IssueLogKey(ctx, u, in.Body.Name, m.Run)
+		var token string
+		var k auth.LogKey
+		err := l.During(ctx, func(m serverlog.Mode) (err error) {
+			token, k, err = deps.Auth.IssueLogKey(ctx, u, in.Body.Name, m.Run)
+			return err
+		})
 		if ie, ok := errors.AsType[*auth.InvalidError](err); ok {
 			return nil, huma.Error422UnprocessableEntity(ie.Reason)
 		}
 		if err != nil {
-			return nil, err
+			return nil, logErr(err)
 		}
 		l.KeyChanged()
-		logByAdmin(ctx, deps, "a key to follow the log was made", "name", k.Name)
+		logBy(ctx, deps.Log, slog.LevelInfo, "a key to follow the log was made", u, "name", k.Name)
 		return &NewLogKeyOutput{CacheControl: "no-store", Body: NewLogKey{Key: token, Info: *logKeyInfo(k)}}, nil
 	})
 
@@ -377,7 +382,8 @@ func registerServerLog(h huma.API, deps Deps) {
 		}
 		if was {
 			l.KeyChanged()
-			logByAdmin(ctx, deps, "the key to follow the log was ended", "name", name)
+			u, _ := auth.UserFrom(ctx)
+			logBy(ctx, deps.Log, slog.LevelInfo, "the key to follow the log was ended", u, "name", name)
 		}
 		return nil, nil
 	})
@@ -399,7 +405,7 @@ func registerServerLog(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, logErr(err)
 		}
-		out, err := logReader{deps: deps}.lines(ctx, []serverlog.Line{line})
+		out, err := adminReader(deps).lines(ctx, []serverlog.Line{line})
 		if err != nil {
 			return nil, err
 		}
@@ -453,13 +459,17 @@ func registerServerLog(h huma.API, deps Deps) {
 		if l == nil {
 			return nil, logErr(serverlog.ErrStopped)
 		}
+		reader, err := keyReader(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
 			now := time.Now()
 			hctx.SetHeader("Content-Type", "text/plain; charset=utf-8")
 			hctx.SetHeader("Content-Disposition", `attachment; filename="watchmymedia-log-`+now.Format("2006-01-02-1504")+`.txt"`)
 			w := bufio.NewWriter(hctx.BodyWriter())
 			err := l.Since(ctx, now.Add(-time.Hour), func(lines []serverlog.Line) error {
-				out, err := logReader{deps: deps, key: true}.lines(ctx, lines)
+				out, err := reader.lines(ctx, lines)
 				if err != nil {
 					return err
 				}
@@ -476,13 +486,21 @@ func registerServerLog(h huma.API, deps Deps) {
 }
 
 // logReaderOp is adminOp for the route the log's key opens too: the same
-// admins, or a request with the key from where an admin could make it.
-func logReaderOp(api huma.API, op huma.Operation) huma.Operation {
+// admins, or a request with the key from where an admin could make it,
+// while its run of detailed logging is on.
+func logReaderOp(api huma.API, deps Deps, op huma.Operation) huma.Operation {
 	return guardedOp(api, op, func(ctx context.Context) error {
-		if _, ok := auth.LogKeyFrom(ctx); ok {
-			return adminNetwork(ctx)
+		k, ok := auth.LogKeyFrom(ctx)
+		if !ok {
+			return adminOnThisRequest(ctx)
 		}
-		return adminOnThisRequest(ctx)
+		if err := adminNetwork(ctx); err != nil {
+			return err
+		}
+		if deps.ServerLog != nil && keyMayFollow(ctx, deps, k) != "" {
+			return huma.Error401Unauthorized(auth.LogKeyEnded)
+		}
+		return nil
 	})
 }
 
@@ -499,13 +517,6 @@ func logErr(err error) error {
 		return huma.Error404NotFound("that is no longer in the log")
 	}
 	return err
-}
-
-// logByAdmin logs what an admin did to the log, with who and from where.
-func logByAdmin(ctx context.Context, deps Deps, what string, more ...any) {
-	u, _ := auth.UserFrom(ctx)
-	ip, network := clientForLog(ctx)
-	deps.Log.InfoContext(ctx, what, append([]any{"user", u.Name, "user_id", u.ID, "ip", ip, "network", network}, more...)...)
 }
 
 func logLevel(name string) slog.Level {
@@ -610,15 +621,18 @@ func follow(ctx context.Context, hctx huma.Context, deps Deps, reader *serverlog
 		return nil
 	}
 	key, byKey := auth.LogKeyFrom(ctx)
-	as := logReader{deps: deps, key: byKey}
+	as, asErr := adminReader(deps), error(nil)
+	if byKey {
+		as, asErr = keyReader(ctx, deps)
+	}
 	f := serverlog.Follow{After: in.After, Part: logline.Part(in.Part)}
 	f.Send = func(lines []serverlog.Line) error {
 		if len(lines) == 0 {
 			return send(func(*json.Encoder) error { _, err := w.Write([]byte("\n")); return err })
 		}
 		out, err := as.lines(ctx, lines)
-		if err != nil {
-			return err
+		if err = cmp.Or(asErr, err); err != nil {
+			return fmt.Errorf("%w: %w", serverlog.ErrNotRead, err)
 		}
 		return send(func(enc *json.Encoder) error {
 			for _, line := range out {
@@ -672,15 +686,29 @@ func keyMayFollow(ctx context.Context, deps Deps, k auth.LogKey) serverlog.Endin
 type logReader struct {
 	deps Deps
 	key  bool
+	salt string // for what stands in for machines' names
+}
+
+func adminReader(deps Deps) logReader { return logReader{deps: deps} }
+
+// keyReader reads as the log's key does. A machine has the same stand-in
+// throughout a run of detailed logging, and another in the next, so nobody
+// who guesses a name can tell from it whether they are right.
+func keyReader(ctx context.Context, deps Deps) (logReader, error) {
+	run, err := deps.Queries.LastLogRun(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		run.Salt, err = rand.Text(), nil
+	}
+	return logReader{deps: deps, key: true, salt: run.Salt}, err
 }
 
 func (r logReader) lines(ctx context.Context, lines []serverlog.Line) ([]LogLine, error) {
 	var plays []string
-	var people []int64
+	var users []int64
 	for i := range lines {
 		plays = append(plays, lines[i].Play)
 		if !r.key && lines[i].User != 0 {
-			people = append(people, lines[i].User)
+			users = append(users, lines[i].User)
 		}
 	}
 	viewings, err := logPlays(ctx, r.deps, plays)
@@ -688,8 +716,8 @@ func (r logReader) lines(ctx context.Context, lines []serverlog.Line) ([]LogLine
 		return nil, err
 	}
 	names := map[int64]string{}
-	if len(people) > 0 {
-		rows, err := r.deps.Queries.ListLogPeople(ctx, unique(people))
+	if len(users) > 0 {
+		rows, err := r.deps.Queries.ListLogPeople(ctx, unique(users))
 		if err != nil {
 			return nil, err
 		}
@@ -697,9 +725,9 @@ func (r logReader) lines(ctx context.Context, lines []serverlog.Line) ([]LogLine
 			names[p.ID] = p.Name
 		}
 	}
-	var machines []string
+	var hidden hiddenNames
 	if r.key {
-		if machines, err = r.machines(ctx, lines); err != nil {
+		if hidden, err = r.hidden(ctx, lines); err != nil {
 			return nil, err
 		}
 	}
@@ -718,46 +746,83 @@ func (r logReader) lines(ctx context.Context, lines []serverlog.Line) ([]LogLine
 			}
 		}
 		if r.key {
-			o.Text = logline.Replace(o.Text, machines, machineStandIn)
-			if o.Machine != "" {
-				o.Machine = machineStandIn(o.Machine)
-			}
+			hidden.from(&o)
 		}
 		out[i] = o
 	}
 	return out, nil
 }
 
-// machines are the names of the machines that convert, which are often
-// their owners': the key's reader gets a stand-in for each.
-func (r logReader) machines(ctx context.Context, lines []serverlog.Line) ([]string, error) {
-	rows, err := r.deps.Queries.ListWorkers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, w := range rows {
-		names = append(names, w.Name)
-	}
-	for i := range lines {
-		if m := lines[i].Machine; m != "" {
-			names = append(names, m)
-		}
-	}
-	return unique(names), nil
+// hiddenNames are what the key's reader isn't told: the names of people,
+// which the lines are without already, and of the machines that convert,
+// which are often their owners'.
+type hiddenNames struct {
+	people, machines logline.Names
+	salt             string
 }
 
-// machineStandIn tells a machine from another without its name.
-func machineStandIn(name string) string {
-	sum := sha256.Sum256([]byte("machine " + name))
-	return "machine-" + hex.EncodeToString(sum[:2])
+func (r logReader) hidden(ctx context.Context, lines []serverlog.Line) (hiddenNames, error) {
+	people, err := r.deps.Queries.ListUserNames(ctx)
+	if err != nil {
+		return hiddenNames{}, err
+	}
+	machines, err := r.deps.Queries.ListLogMachines(ctx)
+	if err != nil {
+		return hiddenNames{}, err
+	}
+	for i := range lines {
+		machines = append(machines, lines[i].Machine)
+	}
+	return hiddenNames{logline.NamesOf(people), logline.NamesOf(machines), r.salt}, nil
+}
+
+// from takes the names out of a line, wherever in it they are.
+func (n hiddenNames) from(l *LogLine) {
+	for _, s := range []*string{&l.Text, &l.Channel, &l.Recording} {
+		*s = logline.Replace(*s, n.machines, n.standIn)
+	}
+	if l.Machine != "" {
+		l.Machine = n.standIn(l.Machine)
+	}
+	l.Device = logline.Unnamed(l.Device, n.people)
+	if len(l.Data) > 0 {
+		var data any
+		if json.Unmarshal(l.Data, &data) == nil {
+			l.Data, _ = json.Marshal(n.fromData(data))
+		}
+	}
+}
+
+func (n hiddenNames) fromData(v any) any {
+	switch v := v.(type) {
+	case string:
+		return logline.Replace(v, n.machines, n.standIn)
+	case []any:
+		for i := range v {
+			v[i] = n.fromData(v[i])
+		}
+	case map[string]any:
+		for k := range v {
+			v[k] = n.fromData(v[k])
+		}
+	}
+	return v
+}
+
+// standIn tells a machine from another without its name.
+func (n hiddenNames) standIn(name string) string {
+	mac := hmac.New(sha256.New, []byte(n.salt))
+	mac.Write([]byte(strings.ToLower(name)))
+	return "machine-" + hex.EncodeToString(mac.Sum(nil)[:4])
 }
 
 func unique[T cmp.Ordered](of []T) []T { return slices.Compact(slices.Sorted(slices.Values(of))) }
 
 // deviceKind is what kind of device a play is on: its app, or its browser
-// and system.
+// and system. An app says what it is itself, so what it says is cleaned as
+// a line's values are.
 func deviceKind(product, platform string) string {
+	product, platform = logline.Clip(logline.Clean(product), maxDeviceKind), logline.Clip(logline.Clean(platform), maxDeviceKind)
 	switch {
 	case product == "":
 		return platform
@@ -766,6 +831,8 @@ func deviceKind(product, platform string) string {
 	}
 	return product + " on " + platform
 }
+
+const maxDeviceKind = 60
 
 // logPlays are the plays with these public IDs, those Activity keeps.
 func logPlays(ctx context.Context, deps Deps, plays []string) (map[string]db.ListLogPlaysRow, error) {

@@ -380,7 +380,7 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 					return nil, huma.Error422UnprocessableEntity("TMDB rejected the key: " + err.Error())
 				} else if err != nil {
 					// Not the key's fault: nothing is saved, and trying again may work.
-					return nil, huma.Error503ServiceUnavailable("couldn't reach TMDB to check the key; try again: " + err.Error())
+					return nil, otherService("TMDB", huma.Error503ServiceUnavailable("couldn't reach TMDB to check the key; try again: "+err.Error()))
 				}
 			}
 			if err := deps.Settings.Set(ctx, settings.KeyTMDBAPIKey, key); err != nil {
@@ -527,6 +527,9 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 			deps.Net.SetRemoteAdmin(enabled)
 			if changed {
 				logRemoteAdminSwitch(ctx, deps, enabled)
+				if deps.ServerLog != nil {
+					deps.ServerLog.CheckReaders()
+				}
 			}
 		}
 		return &SettingsOutput{Body: currentSettings(ctx, deps)}, nil
@@ -933,7 +936,7 @@ func saveChallenge(ctx context.Context, deps Deps, in ChallengeUpdate) error {
 			return huma.Error422UnprocessableEntity(challenge.Public(err))
 		}
 		deps.Log.WarnContext(ctx, "sign-in check's secret check failed", "challenge", p.Name(), "err", err)
-		return huma.Error503ServiceUnavailable(fmt.Sprintf("could not reach %s to check the secret key; try again in a minute", words.Company))
+		return otherService(words.Company, huma.Error503ServiceUnavailable(fmt.Sprintf("could not reach %s to check the secret key; try again in a minute", words.Company)))
 	}
 	if err := g.Save(ctx, deps.Settings, p, site, secret); err != nil {
 		return err
@@ -1130,7 +1133,7 @@ func saveSubtitles(ctx context.Context, deps Deps, u SubtitlesUpdate) error {
 		case errors.Is(err, opensubtitles.ErrNoAPIKey):
 			return huma.Error503ServiceUnavailable("this build has no OpenSubtitles API key")
 		case err != nil:
-			return huma.Error502BadGateway("could not reach OpenSubtitles: " + err.Error())
+			return otherService("OpenSubtitles", huma.Error502BadGateway("could not reach OpenSubtitles: "+err.Error()))
 		}
 	}
 	if u.Languages != nil {
@@ -1160,7 +1163,7 @@ func saveMDBListKey(ctx context.Context, deps Deps, key string) error {
 		} else if err != nil {
 			// Not the key's fault: nothing is saved, and trying again may work.
 			deps.Log.WarnContext(ctx, "could not check an MDBList key", "err", err)
-			return huma.Error503ServiceUnavailable("couldn't reach MDBList to check the key; try again")
+			return otherService("MDBList", huma.Error503ServiceUnavailable("couldn't reach MDBList to check the key; try again"))
 		}
 	}
 	if err := deps.Settings.Set(ctx, settings.KeyListsMDBListKey, key); err != nil {

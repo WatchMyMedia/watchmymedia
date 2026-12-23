@@ -78,7 +78,7 @@ func registerRematch(h huma.API, deps Deps) {
 		}
 		plan, err := deps.Matcher.PreviewShowRematch(ctx, show, in.TMDBID)
 		if err != nil {
-			return nil, huma.Error502BadGateway(err.Error())
+			return nil, otherService("TMDB", huma.Error502BadGateway(err.Error()))
 		}
 		return &RematchPreviewOutput{Body: plan}, nil
 	})
@@ -107,7 +107,7 @@ func registerRematch(h huma.API, deps Deps) {
 		}
 		res, err := deps.Matcher.RematchShow(ctx, lib, show, in.Body.TMDBID, in.Body.Remember)
 		if err != nil {
-			return nil, huma.Error502BadGateway(err.Error())
+			return nil, otherService("TMDB", huma.Error502BadGateway(err.Error()))
 		}
 		publishChanged(deps, lib)
 		return &RematchOutput{Body: res}, nil
@@ -158,7 +158,7 @@ func registerRematch(h huma.API, deps Deps) {
 		}
 		res, err := deps.Matcher.RematchMovie(ctx, lib, movie, in.Body.TMDBID, in.Body.Remember)
 		if err != nil {
-			return nil, huma.Error502BadGateway(err.Error())
+			return nil, otherService("TMDB", huma.Error502BadGateway(err.Error()))
 		}
 		publishChanged(deps, lib)
 		return &RematchOutput{Body: res}, nil
@@ -180,7 +180,7 @@ func searchCandidates(ctx context.Context, deps Deps, libraryType, query string,
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
 	if err != nil {
-		return nil, huma.Error502BadGateway(err.Error())
+		return nil, otherService("TMDB", huma.Error502BadGateway(err.Error()))
 	}
 	if items == nil {
 		items = []metadata.Candidate{}

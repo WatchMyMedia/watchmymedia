@@ -95,7 +95,7 @@ func registerSeasonLineUps(h huma.API, deps Deps) {
 		}
 		seasons, err := deps.Matcher.SuggestSeasons(ctx, lib, files, in.Body.TMDBID)
 		if err != nil {
-			return nil, huma.Error502BadGateway(err.Error())
+			return nil, otherService("TMDB", huma.Error502BadGateway(err.Error()))
 		}
 		return &SuggestSeasonsOutput{Body: SeasonLineUpList{Seasons: seasons}}, nil
 	})
@@ -114,7 +114,7 @@ func registerSeasonLineUps(h huma.API, deps Deps) {
 		}
 		pv, err := deps.Matcher.PreviewSeason(ctx, lib, files, in.Body.Rule)
 		if err != nil {
-			return nil, huma.Error502BadGateway(err.Error())
+			return nil, otherService("TMDB", huma.Error502BadGateway(err.Error()))
 		}
 		return &PreviewSeasonOutput{Body: pv}, nil
 	})
@@ -139,7 +139,7 @@ func registerSeasonLineUps(h huma.API, deps Deps) {
 		}
 		res, err := deps.Matcher.ApplySeasons(ctx, lib, lineUps, in.Body.Remember)
 		if err != nil {
-			return nil, huma.Error502BadGateway(err.Error())
+			return nil, otherService("TMDB", huma.Error502BadGateway(err.Error()))
 		}
 		publishChanged(deps, lib)
 		return &MatchFilesOutput{Body: res}, nil

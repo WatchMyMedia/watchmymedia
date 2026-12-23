@@ -310,11 +310,11 @@ func signInError(ctx context.Context, deps Deps, err error) error {
 		// Fails closed, like an outage: a check that waves everyone through
 		// once its free checks are used up would be no check under attack.
 		deps.Log.WarnContext(ctx, "sign-in check over its free monthly limit: password sign-in is refused until a check passes; link billing with the provider, or switch the check", "err", err)
-		return problem(http.StatusServiceUnavailable, signInCheckOverQuotaType, challenge.Public(err))
+		return otherService("the sign-in check", problem(http.StatusServiceUnavailable, signInCheckOverQuotaType, challenge.Public(err)))
 	case errors.Is(err, challenge.ErrUnavailable):
 		// Fails closed: without the provider's answer the check cannot pass.
 		deps.Log.WarnContext(ctx, "sign-in check failed", "err", err)
-		return problem(http.StatusServiceUnavailable, signInCheckUnavailableType, challenge.Public(err))
+		return otherService("the sign-in check", problem(http.StatusServiceUnavailable, signInCheckUnavailableType, challenge.Public(err)))
 	case errors.As(err, &ie):
 		return huma.Error422UnprocessableEntity(ie.Reason)
 	case errors.Is(err, auth.ErrApprovalNeedsAdmin):
@@ -667,7 +667,7 @@ func registerAuth(h huma.API, deps Deps) {
 			return nil, inputError(err)
 		}
 		if byPasskey {
-			logPasskey(ctx, deps, slog.LevelInfo, "password changed with a passkey in place of the current one", u)
+			logBy(ctx, deps.Log, slog.LevelInfo, "password changed with a passkey in place of the current one", u)
 		}
 		publishSessionsChanged(deps, u.ID)
 		return nil, nil
@@ -776,7 +776,7 @@ func registerAuth(h huma.API, deps Deps) {
 		// Logged wherever the admin is, as removing someone's passkeys is:
 		// the away-from-home audit line covers only the reset itself.
 		if in.Body.RemovePasskeys {
-			logPasskey(ctx, deps, slog.LevelInfo, "passkeys removed by an admin's password reset", me, "target", target.Name, "target_id", target.ID, "removed", removed)
+			logBy(ctx, deps.Log, slog.LevelInfo, "passkeys removed by an admin's password reset", me, "target", target.Name, "target_id", target.ID, "removed", removed)
 		}
 		publishSessionsChanged(deps, in.ID)
 		return nil, nil

@@ -159,20 +159,6 @@ func options(id string, opts json.RawMessage) (*PasskeyOptionsOutput, error) {
 	return out, json.Unmarshal(opts, &out.Body.PublicKey)
 }
 
-// logPasskey writes one line about a passkey: who, what and where, never
-// its key, a challenge or a credential.
-func logPasskey(ctx context.Context, deps Deps, level slog.Level, msg string, u auth.User, args ...any) {
-	ip, network := clientForLog(ctx)
-	deps.Log.Log(ctx, level, msg, append([]any{"user", u.Name, "user_id", u.ID, "ip", ip, "network", network}, args...)...)
-}
-
-// clientForLog is the client's address and network class, or none for a
-// client behind a proxy the server doesn't trust (netguard.ClientIP).
-func clientForLog(ctx context.Context) (ip, network string) {
-	i, _ := netguard.From(ctx)
-	return netguard.ClientIP(ctx), netguard.Classify(i.Client())
-}
-
 // passkeyOp refuses the operation with a 503 when the server has no
 // sign-in service (only the API document is made without one), so its
 // handler can rely on deps.Auth.
@@ -224,9 +210,9 @@ func registerPasskeys(h huma.API, deps Deps) {
 			}
 			return nil, passkeyError(ctx, deps, err)
 		}
-		logPasskey(ctx, deps, slog.LevelInfo, "passkey sign-in", u, "passkey", use.Name)
+		logBy(ctx, deps.Log, slog.LevelInfo, "passkey sign-in", u, "passkey", use.Name)
 		if use.CounterWentBack {
-			logPasskey(ctx, deps, slog.LevelWarn, "passkey counter went back", u, "passkey", use.Name)
+			logBy(ctx, deps.Log, slog.LevelWarn, "passkey counter went back", u, "passkey", use.Name)
 		}
 		if err := endWithRequest(ctx, deps, g); err != nil {
 			return nil, err
@@ -293,7 +279,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, passkeyError(ctx, deps, err)
 		}
-		logPasskey(ctx, deps, slog.LevelInfo, "passkey added", u, "passkey", p.Name, "site", p.RpID)
+		logBy(ctx, deps.Log, slog.LevelInfo, "passkey added", u, "passkey", p.Name, "site", p.RpID)
 		return &PasskeyOutput{Status: http.StatusCreated, Body: auth.PasskeyFrom(p, host(ctx, deps))}, nil
 	})
 
@@ -309,7 +295,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, passkeyError(ctx, deps, err)
 		}
-		logPasskey(ctx, deps, slog.LevelInfo, "passkey renamed", u, "passkey", p.Name)
+		logBy(ctx, deps.Log, slog.LevelInfo, "passkey renamed", u, "passkey", p.Name)
 		return &PasskeyOutput{Status: http.StatusOK, Body: auth.PasskeyFrom(p, host(ctx, deps))}, nil
 	})
 
@@ -327,7 +313,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, passkeyError(ctx, deps, err)
 		}
-		logPasskey(ctx, deps, slog.LevelInfo, "passkey removed", u, "passkey", p.Name, "site", p.RpID)
+		logBy(ctx, deps.Log, slog.LevelInfo, "passkey removed", u, "passkey", p.Name, "site", p.RpID)
 		return nil, nil
 	})
 
@@ -374,7 +360,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 			return nil, passkeyError(ctx, deps, err)
 		}
 		if use.CounterWentBack {
-			logPasskey(ctx, deps, slog.LevelWarn, "passkey counter went back", u, "passkey", use.Name)
+			logBy(ctx, deps.Log, slog.LevelWarn, "passkey counter went back", u, "passkey", use.Name)
 		}
 		return nil, nil
 	})
@@ -403,7 +389,7 @@ func registerPasskeys(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		logPasskey(ctx, deps, slog.LevelInfo, "passkeys removed by an admin", me, "target", target.Name, "target_id", target.ID, "removed", n)
+		logBy(ctx, deps.Log, slog.LevelInfo, "passkeys removed by an admin", me, "target", target.Name, "target_id", target.ID, "removed", n)
 		return nil, nil
 	})
 }

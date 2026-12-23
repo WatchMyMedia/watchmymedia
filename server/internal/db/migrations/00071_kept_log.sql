@@ -6,13 +6,15 @@
 -- folder, secret or person's name is in one. id only goes up and is never
 -- used again, so a reader carries on from the last it read. level is the
 -- log's own (-4 debug, 0 info, 4 warning, 8 error); source is server, app
--- (a player's own event) or mark (a moment an admin marked). detailed is 1
--- for a line kept only because detailed logging was on, which are kept for
--- less time and in greater number, and near_mark for one within two
--- minutes of a marked moment, which the limit by number leaves alone. What
--- a line is about is '' or NULL for none: play is a play's public ID
--- (plays.public_id) and user_id an account's ID, looked up when an admin
--- reads the line; neither is a reference, as a line outlives both.
+-- (a player's own event) or mark (a moment an admin marked). depth is what
+-- the line is kept as, each with a limit of its own: 0 the usual log, 1 a
+-- line kept only because detailed logging was on, and 2 one a request that
+-- never signed in had logged, which must not push the others out. near_mark
+-- is 1 within two minutes of a marked moment, and those lines have a limit
+-- of their own too. What a line is about is '' or NULL for none: play is a
+-- play's public ID (plays.public_id) and user_id an account's ID, looked up
+-- when an admin reads the line; neither is a reference, as a line outlives
+-- both.
 CREATE TABLE log_lines (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     at        TEXT NOT NULL,
@@ -20,7 +22,7 @@ CREATE TABLE log_lines (
     part      TEXT NOT NULL,
     area      TEXT NOT NULL,
     source    TEXT NOT NULL,
-    detailed  INTEGER NOT NULL DEFAULT 0,
+    depth     INTEGER NOT NULL DEFAULT 0,
     near_mark INTEGER NOT NULL DEFAULT 0,
     play      TEXT NOT NULL DEFAULT '',
     session   TEXT NOT NULL DEFAULT '',
@@ -31,9 +33,9 @@ CREATE TABLE log_lines (
     text      TEXT NOT NULL,
     data      TEXT
 );
--- Both end in the row's id, so each reads its lines in order: of one depth
--- for the limits, and of one part.
-CREATE INDEX log_lines_detailed_idx ON log_lines (detailed);
+-- Both end in the row's id, so each reads its lines in order: those with one
+-- limit, and those of one part.
+CREATE INDEX log_lines_limit_idx ON log_lines (depth, near_mark);
 CREATE INDEX log_lines_part_idx ON log_lines (part);
 CREATE INDEX log_lines_warnings_idx ON log_lines (id) WHERE level >= 4;
 CREATE INDEX log_lines_marks_idx ON log_lines (id) WHERE source = 'mark';
@@ -41,15 +43,25 @@ CREATE INDEX log_lines_marks_idx ON log_lines (id) WHERE source = 'mark';
 -- log_runs are the times detailed logging was on: the parts it covered
 -- (JSON), who turned it on, the newest line before it began and when it
 -- ended (NULL while it is on; when it is to end is in the settings,
--- log.detailed).
+-- log.detailed). salt is random, and goes into what the log's key is told in
+-- place of a machine's name, so nobody can try names on it.
 CREATE TABLE log_runs (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     parts      TEXT NOT NULL,
     started_at TEXT NOT NULL,
     started_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     after_line INTEGER NOT NULL,
+    salt       TEXT NOT NULL,
     ended_at   TEXT
 );
+
+-- log_machines are the names of other machines in the lines, those that have
+-- since been renamed or removed too: the log's key is told none of them.
+-- seen_at is when a line last had it, right to a day.
+CREATE TABLE log_machines (
+    name    TEXT PRIMARY KEY,
+    seen_at TEXT NOT NULL
+) WITHOUT ROWID;
 
 -- log_found is what the server's rules found in a run's lines: one row for
 -- each kind of thing and what it is about, with how often it was seen and
@@ -75,9 +87,10 @@ CREATE TABLE log_found (
 
 -- log_key is the one key that reads the log and nothing else, for the run
 -- it was made in: the SHA-256 of the key, its last four characters, the
--- name it was given and the admin who made it. It goes with the run, with
--- the account, and when the account stops being an admin's (the trigger),
--- so making the person an admin again brings no old key back.
+-- name it was given and the admin who made it. It goes with the run and with
+-- the account, and by the triggers when the account stops being an admin's,
+-- when its password changes and when its last sign-in ends, so nothing done
+-- to shut somebody out leaves them a key.
 CREATE TABLE log_key (
     singleton    INTEGER PRIMARY KEY CHECK (singleton = 1),
     token_hash   TEXT NOT NULL,
@@ -96,10 +109,26 @@ BEGIN
     DELETE FROM log_key WHERE user_id = NEW.id;
 END;
 -- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER log_key_maker_password AFTER UPDATE OF password_hash ON users
+BEGIN
+    DELETE FROM log_key WHERE user_id = NEW.id;
+END;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER log_key_maker_signed_out AFTER DELETE ON sessions
+WHEN NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = OLD.user_id)
+BEGIN
+    DELETE FROM log_key WHERE user_id = OLD.user_id;
+END;
+-- +goose StatementEnd
 
 -- +goose Down
+DROP TRIGGER log_key_maker_signed_out;
+DROP TRIGGER log_key_maker_password;
 DROP TRIGGER log_key_maker_not_admin;
 DROP TABLE log_key;
+DROP TABLE log_machines;
 DROP TABLE log_found;
 DROP TABLE log_runs;
 DROP TABLE log_lines;

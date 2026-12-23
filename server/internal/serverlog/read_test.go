@@ -30,7 +30,7 @@ type follower struct {
 
 func (e *env) follow(f Follow, send func([]Line) error) *follower {
 	e.t.Helper()
-	r, err := e.Join()
+	r, err := e.Join(e.byKey)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestFollowEnds(t *testing.T) {
 	e.log.Info("one")
 	e.flush()
 	a, b := e.follow(Follow{}, nil), e.follow(Follow{}, nil)
-	if _, err := e.Join(); !errors.Is(err, ErrReaders) {
+	if _, err := e.Join(false); !errors.Is(err, ErrReaders) {
 		t.Errorf("a third reader: %v", err)
 	}
 	// Leave to read is asked again when something may have changed it.
@@ -204,7 +204,7 @@ func TestFollowEnds(t *testing.T) {
 	if why, last := a.ended(t); why != KeyEnded || last != 1 {
 		t.Errorf("ended %s after %d", why, last)
 	}
-	if r, err := e.Join(); err != nil {
+	if r, err := e.Join(false); err != nil {
 		t.Errorf("no place after one left: %v", err)
 	} else {
 		r.Leave()
@@ -224,8 +224,85 @@ func TestFollowEnds(t *testing.T) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.readers != 0 {
-		t.Errorf("%d places are still taken", e.readers)
+	if len(e.readers) != 0 {
+		t.Errorf("%d places are still taken", len(e.readers))
+	}
+}
+
+// Nobody is sent anything before their leave to read is looked at.
+func TestFollowAsksFirst(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	e.log.Info("one")
+	e.flush()
+	r, err := e.Join(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Leave()
+	why, last := r.Follow(t.Context(), Follow{Allowed: func(context.Context) Ending { return ModeEnded }, Send: func(lines []Line) error {
+		t.Errorf("sent %q", texts(lines))
+		return nil
+	}})
+	if why != ModeEnded || last != 0 {
+		t.Errorf("ended %s after %d", why, last)
+	}
+}
+
+// A reader with a key takes the oldest place held with it when there is no
+// other: whoever held it may be gone without the server knowing.
+func TestReaderReplacesItsOwn(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	e.log.Info("one")
+	e.flush()
+	e.byKey = true
+	stuck := make(chan struct{})
+	defer close(stuck)
+	first := e.follow(Follow{}, func([]Line) error { <-stuck; return nil })
+	first.until(t, "nothing came", func() bool { return len(first.ids()) == 1 })
+	second := e.follow(Follow{}, nil)
+	second.until(t, "nothing came", func() bool { return len(second.ids()) == 1 })
+	if _, err := e.Join(false); !errors.Is(err, ErrReaders) {
+		t.Errorf("an admin took a place: %v", err)
+	}
+	third := e.follow(Follow{}, nil)
+	third.until(t, "nothing came", func() bool { return len(third.ids()) == 1 })
+	fourth := e.follow(Follow{}, nil)
+	if why, last := second.ended(t); why != Replaced || last != 1 {
+		t.Errorf("the second ended %s after %d", why, last)
+	}
+	e.log.Info("two")
+	e.flush()
+	for _, w := range []*follower{third, fourth} {
+		w.until(t, "the new line didn't come", func() bool { return len(w.ids()) == 2 })
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.readers) != Readers {
+		t.Errorf("%d places are taken", len(e.readers))
+	}
+}
+
+// Lines that can't be read end the reader as that, and not as the server
+// stopping; it carries on after the last line it did get.
+func TestFollowThatCannotRead(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	e.log.Info("one")
+	e.flush()
+	n := 0
+	w := e.follow(Follow{}, func([]Line) error {
+		if n++; n == 2 {
+			return fmt.Errorf("%w: disk", ErrNotRead)
+		}
+		return nil
+	})
+	w.until(t, "nothing came", func() bool { return len(w.ids()) == 1 })
+	e.log.Info("two")
+	e.flush()
+	if why, last := w.ended(t); why != Failed || last != 1 {
+		t.Errorf("ended %s after %d", why, last)
 	}
 }
 

@@ -40,7 +40,7 @@ func TestLogKey(t *testing.T) {
 	if err != nil || !IsLogKey(first) || k.Name != "the kitchen Mac" || k.Run != run || !strings.HasSuffix(first, k.Hint) {
 		t.Fatalf("made %+v, %v", k, err)
 	}
-	if got, err := s.AuthenticateLogKey(ctx, first); err != nil || got.By.ID != admin.ID || got.LastUsedAt.IsZero() {
+	if got, err := s.AuthenticateLogKey(ctx, first); err != nil || got.By.ID != admin.ID {
 		t.Errorf("it opens nothing: %+v, %v", got, err)
 	}
 	second, now, err := s.IssueLogKey(ctx, by, "the other Mac", run)
@@ -56,13 +56,31 @@ func TestLogKey(t *testing.T) {
 	if stands, _ := s.LogKeyStands(ctx, now); !stands {
 		t.Error("the new one doesn't stand")
 	}
-	// Following the log for long is using it all the while.
-	if _, err := conn.ExecContext(ctx, "UPDATE log_key SET last_used_at = '2026-12-01T20:00:00.000Z'"); err != nil {
-		t.Fatal(err)
+	// Following the log for long is using it all the while. That is written
+	// down when the log's lines are, once a minute at most.
+	written := func() string {
+		t.Helper()
+		var at string
+		if err := conn.QueryRowContext(ctx, "SELECT COALESCE(last_used_at, '') FROM log_key").Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
 	}
+	if k, _, _ := s.LogKey(ctx); time.Since(k.LastUsedAt) > time.Minute || written() != "" {
+		t.Errorf("last used %v, written %q", k.LastUsedAt, written())
+	}
+	if err := s.SaveLogKeyUse(ctx, q); err != nil || written() == "" {
+		t.Errorf("written %q, %v", written(), err)
+	}
+	was := written()
+	time.Sleep(2 * time.Millisecond)
 	_, _ = s.LogKeyStands(ctx, now)
-	if k, _, _ := s.LogKey(ctx); time.Since(k.LastUsedAt) > time.Minute {
-		t.Errorf("last used %v", k.LastUsedAt)
+	if err := s.SaveLogKeyUse(ctx, q); err != nil || written() != was {
+		t.Errorf("written again at once: %q, %v", written(), err)
+	}
+	s.logKeyUse.saved = s.logKeyUse.saved.Add(-time.Hour)
+	if err := s.SaveLogKeyUse(ctx, q); err != nil || written() == was {
+		t.Errorf("not written an hour later: %q, %v", written(), err)
 	}
 	for _, bad := range []string{"", second + "0", "wmm_log_" + strings.Repeat("0", 64)} {
 		if _, err := s.AuthenticateLogKey(ctx, bad); !errors.Is(err, ErrUnauthenticated) {

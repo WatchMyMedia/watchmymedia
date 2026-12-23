@@ -19,17 +19,18 @@ import (
 type Kind string
 
 const (
-	PartFailed  Kind = "part-failed"
-	PlayerError Kind = "player-error"
-	ServerError Kind = "server-error"
-	Waited      Kind = "waited"
-	SlowStart   Kind = "slow-start"
-	Refused     Kind = "refused"
-	SlowAnswers Kind = "slow-answers"
-	Stalled     Kind = "stalled"
-	WorkerLeft  Kind = "worker"
-	LostLines   Kind = "lines-lost"
-	Marked      Kind = "mark"
+	PartFailed   Kind = "part-failed"
+	PlayerError  Kind = "player-error"
+	ServerError  Kind = "server-error"
+	OtherService Kind = "other-service"
+	Waited       Kind = "waited"
+	SlowStart    Kind = "slow-start"
+	Refused      Kind = "refused"
+	SlowAnswers  Kind = "slow-answers"
+	Stalled      Kind = "stalled"
+	WorkerLeft   Kind = "worker"
+	LostLines    Kind = "lines-lost"
+	Marked       Kind = "mark"
 )
 
 // Severity is how much a found thing matters.
@@ -46,17 +47,18 @@ var kinds = map[Kind]struct {
 	severity Severity
 	title    string
 }{
-	PartFailed:  {Error, "A part of the video could not be made"},
-	PlayerError: {Error, "An app's player reported an error"},
-	ServerError: {Error, "The server failed to answer"},
-	Waited:      {Warning, "The picture waited"},
-	SlowStart:   {Warning, "A play was slow to start"},
-	Refused:     {Warning, "A channel or a recording was refused"},
-	SlowAnswers: {Warning, "The server was slow to answer"},
-	Stalled:     {Warning, "A connection stopped taking data"},
-	WorkerLeft:  {Warning, "Another machine left or failed a job"},
-	LostLines:   {Warning, "Lines of the log were lost"},
-	Marked:      {Mark, "You marked a moment"},
+	PartFailed:   {Error, "A part of the video could not be made"},
+	PlayerError:  {Error, "An app's player reported an error"},
+	ServerError:  {Error, "The server failed to answer"},
+	OtherService: {Warning, "Another service didn't answer"},
+	Waited:       {Warning, "The picture waited"},
+	SlowStart:    {Warning, "A play was slow to start"},
+	Refused:      {Warning, "A play, a channel or a recording was refused"},
+	SlowAnswers:  {Warning, "The server was slow to answer"},
+	Stalled:      {Warning, "A connection stopped taking data"},
+	WorkerLeft:   {Warning, "Another machine left or failed a job"},
+	LostLines:    {Warning, "Lines of the log were lost"},
+	Marked:       {Mark, "You marked a moment"},
 }
 
 var severities = []Severity{Error, Warning, Mark}
@@ -80,16 +82,12 @@ const (
 	recent = 256
 )
 
-// EveryTunerBusy is what the log says when a channel or a recording is
-// refused for want of a tuner, for the rule that finds it.
-const EveryTunerBusy = "every tuner is in use"
-
-// rule finds one kind of thing in the lines whose message it names.
+// rule finds one kind of thing in the lines with its code.
 type rule struct {
 	kind Kind
-	// says are the messages the rule reads (logline.Line.Msg); none is
-	// every line.
-	says []string
+	// code is what the lines the rule reads say they are (logline.Code…);
+	// "" is every line.
+	code string
 	// about says what the line's thing is about, one found thing for each;
 	// ok is false for a line that is none.
 	about func(f *finder, k *Line) (about string, ok bool)
@@ -97,6 +95,9 @@ type rule struct {
 	text func(f *finder, k *Line) string
 	// with are the lines the thing has besides k.
 	with func(f *finder, k *Line) []int64
+	// again reports whether another line has told of the same already: k is
+	// the thing's too, but it happened no more often.
+	again func(f *finder, k *Line) bool
 }
 
 // play is what a line about a play is found by.
@@ -112,62 +113,46 @@ var rules = []rule{
 	{kind: PlayerError, about: func(_ *finder, k *Line) (string, bool) {
 		return cmp.Or(k.Play, k.Session), k.Source == logline.SourceApp && k.Level >= slog.LevelError
 	}},
-	{kind: PartFailed, says: []string{"playback run failed", "playback segment not ready", "live encoder failed", "live encoder could not start"}, about: play},
-	{kind: PartFailed, says: []string{"live session failed"}, about: func(f *finder, k *Line) (string, bool) {
-		switch k.Attr("reason") {
-		case "encoder_failed": // the encoder's own line says more
-			return "", false
-		case "ladder_not_ready", "stream_stalled", "switch_failed", "output_failed", "storage_error", "storage_limit":
-			return play(f, k)
-		}
-		return "", false
+	{kind: PartFailed, code: logline.CodePartFailed, about: play},
+	{kind: PartFailed, code: logline.CodeAnswerFailed, with: answered, about: func(_ *finder, k *Line) (string, bool) {
+		return cmp.Or(k.Play, k.Session), k.Session != ""
 	}},
-	{kind: PartFailed, says: []string{"http"}, with: answered, about: func(_ *finder, k *Line) (string, bool) {
-		return cmp.Or(k.Play, k.Session), k.Session != "" && status(k) >= 500
-	}},
-	{kind: ServerError, says: []string{"http", "request panicked"}, with: answered, about: func(_ *finder, k *Line) (string, bool) {
-		return page(k), k.Msg != "http" || status(k) >= 500
-	}},
-	{kind: Waited, about: func(f *finder, k *Line) (string, bool) {
+	{kind: ServerError, code: logline.CodeAnswerFailed, with: answered, about: func(_ *finder, k *Line) (string, bool) { return page(&k.Line), true }},
+	{kind: OtherService, code: logline.CodeServiceFailed, with: answered, about: func(_ *finder, k *Line) (string, bool) { return k.Attr(WhyKey), true },
+		text: func(_ *finder, k *Line) string {
+			return fmt.Sprintf("%s didn't answer (%s)", cmp.Or(k.Attr(WhyKey), "another service"), page(&k.Line))
+		}},
+	{kind: Waited, code: logline.CodeWaited, about: func(f *finder, k *Line) (string, bool) {
 		waited, starting := f.waited(k)
 		return k.Play, waited >= longWait && !starting
 	}},
-	{kind: SlowStart, about: func(f *finder, k *Line) (string, bool) {
+	{kind: SlowStart, code: logline.CodeWaited, about: func(f *finder, k *Line) (string, bool) {
 		waited, starting := f.waited(k)
 		return k.Play, waited >= longStart && starting
 	}, text: func(f *finder, k *Line) string {
 		waited, _ := f.waited(k)
 		return tookToStart(waited)
-	}},
-	{kind: SlowStart, says: []string{"slow playback start"}, about: func(f *finder, k *Line) (string, bool) {
+	}, again: func(f *finder, k *Line) bool { return f.timed.get(k.Play) }}, // the server timed it too
+	{kind: SlowStart, code: logline.CodeSlowStart, about: func(f *finder, k *Line) (string, bool) {
 		about, _ := play(f, k)
-		ms, _ := strconv.ParseInt(k.Attr("total_ms"), 10, 64)
-		return about, ms >= longStart.Milliseconds()
-	}, text: func(_ *finder, k *Line) string {
-		ms, _ := strconv.ParseInt(k.Attr("total_ms"), 10, 64)
-		return tookToStart(time.Duration(ms) * time.Millisecond)
-	}},
-	{kind: Refused, says: []string{EveryTunerBusy}, about: func(_ *finder, k *Line) (string, bool) {
-		return cmp.Or(k.Recording, k.Channel), true
-	}},
-	{kind: SlowAnswers, says: []string{"http"}, about: func(f *finder, k *Line) (string, bool) {
-		return page(k), k.Session == "" && f.slow(k)
+		return about, total(k) >= longStart
+	}, text: func(_ *finder, k *Line) string { return tookToStart(total(k)) }},
+	{kind: Refused, code: logline.CodeRefused, about: func(_ *finder, k *Line) (string, bool) {
+		return cmp.Or(k.Recording, k.Channel, k.Attr(WhyKey)), true
+	}, text: func(_ *finder, k *Line) string { return k.Attr(WhyKey) }},
+	{kind: SlowAnswers, code: logline.CodeAnswerSlow, about: func(f *finder, k *Line) (string, bool) {
+		return page(&k.Line), k.Session == "" && f.slow(k)
 	}, text: func(f *finder, k *Line) string {
-		return fmt.Sprintf("%s took %s or more", page(k), SlowAnswer)
-	}, with: func(f *finder, k *Line) []int64 { return f.slowLines(page(k)) }},
-	{kind: Stalled, says: []string{"reset a stalled media connection"}, about: play},
-	{kind: WorkerLeft, says: []string{"worker left", "playback run's machine is gone; the play goes on elsewhere", "playback session ends: its machine is gone and no other can take its runs"},
-		about: func(_ *finder, k *Line) (string, bool) {
-			// Not one an admin sent away, or that came straight back.
-			switch k.Attr("reason") {
-			case "the server is stopping", "it joined again", "an admin removed it", "its key was revoked":
-				return "", false
-			}
-			return cmp.Or(k.Machine, k.Play, k.Session), true
-		}},
-	{kind: LostLines, says: []string{LinesLost, "lines of plays were lost: the server logged faster than they could be kept"},
-		about: func(*finder, *Line) (string, bool) { return "", true }},
+		return fmt.Sprintf("%s took %s or more", page(&k.Line), SlowAnswer)
+	}, with: func(f *finder, k *Line) []int64 { return f.slowLines(page(&k.Line)) }},
+	{kind: Stalled, code: logline.CodeStalled, about: play},
+	{kind: WorkerLeft, code: logline.CodeWorkerLeft, about: func(_ *finder, k *Line) (string, bool) { return cmp.Or(k.Machine, k.Play, k.Session), true }},
+	{kind: LostLines, code: logline.CodeLinesLost, about: func(*finder, *Line) (string, bool) { return "", true }},
 }
+
+// WhyKey is the key a request's line says under why it was refused, or
+// which other service didn't answer.
+const WhyKey = "why"
 
 // Found is one thing the rules found in a run's lines.
 type Found struct {
@@ -204,6 +189,8 @@ type finder struct {
 	things map[string]*Found
 	// started is when plays began: a wait that began with one is its start.
 	started *lately[time.Time]
+	// timed are the plays whose slow start the server timed itself.
+	timed *lately[bool]
 	// failed is the line that says why a request failed, by its request ID:
 	// it comes before the request's own.
 	failed *lately[int64]
@@ -219,7 +206,7 @@ type slowAnswer struct {
 }
 
 func newFinder() *finder {
-	return &finder{things: map[string]*Found{}, started: newLately[time.Time](), failed: newLately[int64](), slows: newLately[[]slowAnswer]()}
+	return &finder{things: map[string]*Found{}, started: newLately[time.Time](), timed: newLately[bool](), failed: newLately[int64](), slows: newLately[[]slowAnswer]()}
 }
 
 // look runs the rules over kept lines, and saves and tells what they found.
@@ -285,7 +272,7 @@ func (f *finder) see(k *Line) {
 	}
 	for i := range rules {
 		r := &rules[i]
-		if len(r.says) > 0 && !slices.Contains(r.says, k.Msg) {
+		if r.code != "" && r.code != k.Code {
 			continue
 		}
 		about, ok := r.about(f, k)
@@ -310,8 +297,9 @@ func (f *finder) add(r *rule, k *Line, about string) {
 	}
 	t.dirty, t.news = true, true
 	t.Last, t.Session = k.At, k.Session
-	if t.Text = k.Text; r.text != nil {
-		t.Text = r.text(f, k)
+	t.Text = k.Text
+	if r.text != nil {
+		t.Text = cmp.Or(r.text(f, k), k.Text)
 	}
 	if r.kind == Marked {
 		t.Times, t.Lines = 1, []int64{max(k.around, 1), k.ID}
@@ -338,17 +326,22 @@ func (f *finder) add(r *rule, k *Line, about string) {
 		t.Times += fresh
 		return
 	}
-	t.Times++
+	if r.again == nil || !r.again(f, k) {
+		t.Times++
+	}
+	if r.code == logline.CodeSlowStart && k.Play != "" {
+		f.timed.put(k.Play, true)
+	}
 }
 
 // remember notes what the rules need of a line that is none of theirs.
 func (f *finder) remember(k *Line) {
-	switch {
-	case k.Msg == "request failed":
+	switch k.Code {
+	case logline.CodeAnswerWhy:
 		if id := k.Attr("req_id"); id != "" {
 			f.failed.put(id, k.ID)
 		}
-	case k.Play != "" && strings.HasPrefix(k.Text, "play started"):
+	case logline.CodePlayStarted:
 		f.started.put(k.Play, k.At)
 	}
 }
@@ -361,18 +354,21 @@ func answered(f *finder, k *Line) []int64 {
 	return nil
 }
 
+// total is how long the start a line times took.
+func total(k *Line) time.Duration {
+	ms, _ := strconv.ParseInt(k.Attr("total_ms"), 10, 64)
+	return time.Duration(ms) * time.Millisecond
+}
+
 func tookToStart(d time.Duration) string { return fmt.Sprintf("took %.1f s to start", d.Seconds()) }
 
 // waited is how long the player says in k that its picture waited, 0 for a
 // line that is no wait, and whether that was the play starting.
 func (f *finder) waited(k *Line) (long time.Duration, starting bool) {
-	if k.Play == "" || k.Source != logline.SourceServer || k.Data == "" {
-		return 0, false
-	}
 	var w struct {
 		WaitedMs int64 `json:"waitedMs"`
 	}
-	if json.Unmarshal([]byte(k.Data), &w) != nil {
+	if k.Play == "" || json.Unmarshal([]byte(k.Data), &w) != nil {
 		return 0, false
 	}
 	long = time.Duration(w.WaitedMs) * time.Millisecond
@@ -383,12 +379,7 @@ func (f *finder) waited(k *Line) (long time.Duration, starting bool) {
 // slow notes a slow answer, and reports whether its page has had enough of
 // them lately.
 func (f *finder) slow(k *Line) bool {
-	// The usual log has a request's line when it failed or was slow; one
-	// only detailed logging keeps is quick, or stays open on purpose.
-	if took, err := time.ParseDuration(k.Attr("dur")); err != nil || k.Detailed || took < SlowAnswer {
-		return false
-	}
-	p := page(k)
+	p := page(&k.Line)
 	was := slices.DeleteFunc(f.slows.get(p), func(s slowAnswer) bool { return k.At.Sub(s.at) > slowWithin })
 	was = append(was, slowAnswer{k.At, k.ID})
 	if len(was) > slowTimes {
@@ -406,14 +397,9 @@ func (f *finder) slowLines(p string) []int64 {
 	return ids
 }
 
-func status(k *Line) int {
-	n, _ := strconv.Atoi(k.Attr("status"))
-	return n
-}
-
 // page is what a request asked for, whichever title or play it was of: its
 // method and its path with the numbers left out.
-func page(k *Line) string {
+func page(k *logline.Line) string {
 	parts := strings.Split(k.Attr("path"), "/")
 	for i, p := range parts {
 		if p != "" && strings.Trim(p, "0123456789") == "" {

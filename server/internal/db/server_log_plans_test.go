@@ -13,10 +13,7 @@ func TestServerLogQueriesUseIndexes(t *testing.T) {
 	t.Parallel()
 	conn, _ := openTest(t)
 	slice := func(q, name string) string { return strings.ReplaceAll(q, "/*SLICE:"+name+"*/?", "1, 2") }
-	const (
-		byID     = "SEARCH log_lines USING INTEGER PRIMARY KEY (rowid<?)"
-		detailed = "SEARCH l USING COVERING INDEX log_lines_detailed_idx (detailed=? AND rowid<?)"
-	)
+	const byID = "SEARCH log_lines USING INTEGER PRIMARY KEY (rowid<?)"
 	for name, c := range map[string]struct {
 		q string
 		// uses is a step the plan must have.
@@ -32,13 +29,17 @@ func TestServerLogQueriesUseIndexes(t *testing.T) {
 		"ListLogMarksBefore":       {q: listLogMarksBefore, uses: "SEARCH log_lines USING INDEX log_lines_marks_idx (id<?)"},
 		"ListLogLinesByID":         {q: slice(listLogLinesByID, "ids"), uses: "SEARCH log_lines USING INTEGER PRIMARY KEY (rowid=?)"},
 		// These three stop at the first line that will do.
-		"FirstLogLineSince":       {q: firstLogLineSince, uses: "SCAN l", small: []string{"SCAN l"}},
-		"LastLogMark":             {q: lastLogMark, uses: "SCAN l USING INDEX log_lines_marks_idx", small: []string{"SCAN l USING INDEX log_lines_marks_idx"}},
-		"FirstLogLineKept":        {q: firstLogLineKept, uses: "SEARCH l USING INDEX log_lines_detailed_idx (detailed=?)"},
-		"KeepLogLinesNearMark":    {q: keepLogLinesNearMark, uses: "SEARCH log_lines USING INTEGER PRIMARY KEY (rowid>?)"},
-		"DeleteLogLinesBefore":    {q: deleteLogLinesBefore, uses: detailed},
-		"LogLineOverCount":        {q: logLineOverCount, uses: "SEARCH l USING COVERING INDEX log_lines_detailed_idx (detailed=?)"},
-		"DeleteLogLinesOverCount": {q: deleteLogLinesOverCount, uses: "SEARCH l USING INDEX log_lines_detailed_idx (detailed=? AND rowid<?)"},
+		"FirstLogLineSince":    {q: firstLogLineSince, uses: "SCAN l", small: []string{"SCAN l"}},
+		"LastLogMark":          {q: lastLogMark, uses: "SCAN l USING INDEX log_lines_marks_idx", small: []string{"SCAN l USING INDEX log_lines_marks_idx"}},
+		"FirstLogLineKept":     {q: firstLogLineKept, uses: "SEARCH l USING INDEX log_lines_limit_idx (depth=? AND near_mark=?)"},
+		"KeepLogLinesNearMark": {q: keepLogLinesNearMark, uses: "SEARCH log_lines USING INTEGER PRIMARY KEY (rowid>?)"},
+		"DeleteLogLinesBefore": {q: deleteLogLinesBefore, uses: "SEARCH l USING COVERING INDEX log_lines_limit_idx (depth=? AND near_mark=? AND rowid<?)"},
+		// Once, when the server first deletes lines.
+		"CountLogLines":           {q: countLogLines, uses: "SCAN log_lines USING COVERING INDEX log_lines_limit_idx", small: []string{"SCAN log_lines USING COVERING INDEX log_lines_limit_idx"}},
+		"ListLogMachines":         {q: listLogMachines, small: []string{"SCAN m", "SCAN w", "SCAN w USING COVERING INDEX sqlite_autoindex_workers_1"}},
+		"SawLogMachine":           {q: sawLogMachine},
+		"PruneLogMachines":        {q: pruneLogMachines, small: []string{"SCAN log_machines"}},
+		"DeleteLogKeyOfOtherRuns": {q: deleteLogKeyOfOtherRuns, small: []string{"SCAN log_key"}},
 		"ListLogPlays":            {q: slice(listLogPlays, "plays"), uses: "SEARCH p USING INDEX"},
 		"ListLogPeople":           {q: slice(listLogPeople, "ids"), uses: "SEARCH users USING INTEGER PRIMARY KEY (rowid=?)"},
 		"LastLogRun":              {q: lastLogRun, small: []string{"SCAN log_runs"}},

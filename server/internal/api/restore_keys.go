@@ -109,12 +109,11 @@ func saveRestoreKeys(ctx context.Context, deps Deps, on bool) error {
 	if deps.Auth.RestoreKeysOn() != on {
 		deps.Auth.SetRestoreKeysOff(!on)
 		u, _ := auth.UserFrom(ctx)
-		ip, network := clientForLog(ctx)
 		msg := "restore keys turned off"
 		if on {
 			msg = "restore keys turned on"
 		}
-		deps.Log.InfoContext(ctx, msg, "user", u.Name, "user_id", u.ID, "operation", "updateSettings", "ip", ip, "network", network)
+		logBy(ctx, deps.Log, slog.LevelInfo, msg, u, "operation", "updateSettings")
 	}
 	return nil
 }
@@ -172,7 +171,7 @@ func registerRestoreKeys(h huma.API, deps Deps) {
 		if err := deps.Auth.EnrolRestoreKey(ctx, u, sessionKey, label, in.Body.Ceremony, spki, in.Body.PublicKeyAlgorithm, reply); err != nil {
 			return nil, restoreKeyError(ctx, deps, err)
 		}
-		logPasskey(ctx, deps, slog.LevelInfo, "restore key enrolled", u)
+		logBy(ctx, deps.Log, slog.LevelInfo, "restore key enrolled", u)
 		publishSessionsChanged(deps, u.ID)
 		return nil, nil
 	})
@@ -219,7 +218,7 @@ func registerRestoreKeys(h huma.API, deps Deps) {
 			}
 			return nil, restoreKeyError(ctx, deps, err)
 		}
-		logPasskey(ctx, deps, slog.LevelInfo, "restore key sign-in", u, "device", client.Name)
+		logBy(ctx, deps.Log, slog.LevelInfo, "restore key sign-in", u, "device", client.Name)
 		publishSessionsChanged(deps, u.ID)
 		return signInOutput(ctx, deps, u, g), nil
 	})
@@ -254,7 +253,7 @@ func registerRestoreKeys(h huma.API, deps Deps) {
 			return nil, err
 		}
 		if removed {
-			logPasskey(ctx, deps, slog.LevelInfo, "restore key removed", u, "owner_id", owner)
+			logBy(ctx, deps.Log, slog.LevelInfo, "restore key removed", u, "owner_id", owner)
 			publishSessionsChanged(deps, owner)
 		}
 		return nil, nil

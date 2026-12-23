@@ -284,7 +284,7 @@ func registerRequests(h huma.API, deps Deps) {
 		wg.Go(func() { shows, serr = deps.TMDB.SearchTV(ctx, in.Q, 0) })
 		wg.Wait()
 		if merr != nil && serr != nil {
-			return nil, huma.Error502BadGateway("could not reach TMDB: " + merr.Error())
+			return nil, otherService("TMDB", huma.Error502BadGateway("could not reach TMDB: "+merr.Error()))
 		}
 		type hit struct {
 			r   Requestable
@@ -802,7 +802,7 @@ func tmdbError(err error) error {
 	if errors.Is(err, tmdb.ErrNotFound) {
 		return huma.Error404NotFound("TMDB has no such item")
 	}
-	return huma.Error502BadGateway("could not reach TMDB: " + err.Error())
+	return otherService("TMDB", huma.Error502BadGateway("could not reach TMDB: "+err.Error()))
 }
 
 // seasonRequests maps a show's season numbers to their newest request that

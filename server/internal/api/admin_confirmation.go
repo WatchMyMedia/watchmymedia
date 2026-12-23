@@ -31,9 +31,7 @@ func adminAuditLogger(log *slog.Logger) func(http.Handler) http.Handler {
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r.WithContext(ctx))
 			if a.message != "" {
-				ip, network := clientForLog(ctx)
-				log.Log(ctx, a.level, a.message, "user", a.user.Name, "user_id", a.user.ID,
-					"operation", a.operation, "target", a.target, "ip", ip, "network", network, "status", ww.Status())
+				logBy(ctx, log, a.level, a.message, a.user, "operation", a.operation, "target", a.target, "status", ww.Status())
 			}
 		})
 	}
@@ -84,10 +82,9 @@ func writeAdminError(w http.ResponseWriter, err error) {
 
 func logRemoteAdminSwitch(ctx context.Context, deps Deps, enabled bool) {
 	u, _ := auth.UserFrom(ctx)
-	ip, network := clientForLog(ctx)
 	msg := "remote admin turned off"
 	if enabled {
 		msg = "remote admin turned on"
 	}
-	deps.Log.InfoContext(ctx, msg, "user", u.Name, "user_id", u.ID, "operation", "updateSettings", "ip", ip, "network", network)
+	logBy(ctx, deps.Log, slog.LevelInfo, msg, u, "operation", "updateSettings")
 }

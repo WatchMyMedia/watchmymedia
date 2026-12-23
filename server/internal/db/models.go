@@ -473,7 +473,7 @@ type LogLine struct {
 	Part      string  `json:"part"`
 	Area      string  `json:"area"`
 	Source    string  `json:"source"`
-	Detailed  int64   `json:"detailed"`
+	Depth     int64   `json:"depth"`
 	NearMark  int64   `json:"near_mark"`
 	Play      string  `json:"play"`
 	Session   string  `json:"session"`
@@ -485,12 +485,18 @@ type LogLine struct {
 	Data      *string `json:"data"`
 }
 
+type LogMachine struct {
+	Name   string `json:"name"`
+	SeenAt string `json:"seen_at"`
+}
+
 type LogRun struct {
 	ID        int64   `json:"id"`
 	Parts     string  `json:"parts"`
 	StartedAt string  `json:"started_at"`
 	StartedBy *int64  `json:"started_by"`
 	AfterLine int64   `json:"after_line"`
+	Salt      string  `json:"salt"`
 	EndedAt   *string `json:"ended_at"`
 }
 

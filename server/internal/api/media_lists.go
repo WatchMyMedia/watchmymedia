@@ -863,7 +863,7 @@ func collectList(ctx context.Context, deps Deps, kind string, r lists.Request) (
 		return res, ctx.Err()
 	}
 	deps.Log.WarnContext(ctx, "could not fetch a list", "source", kind, "err", err)
-	return res, huma.Error502BadGateway(lists.Describe(err))
+	return res, otherService("a list's site", huma.Error502BadGateway(lists.Describe(err)))
 }
 
 func previewKey(kind, mediaType string, limit int, p lists.Params) string {

@@ -32,6 +32,8 @@ type env struct {
 	log     *slog.Logger
 	stop    func()
 	admin   int64
+	byKey   bool // its followers read with the log's key
+	with    func(context.Context, *db.Queries) error
 }
 
 func start(t *testing.T, limits *limits) *env {
@@ -59,7 +61,12 @@ func (e *env) again(l *Log) {
 	}
 	e.Log, e.log = l, slog.New(clocked{logline.Wrap(slog.DiscardHandler, l), e.clock})
 	ctx, cancel := context.WithCancel(context.WithoutCancel(e.t.Context()))
-	if err := l.Start(ctx, Options{Conn: e.conn, Queries: e.q, Settings: settings.New(e.q), Now: e.clock, Log: e.log, limits: e.limits,
+	if err := l.Start(ctx, Options{Conn: e.conn, Queries: e.q, Settings: settings.New(e.q), Now: e.clock, Log: e.log, limits: e.limits, With: func(ctx context.Context, q *db.Queries) error {
+		if e.with == nil {
+			return nil
+		}
+		return e.with(ctx, q)
+	},
 		Resolve: func(session string) string { return strings.Replace(session, "session", "play", 1) },
 		Changed: func() { e.changes.Add(1) }}); err != nil {
 		e.t.Fatal(err)
@@ -247,7 +254,7 @@ func (e *env) table(name string) []string {
 
 func TestLimits(t *testing.T) {
 	t.Parallel()
-	e := start(t, &limits{usual: 10, detailed: 20})
+	e := start(t, &limits{usual: 10, detailed: 20, outside: 5, near: 100})
 	usual, detailed := e.in(logline.Library), e.request(logline.Library)
 	e.on(logline.Library)
 	for i := range 30 {
@@ -299,6 +306,9 @@ func TestLimits(t *testing.T) {
 	if u, near, _ := count(); u != 10 || near != 5+1+1 {
 		t.Errorf("%d usual lines and %d near the mark are kept", u, near)
 	}
+	if n := len(e.table("log_lines")); int64(n) != sum(e.counts) {
+		t.Errorf("%d lines are kept, and %v counted", n, e.counts)
+	}
 	e.pass(DetailedDays * 24 * time.Hour)
 	e.flush()
 	if u, near, d := count(); d != 0 || near == 0 || u == 0 {
@@ -313,6 +323,255 @@ func TestLimits(t *testing.T) {
 	usual.Info("new")
 	if left := e.all(Filter{}); left[len(left)-1].ID < 100 {
 		t.Errorf("a new line has id %d", left[len(left)-1].ID)
+	}
+}
+
+func sum(counts map[under]int64) (n int64) {
+	for _, c := range counts {
+		n += c
+	}
+	return n
+}
+
+// The lines near marked moments are not without a limit either.
+func TestLimitNearMarks(t *testing.T) {
+	t.Parallel()
+	e := start(t, &limits{usual: 10, detailed: 10, outside: 10, near: 20})
+	e.on(logline.Library)
+	for i := range 50 {
+		e.in(logline.Library).Info("line", "n", i)
+	}
+	if _, err := e.Mark(t.Context(), "", e.admin); err != nil {
+		t.Fatal(err)
+	}
+	e.pass(pruneEvery)
+	e.in(logline.Library).Info("later")
+	e.flush()
+	e.flush()
+	if got := e.all(Filter{}); len(got) != 20+1 || got[0].Text != "line n=31" || got[20].NearMark {
+		t.Errorf("%d lines are kept, from %q", len(got), got[0].Text)
+	}
+}
+
+// strangers logs as a request that never signed in does, or a signed-in
+// one's.
+func (e *env) asks(known bool, p logline.Part, path string, status int) {
+	ctx, _ := logline.ForRequest(e.t.Context())
+	if known {
+		logline.Known(ctx)
+	}
+	h := logline.In(slog.New(e.log.Handler().(clocked).Handler), logline.Scope{Part: p, Few: true}).Handler()
+	slog.New(clocked{h, e.clock}).InfoContext(ctx, "http", "method", "GET", "path", logline.As(path, func() string { return path }), "status", status)
+}
+
+// Somebody who never signed in can't push the server's own lines out, nor
+// make the database grow: what they ask for again and again is counted.
+func TestFloodFromOutside(t *testing.T) {
+	t.Parallel()
+	e := start(t, &limits{usual: 20, detailed: 1000, outside: 30, near: 100})
+	e.log.Info("server listening")
+	e.asks(true, logline.Library, "/api/shows", 500)
+	for range 25_000 {
+		e.asks(false, logline.Library, "/api/shows", 401)
+	}
+	for i := range 5000 { // each somewhere else, to be told apart
+		e.asks(false, logline.Library, fmt.Sprintf("/api/p%d", i), 404)
+	}
+	e.flush()
+	e.pass(time.Minute)
+	e.flush()
+	lines := e.all(Filter{})
+	if most := fewKinds*(fewKept+1) + 10; len(lines) > most {
+		t.Errorf("%d lines of 30,000 are kept in a minute, over %d", len(lines), most)
+	}
+	if !slices.ContainsFunc(lines, func(l Line) bool {
+		return l.Text == "and more like the last ones within a minute: http GET /api/shows 401 times=24997" && l.Outside && l.Part == logline.Library
+	}) {
+		t.Errorf("nothing says how many more there were: %q", texts(lines))
+	}
+	// Minute after minute.
+	for range 20 {
+		for i := range 200 {
+			e.asks(false, logline.Library, fmt.Sprintf("/api/p%d", i), 404)
+		}
+		e.flush()
+		e.pass(time.Minute)
+	}
+	e.flush()
+	e.flush()
+	lines = e.all(Filter{})
+	var left []string
+	from := 0
+	for _, l := range lines {
+		if l.Outside {
+			from++
+		} else {
+			left = append(left, l.Text)
+		}
+	}
+	if !slices.Equal(left, []string{"server listening", "http method=GET path=/api/shows status=500"}) {
+		t.Errorf("of the others' lines there is left %q", left)
+	}
+	if most := 30 + 2*fewKinds*(fewKept+1) + pruneAfter; from > most {
+		t.Errorf("%d of theirs are kept", from)
+	}
+	e.pass(pruneEvery)
+	e.asks(false, logline.Library, "/api/shows", 401)
+	e.flush()
+	if n := e.counts[under{outside, 0}]; n != 30 {
+		t.Errorf("%d of theirs are kept past the limit", n)
+	}
+
+	// While detailed logging covers the part each is kept, as its lines are.
+	e.on(logline.Library)
+	before := e.counts[under{detailed, 0}]
+	for range 10 {
+		e.asks(false, logline.Library, "/api/again", 401)
+		e.asks(false, logline.Playback, "/api/again", 401)
+	}
+	e.flush()
+	if n := e.counts[under{detailed, 0}] - before; n != 10-fewKept {
+		t.Errorf("%d of 10 are kept as detailed lines", n)
+	}
+}
+
+// counting is a database that counts what it is asked.
+type counting struct {
+	*sql.DB
+	asked atomic.Int64
+}
+
+func (c *counting) ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error) {
+	c.asked.Add(1)
+	return c.DB.ExecContext(ctx, q, args...)
+}
+
+func (c *counting) QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+	c.asked.Add(1)
+	return c.DB.QueryContext(ctx, q, args...)
+}
+
+func (c *counting) QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row {
+	c.asked.Add(1)
+	return c.DB.QueryRowContext(ctx, q, args...)
+}
+
+func (c *counting) BeginTx(ctx context.Context, o *sql.TxOptions) (*sql.Tx, error) {
+	c.asked.Add(1)
+	return c.DB.BeginTx(ctx, o)
+}
+
+// While nothing is logged the database is left alone, on or off, so a small
+// server's disk can sleep; and the limits are held once lines come again.
+func TestIdleLogLeavesTheDiskAlone(t *testing.T) {
+	t.Parallel()
+	conn, _ := dbtest.Open(t)
+	c := &counting{DB: conn}
+	e := &env{t: t, conn: conn, q: db.New(c), limits: &limits{usual: 10, detailed: 10, outside: 10, near: 10}}
+	u, err := e.q.CreateUser(t.Context(), db.CreateUserParams{Name: "Rosalind", PasswordHash: "unused", IsAdmin: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.admin = u.ID
+	e.now.Store(time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC).UnixNano())
+	e.again(New())
+	for i := range 50 {
+		e.log.Info("line", "n", i)
+	}
+	e.flush()
+	hour := func(what string) {
+		t.Helper()
+		before := c.asked.Load()
+		for range 59 {
+			e.pass(time.Minute)
+			e.flush()
+		}
+		if n := c.asked.Load() - before; n != 0 {
+			t.Errorf("an hour of nothing, %s, asked the database %d times", what, n)
+		}
+	}
+	e.pass(pruneEvery) // for the lines above
+	e.flush()
+	hour("off")
+	e.on()
+	hour("on")
+	e.pass(ageEvery) // which is when old lines are looked for
+	before := c.asked.Load()
+	e.flush()
+	if c.asked.Load() == before {
+		t.Error("old lines are not looked for after a day")
+	}
+	e.flush() // the line that says detailed logging ended
+	e.pass(pruneEvery)
+	e.flush()
+	hour("a day later")
+	if n := len(e.table("log_lines")); n > 11 {
+		t.Errorf("%d lines are kept", n)
+	}
+}
+
+// Whose play a line is of is asked for before the database is held: the
+// answer may wait for playback, which may be waiting to write.
+func TestPlaysAreFoundBeforeWriting(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	e.stop()
+	l := New()
+	log := slog.New(logline.Wrap(slog.DiscardHandler, l))
+	ctx, cancel := context.WithCancel(t.Context())
+	var asked atomic.Int64
+	if err := l.Start(ctx, Options{Conn: e.conn, Queries: e.q, Settings: settings.New(e.q), Log: log, Resolve: func(string) string {
+		asked.Add(1)
+		soon, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if err := e.q.SetSetting(soon, db.SetSettingParams{Key: "x", Value: "y"}); err != nil {
+			t.Errorf("nobody else could write meanwhile: %v", err)
+		}
+		return "p1"
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); <-l.Done() }()
+	log.Warn("playback segment not ready", "session", "s1")
+	if err := l.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if lines, err := l.Lines(t.Context(), Filter{Limit: 1}); err != nil || len(lines) != 1 || lines[0].Play != "p1" || asked.Load() != 1 {
+		t.Errorf("kept %+v, %v; asked %d times", lines, err, asked.Load())
+	}
+}
+
+// The names of the machines in lines are kept as long as the lines may be,
+// for what is told in their place.
+func TestMachinesNamesAreKept(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	log := e.in(logline.Workers)
+	names := func() string {
+		t.Helper()
+		e.flush()
+		names, err := e.q.ListLogMachines(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(names, ", ")
+	}
+	log.Info("worker renamed", "worker", "Attic", "new_worker", "Attic Mac")
+	log.Info("worker left", "worker", "Rosalind's NAS")
+	log.Info("worker left", "worker", "loft.local")
+	if got := names(); got != "Attic, Attic Mac, loft.local, someone's NAS" {
+		t.Errorf("noted %s", got)
+	}
+	if last := e.all(Filter{}); last[2].Machine != "loft.local" {
+		t.Errorf("a machine is called %q", last[2].Machine)
+	}
+	e.pass(UsualDays * 24 * time.Hour)
+	log.Info("worker joined", "worker", "Attic Mac")
+	e.flush()
+	e.pass(2 * 24 * time.Hour)
+	e.flush()
+	if got := names(); got != "Attic Mac" {
+		t.Errorf("two weeks later: %s", got)
 	}
 }
 
@@ -435,7 +694,7 @@ func TestDetailedLoggingOutlastsARestart(t *testing.T) {
 	t.Parallel()
 	e := start(t, nil)
 	m := e.on(logline.Workers)
-	e.in(logline.Workers).Info("worker left", "worker", "attic", "reason", "it stopped answering")
+	e.in(logline.Workers).Info("worker left", "worker", "attic", "reason", "it stopped answering", logline.CodeKey, logline.CodeWorkerLeft)
 	if _, err := e.Mark(t.Context(), "", e.admin); err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +703,7 @@ func TestDetailedLoggingOutlastsARestart(t *testing.T) {
 	if on, ok := e.Mode(); !ok || on.Run != m.Run || !on.Until.Equal(m.Until) || !e.in(logline.Workers).Enabled(t.Context(), slog.LevelDebug) {
 		t.Fatalf("after a restart: %+v, %v", on, ok)
 	}
-	e.in(logline.Workers).Info("worker left", "worker", "attic", "reason", "it stopped answering")
+	e.in(logline.Workers).Info("worker left", "worker", "attic", "reason", "it stopped answering", logline.CodeKey, logline.CodeWorkerLeft)
 	if last := e.all(Filter{}); !last[len(last)-1].NearMark {
 		t.Error("the mark before the restart is forgotten")
 	}
@@ -464,12 +723,131 @@ func TestDetailedLoggingOutlastsARestart(t *testing.T) {
 	}
 }
 
+// refuse has the database refuse a statement until the function it returns
+// is called.
+func (e *env) refuse(when string) (allow func()) {
+	e.t.Helper()
+	exec := func(q string) {
+		e.t.Helper()
+		if _, err := e.conn.ExecContext(e.t.Context(), q); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	exec("CREATE TRIGGER refused BEFORE " + when + " BEGIN SELECT RAISE(ABORT, 'no'); END")
+	return func() { e.t.Helper(); exec("DROP TRIGGER refused") }
+}
+
+func (e *env) makeKey(run int64) {
+	e.t.Helper()
+	if err := e.q.PutLogKey(e.t.Context(), db.PutLogKeyParams{TokenHash: "hash", Hint: "abcd", Name: "laptop", RunID: run, UserID: e.admin, CreatedAt: db.FormatTime(e.clock())}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) keys() int { e.t.Helper(); return len(e.table("log_key")) }
+
+// An end that can't be saved ends it all the same, and is saved whole once
+// it can be: its run, the setting and the key go together or not at all.
+func TestEndIsSavedWhole(t *testing.T) {
+	t.Parallel()
+	for name, when := range map[string]string{"the run": "UPDATE OF ended_at ON log_runs", "the setting": "DELETE ON settings", "the key": "DELETE ON log_key"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := start(t, nil)
+			m := e.on()
+			e.makeKey(m.Run)
+			allow := e.refuse(when)
+			if was, err := e.TurnOff(t.Context()); !was || err != nil {
+				t.Fatalf("turned off: %v, %v", was, err)
+			}
+			if _, on := e.Mode(); on {
+				t.Error("it is on")
+			}
+			open, err := e.q.ListOpenLogRuns(t.Context())
+			setting, _ := settings.New(e.q).Get(t.Context(), settings.KeyDetailedLog, "")
+			if err != nil || len(open) != 1 || setting == "" || e.keys() != 1 {
+				t.Errorf("half of its end is saved: %d runs open, setting %q, %d keys, %v", len(open), setting, e.keys(), err)
+			}
+			if _, err := e.TurnOn(t.Context(), nil, e.admin); err == nil {
+				t.Error("turned on over an end that isn't saved")
+			}
+			if err := e.During(t.Context(), func(Mode) error { return nil }); !errors.Is(err, ErrOff) {
+				t.Errorf("a key could be made: %v", err)
+			}
+			allow()
+			e.pass(time.Minute)
+			e.flush()
+			open, err = e.q.ListOpenLogRuns(t.Context())
+			setting, _ = settings.New(e.q).Get(t.Context(), settings.KeyDetailedLog, "")
+			if err != nil || len(open) != 0 || setting != "" || e.keys() != 0 {
+				t.Errorf("a minute later: %d runs open, setting %q, %d keys, %v", len(open), setting, e.keys(), err)
+			}
+			if s, err := e.State(t.Context()); err != nil || s.Last == nil || !s.Last.Ended.Equal(m.Since) {
+				t.Errorf("the run ended %+v, %v", s.Last, err)
+			}
+		})
+	}
+}
+
+// What is left of a run that ended doesn't turn it on again, nor leave its
+// key: only a run the database has open goes on after a restart.
+func TestEndedRunIsNotTakenUp(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	m := e.on()
+	if _, err := e.TurnOff(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.SetLasting(t.Context(), settings.New(e.q), settings.KeyDetailedLog, e.clock(), []Mode{m}); err != nil {
+		t.Fatal(err)
+	}
+	e.makeKey(m.Run)
+	e.again(New())
+	if on, ok := e.Mode(); ok {
+		t.Errorf("on again: %+v", on)
+	}
+	if left, _ := settings.New(e.q).Get(t.Context(), settings.KeyDetailedLog, ""); left != "" || e.keys() != 0 {
+		t.Errorf("left: setting %q, %d keys", left, e.keys())
+	}
+	// One that goes on keeps its key.
+	m = e.on()
+	e.makeKey(m.Run)
+	e.again(New())
+	if on, ok := e.Mode(); !ok || on.Run != m.Run || e.keys() != 1 {
+		t.Errorf("after a restart inside its hour: %+v, %v, %d keys", on, ok, e.keys())
+	}
+}
+
+// What is made during a run is made while it is on by the clock, whether or
+// not the writer has come round to ending it.
+func TestDuring(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	m := e.on()
+	ran := 0
+	during := func() error {
+		return e.During(t.Context(), func(on Mode) error {
+			if ran++; on.Run != m.Run {
+				t.Errorf("during run %d", on.Run)
+			}
+			return nil
+		})
+	}
+	if err := during(); err != nil || ran != 1 {
+		t.Errorf("while it is on: %v, ran %d times", err, ran)
+	}
+	e.pass(time.Hour)
+	if err := during(); !errors.Is(err, ErrOff) || ran != 1 {
+		t.Errorf("past its end: %v, ran %d times", err, ran)
+	}
+}
+
 func TestStoppedLog(t *testing.T) {
 	t.Parallel()
 	if err := New().Flush(t.Context()); !errors.Is(err, ErrStopped) {
 		t.Errorf("before it starts: %v", err)
 	}
-	if _, err := New().Join(); !errors.Is(err, ErrStopped) {
+	if _, err := New().Join(false); !errors.Is(err, ErrStopped) {
 		t.Errorf("following before it starts: %v", err)
 	}
 	e := start(t, nil)

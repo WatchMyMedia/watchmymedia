@@ -12,7 +12,7 @@ import (
 
 const addLogLine = `-- name: AddLogLine :one
 
-INSERT INTO log_lines (at, level, part, area, source, detailed, near_mark, play, session, channel, recording, machine, user_id, text, data)
+INSERT INTO log_lines (at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
 `
 
@@ -22,7 +22,7 @@ type AddLogLineParams struct {
 	Part      string  `json:"part"`
 	Area      string  `json:"area"`
 	Source    string  `json:"source"`
-	Detailed  int64   `json:"detailed"`
+	Depth     int64   `json:"depth"`
 	NearMark  int64   `json:"near_mark"`
 	Play      string  `json:"play"`
 	Session   string  `json:"session"`
@@ -42,7 +42,7 @@ func (q *Queries) AddLogLine(ctx context.Context, arg AddLogLineParams) (int64, 
 		arg.Part,
 		arg.Area,
 		arg.Source,
-		arg.Detailed,
+		arg.Depth,
 		arg.NearMark,
 		arg.Play,
 		arg.Session,
@@ -67,6 +67,41 @@ func (q *Queries) CountLogFound(ctx context.Context, runID int64) (int64, error)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countLogLines = `-- name: CountLogLines :many
+SELECT depth, near_mark, COUNT(*) AS lines FROM log_lines GROUP BY depth, near_mark
+`
+
+type CountLogLinesRow struct {
+	Depth    int64 `json:"depth"`
+	NearMark int64 `json:"near_mark"`
+	Lines    int64 `json:"lines"`
+}
+
+// How many lines there are under each limit. Read once, and then kept count
+// of: it goes through the whole index.
+func (q *Queries) CountLogLines(ctx context.Context) ([]CountLogLinesRow, error) {
+	rows, err := q.db.QueryContext(ctx, countLogLines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountLogLinesRow{}
+	for rows.Next() {
+		var i CountLogLinesRow
+		if err := rows.Scan(&i.Depth, &i.NearMark, &i.Lines); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteLogKey = `-- name: DeleteLogKey :many
@@ -96,41 +131,39 @@ func (q *Queries) DeleteLogKey(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const deleteLogKeyOfOtherRuns = `-- name: DeleteLogKeyOfOtherRuns :exec
+DELETE FROM log_key WHERE run_id <> ?
+`
+
+// What is left of a run that has ended; 0 leaves no key at all.
+func (q *Queries) DeleteLogKeyOfOtherRuns(ctx context.Context, runID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteLogKeyOfOtherRuns, runID)
+	return err
+}
+
 const deleteLogLinesBefore = `-- name: DeleteLogLinesBefore :execrows
 DELETE FROM log_lines WHERE id IN (
-    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx WHERE l.detailed = ? AND l.id < ? ORDER BY l.id LIMIT ?
+    SELECT l.id FROM log_lines l INDEXED BY log_lines_limit_idx
+    WHERE l.depth = ? AND l.near_mark = ? AND l.id < ? ORDER BY l.id LIMIT ?
 )
 `
 
 type DeleteLogLinesBeforeParams struct {
-	Detailed int64 `json:"detailed"`
+	Depth    int64 `json:"depth"`
+	NearMark int64 `json:"near_mark"`
 	ID       int64 `json:"id"`
 	Limit    int64 `json:"limit"`
 }
 
-// Some at a time, so nothing else waits long to write.
+// The oldest under one limit, some at a time so nothing else waits long to
+// write.
 func (q *Queries) DeleteLogLinesBefore(ctx context.Context, arg DeleteLogLinesBeforeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteLogLinesBefore, arg.Detailed, arg.ID, arg.Limit)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const deleteLogLinesOverCount = `-- name: DeleteLogLinesOverCount :execrows
-DELETE FROM log_lines WHERE id IN (
-    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx WHERE l.detailed = ? AND l.id <= ? AND l.near_mark = 0 ORDER BY l.id LIMIT ?
-)
-`
-
-type DeleteLogLinesOverCountParams struct {
-	Detailed int64 `json:"detailed"`
-	ID       int64 `json:"id"`
-	Limit    int64 `json:"limit"`
-}
-
-func (q *Queries) DeleteLogLinesOverCount(ctx context.Context, arg DeleteLogLinesOverCountParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteLogLinesOverCount, arg.Detailed, arg.ID, arg.Limit)
+	result, err := q.db.ExecContext(ctx, deleteLogLinesBefore,
+		arg.Depth,
+		arg.NearMark,
+		arg.ID,
+		arg.Limit,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -153,20 +186,21 @@ func (q *Queries) EndLogRun(ctx context.Context, arg EndLogRunParams) error {
 
 const firstLogLineKept = `-- name: FirstLogLineKept :one
 SELECT CAST(COALESCE((
-    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx
-    WHERE l.detailed = ? AND l.at >= ? ORDER BY l.id LIMIT 1
+    SELECT l.id FROM log_lines l INDEXED BY log_lines_limit_idx
+    WHERE l.depth = ? AND l.near_mark = ? AND l.at >= ? ORDER BY l.id LIMIT 1
 ), 0) AS INTEGER)
 `
 
 type FirstLogLineKeptParams struct {
-	Detailed int64  `json:"detailed"`
+	Depth    int64  `json:"depth"`
+	NearMark int64  `json:"near_mark"`
 	At       string `json:"at"`
 }
 
-// The oldest line of one depth that isn't too old: lines are read from the
-// oldest, so only those that go are looked at. 0 when every line goes.
+// The oldest line under one limit that isn't too old: lines are read from
+// the oldest, so only those that go are looked at. 0 when every line goes.
 func (q *Queries) FirstLogLineKept(ctx context.Context, arg FirstLogLineKeptParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, firstLogLineKept, arg.Detailed, arg.At)
+	row := q.db.QueryRowContext(ctx, firstLogLineKept, arg.Depth, arg.NearMark, arg.At)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -249,7 +283,7 @@ func (q *Queries) GetLogKey(ctx context.Context) (GetLogKeyRow, error) {
 }
 
 const keepLogLinesNearMark = `-- name: KeepLogLinesNearMark :exec
-UPDATE log_lines SET near_mark = 1 WHERE id >= ?
+UPDATE log_lines SET near_mark = 1 WHERE id >= ? AND near_mark = 0
 `
 
 func (q *Queries) KeepLogLinesNearMark(ctx context.Context, id int64) error {
@@ -258,7 +292,7 @@ func (q *Queries) KeepLogLinesNearMark(ctx context.Context, id int64) error {
 }
 
 const lastEndedLogRun = `-- name: LastEndedLogRun :one
-SELECT id, parts, started_at, started_by, after_line, ended_at FROM log_runs WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1
+SELECT id, parts, started_at, started_by, after_line, salt, ended_at FROM log_runs WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) LastEndedLogRun(ctx context.Context) (LogRun, error) {
@@ -270,6 +304,7 @@ func (q *Queries) LastEndedLogRun(ctx context.Context) (LogRun, error) {
 		&i.StartedAt,
 		&i.StartedBy,
 		&i.AfterLine,
+		&i.Salt,
 		&i.EndedAt,
 	)
 	return i, err
@@ -290,7 +325,7 @@ func (q *Queries) LastLogMark(ctx context.Context) (string, error) {
 }
 
 const lastLogRun = `-- name: LastLogRun :one
-SELECT id, parts, started_at, started_by, after_line, ended_at FROM log_runs ORDER BY id DESC LIMIT 1
+SELECT id, parts, started_at, started_by, after_line, salt, ended_at FROM log_runs ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) LastLogRun(ctx context.Context) (LogRun, error) {
@@ -302,6 +337,7 @@ func (q *Queries) LastLogRun(ctx context.Context) (LogRun, error) {
 		&i.StartedAt,
 		&i.StartedBy,
 		&i.AfterLine,
+		&i.Salt,
 		&i.EndedAt,
 	)
 	return i, err
@@ -350,7 +386,7 @@ func (q *Queries) ListLogFound(ctx context.Context, runID int64) ([]LogFound, er
 }
 
 const listLogLinesAfter = `-- name: ListLogLinesAfter :many
-SELECT id, at, level, part, area, source, detailed, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines WHERE id > ? ORDER BY id LIMIT ?
+SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines WHERE id > ? ORDER BY id LIMIT ?
 `
 
 type ListLogLinesAfterParams struct {
@@ -375,7 +411,7 @@ func (q *Queries) ListLogLinesAfter(ctx context.Context, arg ListLogLinesAfterPa
 			&i.Part,
 			&i.Area,
 			&i.Source,
-			&i.Detailed,
+			&i.Depth,
 			&i.NearMark,
 			&i.Play,
 			&i.Session,
@@ -400,7 +436,7 @@ func (q *Queries) ListLogLinesAfter(ctx context.Context, arg ListLogLinesAfterPa
 }
 
 const listLogLinesBefore = `-- name: ListLogLinesBefore :many
-SELECT id, at, level, part, area, source, detailed, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines WHERE id < ? AND level >= ? ORDER BY id DESC LIMIT ?
+SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines WHERE id < ? AND level >= ? ORDER BY id DESC LIMIT ?
 `
 
 type ListLogLinesBeforeParams struct {
@@ -425,7 +461,7 @@ func (q *Queries) ListLogLinesBefore(ctx context.Context, arg ListLogLinesBefore
 			&i.Part,
 			&i.Area,
 			&i.Source,
-			&i.Detailed,
+			&i.Depth,
 			&i.NearMark,
 			&i.Play,
 			&i.Session,
@@ -450,7 +486,7 @@ func (q *Queries) ListLogLinesBefore(ctx context.Context, arg ListLogLinesBefore
 }
 
 const listLogLinesByID = `-- name: ListLogLinesByID :many
-SELECT id, at, level, part, area, source, detailed, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines WHERE id IN (/*SLICE:ids*/?) ORDER BY id DESC
+SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines WHERE id IN (/*SLICE:ids*/?) ORDER BY id DESC
 `
 
 func (q *Queries) ListLogLinesByID(ctx context.Context, ids []int64) ([]LogLine, error) {
@@ -479,7 +515,7 @@ func (q *Queries) ListLogLinesByID(ctx context.Context, ids []int64) ([]LogLine,
 			&i.Part,
 			&i.Area,
 			&i.Source,
-			&i.Detailed,
+			&i.Depth,
 			&i.NearMark,
 			&i.Play,
 			&i.Session,
@@ -504,7 +540,7 @@ func (q *Queries) ListLogLinesByID(ctx context.Context, ids []int64) ([]LogLine,
 }
 
 const listLogLinesOfPartBefore = `-- name: ListLogLinesOfPartBefore :many
-SELECT id, at, level, part, area, source, detailed, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines INDEXED BY log_lines_part_idx
+SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines INDEXED BY log_lines_part_idx
 WHERE part = ? AND id < ? AND level >= ? ORDER BY id DESC LIMIT ?
 `
 
@@ -536,7 +572,7 @@ func (q *Queries) ListLogLinesOfPartBefore(ctx context.Context, arg ListLogLines
 			&i.Part,
 			&i.Area,
 			&i.Source,
-			&i.Detailed,
+			&i.Depth,
 			&i.NearMark,
 			&i.Play,
 			&i.Session,
@@ -560,8 +596,37 @@ func (q *Queries) ListLogLinesOfPartBefore(ctx context.Context, arg ListLogLines
 	return items, nil
 }
 
+const listLogMachines = `-- name: ListLogMachines :many
+SELECT m.name FROM log_machines m UNION SELECT w.name FROM workers w
+`
+
+// Every name a line may have of a machine that converts: those it had, and
+// those the machines have now.
+func (q *Queries) ListLogMachines(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listLogMachines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLogMarksBefore = `-- name: ListLogMarksBefore :many
-SELECT id, at, level, part, area, source, detailed, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines INDEXED BY log_lines_marks_idx
+SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines INDEXED BY log_lines_marks_idx
 WHERE source = 'mark' AND id < ? ORDER BY id DESC LIMIT ?
 `
 
@@ -587,7 +652,7 @@ func (q *Queries) ListLogMarksBefore(ctx context.Context, arg ListLogMarksBefore
 			&i.Part,
 			&i.Area,
 			&i.Source,
-			&i.Detailed,
+			&i.Depth,
 			&i.NearMark,
 			&i.Play,
 			&i.Session,
@@ -728,7 +793,7 @@ func (q *Queries) ListLogPlays(ctx context.Context, plays []string) ([]ListLogPl
 }
 
 const listLogWarningsBefore = `-- name: ListLogWarningsBefore :many
-SELECT id, at, level, part, area, source, detailed, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines INDEXED BY log_lines_warnings_idx
+SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines INDEXED BY log_lines_warnings_idx
 WHERE level >= 4 AND id < ?1 AND level >= ?2
     AND (CAST(?3 AS TEXT) = '' OR part = ?3)
 ORDER BY id DESC LIMIT ?4
@@ -764,7 +829,7 @@ func (q *Queries) ListLogWarningsBefore(ctx context.Context, arg ListLogWarnings
 			&i.Part,
 			&i.Area,
 			&i.Source,
-			&i.Detailed,
+			&i.Depth,
 			&i.NearMark,
 			&i.Play,
 			&i.Session,
@@ -789,7 +854,7 @@ func (q *Queries) ListLogWarningsBefore(ctx context.Context, arg ListLogWarnings
 }
 
 const listOpenLogRuns = `-- name: ListOpenLogRuns :many
-SELECT id, parts, started_at, started_by, after_line, ended_at FROM log_runs WHERE ended_at IS NULL
+SELECT id, parts, started_at, started_by, after_line, salt, ended_at FROM log_runs WHERE ended_at IS NULL
 `
 
 func (q *Queries) ListOpenLogRuns(ctx context.Context) ([]LogRun, error) {
@@ -807,6 +872,7 @@ func (q *Queries) ListOpenLogRuns(ctx context.Context) ([]LogRun, error) {
 			&i.StartedAt,
 			&i.StartedBy,
 			&i.AfterLine,
+			&i.Salt,
 			&i.EndedAt,
 		); err != nil {
 			return nil, err
@@ -849,27 +915,6 @@ func (q *Queries) ListUserNames(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
-const logLineOverCount = `-- name: LogLineOverCount :one
-SELECT CAST(COALESCE((
-    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx
-    WHERE l.detailed = ? ORDER BY l.id DESC LIMIT 1 OFFSET ?
-), 0) AS INTEGER)
-`
-
-type LogLineOverCountParams struct {
-	Detailed int64 `json:"detailed"`
-	Offset   int64 `json:"offset"`
-}
-
-// The newest line of one depth past the number kept; 0 when there are no
-// more than that.
-func (q *Queries) LogLineOverCount(ctx context.Context, arg LogLineOverCountParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, logLineOverCount, arg.Detailed, arg.Offset)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const newestLogLine = `-- name: NewestLogLine :one
 SELECT CAST(COALESCE(MAX(id), 0) AS INTEGER) FROM log_lines
 `
@@ -879,6 +924,15 @@ func (q *Queries) NewestLogLine(ctx context.Context) (int64, error) {
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const pruneLogMachines = `-- name: PruneLogMachines :exec
+DELETE FROM log_machines WHERE seen_at < ?
+`
+
+func (q *Queries) PruneLogMachines(ctx context.Context, seenAt string) error {
+	_, err := q.db.ExecContext(ctx, pruneLogMachines, seenAt)
+	return err
 }
 
 const pruneLogRuns = `-- name: PruneLogRuns :exec
@@ -962,6 +1016,20 @@ func (q *Queries) PutLogKey(ctx context.Context, arg PutLogKeyParams) error {
 	return err
 }
 
+const sawLogMachine = `-- name: SawLogMachine :exec
+INSERT INTO log_machines (name, seen_at) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at
+`
+
+type SawLogMachineParams struct {
+	Name   string `json:"name"`
+	SeenAt string `json:"seen_at"`
+}
+
+func (q *Queries) SawLogMachine(ctx context.Context, arg SawLogMachineParams) error {
+	_, err := q.db.ExecContext(ctx, sawLogMachine, arg.Name, arg.SeenAt)
+	return err
+}
+
 const setLogRunParts = `-- name: SetLogRunParts :exec
 UPDATE log_runs SET parts = ? WHERE id = ?
 `
@@ -977,7 +1045,7 @@ func (q *Queries) SetLogRunParts(ctx context.Context, arg SetLogRunPartsParams) 
 }
 
 const startLogRun = `-- name: StartLogRun :one
-INSERT INTO log_runs (parts, started_at, started_by, after_line) VALUES (?, ?, ?, ?) RETURNING id, parts, started_at, started_by, after_line, ended_at
+INSERT INTO log_runs (parts, started_at, started_by, after_line, salt) VALUES (?, ?, ?, ?, ?) RETURNING id, parts, started_at, started_by, after_line, salt, ended_at
 `
 
 type StartLogRunParams struct {
@@ -985,6 +1053,7 @@ type StartLogRunParams struct {
 	StartedAt string `json:"started_at"`
 	StartedBy *int64 `json:"started_by"`
 	AfterLine int64  `json:"after_line"`
+	Salt      string `json:"salt"`
 }
 
 func (q *Queries) StartLogRun(ctx context.Context, arg StartLogRunParams) (LogRun, error) {
@@ -993,6 +1062,7 @@ func (q *Queries) StartLogRun(ctx context.Context, arg StartLogRunParams) (LogRu
 		arg.StartedAt,
 		arg.StartedBy,
 		arg.AfterLine,
+		arg.Salt,
 	)
 	var i LogRun
 	err := row.Scan(
@@ -1001,6 +1071,7 @@ func (q *Queries) StartLogRun(ctx context.Context, arg StartLogRunParams) (LogRu
 		&i.StartedAt,
 		&i.StartedBy,
 		&i.AfterLine,
+		&i.Salt,
 		&i.EndedAt,
 	)
 	return i, err

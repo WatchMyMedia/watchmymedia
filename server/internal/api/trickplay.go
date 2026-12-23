@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/trickplay"
@@ -128,7 +129,10 @@ func serveIFrames(w http.ResponseWriter, r *http.Request, s *playback.Session) {
 		return
 	}
 	if err != nil {
-		slog.Default().Warn("seek thumbnails as I-frames", "session", s.ID, "err", err)
+		if r.Context().Err() == nil {
+			slog.Default().Warn("seek thumbnails as I-frames", "session", s.ID, "err", err)
+		}
+		logline.BecauseOf(r.Context(), logline.CodeAnswerFailed, "")
 		http.Error(w, "seek thumbnails failed: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}

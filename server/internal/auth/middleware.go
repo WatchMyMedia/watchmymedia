@@ -115,7 +115,7 @@ func (s *Service) Middleware(exempt, mediaPath func(path string) bool, castRoute
 				}
 				key, err := s.AuthenticateLogKey(r.Context(), token)
 				if errors.Is(err, ErrUnauthenticated) {
-					unauthorized(w, plain("this key has ended; an admin makes a new one while detailed logging is on"))
+					unauthorized(w, plain(LogKeyEnded))
 					return
 				}
 				if err != nil { // the key may be good: don't say it isn't

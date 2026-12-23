@@ -42,7 +42,8 @@ var adminEvents = map[string]bool{"scan.progress": true, "match.progress": true,
 
 func publishSessionsChanged(deps Deps, userID int64) {
 	if deps.ServerLog != nil {
-		deps.ServerLog.CheckReaders()
+		// The log's key ends with its maker's sign-ins.
+		deps.ServerLog.KeyChanged()
 	}
 	if deps.Bus != nil {
 		deps.Bus.Publish(events.Event{Type: sessionsChangedEvent, Data: sessionsChanged{}, To: &events.Audience{UserID: userID, Private: true}})

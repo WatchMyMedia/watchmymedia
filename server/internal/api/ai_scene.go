@@ -25,6 +25,7 @@ import (
 	"watchmymedia/server/internal/ai"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/ffexec"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/people"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/probe"
@@ -201,7 +202,10 @@ func registerScene(h huma.API, r chi.Router, deps Deps) {
 		}
 		pic, err := sceneFrame(r.Context(), deps, row, ms)
 		if err != nil {
-			deps.Log.WarnContext(r.Context(), "could not take a frame for an answer", "file_id", id, "ms", ms, "err", err)
+			if r.Context().Err() == nil {
+				deps.Log.WarnContext(r.Context(), "could not take a frame for an answer", "file_id", id, "ms", ms, "err", err)
+			}
+			logline.BecauseOf(r.Context(), logline.CodeAnswerFailed, "")
 			http.Error(w, "the frame could not be taken", http.StatusServiceUnavailable)
 			return
 		}

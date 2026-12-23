@@ -217,7 +217,7 @@ func aiCoreError(err error) error {
 		return huma.Error422UnprocessableEntity(e.Message)
 	}
 	if e, ok := errors.AsType[*core.Unasked](err); ok {
-		return huma.NewError(http.StatusBadGateway, e.Message)
+		return otherService("the AI provider", huma.Error502BadGateway(e.Message))
 	}
 	switch {
 	case errors.Is(err, core.ErrNoSavedKey):

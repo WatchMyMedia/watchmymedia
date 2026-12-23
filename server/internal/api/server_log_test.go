@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -49,7 +52,11 @@ type logEnv struct {
 	acts    *activity.Tracker
 }
 
-func newLogServer(t *testing.T) *logEnv {
+// quiet has the server's own routes log nothing, so that what they tell the
+// readers is what the readers hear, and not a line that happened to follow.
+func quiet(d *Deps) { d.Log = slog.New(slog.DiscardHandler) }
+
+func newLogServer(t *testing.T, more ...func(*Deps)) *logEnv {
 	t.Helper()
 	e := &logEnv{t: t, kept: serverlog.New(), file: &syncBuffer{}}
 	e.now.Store(time.Now().UTC().Truncate(time.Second).UnixNano())
@@ -64,8 +71,11 @@ func newLogServer(t *testing.T) *logEnv {
 		done := plays.Start(ctx, playlog.Options{Conn: d.Conn, Queries: d.Queries, Bus: d.Bus, Now: e.clock, Also: e.kept.Take,
 			Log: logline.In(e.log, logline.Scope{Part: logline.Playback})})
 		if err := e.kept.Start(ctx, serverlog.Options{Conn: d.Conn, Queries: d.Queries, Settings: d.Settings, Now: e.clock, Log: e.log,
-			Changed: LogChangedPublisher(d.Bus, e.kept)}); err != nil {
+			Changed: LogChangedPublisher(d.Bus, e.kept), With: d.Auth.SaveLogKeyUse}); err != nil {
 			t.Fatal(err)
+		}
+		for _, change := range more {
+			change(d)
 		}
 		t.Cleanup(func() { cancel(); <-done; <-e.kept.Done() })
 	})
@@ -222,7 +232,7 @@ func TestLogRoutes(t *testing.T) {
 	}
 
 	play := logline.In(e.log, logline.Scope{Part: logline.Playback})
-	play.Warn("playback segment not ready", "play", "p1", "segment", 3)
+	play.Warn("playback segment not ready", logline.CodeKey, logline.CodePartFailed, "play", "p1", "segment", 3)
 	play.Debug("a step")
 	var mark LogLine
 	e.do(201, "POST", "/marks", `{"note":"the picture <froze>"}`, &mark)
@@ -317,9 +327,18 @@ func TestFollowLog(t *testing.T) {
 	if l := part.until("tuned"); l.Channel != "KXYZ" {
 		t.Errorf("a Live TV line: %+v", l)
 	}
-	third := e.follow(key, "")
-	if third.res.StatusCode != http.StatusTooManyRequests {
+	if third := e.follow("", ""); third.res.StatusCode != http.StatusTooManyRequests {
 		t.Errorf("a third reader: %d", third.res.StatusCode)
+	}
+	// With the key, one takes the place the key had: whoever held it may be
+	// a laptop that was closed.
+	was = r.until("http method=GET path=/api/log status=429")
+	last := r
+	if r = e.follow(key, fmt.Sprintf("?after=%d", was.ID)); r.res.StatusCode != http.StatusOK {
+		t.Fatalf("the key's reader again: %d", r.res.StatusCode)
+	}
+	if end := last.end(); end.Ended != "replaced" || end.Text == "" || end.Last < was.ID {
+		t.Errorf("the reader whose place it took: %+v", end)
 	}
 	var s LogState
 	e.do(200, "GET", "/state", "", &s)
@@ -455,6 +474,23 @@ func TestLogKeyEnds(t *testing.T) {
 			}
 			e.log.Info("the next line")
 		}, "key-ended"},
+		"its maker's password was reset": {func(e *logEnv, _ *http.Client) {
+			if r := doJSON(t, e.client, "PUT", e.URL+"/api/users/2/password", `{"password":"another-synthetic-password"}`, nil); r.StatusCode >= 300 {
+				t.Errorf("resetting: %d %s", r.StatusCode, r.Body)
+			}
+		}, "key-ended"},
+		"its maker changed their password": {func(e *logEnv, maker *http.Client) {
+			if r := doJSON(t, maker, "PUT", e.URL+"/api/auth/password", `{"current":"synthetic-password","new":"another-synthetic-password"}`, nil); r.StatusCode >= 300 {
+				t.Errorf("changing it: %d %s", r.StatusCode, r.Body)
+			}
+		}, "key-ended"},
+		"its maker is signed out everywhere": {func(e *logEnv, maker *http.Client) {
+			var s struct{ Items []struct{ ID string } }
+			doJSON(t, maker, "GET", e.URL+"/api/auth/sessions", "", &s)
+			for _, s := range s.Items {
+				doJSON(t, e.client, "DELETE", e.URL+"/api/auth/sessions/"+s.ID, "", nil)
+			}
+		}, "key-ended"},
 		"its maker's account is gone": {func(e *logEnv, _ *http.Client) {
 			if r := doJSON(t, e.client, "DELETE", e.URL+"/api/users/2", "", nil); r.StatusCode >= 300 {
 				t.Errorf("deleting: %d %s", r.StatusCode, r.Body)
@@ -463,8 +499,7 @@ func TestLogKeyEnds(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e := newLogServer(t)
-			e.t = t
+			e := newLogServer(t, quiet)
 			maker, u := securityTestUser(t, e.testEnv, "Fictional maker")
 			if u.ID != 2 {
 				t.Fatal(u)
@@ -477,8 +512,9 @@ func TestLogKeyEnds(t *testing.T) {
 			if r := doJSON(t, maker, "POST", e.URL+"/api/log/key", `{"name":"Fictional assistant"}`, &made); r.StatusCode != 201 || r.Header.Get("Cache-Control") != "no-store" {
 				t.Fatalf("%d %s", r.StatusCode, r.Body)
 			}
+			e.log.Info("before")
 			r := e.follow(made.Key, "")
-			r.until("detailed logging turned on")
+			r.until("before")
 			c.end(e, maker)
 			if end := r.end(); end.Ended != c.says {
 				t.Errorf("ended %+v, want %s", end, c.says)
@@ -497,11 +533,250 @@ func TestLogKeyEnds(t *testing.T) {
 	}
 }
 
+// Signing out of one browser leaves the key while its maker is signed in on
+// another: the assistant that reads with it is on neither.
+func TestLogKeyOutlastsOneSignOut(t *testing.T) {
+	t.Parallel()
+	e := newLogServer(t, quiet)
+	e.turnOn()
+	key := e.key()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &http.Client{Jar: jar}
+	if r := doJSON(t, other, "POST", e.URL+"/api/auth/login", `{"name":"admin","password":"password1"}`, nil); r.StatusCode != 200 {
+		t.Fatal(r.StatusCode)
+	}
+	out := func(c *http.Client) {
+		t.Helper()
+		if r := doJSON(t, c, "POST", e.URL+"/api/auth/logout", "", nil); r.StatusCode >= 300 {
+			t.Fatalf("sign out: %d %s", r.StatusCode, r.Body)
+		}
+	}
+	e.log.Info("before")
+	r := e.follow(key, "")
+	r.until("before")
+	out(other)
+	e.log.Info("after")
+	r.until("after")
+	out(e.client)
+	if end := r.end(); end.Ended != "key-ended" {
+		t.Errorf("after the last sign-out: %+v", end)
+	}
+}
+
+// A key is good for the time of detailed logging it was made in and no
+// longer, whatever is left of it: none is made as that ends, and one that
+// was left behind opens nothing.
+func TestLogKeyOfAnEndedRun(t *testing.T) {
+	t.Parallel()
+	e := newLogServer(t)
+	e.turnOn()
+	key := e.key()
+	// The hour is up, and nothing has come round to ending it yet.
+	e.pass(time.Hour)
+	if r := e.follow(key, ""); r.res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("past its end: %d", r.res.StatusCode)
+	}
+	e.turnOn()
+	e.pass(time.Hour)
+	if r := e.do(409, "POST", "/key", `{"name":"x"}`, nil); !strings.Contains(string(r.Body), detailedLoggingOffType) {
+		t.Errorf("made past its end: %s", r.Body)
+	}
+	left := func() int {
+		t.Helper()
+		var n int
+		if err := e.conn.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM log_key").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := left(); n != 0 {
+		t.Errorf("%d keys are left", n)
+	}
+	// One of an ended run, while another is on.
+	was := e.turnOn()
+	e.do(200, "PUT", "/detailed", `{"action":"turnOff"}`, nil)
+	admin, err := e.q.GetUser(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run int64
+	if err := e.conn.QueryRowContext(t.Context(), "SELECT MAX(id) FROM log_runs").Scan(&run); err != nil {
+		t.Fatal(was, err)
+	}
+	old, _, err := e.auth.IssueLogKey(t.Context(), auth.User{ID: admin.ID, Name: admin.Name, IsAdmin: true}, "left behind", run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []bool{false, true} {
+		if on {
+			e.turnOn()
+		}
+		if r := e.follow(old, ""); r.res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("a key of an ended run, another on %v: %d", on, r.res.StatusCode)
+		}
+	}
+}
+
+// What the key's reader is told in place of a machine's name is the same on
+// each of its lines, wherever in the line it is, whatever the machine is
+// called and has been called, and different the next time.
+func TestLogKeyReadsNoMachine(t *testing.T) {
+	t.Parallel()
+	e := newLogServer(t, quiet)
+	workers := logline.In(e.log, logline.Scope{Part: logline.Workers})
+	read := func() (lines []LogLine, text string) {
+		t.Helper()
+		e.turnOn("workers")
+		from := e.lines("?limit=1")
+		workers.Info("worker joined", "worker", "Attic")
+		workers.Info("worker joined", "worker", "Attic-Mac")
+		workers.Info("worker renamed", "worker", "Attic-Mac", "new_worker", "Loft Mac")
+		workers.Info("worker renamed", "worker", "Loft Mac", "new_worker", "Cellar")
+		workers.Info("a job goes from Attic-Mac to Loft Mac", "channel", "Attic News", "recording", "Tonight in the Cellar")
+		e.kept.Take(&logline.Line{At: e.clock(), Part: logline.Workers, Source: logline.SourceServer, Text: "done", Data: `{"on":["Attic-Mac",{"was":"Loft Mac"}],"times":3}`})
+		after := int64(0)
+		if len(from) > 0 {
+			after = from[0].ID
+		}
+		r := e.follow(e.key(), fmt.Sprintf("?after=%d", after))
+		for len(lines) < 6 {
+			var l LogLine
+			raw := r.next()
+			if err := json.Unmarshal([]byte(raw), &l); err != nil {
+				t.Fatal(err)
+			}
+			lines, text = append(lines, l), text+raw+"\n"
+		}
+		e.do(200, "PUT", "/detailed", `{"action":"turnOff"}`, nil)
+		return lines, text
+	}
+	lines, text := read()
+	for _, name := range []string{"Attic", "Mac", "Loft", "Cellar"} {
+		if strings.Contains(text, name) {
+			t.Errorf("the key reads %q:\n%s", name, text)
+		}
+	}
+	attic, mac, loft, cellar := lines[0].Machine, lines[1].Machine, lines[2].Machine, lines[3].Machine
+	if !regexp.MustCompile(`^machine-[0-9a-f]{8}$`).MatchString(mac) || len(unique([]string{attic, mac, loft, cellar})) != 4 {
+		t.Fatalf("four machines are %q %q %q %q", attic, mac, loft, cellar)
+	}
+	if want := "worker renamed worker=" + mac + " new_worker=" + loft; lines[2].Text != want {
+		t.Errorf("read %q, want %q", lines[2].Text, want)
+	}
+	if l := lines[4]; l.Text != "a job goes from "+mac+" to "+loft+" channel="+attic+" News recording=Tonight in the "+cellar || l.Channel != attic+" News" || l.Recording != "Tonight in the "+cellar {
+		t.Errorf("read %+v", l)
+	}
+	if want := `{"on":["` + mac + `",{"was":"` + loft + `"}],"times":3}`; string(lines[5].Data) != want {
+		t.Errorf("read %s, want %s", lines[5].Data, want)
+	}
+	if again, _ := read(); again[1].Machine == mac {
+		t.Error("the next time it is told the same")
+	}
+}
+
+// An app says itself what it is, which may be anything.
+func TestDeviceKind(t *testing.T) {
+	t.Parallel()
+	for _, c := range [][3]string{
+		{"WatchMyMedia for Android TV", "Android 14", "WatchMyMedia for Android TV"},
+		{"Safari", "macOS", "Safari on macOS"},
+		{"", "macOS", "macOS"},
+		{"Player at 192.168.1.5:8080", "", "Player at at home"},
+		{"Player token=abcdefgh", "https://films.example:8080", "Player token=… on …"},
+	} {
+		if got := deviceKind(c[0], c[1]); got != c[2] {
+			t.Errorf("%q on %q is %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+	if got := deviceKind(strings.Repeat("long ", 100), ""); len(got) > maxDeviceKind+4 {
+		t.Errorf("%d bytes", len(got))
+	}
+}
+
+// A key that is only waiting for lines has nothing written, so a small
+// server's disk can sleep while an assistant follows its log.
+func TestWaitingReaderWritesNothing(t *testing.T) {
+	t.Parallel()
+	e := newLogServer(t, quiet)
+	e.turnOn()
+	key := e.key()
+	e.log.Info("before")
+	r := e.follow(key, "")
+	r.until("before")
+	if _, err := e.conn.ExecContext(t.Context(), "UPDATE log_key SET last_used_at = '2026-12-01T20:00:00.000Z'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.kept.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// data_version changes with what any other connection writes.
+	own, err := e.conn.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = own.Close() }()
+	version := func() (v int64) {
+		t.Helper()
+		if err := own.QueryRowContext(t.Context(), "PRAGMA data_version").Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	k, _, err := e.auth.LogKey(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := version()
+	for range 50 {
+		e.pass(time.Minute)
+		e.kept.CheckReaders()
+		if stands, err := e.auth.LogKeyStands(t.Context(), k); !stands || err != nil { // as each check does
+			t.Fatal(stands, err)
+		}
+		if err := e.kept.Flush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if now := version(); now != was {
+		t.Errorf("the database was written while nothing happened: %d to %d", was, now)
+	}
+	if k, _, err := e.auth.LogKey(t.Context()); err != nil || time.Since(k.LastUsedAt) > time.Minute {
+		t.Errorf("last used %v, %v", k.LastUsedAt, err)
+	}
+	e.log.Info("after")
+	r.until("after")
+	if version() == was {
+		t.Error("a line wrote nothing")
+	}
+}
+
+// Lines that can't be read are said to be that: a server that is stopping
+// is asked again in a moment, and this one is looked into.
+func TestFollowThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+	e := newLogServer(t, quiet)
+	e.turnOn()
+	key := e.key()
+	e.log.Info("before")
+	r := e.follow(key, "")
+	was := r.until("before")
+	if _, err := e.conn.ExecContext(t.Context(), "ALTER TABLE log_machines RENAME TO elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	e.log.Info("after")
+	if end := r.end(); end.Ended != "failed" || end.Last != was.ID {
+		t.Errorf("ended %+v after %d", end, was.ID)
+	}
+}
+
 // Away from home the key asks for the password to be made, and works over
 // HTTPS alone, as admin settings do.
 func TestLogKeyAwayFromHome(t *testing.T) {
 	t.Parallel()
-	e := newLogServer(t)
+	e := newLogServer(t, quiet)
 	e.turnOn()
 	if r := e.do(403, "POST", "/key", `{"name":"x"}`, nil, remoteHTTPS...); !strings.Contains(string(r.Body), confirmPasswordType) {
 		t.Errorf("made away from home: %s", r.Body)
@@ -527,7 +802,6 @@ func TestLogKeyAwayFromHome(t *testing.T) {
 	if r := doJSON(t, e.client, "PUT", e.URL+"/api/settings", `{"remoteAdmin":false}`, nil); r.StatusCode != 200 {
 		t.Fatalf("turning it off: %d %s", r.StatusCode, r.Body)
 	}
-	e.kept.CheckReaders()
 	if end := away.end(); end.Ended != "signed-out" {
 		t.Errorf("a reader that is away: %+v", end)
 	}
@@ -584,7 +858,7 @@ func TestLogChangesReachAdminsAlone(t *testing.T) {
 	admin(LogChangedEvent)
 	e.do(204, "DELETE", "/key", "", nil)
 	admin(LogChangedEvent)
-	logline.In(e.log, logline.Scope{Part: logline.Playback}).Warn("reset a stalled media connection", "session", "s")
+	logline.In(e.log, logline.Scope{Part: logline.Playback}).Warn("reset a stalled media connection", logline.CodeKey, logline.CodeStalled, "session", "s")
 	_ = e.kept.Flush(t.Context())
 	if data := admin(LogChangedEvent); data != `{"detailed":true}` {
 		t.Errorf("something was found: %s", data)
@@ -617,6 +891,12 @@ func TestLogKeyReadsNobody(t *testing.T) {
 	e.log.Warn("playback segment not ready", "play", id, "ip", "203.0.113.77", "client", "192.168.7.31:4000", "path", "/srv/films/Rosalind/Heat.mkv", "user", "Rosalind")
 	e.log.Info("worker left", "worker", "Rosalind-Mac", "from", "192.168.7.31")
 	e.log.Info("the job went to Attic-Mac", "user_id", u.ID, "err", "GET https://box.invalid/x?access_token=abcdef said Rosalind is at 192.168.7.31")
+	// What every start says of the network, and what a connection that broke
+	// says of both its ends.
+	e.log.Info("network", "trusted_proxies", []string{"203.0.113.77"}, "admin_networks", []string{"192.168.7.31/32", "2001:db8:7::/48"})
+	e.log.Warn("integration unreachable", "integration", "Sonarr", "err", errors.New(`Get "queue": read tcp 192.168.7.31:52345->203.0.113.77:8989: read: connection reset by peer`))
+	e.log.Warn("integration unreachable", "integration", "Radarr", "err", errors.New(`Get "queue": dial tcp: lookup radarr.rosalind-films.example on 192.168.7.31:53: no such host`))
+	e.log.Info("share signed in", "share", `\\ROSALIND-NAS`)
 	if r := doJSON(t, e.client, "POST", e.URL+"/api/log/marks", `{"note":"Rosalind says it stopped"}`, nil); r.StatusCode != 201 {
 		t.Fatal(r.StatusCode)
 	}
@@ -642,7 +922,7 @@ func TestLogKeyReadsNobody(t *testing.T) {
 		t.Errorf("the key reads\n%s", read)
 	}
 	for what, text := range map[string]string{"the key's reader": read, "the download": string(e.do(200, "GET", "/download", "", nil).Body)} {
-		for _, bad := range []string{"Rosalind", "rosalind", "admin", "bedroom", "203.0.113.77", "192.168.7.31", "127.0.0.1", "/srv/", "abcdef", `"person"`, `"viewing"`, "Fictional assistant"} {
+		for _, bad := range []string{"Rosalind", "rosalind", "ROSALIND", `"admin"`, "=admin", "bedroom", "203.0.113.77", "192.168.7.31", "2001:db8", "127.0.0.1", "/srv/", "abcdef", `"person"`, `"viewing"`, "Fictional assistant"} {
 			if strings.Contains(text, bad) {
 				t.Errorf("%s has %q:\n%s", what, bad, text)
 			}
@@ -798,7 +1078,7 @@ func TestRefusedChannelIsLogged(t *testing.T) {
 	if r := doJSON(t, srv.client, "POST", srv.URL+"/api/live-tv/sessions", fmt.Sprintf(`{"channelId":%q,"requestId":"one","quality":"480"}`, channels[0].ID), nil); r.StatusCode != http.StatusConflict && r.StatusCode != http.StatusServiceUnavailable {
 		t.Errorf("with every tuner taken: %d %s", r.StatusCode, r.Body)
 	}
-	if of := logged.Of(serverlog.EveryTunerBusy); len(of) != 1 || of[0].Channel != channels[0].Name || of[0].Part != logline.LiveTV || of[0].User != 1 {
+	if of := logged.Of(livetv.EveryTunerBusy); len(of) != 1 || of[0].Channel != channels[0].Name || of[0].Part != logline.LiveTV || of[0].User != 1 {
 		t.Errorf("logged %q", logged.Texts())
 	}
 }

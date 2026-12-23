@@ -2796,7 +2796,7 @@ export interface paths {
         };
         /**
          * Follow the server's log (admin, or the log's key)
-         * @description The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line says why the reply ended: {"ended": reason, "text": in words, "last": the last line it came to}, where reason is detailed-logging-ended, key-ended, signed-out, too-slow, server-stopping or failed. Two readers at most: 429 to a third. The log's key opens this route and no other.
+         * @description The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line says why the reply ended: {"ended": reason, "text": in words, "last": the last line it came to}, where reason is detailed-logging-ended, key-ended, signed-out, replaced, too-slow, server-stopping or failed. Two readers at most: a third is answered 429, unless it comes with the log's key and so did one of the two, whose place it takes. The log's key opens this route and no other.
          */
         get: operations["followLog"];
         put?: never;
@@ -2878,7 +2878,7 @@ export interface paths {
         put?: never;
         /**
          * Make the key that follows the log (admin)
-         * @description The key opens followLog and nothing else, and ends with detailed logging, when an admin ends it, or when the admin who made it stops being one. There is one at a time: a new one takes the last one's place. Away from home it asks for the password (problem type confirm-password). While detailed logging is off: 409, with the problem type detailed-logging-off.
+         * @description The key opens followLog and nothing else. It ends with detailed logging, when an admin ends it, and when the admin who made it stops being one, gets a new password or is signed out everywhere. There is one at a time: a new one takes the last one's place. Away from home it asks for the password (problem type confirm-password). While detailed logging is off: 409, with the problem type detailed-logging-off.
          */
         post: operations["makeLogKey"];
         /**
@@ -9836,7 +9836,7 @@ export interface components {
              */
             id: number;
             /**
-             * @description part-failed, player-error, server-error, waited, slow-start, refused, slow-answers, stalled, worker, lines-lost or mark. A plain string.
+             * @description part-failed, player-error, server-error, other-service, waited, slow-start, refused, slow-answers, stalled, worker, lines-lost or mark. A plain string.
              * @example part-failed
              */
             kind: string;

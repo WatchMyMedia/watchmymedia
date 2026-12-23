@@ -276,10 +276,11 @@ func serve(parent context.Context) error {
 		}
 		return ""
 	}
+	authSvc := startAuth(ctx, queries, cfg.Auth, in(logline.SignIn))
 	logCtx, stopLog := context.WithCancel(context.Background())
 	defer stopLog()
 	if err := kept.Start(logCtx, serverlog.Options{Conn: conn, Queries: queries, Settings: store, Resolve: playOf,
-		Changed: api.LogChangedPublisher(bus, kept), Log: log}); err != nil {
+		Changed: api.LogChangedPublisher(bus, kept), With: authSvc.SaveLogKeyUse, Log: log}); err != nil {
 		return fmt.Errorf("the server's log: %w", err)
 	}
 	last.log = func() { stopLog(); <-kept.Done() }
@@ -469,7 +470,6 @@ func serve(parent context.Context) error {
 		close(thumbsDone)
 	}()
 
-	authSvc := startAuth(ctx, queries, cfg.Auth, in(logline.SignIn))
 	// Restore keys sign in past sign-in protection, so an admin's "off"
 	// that can't be read counts as off until the switch is saved again.
 	if v, err := store.Get(ctx, settings.KeyRestoreKeys, "1"); err != nil || v == "0" {
@@ -685,8 +685,9 @@ func serve(parent context.Context) error {
 		// What net/http itself reports is an error: a panic in a workers'
 		// route, which the API's middleware is not in front of, or a
 		// connection it could not accept. Without this it goes through the
-		// standard log, which slog writes as information.
-		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelError),
+		// standard log, which slog writes as information. Whoever opens a
+		// connection can have it say something.
+		ErrorLog: slog.NewLogLogger(logline.In(log, logline.Scope{Part: logline.Everything, Outside: true}).Handler(), slog.LevelError),
 		// Playback's playlists and segments watch their connection and
 		// reset it when their bytes stop reaching the player
 		// (internal/api's resetStalledMedia).

@@ -1,7 +1,7 @@
 -- The kept log (internal/serverlog) and its key (internal/auth).
 
 -- name: AddLogLine :one
-INSERT INTO log_lines (at, level, part, area, source, detailed, near_mark, play, session, channel, recording, machine, user_id, text, data)
+INSERT INTO log_lines (at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;
 
 -- name: NewestLogLine :one
@@ -42,7 +42,7 @@ SELECT CAST(COALESCE((
 ), 0) + 1 AS INTEGER);
 
 -- name: KeepLogLinesNearMark :exec
-UPDATE log_lines SET near_mark = 1 WHERE id >= ?;
+UPDATE log_lines SET near_mark = 1 WHERE id >= ? AND near_mark = 0;
 
 -- name: LastLogMark :one
 -- When a moment was last marked; '' for never.
@@ -50,31 +50,25 @@ SELECT CAST(COALESCE((
     SELECT l.at FROM log_lines l INDEXED BY log_lines_marks_idx WHERE l.source = 'mark' ORDER BY l.id DESC LIMIT 1
 ), '') AS TEXT);
 
+-- name: CountLogLines :many
+-- How many lines there are under each limit. Read once, and then kept count
+-- of: it goes through the whole index.
+SELECT depth, near_mark, COUNT(*) AS lines FROM log_lines GROUP BY depth, near_mark;
+
 -- name: FirstLogLineKept :one
--- The oldest line of one depth that isn't too old: lines are read from the
--- oldest, so only those that go are looked at. 0 when every line goes.
+-- The oldest line under one limit that isn't too old: lines are read from
+-- the oldest, so only those that go are looked at. 0 when every line goes.
 SELECT CAST(COALESCE((
-    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx
-    WHERE l.detailed = ? AND l.at >= ? ORDER BY l.id LIMIT 1
+    SELECT l.id FROM log_lines l INDEXED BY log_lines_limit_idx
+    WHERE l.depth = ? AND l.near_mark = ? AND l.at >= ? ORDER BY l.id LIMIT 1
 ), 0) AS INTEGER);
 
 -- name: DeleteLogLinesBefore :execrows
--- Some at a time, so nothing else waits long to write.
+-- The oldest under one limit, some at a time so nothing else waits long to
+-- write.
 DELETE FROM log_lines WHERE id IN (
-    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx WHERE l.detailed = ? AND l.id < ? ORDER BY l.id LIMIT ?
-);
-
--- name: LogLineOverCount :one
--- The newest line of one depth past the number kept; 0 when there are no
--- more than that.
-SELECT CAST(COALESCE((
-    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx
-    WHERE l.detailed = ? ORDER BY l.id DESC LIMIT 1 OFFSET ?
-), 0) AS INTEGER);
-
--- name: DeleteLogLinesOverCount :execrows
-DELETE FROM log_lines WHERE id IN (
-    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx WHERE l.detailed = ? AND l.id <= ? AND l.near_mark = 0 ORDER BY l.id LIMIT ?
+    SELECT l.id FROM log_lines l INDEXED BY log_lines_limit_idx
+    WHERE l.depth = ? AND l.near_mark = ? AND l.id < ? ORDER BY l.id LIMIT ?
 );
 
 -- name: ListLogPlays :many
@@ -96,7 +90,7 @@ SELECT id, name FROM users WHERE id IN (sqlc.slice(ids));
 SELECT name FROM users;
 
 -- name: StartLogRun :one
-INSERT INTO log_runs (parts, started_at, started_by, after_line) VALUES (?, ?, ?, ?) RETURNING *;
+INSERT INTO log_runs (parts, started_at, started_by, after_line, salt) VALUES (?, ?, ?, ?, ?) RETURNING *;
 
 -- name: SetLogRunParts :exec
 UPDATE log_runs SET parts = ? WHERE id = ?;
@@ -147,3 +141,18 @@ UPDATE log_key SET last_used_at = ? WHERE token_hash = ?;
 
 -- name: DeleteLogKey :many
 DELETE FROM log_key WHERE singleton = 1 RETURNING name;
+
+-- name: DeleteLogKeyOfOtherRuns :exec
+-- What is left of a run that has ended; 0 leaves no key at all.
+DELETE FROM log_key WHERE run_id <> ?;
+
+-- name: SawLogMachine :exec
+INSERT INTO log_machines (name, seen_at) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at;
+
+-- name: ListLogMachines :many
+-- Every name a line may have of a machine that converts: those it had, and
+-- those the machines have now.
+SELECT m.name FROM log_machines m UNION SELECT w.name FROM workers w;
+
+-- name: PruneLogMachines :exec
+DELETE FROM log_machines WHERE seen_at < ?;

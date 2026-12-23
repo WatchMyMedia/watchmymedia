@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -34,11 +35,10 @@ func saveOutsideAddress(ctx context.Context, deps Deps, address string) error {
 		return err
 	}
 	u, _ := auth.UserFrom(ctx)
-	ip, network := clientForLog(ctx)
 	msg := "address for people away from home saved"
 	if address == "" {
 		msg = "address for people away from home removed"
 	}
-	deps.Log.InfoContext(ctx, msg, "address", address, "user", u.Name, "user_id", u.ID, "operation", "updateSettings", "ip", ip, "network", network)
+	logBy(ctx, deps.Log, slog.LevelInfo, msg, u, "address", address, "operation", "updateSettings")
 	return nil
 }
