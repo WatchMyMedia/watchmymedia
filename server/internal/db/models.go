@@ -438,6 +438,62 @@ type LiveTvSource struct {
 	LastError   string `json:"last_error"`
 }
 
+type LogFound struct {
+	ID        int64  `json:"id"`
+	RunID     int64  `json:"run_id"`
+	Kind      string `json:"kind"`
+	About     string `json:"about"`
+	Text      string `json:"text"`
+	Play      string `json:"play"`
+	Session   string `json:"session"`
+	Channel   string `json:"channel"`
+	Recording string `json:"recording"`
+	Machine   string `json:"machine"`
+	FirstAt   string `json:"first_at"`
+	LastAt    string `json:"last_at"`
+	Times     int64  `json:"times"`
+	Lines     string `json:"lines"`
+}
+
+type LogKey struct {
+	Singleton  int64   `json:"singleton"`
+	TokenHash  string  `json:"token_hash"`
+	Hint       string  `json:"hint"`
+	Name       string  `json:"name"`
+	RunID      int64   `json:"run_id"`
+	UserID     int64   `json:"user_id"`
+	CreatedAt  string  `json:"created_at"`
+	LastUsedAt *string `json:"last_used_at"`
+}
+
+type LogLine struct {
+	ID        int64   `json:"id"`
+	At        string  `json:"at"`
+	Level     int64   `json:"level"`
+	Part      string  `json:"part"`
+	Area      string  `json:"area"`
+	Source    string  `json:"source"`
+	Detailed  int64   `json:"detailed"`
+	NearMark  int64   `json:"near_mark"`
+	Play      string  `json:"play"`
+	Session   string  `json:"session"`
+	Channel   string  `json:"channel"`
+	Recording string  `json:"recording"`
+	Machine   string  `json:"machine"`
+	UserID    *int64  `json:"user_id"`
+	Text      string  `json:"text"`
+	Data      *string `json:"data"`
+}
+
+type LogRun struct {
+	ID        int64   `json:"id"`
+	Parts     string  `json:"parts"`
+	StartedAt string  `json:"started_at"`
+	StartedBy *int64  `json:"started_by"`
+	AfterLine int64   `json:"after_line"`
+	EndedAt   *string `json:"ended_at"`
+}
+
 type MatchChange struct {
 	ID       int64   `json:"id"`
 	At       string  `json:"at"`

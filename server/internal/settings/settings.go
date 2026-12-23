@@ -91,6 +91,9 @@ const (
 	// KeyWorkersHolds is the machines an admin turned away, as JSON, read
 	// once as the server starts: a hold lasts a day, through a restart.
 	KeyWorkersHolds = "workers.holds"
+	// KeyDetailedLog is detailed logging while it is on: what it covers
+	// and when it ends (internal/serverlog; JSON).
+	KeyDetailedLog = "log.detailed"
 )
 
 // ChallengeKeys names the settings that hold a sign-in check's keys:

@@ -30,12 +30,13 @@ func (d database) Close() error {
 
 // serve closes the database only once the workers server's Close has
 // returned: it waits for what it still writes, a left worker's record,
-// which a closed database would refuse. And with no workers server made
-// (serve returned before), the database still closes.
+// which a closed database would refuse. The kept log stops in between, so
+// it has that worker's line. And with neither made (serve returned
+// before), the database still closes.
 func TestDatabaseClosesAfterTheWorkersServer(t *testing.T) {
 	order := make(chan string, 8)
 	hold := make(chan struct{})
-	last := &lastToClose{workers: closer{name: "workers", hold: hold, order: order}, database: database{closer{name: "database", order: order}}}
+	last := &lastToClose{workers: closer{name: "workers", hold: hold, order: order}, log: closer{name: "log", order: order}.Close, database: database{closer{name: "database", order: order}}}
 	closed := make(chan struct{})
 	go func() {
 		last.close()
@@ -51,7 +52,7 @@ func TestDatabaseClosesAfterTheWorkersServer(t *testing.T) {
 	}
 	close(hold)
 	<-closed
-	for _, want := range []string{"workers closed", "database closing", "database closed"} {
+	for _, want := range []string{"workers closed", "log closing", "log closed", "database closing", "database closed"} {
 		if got := <-order; got != want {
 			t.Errorf("got %s, want %s", got, want)
 		}

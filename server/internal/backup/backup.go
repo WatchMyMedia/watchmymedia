@@ -3,7 +3,7 @@
 // downloaded from online providers (each cost a download from the day's
 // quota). Artwork and converted subtitles are left out since they can be
 // made again, as is the database's cache of intro and credits fingerprints,
-// and so are the Plex connection's grants
+// and so are the server's kept log and the Plex connection's grants
 // (plexsync.CredentialsDir): a restored server connects Plex again. The AI
 // keys (keystore.Dir), the server's and each person's own, are left out
 // too: after a restore each is added again by whoever it belongs to. So are
@@ -141,6 +141,8 @@ func Write(ctx context.Context, conn *sql.DB, dataDir, configFile string, w io.W
 //     the copy no longer has; without them a restored server would still
 //     let a phone holding one sign in. The apps enrol their keys again
 //     once people have signed in.
+//   - The log's key, and detailed logging, which it goes with: both are for
+//     the hour somebody is watching.
 var scrubbed = []string{
 	`UPDATE plex_connections SET credential_ref = NULL, sync_enabled = 0, problem = 'restored_from_backup'`,
 	`DELETE FROM ai_keys`,
@@ -148,17 +150,26 @@ var scrubbed = []string{
 	`DELETE FROM restore_key_sessions`,
 	`DELETE FROM restore_keys`,
 	`DELETE FROM sessions`,
-	`DELETE FROM settings WHERE key IN ('` + settings.KeyMediaTokenKey + `', '` + settings.KeyWebPushKey + `')`,
+	`DELETE FROM log_key`,
+	`DELETE FROM settings WHERE key IN ('` + settings.KeyMediaTokenKey + `', '` + settings.KeyWebPushKey + `', '` + settings.KeyDetailedLog + `')`,
 }
 
-// cached is what the archive's copy of the database leaves out because the
-// server makes it again: the intro and credits fingerprints, which take up
-// most of the database (about 64 KB an episode, 2 GB for 30,000 episodes)
-// and would be most of every archive. The intros and credits found stay; a
-// file's fingerprints are made again (about a second of CPU an episode)
-// only when its season needs them, as when an episode is added.
+// cached is what the archive's copy of the database leaves out because a
+// restored server does without it:
+//
+//   - The intro and credits fingerprints, which take up most of the
+//     database (about 64 KB an episode, 2 GB for 30,000 episodes) and would
+//     be most of every archive. The intros and credits found stay; a file's
+//     fingerprints are made again (about a second of CPU an episode) only
+//     when its season needs them, as when an episode is added.
+//   - The server's kept log, up to 30 MB of what went on in the days before
+//     the archive, with what was found in it. A play's own lines stay, as
+//     its page in Activity shows them.
 var cached = []string{
 	`DELETE FROM audio_fingerprints`,
+	`DELETE FROM log_lines`,
+	`DELETE FROM log_found`,
+	`DELETE FROM log_runs`,
 }
 
 // scrub takes what scrubbed and cached name out of the copy of the

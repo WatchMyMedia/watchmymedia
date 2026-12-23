@@ -1,12 +1,11 @@
 package main
 
 import (
-	"log/slog"
 	"sync"
 
 	"watchmymedia/server/internal/ai"
 	"watchmymedia/server/internal/api"
-	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/matching"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/playlog"
@@ -19,7 +18,7 @@ import (
 func startAIMatching(in aiInputs, gateway ai.Gateway) (api.AIMatchingDeps, <-chan struct{}, error) {
 	svc := matching.New(in.ctx, matching.Options{
 		Conn: in.conn, Queries: in.queries, Matcher: in.matcher, Watch: in.watch, Settings: in.settings, Bus: in.bus,
-		Gateway: gateway, RunChanged: api.MatchRunPublisher(in.bus), Log: in.log,
+		Gateway: gateway, RunChanged: api.MatchRunPublisher(in.bus), Log: logline.In(in.log, logline.Scope{Part: logline.Library}),
 	})
 	// A run the server stopped in the middle of, by shutting down, ends
 	// as stopped with the proposals it made.
@@ -53,20 +52,14 @@ func startAIMatching(in aiInputs, gateway ai.Gateway) (api.AIMatchingDeps, <-cha
 		})
 	}
 
-	var keeper *playlog.Keeper
 	var keeperDone <-chan struct{}
-	if h, ok := in.log.Handler().(*playlog.Handler); ok {
-		keeper = h.Keeper()
-		var resolve func(string) string
-		if in.playback != nil {
-			resolve = func(session string) string {
-				if s, ok := in.playback.Get(session); ok {
-					return s.PlayID
-				}
-				return ""
-			}
+	if in.playLines != nil {
+		o := playlog.Options{Conn: in.conn, Queries: in.queries, Resolve: in.playOf, Bus: in.bus, Gateway: gateway, Log: logline.In(in.log, logline.Scope{Part: logline.Playback})}
+		if in.keptLog != nil {
+			// What Activity saw of a play, which nothing logs.
+			o.Also = in.keptLog.Take
 		}
-		keeperDone = keeper.Start(in.ctx, playlog.Options{Conn: in.conn, Queries: in.queries, Resolve: resolve, Bus: in.bus, Gateway: gateway, Log: in.log})
+		keeperDone = in.playLines.Start(in.ctx, o)
 	}
 
 	done := make(chan struct{})
@@ -78,12 +71,5 @@ func startAIMatching(in aiInputs, gateway ai.Gateway) (api.AIMatchingDeps, <-cha
 		}
 		close(done)
 	}()
-	return api.AIMatchingDeps{Matching: svc, PlayLog: keeper}, done, nil
-}
-
-// withPlayLog returns the logger the server logs through from here on,
-// which may also keep each play's lines for its page in Activity. It is
-// called once, before anything logs.
-func withPlayLog(_ config.Config, log *slog.Logger) *slog.Logger {
-	return slog.New(playlog.Wrap(log.Handler(), playlog.NewKeeper()))
+	return api.AIMatchingDeps{Matching: svc, PlayLog: in.playLines}, done, nil
 }

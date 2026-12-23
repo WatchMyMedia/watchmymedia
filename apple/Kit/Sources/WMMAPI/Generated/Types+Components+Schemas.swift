@@ -8437,6 +8437,23 @@ extension Components {
                 case positionMs
             }
         }
+        /// - Remark: Generated from `#/components/schemas/LogChanged`.
+        public struct LogChanged: Codable, Hashable, Sendable {
+            /// Whether detailed logging is on now.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LogChanged/detailed`.
+            public var detailed: Swift.Bool
+            /// Creates a new `LogChanged`.
+            ///
+            /// - Parameters:
+            ///   - detailed: Whether detailed logging is on now.
+            public init(detailed: Swift.Bool) {
+                self.detailed = detailed
+            }
+            public enum CodingKeys: String, CodingKey {
+                case detailed
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/MatchFinished`.
         public struct MatchFinished: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/MatchFinished/durationMs`.

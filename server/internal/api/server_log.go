@@ -1,0 +1,801 @@
+package api
+
+import (
+	"bufio"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"watchmymedia/server/internal/auth"
+	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/logline"
+	"watchmymedia/server/internal/serverlog"
+)
+
+// The server's own log, for admins and, by its key, for an assistant that
+// follows it (internal/serverlog). Lines are cleaned as they are kept. An
+// admin's reply says besides whose play a line is about; what the key reads
+// never does (logReader).
+
+// logPath is where the log is followed, the one route its key opens.
+const logPath = Prefix + "/log"
+
+// logRoute reports whether the log's key opens a route.
+func logRoute(method, path string) bool { return method == http.MethodGet && path == logPath }
+
+// LogChangedEvent tells admins that detailed logging, the log's key or what
+// was found changed.
+const LogChangedEvent = "log.changed"
+
+// LogChanged is LogChangedEvent's payload: read getLogState and getLogFound
+// again.
+type LogChanged struct {
+	Detailed bool `json:"detailed" doc:"Whether detailed logging is on now."`
+}
+
+// LogChangedPublisher is what the kept log tells when something changed:
+// log.changed on bus.
+func LogChangedPublisher(bus *events.Bus, l *serverlog.Log) func() {
+	return func() {
+		_, on := l.Mode()
+		bus.Publish(events.Event{Type: LogChangedEvent, Data: LogChanged{Detailed: on}})
+	}
+}
+
+// LogLine is one line of the server's log.
+type LogLine struct {
+	ID        int64           `json:"id" doc:"Only goes up: carry on after the last one read."`
+	At        time.Time       `json:"at"`
+	Level     string          `json:"level" enum:"debug,info,warning,error"`
+	Part      string          `json:"part" enum:"playback,live-tv,library,sign-in,workers,everything" doc:"The part of the server it is from. everything is what belongs to no other part."`
+	Area      string          `json:"area" example:"convert" doc:"What in the part wrote it: play, decide, convert, seek, serve, quality, ffmpeg, app, live-tv, recording, scan, library, sign-in, worker, request, server or marked. A plain string."`
+	Source    string          `json:"source" enum:"server,app,mark" doc:"app is a player's own event, and mark a moment an admin marked."`
+	Detailed  bool            `json:"detailed,omitempty" required:"false" doc:"Kept only because detailed logging was on."`
+	Play      string          `json:"play,omitempty" required:"false" doc:"The play it is about, by its public ID: the same for each of its lines."`
+	Session   string          `json:"session,omitempty" required:"false" doc:"The playback or Live TV session it is about."`
+	Channel   string          `json:"channel,omitempty" required:"false"`
+	Recording string          `json:"recording,omitempty" required:"false"`
+	Machine   string          `json:"machine,omitempty" required:"false" doc:"The other machine that converts it is about. Through the log's key, a stand-in for its name."`
+	Device    string          `json:"device,omitempty" required:"false" example:"WatchMyMedia for Android TV" doc:"The kind of device its play is on."`
+	Text      string          `json:"text" doc:"With addresses as at home or away and paths cut to file names, and no person's name."`
+	Data      json.RawMessage `json:"data,omitempty" required:"false" doc:"What the line carries beside its text, as an object."`
+	Person    string          `json:"person,omitempty" required:"false" doc:"Whose request or mark it is. Never through the log's key."`
+	Viewing   *LogViewing     `json:"viewing,omitempty" required:"false" doc:"Its play as Activity has it, while Activity keeps it. Never through the log's key."`
+}
+
+// LogViewing is whose play a line is about, and of what.
+type LogViewing struct {
+	PlayID        int64  `json:"playId" doc:"The play, as HistoryRow.id."`
+	GroupID       int64  `json:"groupId" doc:"The viewing, as HistoryRow.groupId: getHistoryViewing takes it."`
+	Person        string `json:"person"`
+	DeviceName    string `json:"deviceName,omitempty" required:"false"`
+	Type          string `json:"type" enum:"movie,episode,file"`
+	Title         string `json:"title"`
+	ShowTitle     string `json:"showTitle,omitempty" required:"false"`
+	SeasonNumber  *int64 `json:"seasonNumber,omitempty" required:"false"`
+	EpisodeNumber *int64 `json:"episodeNumber,omitempty" required:"false"`
+}
+
+// LogEnd is the last line of a reply that follows the log.
+type LogEnd struct {
+	Ended string `json:"ended"`
+	Text  string `json:"text"`
+	Last  int64  `json:"last"`
+}
+
+var logEndings = map[serverlog.Ending]string{
+	serverlog.ModeEnded: "Detailed logging ended, and this key with it.",
+	serverlog.KeyEnded:  "This key was ended.",
+	serverlog.SignedOut: "This sign-in ended, or may no longer read the log.",
+	serverlog.TooSlow:   "This reader fell too far behind. Ask again with after set to last.",
+	serverlog.Stopping:  "The server is stopping. Ask again in a moment with after set to last.",
+	serverlog.Failed:    "The log could not be read. Ask again with after set to last.",
+}
+
+type FollowLogInput struct {
+	After int64  `query:"after" required:"false" minimum:"0" doc:"The last line read, to carry on after it. Without it the reply starts with the newest 200."`
+	Part  string `query:"part" required:"false" enum:"playback,live-tv,library,sign-in,workers,everything" doc:"One part's lines, with every marked moment."`
+}
+
+type LogLinesInput struct {
+	Before int64  `query:"before" required:"false" minimum:"0" doc:"Lines older than this one: the last of the page before."`
+	Part   string `query:"part" required:"false" enum:"playback,live-tv,library,sign-in,workers,everything" doc:"One part's lines, with every marked moment."`
+	Level  string `query:"level" required:"false" enum:"debug,info,warning,error" doc:"The least level."`
+	Found  int64  `query:"found" required:"false" minimum:"0" doc:"Only the lines of one found thing, by its id."`
+	Limit  int    `query:"limit" required:"false" minimum:"1" maximum:"500" default:"200"`
+}
+
+// LogLines is a page of the log.
+type LogLines struct {
+	Lines []LogLine `json:"lines" nullable:"false" doc:"Newest first."`
+	More  bool      `json:"more" doc:"There may be older ones."`
+}
+
+type LogLinesOutput struct{ Body LogLines }
+
+// LogState is what the log is doing.
+type LogState struct {
+	Detailed LogDetailed `json:"detailed"`
+	Key      *LogKeyInfo `json:"key,omitempty" required:"false" doc:"The key that reads the log. Absent when there is none."`
+	LastRun  *LogRun     `json:"lastRun,omitempty" required:"false" doc:"The last time detailed logging was on and ended."`
+	Kept     LogKept     `json:"kept"`
+}
+
+// LogDetailed is detailed logging now.
+type LogDetailed struct {
+	On          bool       `json:"on"`
+	Parts       []string   `json:"parts" nullable:"false" doc:"What it covers while on, or would when turned on with no parts chosen."`
+	Since       *time.Time `json:"since,omitempty" required:"false"`
+	Until       *time.Time `json:"until,omitempty" required:"false"`
+	Lines       int64      `json:"lines" doc:"Lines kept since it was turned on."`
+	Found       int        `json:"found" doc:"Things found since."`
+	AppsSending int        `json:"appsSending" doc:"Apps sending their players' events now."`
+}
+
+// LogKeyInfo is what is known of the log's key; never the key.
+type LogKeyInfo struct {
+	Name       string     `json:"name"`
+	Hint       string     `json:"hint" doc:"The key's last characters."`
+	MadeBy     string     `json:"madeBy"`
+	MadeAt     time.Time  `json:"madeAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty" required:"false" doc:"Right to a minute. Absent until it is used."`
+}
+
+// LogRun is a time detailed logging was on.
+type LogRun struct {
+	Parts     []string  `json:"parts" nullable:"false"`
+	StartedAt time.Time `json:"startedAt"`
+	EndedAt   time.Time `json:"endedAt"`
+	Found     int       `json:"found"`
+}
+
+// LogKept is how long lines are kept, and how many at most.
+type LogKept struct {
+	UsualDays     int `json:"usualDays"`
+	UsualLines    int `json:"usualLines"`
+	DetailedDays  int `json:"detailedDays"`
+	DetailedLines int `json:"detailedLines"`
+}
+
+type LogStateOutput struct{ Body LogState }
+
+type SetDetailedLogInput struct {
+	Body struct {
+		Action string   `json:"action" enum:"turnOn,addHour,turnOff" doc:"turnOn is for an hour; while it is on, it changes what is covered and leaves an hour at least. addHour goes to a day ahead at most."`
+		Parts  []string `json:"parts,omitempty" required:"false" maxItems:"6" enum:"playback,live-tv,library,sign-in,workers,everything" doc:"What turnOn covers: playback and live-tv when none are given."`
+	}
+}
+
+type MakeLogKeyInput struct {
+	Body struct {
+		Name string `json:"name" minLength:"1" maxLength:"80" example:"Robin's MacBook" doc:"Where it will be used."`
+	}
+}
+
+// NewLogKey is the log's key as it is made.
+type NewLogKey struct {
+	Key  string     `json:"key" doc:"Shown this once: the server keeps only its hash."`
+	Info LogKeyInfo `json:"info"`
+}
+
+type NewLogKeyOutput struct {
+	CacheControl string `header:"Cache-Control"`
+	Body         NewLogKey
+}
+
+type MarkLogInput struct {
+	Body struct {
+		Note string `json:"note,omitempty" required:"false" maxLength:"200"`
+	}
+}
+
+type LogLineOutput struct{ Body LogLine }
+
+// LogFound is one thing the server found wrong, or a moment somebody
+// marked, while detailed logging was on.
+type LogFound struct {
+	ID        int64       `json:"id" doc:"listLogLines takes it, as found."`
+	Kind      string      `json:"kind" example:"part-failed" doc:"part-failed, player-error, server-error, waited, slow-start, refused, slow-answers, stalled, worker, lines-lost or mark. A plain string."`
+	Severity  string      `json:"severity" enum:"error,warning,mark"`
+	Title     string      `json:"title" example:"A part of the video could not be made"`
+	Text      string      `json:"text" doc:"Its newest line, in short. A marked moment's note, which may be empty."`
+	FirstAt   time.Time   `json:"firstAt"`
+	LastAt    time.Time   `json:"lastAt"`
+	Times     int64       `json:"times"`
+	Lines     int64       `json:"lines" doc:"How many lines it has."`
+	Play      string      `json:"play,omitempty" required:"false"`
+	Session   string      `json:"session,omitempty" required:"false"`
+	Channel   string      `json:"channel,omitempty" required:"false"`
+	Recording string      `json:"recording,omitempty" required:"false"`
+	Machine   string      `json:"machine,omitempty" required:"false"`
+	Viewing   *LogViewing `json:"viewing,omitempty" required:"false"`
+}
+
+// LogFoundList is what one time of detailed logging found.
+type LogFoundList struct {
+	On    bool       `json:"on" doc:"These are being found now; otherwise they are the last time's."`
+	Found []LogFound `json:"found" nullable:"false" doc:"Errors, then warnings, then marks; the newest first within each."`
+}
+
+type LogFoundOutput struct{ Body LogFoundList }
+
+func registerServerLog(h huma.API, deps Deps) {
+	l := deps.ServerLog
+	huma.Register(h, logReaderOp(h, huma.Operation{
+		OperationID: "followLog",
+		Method:      http.MethodGet,
+		Path:        logPath,
+		Summary:     "Follow the server's log (admin, or the log's key)",
+		Description: "The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line says why the reply ended: {\"ended\": reason, \"text\": in words, \"last\": the last line it came to}, where reason is detailed-logging-ended, key-ended, signed-out, too-slow, server-stopping or failed. Two readers at most: 429 to a third. The log's key opens this route and no other.",
+		Tags:        []string{"log"},
+		Responses:   map[string]*huma.Response{"200": {Description: "Lines of JSON", Content: map[string]*huma.MediaType{"application/x-ndjson": {}}}},
+	}), func(ctx context.Context, in *FollowLogInput) (*huma.StreamResponse, error) {
+		if l == nil {
+			return nil, logErr(serverlog.ErrStopped)
+		}
+		reader, err := l.Join()
+		if err != nil {
+			return nil, logErr(err)
+		}
+		return &huma.StreamResponse{Body: func(hctx huma.Context) {
+			defer reader.Leave()
+			follow(ctx, hctx, deps, reader, in)
+		}}, nil
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID: "listLogLines",
+		Method:      http.MethodGet,
+		Path:        logPath + "/lines",
+		Summary:     "Lines of the server's log (admin)",
+		Tags:        []string{"log"},
+	}), func(ctx context.Context, in *LogLinesInput) (*LogLinesOutput, error) {
+		if l == nil {
+			return nil, logErr(serverlog.ErrStopped)
+		}
+		lines, err := l.Lines(ctx, serverlog.Filter{Before: in.Before, Part: logline.Part(in.Part), Level: logLevel(in.Level), Found: in.Found, Limit: in.Limit})
+		if err != nil {
+			return nil, logErr(err)
+		}
+		out, err := logReader{deps: deps}.lines(ctx, lines)
+		if err != nil {
+			return nil, err
+		}
+		return &LogLinesOutput{Body: LogLines{Lines: out, More: len(lines) == in.Limit}}, nil
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID: "getLogState",
+		Method:      http.MethodGet,
+		Path:        logPath + "/state",
+		Summary:     "Detailed logging, the log's key and what is kept (admin)",
+		Tags:        []string{"log"},
+	}), func(ctx context.Context, _ *struct{}) (*LogStateOutput, error) { return logState(ctx, deps) })
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID: "setDetailedLog",
+		Method:      http.MethodPut,
+		Path:        logPath + "/detailed",
+		Summary:     "Turn detailed logging on or off, or add an hour (admin)",
+		Description: "Detailed logging keeps debug lines and every request's line for the parts it covers, and finds what went wrong in them. It ends by itself. addHour while it is off is 409, with the problem type detailed-logging-off.",
+		Tags:        []string{"log"},
+	}), func(ctx context.Context, in *SetDetailedLogInput) (*LogStateOutput, error) {
+		if l == nil {
+			return nil, logErr(serverlog.ErrStopped)
+		}
+		u, _ := auth.UserFrom(ctx)
+		switch in.Body.Action {
+		case "turnOff":
+			was, err := l.TurnOff(ctx)
+			if err != nil {
+				return nil, logErr(err)
+			}
+			if was {
+				logByAdmin(ctx, deps, "detailed logging turned off")
+			}
+		case "addHour":
+			m, err := l.AddHour(ctx)
+			if err != nil {
+				return nil, logErr(err)
+			}
+			logByAdmin(ctx, deps, "detailed logging goes on longer", "until", m.Until)
+		default:
+			parts := make([]logline.Part, len(in.Body.Parts))
+			for i, p := range in.Body.Parts {
+				parts[i] = logline.Part(p)
+			}
+			m, err := l.TurnOn(ctx, parts, u.ID)
+			if err != nil {
+				return nil, logErr(err)
+			}
+			logByAdmin(ctx, deps, "detailed logging turned on", "parts", m.Parts, "until", m.Until)
+		}
+		return logState(ctx, deps)
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID:   "makeLogKey",
+		Method:        http.MethodPost,
+		Path:          logPath + "/key",
+		DefaultStatus: http.StatusCreated,
+		Summary:       "Make the key that follows the log (admin)",
+		Description:   "The key opens followLog and nothing else, and ends with detailed logging, when an admin ends it, or when the admin who made it stops being one. There is one at a time: a new one takes the last one's place. Away from home it asks for the password (problem type confirm-password). While detailed logging is off: 409, with the problem type detailed-logging-off.",
+		Tags:          []string{"log"},
+	}), func(ctx context.Context, in *MakeLogKeyInput) (*NewLogKeyOutput, error) {
+		if err := requireConfirmed(ctx, deps, "makeLogKey", nil); err != nil {
+			return nil, err
+		}
+		if l == nil || deps.Auth == nil {
+			return nil, logErr(serverlog.ErrStopped)
+		}
+		m, on := l.Mode()
+		if !on {
+			return nil, logErr(serverlog.ErrOff)
+		}
+		u, _ := auth.UserFrom(ctx)
+		token, k, err := deps.Auth.IssueLogKey(ctx, u, in.Body.Name, m.Run)
+		var ie *auth.InvalidError
+		if errors.As(err, &ie) {
+			return nil, huma.Error422UnprocessableEntity(ie.Reason)
+		}
+		if err != nil {
+			return nil, err
+		}
+		l.KeyChanged()
+		logByAdmin(ctx, deps, "a key to follow the log was made", "name", k.Name)
+		return &NewLogKeyOutput{CacheControl: "no-store", Body: NewLogKey{Key: token, Info: *logKeyInfo(k)}}, nil
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID:   "endLogKey",
+		Method:        http.MethodDelete,
+		Path:          logPath + "/key",
+		DefaultStatus: http.StatusNoContent,
+		Summary:       "End the key that follows the log (admin)",
+		Description:   "Whoever follows the log with it is told so and stops reading. Nothing happens when there is none.",
+		Tags:          []string{"log"},
+	}), func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		if l == nil || deps.Auth == nil {
+			return nil, logErr(serverlog.ErrStopped)
+		}
+		name, was, err := deps.Auth.EndLogKey(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if was {
+			l.KeyChanged()
+			logByAdmin(ctx, deps, "the key to follow the log was ended", "name", name)
+		}
+		return nil, nil
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID:   "markLog",
+		Method:        http.MethodPost,
+		Path:          logPath + "/marks",
+		DefaultStatus: http.StatusCreated,
+		Summary:       "Mark this moment in the log (admin)",
+		Description:   "Adds a line that says so, with the note if there is one, and keeps the lines of the two minutes either side however many there are. While detailed logging is off: 409, with the problem type detailed-logging-off.",
+		Tags:          []string{"log"},
+	}), func(ctx context.Context, in *MarkLogInput) (*LogLineOutput, error) {
+		if l == nil {
+			return nil, logErr(serverlog.ErrStopped)
+		}
+		u, _ := auth.UserFrom(ctx)
+		line, err := l.Mark(ctx, in.Body.Note, u.ID)
+		if err != nil {
+			return nil, logErr(err)
+		}
+		out, err := logReader{deps: deps}.lines(ctx, []serverlog.Line{line})
+		if err != nil {
+			return nil, err
+		}
+		return &LogLineOutput{Body: out[0]}, nil
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID: "getLogFound",
+		Method:      http.MethodGet,
+		Path:        logPath + "/found",
+		Summary:     "What detailed logging found (admin)",
+		Description: "What the server's rules found in the log while detailed logging is on, or the last time it was. No AI reads the log.",
+		Tags:        []string{"log"},
+	}), func(ctx context.Context, _ *struct{}) (*LogFoundOutput, error) {
+		if l == nil {
+			return nil, logErr(serverlog.ErrStopped)
+		}
+		things, on, err := l.Found(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var plays []string
+		for _, t := range things {
+			plays = append(plays, t.Play)
+		}
+		viewings, err := logPlays(ctx, deps, plays)
+		if err != nil {
+			return nil, err
+		}
+		out := LogFoundList{On: on, Found: make([]LogFound, 0, len(things))}
+		for _, t := range things {
+			f := LogFound{ID: t.ID, Kind: string(t.Kind), Severity: string(t.Severity), Title: t.Title, Text: t.Text, FirstAt: t.First, LastAt: t.Last,
+				Times: t.Times, Lines: t.Count(), Play: t.Play, Session: t.Session, Channel: t.Channel, Recording: t.Recording, Machine: t.Machine}
+			if p, ok := viewings[t.Play]; ok {
+				f.Viewing = logViewing(p)
+			}
+			out.Found = append(out.Found, f)
+		}
+		return &LogFoundOutput{Body: out}, nil
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID: "downloadLog",
+		Method:      http.MethodGet,
+		Path:        logPath + "/download",
+		Summary:     "The log's last hour as a text file (admin)",
+		Description: "The lines as the log's key would read them: nobody is named in it.",
+		Tags:        []string{"log"},
+		Responses:   map[string]*huma.Response{"200": {Description: "Text", Content: map[string]*huma.MediaType{"text/plain": {}}}},
+	}), func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
+		if l == nil {
+			return nil, logErr(serverlog.ErrStopped)
+		}
+		return &huma.StreamResponse{Body: func(hctx huma.Context) {
+			now := time.Now()
+			hctx.SetHeader("Content-Type", "text/plain; charset=utf-8")
+			hctx.SetHeader("Content-Disposition", `attachment; filename="watchmymedia-log-`+now.Format("2006-01-02-1504")+`.txt"`)
+			w := bufio.NewWriter(hctx.BodyWriter())
+			err := l.Since(ctx, now.Add(-time.Hour), func(lines []serverlog.Line) error {
+				out, err := logReader{deps: deps, key: true}.lines(ctx, lines)
+				if err != nil {
+					return err
+				}
+				for _, line := range out {
+					writeLogText(w, line)
+				}
+				return w.Flush()
+			})
+			if err != nil && ctx.Err() == nil {
+				deps.Log.Error("the log's download failed", "err", err)
+			}
+		}}, nil
+	})
+}
+
+// logReaderOp is adminOp for the route the log's key opens too: the same
+// admins, or a request with the key from where an admin could make it.
+func logReaderOp(api huma.API, op huma.Operation) huma.Operation {
+	return guardedOp(api, op, func(ctx context.Context) error {
+		if _, ok := auth.LogKeyFrom(ctx); ok {
+			return adminNetwork(ctx)
+		}
+		return adminOnThisRequest(ctx)
+	})
+}
+
+// logErr is a refusal for what the kept log returned.
+func logErr(err error) error {
+	switch {
+	case errors.Is(err, serverlog.ErrOff):
+		return problem(http.StatusConflict, detailedLoggingOffType, "turn on detailed logging first")
+	case errors.Is(err, serverlog.ErrReaders):
+		return huma.Error429TooManyRequests(err.Error() + "; end one of them first")
+	case errors.Is(err, serverlog.ErrStopped):
+		return huma.Error503ServiceUnavailable(err.Error())
+	case errors.Is(err, sql.ErrNoRows):
+		return huma.Error404NotFound("that is no longer in the log")
+	}
+	return err
+}
+
+// logByAdmin logs what an admin did to the log, with who and from where.
+func logByAdmin(ctx context.Context, deps Deps, what string, more ...any) {
+	u, _ := auth.UserFrom(ctx)
+	ip, network := clientForLog(ctx)
+	deps.Log.InfoContext(ctx, what, append([]any{"user", u.Name, "user_id", u.ID, "ip", ip, "network", network}, more...)...)
+}
+
+func logLevel(name string) slog.Level {
+	switch name {
+	case "info":
+		return slog.LevelInfo
+	case "warning":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	}
+	return slog.LevelDebug
+}
+
+func levelName(l slog.Level) string {
+	switch {
+	case l >= slog.LevelError:
+		return "error"
+	case l >= slog.LevelWarn:
+		return "warning"
+	case l >= slog.LevelInfo:
+		return "info"
+	}
+	return "debug"
+}
+
+func partNames(parts []logline.Part) []string {
+	names := make([]string, len(parts))
+	for i, p := range parts {
+		names[i] = string(p)
+	}
+	return names
+}
+
+func logState(ctx context.Context, deps Deps) (*LogStateOutput, error) {
+	if deps.ServerLog == nil {
+		return nil, logErr(serverlog.ErrStopped)
+	}
+	s, err := deps.ServerLog.State(ctx)
+	if err != nil {
+		return nil, logErr(err)
+	}
+	out := LogState{Detailed: LogDetailed{Parts: partNames(serverlog.UsualParts)},
+		Kept: LogKept{UsualDays: serverlog.UsualDays, UsualLines: serverlog.UsualLines, DetailedDays: serverlog.DetailedDays, DetailedLines: serverlog.DetailedLines}}
+	if m := s.Mode; m != nil {
+		out.Detailed = LogDetailed{On: true, Parts: partNames(m.Parts), Since: &m.Since, Until: &m.Until, Lines: s.Lines, Found: s.Found}
+	}
+	if r := s.Last; r != nil {
+		out.LastRun = &LogRun{Parts: partNames(r.Parts), StartedAt: r.Started, EndedAt: r.Ended, Found: r.Found}
+	}
+	if deps.Auth != nil && s.Mode != nil {
+		k, ok, err := deps.Auth.LogKey(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if ok && k.Run == s.Mode.Run {
+			out.Key = logKeyInfo(k)
+		}
+	}
+	return &LogStateOutput{Body: out}, nil
+}
+
+func logKeyInfo(k auth.LogKey) *LogKeyInfo {
+	i := &LogKeyInfo{Name: k.Name, Hint: k.Hint, MadeBy: k.By.Name, MadeAt: k.CreatedAt}
+	if !k.LastUsedAt.IsZero() {
+		i.LastUsedAt = &k.LastUsedAt
+	}
+	return i
+}
+
+// logWriteWithin is how long one write to a reader may take: a connection
+// that takes nothing for that long is gone.
+const logWriteWithin = 30 * time.Second
+
+// follow writes the log to a reader until something ends it, and says what.
+func follow(ctx context.Context, hctx huma.Context, deps Deps, reader *serverlog.Reader, in *FollowLogInput) {
+	hctx.SetHeader("Content-Type", "application/x-ndjson; charset=utf-8")
+	hctx.SetHeader("Cache-Control", "no-store")
+	w := hctx.BodyWriter()
+	var control *http.ResponseController
+	if rw, ok := w.(http.ResponseWriter); ok {
+		control = http.NewResponseController(rw)
+		// The connection may be used again after this reply.
+		defer func() { _ = control.SetWriteDeadline(time.Time{}) }()
+	}
+	send := func(write func(*json.Encoder) error) error {
+		if control != nil {
+			_ = control.SetWriteDeadline(time.Now().Add(logWriteWithin))
+		}
+		buf := bufio.NewWriter(w)
+		enc := json.NewEncoder(buf)
+		enc.SetEscapeHTML(false)
+		if err := write(enc); err != nil {
+			return err
+		}
+		if err := buf.Flush(); err != nil {
+			return err
+		}
+		if control != nil {
+			return control.Flush()
+		}
+		return nil
+	}
+	key, byKey := auth.LogKeyFrom(ctx)
+	as := logReader{deps: deps, key: byKey}
+	f := serverlog.Follow{After: in.After, Part: logline.Part(in.Part)}
+	f.Send = func(lines []serverlog.Line) error {
+		if len(lines) == 0 {
+			return send(func(*json.Encoder) error { _, err := w.Write([]byte("\n")); return err })
+		}
+		out, err := as.lines(ctx, lines)
+		if err != nil {
+			return err
+		}
+		return send(func(enc *json.Encoder) error {
+			for _, line := range out {
+				if err := enc.Encode(line); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	f.Allowed = func(ctx context.Context) serverlog.Ending {
+		if byKey {
+			return keyMayFollow(ctx, deps, key)
+		}
+		if !deps.Net.Allowed(ctx) || !stillSignedIn(ctx, deps) {
+			return serverlog.SignedOut
+		}
+		return ""
+	}
+	// Headers go out at once, so whoever asked sees that it follows.
+	if control != nil {
+		_ = control.Flush()
+	}
+	why, last := reader.Follow(ctx, f)
+	_ = send(func(enc *json.Encoder) error {
+		return enc.Encode(LogEnd{Ended: string(why), Text: logEndings[why], Last: last})
+	})
+}
+
+// keyMayFollow says why the log's key k no longer reads it, "" while it
+// does. A key reads during its own run of detailed logging alone, whether
+// or not its row went with the run.
+func keyMayFollow(ctx context.Context, deps Deps, k auth.LogKey) serverlog.Ending {
+	if m, on := deps.ServerLog.Mode(); !on || m.Run != k.Run {
+		return serverlog.ModeEnded
+	}
+	stands, err := deps.Auth.LogKeyStands(ctx, k)
+	if err == nil && !stands || !deps.Net.Allowed(ctx) {
+		return serverlog.KeyEnded
+	}
+	return ""
+}
+
+// logReader turns kept lines into what their reader is given: an admin, or
+// with key whoever holds the log's key, who learns of nobody.
+type logReader struct {
+	deps Deps
+	key  bool
+}
+
+func (r logReader) lines(ctx context.Context, lines []serverlog.Line) ([]LogLine, error) {
+	var plays []string
+	var people []int64
+	for i := range lines {
+		plays = append(plays, lines[i].Play)
+		if !r.key && lines[i].User != 0 {
+			people = append(people, lines[i].User)
+		}
+	}
+	viewings, err := logPlays(ctx, r.deps, plays)
+	if err != nil {
+		return nil, err
+	}
+	names := map[int64]string{}
+	if len(people) > 0 {
+		rows, err := r.deps.Queries.ListLogPeople(ctx, unique(people))
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range rows {
+			names[p.ID] = p.Name
+		}
+	}
+	var machines []string
+	if r.key {
+		if machines, err = r.machines(ctx, lines); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]LogLine, len(lines))
+	for i := range lines {
+		l := &lines[i]
+		o := LogLine{ID: l.ID, At: l.At, Level: levelName(l.Level), Part: string(l.Part), Area: l.Area, Source: l.Source, Detailed: l.Detailed,
+			Play: l.Play, Session: l.Session, Channel: l.Channel, Recording: l.Recording, Machine: l.Machine, Text: l.Text, Person: names[l.User]}
+		if l.Data != "" {
+			o.Data = json.RawMessage(l.Data)
+		}
+		if p, ok := viewings[l.Play]; ok {
+			o.Device = deviceKind(p.DeviceProduct, p.DevicePlatform)
+			if !r.key {
+				o.Viewing = logViewing(p)
+			}
+		}
+		if r.key {
+			o.Text = logline.Replace(o.Text, machines, machineStandIn)
+			if o.Machine != "" {
+				o.Machine = machineStandIn(o.Machine)
+			}
+		}
+		out[i] = o
+	}
+	return out, nil
+}
+
+// machines are the names of the machines that convert, which are often
+// their owners': the key's reader gets a stand-in for each.
+func (r logReader) machines(ctx context.Context, lines []serverlog.Line) ([]string, error) {
+	rows, err := r.deps.Queries.ListWorkers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, w := range rows {
+		names = append(names, w.Name)
+	}
+	for i := range lines {
+		if m := lines[i].Machine; m != "" {
+			names = append(names, m)
+		}
+	}
+	return unique(names), nil
+}
+
+// machineStandIn tells a machine from another without its name.
+func machineStandIn(name string) string {
+	sum := sha256.Sum256([]byte("machine " + name))
+	return "machine-" + hex.EncodeToString(sum[:2])
+}
+
+func unique[T cmp.Ordered](of []T) []T { return slices.Compact(slices.Sorted(slices.Values(of))) }
+
+// deviceKind is what kind of device a play is on: its app, or its browser
+// and system.
+func deviceKind(product, platform string) string {
+	switch {
+	case product == "":
+		return platform
+	case platform == "" || strings.HasPrefix(product, "WatchMyMedia"):
+		return product
+	}
+	return product + " on " + platform
+}
+
+// logPlays are the plays with these public IDs, those Activity keeps.
+func logPlays(ctx context.Context, deps Deps, plays []string) (map[string]db.ListLogPlaysRow, error) {
+	plays = slices.DeleteFunc(unique(plays), func(p string) bool { return p == "" })
+	if len(plays) == 0 {
+		return nil, nil
+	}
+	rows, err := deps.Queries.ListLogPlays(ctx, plays)
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[string]db.ListLogPlaysRow, len(rows))
+	for _, p := range rows {
+		found[p.PublicID] = p
+	}
+	return found, nil
+}
+
+func logViewing(p db.ListLogPlaysRow) *LogViewing {
+	return &LogViewing{PlayID: p.ID, GroupID: p.GroupID, Person: p.UserName, DeviceName: p.DeviceName, Type: p.ItemType, Title: p.Title,
+		ShowTitle: p.ShowTitle, SeasonNumber: p.SeasonNumber, EpisodeNumber: p.EpisodeNumber}
+}
+
+// writeLogText writes a line as the download has it.
+func writeLogText(w io.Writer, l LogLine) {
+	about := ""
+	for _, a := range []struct{ name, id string }{{"play", l.Play}, {"session", l.Session}, {"on", l.Device}} {
+		if a.id != "" {
+			about += " " + a.name + "=" + a.id
+		}
+	}
+	text := l.Text
+	if l.Source == logline.SourceMark {
+		text = strings.TrimSpace("MARKED: " + text)
+	}
+	_, _ = fmt.Fprintf(w, "%d %s %-7s [%s/%s] %s%s\n", l.ID, l.At.Format("2006-01-02T15:04:05.000Z07:00"), strings.ToUpper(l.Level), l.Part, l.Area, text, about)
+}

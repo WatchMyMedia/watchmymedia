@@ -216,14 +216,18 @@ func requireAdmin(ctx context.Context) (auth.User, error) {
 	if !u.IsAdmin {
 		return u, huma.Error403Forbidden("admin only")
 	}
-	if !netguard.AdminAllowed(ctx) {
-		i, _ := netguard.From(ctx)
-		if !i.RemoteAdmin {
-			return u, errAdminNetwork
-		}
-		return u, errAdminHTTPS
+	return u, adminNetwork(ctx)
+}
+
+// adminNetwork refuses a request from where admin settings are off.
+func adminNetwork(ctx context.Context) error {
+	if netguard.AdminAllowed(ctx) {
+		return nil
 	}
-	return u, nil
+	if i, _ := netguard.From(ctx); !i.RemoteAdmin {
+		return errAdminNetwork
+	}
+	return errAdminHTTPS
 }
 
 var (
@@ -244,17 +248,28 @@ const adminOnly = "wmm.adminOnly"
 // adminOp limits an operation to admins with access on this request
 // (requireAdmin), checked before its input is read.
 func adminOp(api huma.API, op huma.Operation) huma.Operation {
+	return guardedOp(api, op, adminOnThisRequest)
+}
+
+// adminOnThisRequest refuses a request that isn't an admin's own.
+func adminOnThisRequest(ctx context.Context) error {
+	if access.SeenAs(ctx) != 0 {
+		return huma.Error403Forbidden("admin settings are off while seeing the server as someone else")
+	}
+	_, err := requireAdmin(ctx)
+	return err
+}
+
+// guardedOp limits an operation to the requests allow lets through, which
+// are an admin's, checked before its input is read.
+func guardedOp(api huma.API, op huma.Operation, allow func(context.Context) error) huma.Operation {
 	op.Metadata = maps.Clone(op.Metadata)
 	if op.Metadata == nil {
 		op.Metadata = map[string]any{}
 	}
 	op.Metadata[adminOnly] = true
 	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
-		if access.SeenAs(ctx.Context()) != 0 {
-			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "admin settings are off while seeing the server as someone else")
-			return
-		}
-		if _, err := requireAdmin(ctx.Context()); err != nil {
+		if err := allow(ctx.Context()); err != nil {
 			status := http.StatusForbidden
 			if se, ok := errors.AsType[huma.StatusError](err); ok {
 				status = se.GetStatus()

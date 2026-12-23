@@ -1,0 +1,533 @@
+package serverlog
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/db/dbtest"
+	"watchmymedia/server/internal/logline"
+	"watchmymedia/server/internal/settings"
+)
+
+// env is a kept log over a database of its own, with a clock the test
+// moves and a logger that feeds it.
+type env struct {
+	*Log
+	t       *testing.T
+	conn    *sql.DB
+	q       *db.Queries
+	now     atomic.Int64
+	changes atomic.Int64
+	limits  *limits
+	log     *slog.Logger
+	stop    func()
+	admin   int64
+}
+
+func start(t *testing.T, limits *limits) *env {
+	t.Helper()
+	conn, q := dbtest.Open(t)
+	u, err := q.CreateUser(t.Context(), db.CreateUserParams{Name: "Rosalind", PasswordHash: "unused", IsAdmin: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{t: t, conn: conn, q: q, limits: limits, admin: u.ID}
+	e.now.Store(time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC).UnixNano())
+	e.again(New())
+	return e
+}
+
+func (e *env) clock() time.Time             { return time.Unix(0, e.now.Load()).UTC() }
+func (e *env) pass(d time.Duration)         { e.now.Add(int64(d)) }
+func (e *env) at(d time.Duration) time.Time { return e.clock().Add(d) }
+
+// again runs l over the same database, as a server started again does.
+func (e *env) again(l *Log) {
+	e.t.Helper()
+	if e.stop != nil {
+		e.stop()
+	}
+	e.Log, e.log = l, slog.New(clocked{logline.Wrap(slog.DiscardHandler, l), e.clock})
+	ctx, cancel := context.WithCancel(context.WithoutCancel(e.t.Context()))
+	if err := l.Start(ctx, Options{Conn: e.conn, Queries: e.q, Settings: settings.New(e.q), Now: e.clock, Log: e.log, limits: e.limits,
+		Resolve: func(session string) string { return strings.Replace(session, "session", "play", 1) },
+		Changed: func() { e.changes.Add(1) }}); err != nil {
+		e.t.Fatal(err)
+	}
+	e.stop = func() { cancel(); <-l.Done() }
+	e.t.Cleanup(e.stop)
+}
+
+// clocked stamps records with the test's time.
+type clocked struct {
+	slog.Handler
+	now func() time.Time
+}
+
+func (c clocked) Handle(ctx context.Context, r slog.Record) error {
+	r.Time = c.now()
+	return c.Handler.Handle(ctx, r)
+}
+func (c clocked) WithAttrs(as []slog.Attr) slog.Handler {
+	return clocked{c.Handler.WithAttrs(as), c.now}
+}
+
+func (e *env) in(p logline.Part) *slog.Logger {
+	// logline.In knows only its own handler, so the clock goes outside.
+	return slog.New(clocked{logline.In(slog.New(e.log.Handler().(clocked).Handler), logline.Scope{Part: p}).Handler(), e.clock})
+}
+
+func (e *env) request(p logline.Part) *slog.Logger {
+	return slog.New(clocked{logline.In(slog.New(e.log.Handler().(clocked).Handler), logline.Scope{Part: p, Detailed: true}).Handler(), e.clock})
+}
+
+func (e *env) flush() {
+	e.t.Helper()
+	if err := e.Flush(e.t.Context()); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// all are the kept lines, oldest first.
+func (e *env) all(f Filter) []Line {
+	e.t.Helper()
+	e.flush()
+	if f.Limit == 0 {
+		f.Limit = 1000
+	}
+	if f.Level == 0 {
+		f.Level = slog.LevelDebug
+	}
+	lines, err := e.Lines(e.t.Context(), f)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	slices.Reverse(lines)
+	return lines
+}
+
+func texts(lines []Line) []string {
+	var out []string
+	for _, l := range lines {
+		out = append(out, l.Text)
+	}
+	return out
+}
+
+func (e *env) on(parts ...logline.Part) Mode {
+	e.t.Helper()
+	m, err := e.TurnOn(e.t.Context(), parts, e.admin)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return m
+}
+
+func TestLinesAreKept(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	e.in(logline.Playback).Warn("playback segment not ready", "session", "session-1", "segment", 4)
+	e.pass(1500 * time.Millisecond)
+	e.in(logline.LiveTV).Info("tuned", "channel", "5.1 KXYZ", "user_id", e.admin)
+	e.in(logline.Playback).Debug("ffmpeg", "args", "-i x")
+	e.request(logline.Library).Info("http", "status", 200)
+	lines := e.all(Filter{})
+	if len(lines) != 2 {
+		t.Fatalf("kept %q", texts(lines))
+	}
+	l := lines[0]
+	if l.ID != 1 || l.Part != logline.Playback || l.Area != logline.AreaServe || l.Level != slog.LevelWarn || l.Source != logline.SourceServer ||
+		l.Play != "play-1" || l.Session != "session-1" || l.Text != "playback segment not ready segment=4" || !l.At.Equal(e.at(-1500*time.Millisecond)) {
+		t.Errorf("first line: %+v", l)
+	}
+	if l = lines[1]; l.ID != 2 || l.Channel != "5.1 KXYZ" || l.User != e.admin || l.Part != logline.LiveTV {
+		t.Errorf("second line: %+v", l)
+	}
+	for _, c := range []struct {
+		f    Filter
+		want []string
+	}{
+		{Filter{Part: logline.LiveTV}, []string{"tuned channel=5.1 KXYZ"}},
+		{Filter{Part: logline.Everything, Limit: 1}, []string{"tuned channel=5.1 KXYZ"}},
+		{Filter{Before: 2}, []string{"playback segment not ready segment=4"}},
+		{Filter{Level: slog.LevelWarn}, []string{"playback segment not ready segment=4"}},
+		{Filter{Level: slog.LevelWarn, Part: logline.LiveTV}, nil},
+		{Filter{Level: slog.LevelError}, nil},
+		{Filter{Part: logline.Library}, nil},
+	} {
+		if got := texts(e.all(c.f)); !slices.Equal(got, c.want) {
+			t.Errorf("%+v: %q, want %q", c.f, got, c.want)
+		}
+	}
+}
+
+// Nothing the server knows to be secret, or a person's, is in what is kept,
+// wherever in a record it was.
+func TestNothingSecretIsKept(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	const token = "3f9c0a7be1d24c5a8b6f0e9d7c3a5b1f2e4d6c8a0b9f7e5d3c1a2b4d6f8e0a9c"
+	// Each as it is logged, and the part of it that must not be kept.
+	secrets := map[string]string{"192.168.7.31": "192.168.7.31", "203.0.113.77": "203.0.113.77", "/srv/private-films/a.mkv": "private-films",
+		"/api/files/3/stream?profile=private-query": "private-query", token: token, "Rosalind": "rosalind"}
+	e.on(logline.Everything)
+	log := e.in(logline.Library)
+	for s := range secrets {
+		log.Info("in a name", s, "x")
+		log.Info("in a value", "err", s)
+		log.Info("in a sentence", "err", errors.New("open x: "+s+" said no"))
+		log.Info("in quotes", "err", `it said "`+s+`" and '`+s+`'`)
+		log.Info("in a URL", "err", "Get https://box.invalid/api/files/3/stream?access_token="+s+": refused")
+		log.Info("after a word", "err", "value="+s+", "+s+"; ("+s+")")
+		log.Debug("in ffmpeg's words", "args", "-headers x="+s+" -i "+s, "session", "session-2")
+		log.Error("in its output", "stderr", "one "+s+"\ntwo '"+s+"'")
+		if s != "Rosalind" { // the server's own words, which an account may be named after
+			log.Info(s + " in the message")
+		}
+	}
+	log.Info("named", "user", "Rosalind", "by", "rosalind", "device_name", "Rosalind's phone", "file", "/srv/private-films/For Rosalind.mkv")
+	log.Warn("worker left", "worker", "Rosalind's Mac", "from", "192.168.7.31:5010")
+	log.Info("recorded", "recording", "Rosalind at Home", "channel", "Rosalind TV")
+	log.Info("asked", "path", logline.As("/api/invites/"+token, "/api/invites/{token}"), "ip", "192.168.7.31")
+	if _, err := e.Mark(t.Context(), "Rosalind saw /srv/private-films/a.mkv stop at 192.168.7.31", e.admin); err != nil {
+		t.Fatal(err)
+	}
+	e.flush()
+
+	for _, table := range []string{"log_lines", "log_found"} {
+		rows, err := e.conn.QueryContext(t.Context(), "SELECT * FROM "+table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cols, _ := rows.Columns()
+		n := 0
+		for rows.Next() {
+			n++
+			row, into := make([]any, len(cols)), make([]any, len(cols))
+			for i := range row {
+				into[i] = &row[i]
+			}
+			if err := rows.Scan(into...); err != nil {
+				t.Fatal(err)
+			}
+			text := strings.ToLower(fmt.Sprint(row...))
+			for _, s := range secrets {
+				if strings.Contains(text, s) {
+					t.Errorf("%s keeps %q in %s", table, s, text)
+				}
+			}
+		}
+		if err := rows.Err(); err != nil || n == 0 {
+			t.Fatalf("%s: %d rows, %v", table, n, err)
+		}
+		_ = rows.Close()
+	}
+}
+
+func TestLimits(t *testing.T) {
+	t.Parallel()
+	e := start(t, &limits{usual: 10, detailed: 20})
+	usual, detailed := e.in(logline.Library), e.request(logline.Library)
+	e.on(logline.Library)
+	for i := range 30 {
+		usual.Info("usual", "n", i)
+		detailed.Info("detailed", "n", i)
+	}
+	e.flush()
+	e.pass(pruneEvery)
+	e.flush()
+	count := func() (usual, near, detailed int) {
+		for _, l := range e.all(Filter{}) {
+			switch {
+			case l.Detailed:
+				detailed++
+			case l.NearMark:
+				near++
+			default:
+				usual++
+			}
+		}
+		return
+	}
+	if u, _, d := count(); u != 10 || d != 20 {
+		t.Fatalf("%d usual lines and %d detailed are kept", u, d)
+	}
+	if l := e.all(Filter{})[0]; l.Text != "detailed n=10" {
+		t.Errorf("the oldest left is %q", l.Text)
+	}
+
+	// The lines two minutes either side of a mark outlast the number, but
+	// not their time.
+	for i := range 5 {
+		usual.Info("before", "n", i)
+	}
+	e.pass(MarkAround - time.Second)
+	if _, err := e.Mark(t.Context(), "here", e.admin); err != nil {
+		t.Fatal(err)
+	}
+	e.pass(MarkAround - time.Second)
+	usual.Info("after")
+	e.flush()
+	e.pass(3 * time.Second)
+	for i := range 40 {
+		usual.Info("later", "n", i)
+	}
+	e.flush()
+	e.pass(pruneEvery)
+	e.flush()
+	if u, near, _ := count(); u != 10 || near != 5+1+1 {
+		t.Errorf("%d usual lines and %d near the mark are kept", u, near)
+	}
+	e.pass(DetailedDays * 24 * time.Hour)
+	e.flush()
+	if u, near, d := count(); d != 0 || near == 0 || u == 0 {
+		t.Errorf("after a week %d usual, %d near the mark and %d detailed lines are kept", u, near, d)
+	}
+	e.pass((UsualDays - DetailedDays) * 24 * time.Hour)
+	e.flush()
+	if left := e.all(Filter{}); len(left) != 1 || !strings.HasPrefix(left[0].Text, "detailed logging ended") {
+		t.Errorf("after two weeks: %q", texts(left)) // the mode's end was logged just now
+	}
+	// An id is never used again.
+	usual.Info("new")
+	if left := e.all(Filter{}); left[len(left)-1].ID < 100 {
+		t.Errorf("a new line has id %d", left[len(left)-1].ID)
+	}
+}
+
+// What the queue has no room for is counted, and the log says how many.
+func TestLostLinesAreCounted(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	l := New()
+	before := slog.New(logline.Wrap(slog.DiscardHandler, l))
+	for range queueSize + 7 {
+		before.Info("early")
+	}
+	e.again(l)
+	lost := e.all(Filter{Level: slog.LevelWarn})
+	if len(lost) != 1 || lost[0].Text != LinesLost+" lines=7" {
+		t.Errorf("said %q", texts(lost))
+	}
+	if n, _ := e.State(t.Context()); n.Newest != queueSize+1 {
+		t.Errorf("%d lines are kept", n.Newest)
+	}
+}
+
+// A database that can't be written loses lines, and is said to once: the
+// log must not fill itself with its own trouble.
+func TestLinesThatCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := e.conn.ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename("log_lines", "gone")
+	for range 3 {
+		e.log.Info("not kept")
+		e.flush()
+	}
+	rename("gone", "log_lines")
+	e.log.Info("kept")
+	got := texts(e.all(Filter{}))
+	if len(got) != 2 || got[0] != "kept" || !strings.HasPrefix(got[1], LinesLost) || got[1] == LinesLost+" lines=0" {
+		t.Errorf("kept %q", got)
+	}
+}
+
+func TestDetailedLogging(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	play, library := e.in(logline.Playback), e.in(logline.Library)
+	if _, ok := e.Mode(); ok || play.Enabled(t.Context(), slog.LevelDebug) {
+		t.Fatal("it is on before anybody turned it on")
+	}
+	if _, err := e.AddHour(t.Context()); !errors.Is(err, ErrOff) {
+		t.Errorf("an hour added to nothing: %v", err)
+	}
+	if _, err := e.Mark(t.Context(), "", e.admin); !errors.Is(err, ErrOff) {
+		t.Errorf("a mark while it is off: %v", err)
+	}
+	m := e.on()
+	if !slices.Equal(m.Parts, UsualParts) || !m.Until.Equal(e.at(time.Hour)) || e.changes.Load() == 0 {
+		t.Errorf("turned on: %+v, %d changes told", m, e.changes.Load())
+	}
+	if !play.Enabled(t.Context(), slog.LevelDebug) || library.Enabled(t.Context(), slog.LevelDebug) {
+		t.Error("it covers other parts than it was asked to")
+	}
+	play.Debug("a step")
+	library.Debug("a step elsewhere")
+	e.request(logline.Playback).Info("http", "status", 200)
+	if got := e.all(Filter{}); len(got) != 2 || !got[0].Detailed || !got[1].Detailed || got[0].Level != slog.LevelDebug {
+		t.Errorf("kept %q", texts(got))
+	}
+	// Turned on again it covers what is asked for now, and never less time.
+	if m, _ = e.AddHour(t.Context()); !m.Until.Equal(e.at(2 * time.Hour)) {
+		t.Errorf("an hour more: %v", m.Until)
+	}
+	m = e.on(logline.Library, logline.SignIn)
+	if !slices.Equal(m.Parts, []logline.Part{logline.Library, logline.SignIn}) || !m.Until.Equal(e.at(2*time.Hour)) || play.Enabled(t.Context(), slog.LevelDebug) {
+		t.Errorf("turned on for other parts: %+v", m)
+	}
+	if m = e.on(logline.Library, logline.Everything); !slices.Equal(m.Parts, []logline.Part{logline.Everything}) || !play.Enabled(t.Context(), slog.LevelDebug) {
+		t.Errorf("turned on for everything: %+v", m)
+	}
+	for range 30 {
+		if m, _ = e.AddHour(t.Context()); m.Until.After(e.at(24 * time.Hour)) {
+			t.Fatalf("it lasts to %v, over a day ahead", m.Until)
+		}
+	}
+	if !m.Until.Equal(e.at(24 * time.Hour)) {
+		t.Errorf("after many hours more it ends %v", m.Until)
+	}
+	if was, err := e.TurnOff(t.Context()); !was || err != nil || play.Enabled(t.Context(), slog.LevelDebug) {
+		t.Errorf("turned off: %v, %v", was, err)
+	}
+	if was, err := e.TurnOff(t.Context()); was || err != nil {
+		t.Errorf("turned off twice: %v, %v", was, err)
+	}
+
+	// Its hour ends it.
+	e.on()
+	e.pass(time.Hour)
+	if _, ok := e.Mode(); ok {
+		t.Error("it is on past its end")
+	}
+	if last := e.all(Filter{}); !strings.HasPrefix(last[len(last)-1].Text, "detailed logging ended: its time was up") {
+		// The line is written after the end it tells of.
+		if last = e.all(Filter{}); !strings.HasPrefix(last[len(last)-1].Text, "detailed logging ended: its time was up") {
+			t.Errorf("nothing says it ended: %q", texts(last))
+		}
+	}
+	s, err := e.State(t.Context())
+	if err != nil || s.Mode != nil || s.Last == nil || !s.Last.Ended.Equal(s.Last.Started.Add(time.Hour)) || !slices.Equal(s.Last.Parts, UsualParts) {
+		t.Errorf("state after its end: %+v %+v, %v", s, s.Last, err)
+	}
+}
+
+func TestDetailedLoggingOutlastsARestart(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	m := e.on(logline.Workers)
+	e.in(logline.Workers).Info("worker left", "worker", "attic", "reason", "it stopped answering")
+	if _, err := e.Mark(t.Context(), "", e.admin); err != nil {
+		t.Fatal(err)
+	}
+	e.pass(time.Minute)
+	e.again(New())
+	if on, ok := e.Mode(); !ok || on.Run != m.Run || !on.Until.Equal(m.Until) || !e.in(logline.Workers).Enabled(t.Context(), slog.LevelDebug) {
+		t.Fatalf("after a restart: %+v, %v", on, ok)
+	}
+	e.in(logline.Workers).Info("worker left", "worker", "attic", "reason", "it stopped answering")
+	if last := e.all(Filter{}); !last[len(last)-1].NearMark {
+		t.Error("the mark before the restart is forgotten")
+	}
+	if things, on, err := e.Found(t.Context()); err != nil || !on || len(things) != 2 || things[0].Times != 2 {
+		t.Errorf("found across a restart: %+v, %v, %v", things, on, err)
+	}
+	// Off past its hour, the server ends it as of then.
+	e.stop()
+	e.pass(2 * time.Hour)
+	e.again(New())
+	s, err := e.State(t.Context())
+	if err != nil || s.Mode != nil || s.Last == nil || !s.Last.Ended.Equal(m.Until) || s.Last.Found != 2 {
+		t.Errorf("after two hours off: %+v, last %+v, %v", s, s.Last, err)
+	}
+	if _, on, _ := e.Found(t.Context()); on {
+		t.Error("what an ended run found is shown as now")
+	}
+}
+
+func TestStoppedLog(t *testing.T) {
+	t.Parallel()
+	if err := New().Flush(t.Context()); !errors.Is(err, ErrStopped) {
+		t.Errorf("before it starts: %v", err)
+	}
+	if _, err := New().Join(); !errors.Is(err, ErrStopped) {
+		t.Errorf("following before it starts: %v", err)
+	}
+	e := start(t, nil)
+	e.log.Info("the last line")
+	e.stop()
+	if _, err := e.TurnOn(t.Context(), nil, e.admin); !errors.Is(err, ErrStopped) {
+		t.Errorf("after it stopped: %v", err)
+	}
+	if n, _ := e.q.NewestLogLine(t.Context()); n != 1 {
+		t.Error("the last line is lost")
+	}
+	e.log.Info("nobody is there") // must not wait
+}
+
+// Everything at once, for the race detector.
+func TestLogConcurrently(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	var wg sync.WaitGroup
+	for i := range 4 {
+		wg.Go(func() {
+			log := e.in(logline.Parts[i])
+			for n := range 100 {
+				log.Info("line", "n", n, "session", fmt.Sprint("session-", i))
+				log.Debug("step", "n", n)
+			}
+		})
+		wg.Go(func() {
+			for range 5 {
+				_, _ = e.TurnOn(t.Context(), nil, e.admin)
+				_, _ = e.Mark(t.Context(), "", e.admin)
+				_, _ = e.State(t.Context())
+				_, _, _ = e.Found(t.Context())
+				_, _ = e.TurnOff(t.Context())
+			}
+		})
+	}
+	wg.Wait()
+	e.flush()
+}
+
+// BenchmarkKeep is writing a batch of 200 lines, with and without rules to
+// run on them.
+func BenchmarkKeep(b *testing.B) {
+	for _, on := range []bool{false, true} {
+		b.Run(map[bool]string{false: "off", true: "on"}[on], func(b *testing.B) {
+			conn, q := dbtest.Open(b)
+			l := New()
+			ctx, cancel := context.WithCancel(b.Context())
+			if err := l.Start(ctx, Options{Conn: conn, Queries: q, Settings: settings.New(q), Log: slog.New(slog.DiscardHandler)}); err != nil {
+				b.Fatal(err)
+			}
+			defer func() { cancel(); <-l.Done() }()
+			if on {
+				u, err := q.CreateUser(ctx, db.CreateUserParams{Name: "Robin", PasswordHash: "unused", IsAdmin: 1})
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := l.TurnOn(ctx, []logline.Part{logline.Everything}, u.ID); err != nil {
+					b.Fatal(err)
+				}
+			}
+			log := slog.New(logline.Wrap(slog.DiscardHandler, l))
+			for b.Loop() {
+				for i := range batchSize {
+					log.Info("http", "method", "GET", "path", "/api/shows/12", "status", 200, "bytes", 18234, "dur", "1.2ms", "n", i)
+				}
+				if err := l.Flush(ctx); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

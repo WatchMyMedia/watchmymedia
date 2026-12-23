@@ -122,7 +122,7 @@ func TestRequestLoggerLevels(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	h := requestLogger(log)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := requestLogger(log, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "missing") {
 			w.WriteHeader(http.StatusNotFound)
 		}

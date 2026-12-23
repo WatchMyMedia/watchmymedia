@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +20,7 @@ import (
 	"watchmymedia/server/internal/ai/provider/providertest"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/db/dbtest"
+	"watchmymedia/server/internal/logline/linetest"
 )
 
 // zone is the server's time zone in these tests, five hours behind UTC, so
@@ -74,7 +74,7 @@ func newEnv(t *testing.T, adjust ...func(*core.Options)) *env {
 	}
 	o := core.Options{
 		DB: conn, Queries: q, Keys: keys, Provider: e.stand.Client(), Location: zone,
-		Log: slog.New(slog.NewTextHandler(e.log, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Log: linetest.Both(e.log),
 		Now: func() time.Time {
 			e.mu.Lock()
 			defer e.mu.Unlock()

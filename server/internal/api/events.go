@@ -38,12 +38,30 @@ type sessionsChanged struct{}
 // adminEvents reach admins only, whoever they are published to: scan and
 // match progress name the file being read, and a file's path names its
 // title, which a person with limits may not be able to see.
-var adminEvents = map[string]bool{"scan.progress": true, "match.progress": true, MatchRunChangedEvent: true, workers.ChangedEvent: true}
+var adminEvents = map[string]bool{"scan.progress": true, "match.progress": true, MatchRunChangedEvent: true, workers.ChangedEvent: true, LogChangedEvent: true}
 
 func publishSessionsChanged(deps Deps, userID int64) {
+	if deps.ServerLog != nil {
+		deps.ServerLog.CheckReaders()
+	}
 	if deps.Bus != nil {
 		deps.Bus.Publish(events.Event{Type: sessionsChangedEvent, Data: sessionsChanged{}, To: &events.Audience{UserID: userID, Private: true}})
 	}
+}
+
+// stillSignedIn reports whether a request that stays open is still its
+// person's: signed in, and as much of an admin as when it began.
+func stillSignedIn(ctx context.Context, deps Deps) bool {
+	if deps.Auth == nil {
+		return false
+	}
+	user, _ := auth.UserFrom(ctx)
+	token, _ := auth.SessionTokenFrom(ctx)
+	u, err := deps.Auth.ValidateSession(ctx, token)
+	if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
+		return true // the database was busy: the next check tells
+	}
+	return err == nil && u.ID == user.ID && u.IsAdmin == user.IsAdmin
 }
 
 // registerEvents exposes the event bus as a server-sent events stream. Each
@@ -115,22 +133,14 @@ func registerEvents(h huma.API, deps Deps) {
 		// or its request was answered or lapsed, or a worker joined or
 		// left; read getWorkers again (API level 48).
 		workers.ChangedEvent: workers.Changed{},
+		// To admins: detailed logging was turned on or off, the log's key
+		// was made or ended, or something was found in the log.
+		LogChangedEvent: LogChanged{},
 	}, func(ctx context.Context, _ *struct{}, send sse.Sender) {
 		if deps.Bus == nil {
 			return
 		}
 		user, _ := auth.UserFrom(ctx)
-		token, _ := auth.SessionTokenFrom(ctx)
-		valid := func() bool {
-			if deps.Auth == nil {
-				return false
-			}
-			u, err := deps.Auth.ValidateSession(ctx, token)
-			if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
-				return true // the database was busy: check at the next keep-alive
-			}
-			return err == nil && u.ID == user.ID && u.IsAdmin == user.IsAdmin
-		}
 		// Only the user's events reach the stream, so other users' can't
 		// fill it; when it falls behind it is closed, and the client
 		// reconnects and fetches again what it shows.
@@ -151,7 +161,7 @@ func registerEvents(h huma.API, deps Deps) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if !valid() {
+				if !stillSignedIn(ctx, deps) {
 					return
 				}
 				if err := send.Comment("keep-alive"); err != nil {
@@ -164,7 +174,7 @@ func registerEvents(h huma.API, deps Deps) {
 				// The session is checked at every keep-alive, and at once
 				// when the user's sessions are signed out, not per event.
 				if e.Type == sessionsChangedEvent {
-					if !valid() {
+					if !stillSignedIn(ctx, deps) {
 						return
 					}
 					continue

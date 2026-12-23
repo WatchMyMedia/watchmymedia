@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/logline/linetest"
 	"watchmymedia/server/internal/plex/plextest"
 	"watchmymedia/server/internal/watchstate"
 )
@@ -110,7 +110,7 @@ func newEnv(t *testing.T) *env {
 func (e *env) open() *Service {
 	e.t.Helper()
 	svc, err := New(e.t.Context(), e.q, e.watch, e.dataDir, Options{ClientsOrigin: e.f.Cloud.URL, AccountOrigin: e.f.Cloud.URL,
-		CloudHTTP: e.f.Cloud.Client(), ServerHTTP: e.f.PMS.Client(), Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))})
+		CloudHTTP: e.f.Cloud.Client(), ServerHTTP: e.f.PMS.Client(), Log: linetest.Both(e.logs)})
 	if err != nil {
 		e.t.Fatal(err)
 	}

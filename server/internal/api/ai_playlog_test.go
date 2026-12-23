@@ -11,6 +11,7 @@ import (
 
 	"watchmymedia/server/internal/ai"
 	"watchmymedia/server/internal/ai/aitest"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/playlog"
 )
 
@@ -25,7 +26,7 @@ func playLogServer(t *testing.T, g ai.Gateway) (*testEnv, *playlog.Keeper, *slog
 		t.Cleanup(func() { cancel(); <-done })
 		d.AI.Matching.PlayLog = k
 	})
-	return srv, k, slog.New(playlog.Wrap(slog.DiscardHandler, k))
+	return srv, k, slog.New(logline.Wrap(slog.DiscardHandler, k))
 }
 
 // addPlay adds a play of the test server's file.

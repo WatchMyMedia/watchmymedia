@@ -1,0 +1,149 @@
+-- The kept log (internal/serverlog) and its key (internal/auth).
+
+-- name: AddLogLine :one
+INSERT INTO log_lines (at, level, part, area, source, detailed, near_mark, play, session, channel, recording, machine, user_id, text, data)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;
+
+-- name: NewestLogLine :one
+SELECT CAST(COALESCE(MAX(id), 0) AS INTEGER) FROM log_lines;
+
+-- name: ListLogLinesAfter :many
+-- What a reader of the log hasn't had yet, oldest first.
+SELECT * FROM log_lines WHERE id > ? ORDER BY id LIMIT ?;
+
+-- name: ListLogLinesBefore :many
+SELECT * FROM log_lines WHERE id < ? AND level >= ? ORDER BY id DESC LIMIT ?;
+
+-- name: ListLogLinesOfPartBefore :many
+SELECT * FROM log_lines INDEXED BY log_lines_part_idx
+WHERE part = ? AND id < ? AND level >= ? ORDER BY id DESC LIMIT ?;
+
+-- name: ListLogWarningsBefore :many
+-- Warnings and errors, or errors alone: few among many lines, so they are
+-- read from their own index. part is '' for every part.
+SELECT * FROM log_lines INDEXED BY log_lines_warnings_idx
+WHERE level >= 4 AND id < sqlc.arg(before) AND level >= sqlc.arg(level)
+    AND (CAST(sqlc.arg(part) AS TEXT) = '' OR part = sqlc.arg(part))
+ORDER BY id DESC LIMIT sqlc.arg(count);
+
+-- name: ListLogMarksBefore :many
+-- Marked moments, which belong to every part.
+SELECT * FROM log_lines INDEXED BY log_lines_marks_idx
+WHERE source = 'mark' AND id < ? ORDER BY id DESC LIMIT ?;
+
+-- name: ListLogLinesByID :many
+SELECT * FROM log_lines WHERE id IN (sqlc.slice(ids)) ORDER BY id DESC;
+
+-- name: FirstLogLineSince :one
+-- Where the lines at or after a time begin: they are read back from the
+-- newest until one is older, so only those lines are looked at.
+SELECT CAST(COALESCE((
+    SELECT l.id FROM log_lines l WHERE l.at < sqlc.arg(at) ORDER BY l.id DESC LIMIT 1
+), 0) + 1 AS INTEGER);
+
+-- name: KeepLogLinesNearMark :exec
+UPDATE log_lines SET near_mark = 1 WHERE id >= ?;
+
+-- name: LastLogMark :one
+-- When a moment was last marked; '' for never.
+SELECT CAST(COALESCE((
+    SELECT l.at FROM log_lines l INDEXED BY log_lines_marks_idx WHERE l.source = 'mark' ORDER BY l.id DESC LIMIT 1
+), '') AS TEXT);
+
+-- name: FirstLogLineKept :one
+-- The oldest line of one depth that isn't too old: lines are read from the
+-- oldest, so only those that go are looked at. 0 when every line goes.
+SELECT CAST(COALESCE((
+    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx
+    WHERE l.detailed = ? AND l.at >= ? ORDER BY l.id LIMIT 1
+), 0) AS INTEGER);
+
+-- name: DeleteLogLinesBefore :execrows
+-- Some at a time, so nothing else waits long to write.
+DELETE FROM log_lines WHERE id IN (
+    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx WHERE l.detailed = ? AND l.id < ? ORDER BY l.id LIMIT ?
+);
+
+-- name: LogLineOverCount :one
+-- The newest line of one depth past the number kept; 0 when there are no
+-- more than that.
+SELECT CAST(COALESCE((
+    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx
+    WHERE l.detailed = ? ORDER BY l.id DESC LIMIT 1 OFFSET ?
+), 0) AS INTEGER);
+
+-- name: DeleteLogLinesOverCount :execrows
+DELETE FROM log_lines WHERE id IN (
+    SELECT l.id FROM log_lines l INDEXED BY log_lines_detailed_idx WHERE l.detailed = ? AND l.id <= ? AND l.near_mark = 0 ORDER BY l.id LIMIT ?
+);
+
+-- name: ListLogPlays :many
+-- Whose play a line is about and what of, for an admin reading it, and the
+-- kind of device it is on, which is all a reader with the key learns.
+SELECT p.public_id, p.id, CAST(COALESCE(p.group_id, p.id) AS INTEGER) AS group_id, CAST(COALESCE(u.name, p.user_name) AS TEXT) AS user_name,
+    h.item_type, h.title, CAST(COALESCE(h.show_title, '') AS TEXT) AS show_title, h.season_number, h.episode_number,
+    CAST(COALESCE(d.name, '') AS TEXT) AS device_name, CAST(COALESCE(d.product, '') AS TEXT) AS device_product, CAST(COALESCE(d.platform, '') AS TEXT) AS device_platform
+FROM plays p
+JOIN history_items h ON h.id = p.history_item_id
+LEFT JOIN users u ON u.id = p.user_id
+LEFT JOIN devices d ON d.id = p.device_id
+WHERE p.public_id IN (sqlc.slice(plays));
+
+-- name: ListLogPeople :many
+SELECT id, name FROM users WHERE id IN (sqlc.slice(ids));
+
+-- name: ListUserNames :many
+SELECT name FROM users;
+
+-- name: StartLogRun :one
+INSERT INTO log_runs (parts, started_at, started_by, after_line) VALUES (?, ?, ?, ?) RETURNING *;
+
+-- name: SetLogRunParts :exec
+UPDATE log_runs SET parts = ? WHERE id = ?;
+
+-- name: EndLogRun :exec
+UPDATE log_runs SET ended_at = ? WHERE id = ? AND ended_at IS NULL;
+
+-- name: LastLogRun :one
+SELECT * FROM log_runs ORDER BY id DESC LIMIT 1;
+
+-- name: LastEndedLogRun :one
+SELECT * FROM log_runs WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1;
+
+-- name: ListOpenLogRuns :many
+SELECT * FROM log_runs WHERE ended_at IS NULL;
+
+-- name: PruneLogRuns :exec
+-- The last run stays, however old: the page says when it was.
+DELETE FROM log_runs WHERE log_runs.ended_at < ? AND log_runs.id < (SELECT MAX(r.id) FROM log_runs r);
+
+-- name: PutLogFound :one
+INSERT INTO log_found (run_id, kind, about, text, play, session, channel, recording, machine, first_at, last_at, times, lines)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (run_id, kind, about) DO UPDATE SET text = excluded.text, session = excluded.session, last_at = excluded.last_at, times = excluded.times, lines = excluded.lines
+RETURNING id;
+
+-- name: ListLogFound :many
+SELECT * FROM log_found WHERE run_id = ?;
+
+-- name: CountLogFound :one
+SELECT COUNT(*) FROM log_found WHERE run_id = ?;
+
+-- name: GetLogFound :one
+SELECT * FROM log_found WHERE id = ?;
+
+-- name: PutLogKey :exec
+INSERT INTO log_key (singleton, token_hash, hint, name, run_id, user_id, created_at) VALUES (1, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (singleton) DO UPDATE SET token_hash = excluded.token_hash, hint = excluded.hint, name = excluded.name,
+    run_id = excluded.run_id, user_id = excluded.user_id, created_at = excluded.created_at, last_used_at = NULL;
+
+-- name: GetLogKey :one
+-- The key, for the account that made it: it goes when that stops being an
+-- admin's.
+SELECT k.*, u.name AS user_name FROM log_key k JOIN users u ON u.id = k.user_id WHERE k.singleton = 1 AND u.is_admin = 1;
+
+-- name: UseLogKey :exec
+UPDATE log_key SET last_used_at = ? WHERE token_hash = ?;
+
+-- name: DeleteLogKey :many
+DELETE FROM log_key WHERE singleton = 1 RETURNING name;

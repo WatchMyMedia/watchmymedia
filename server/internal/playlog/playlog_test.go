@@ -18,27 +18,8 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/logline"
 )
-
-func TestCleanText(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[string]string{
-		"segment served to 192.168.1.20:51234":                      "segment served to at home",
-		"client [2001:db8::1]:443 asked":                            "client away asked",
-		"from 203.0.113.9":                                          "from away",
-		"GET /api/files/3/hls/seg-4.m4s?access_token=abc123 done":   "GET seg-4.m4s done",
-		"path=/srv/media/Movies/Lantern Bay.mkv":                    "path=Lantern Bay.mkv",
-		"token=abc123 apikey=xyz kept=yes":                          "token=… apikey=… kept=yes",
-		"url=https://example.invalid/x?y=1":                         "url=…",
-		`input C:\Media\Lantern.mkv opened`:                         "input Lantern.mkv opened",
-		"opening '/srv/media/Movies/Lantern Bay (2019).mkv' failed": "opening 'Lantern Bay (2019).mkv' failed",
-		"frame=  240 fps= 48 q=28.0 speed=1.9x":                     "frame= 240 fps= 48 q=28.0 speed=1.9x",
-	} {
-		if got := cleanText(in); got != want {
-			t.Errorf("cleanText(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
 
 // testPlay adds a play and its file, and returns the play's id.
 func testPlay(t *testing.T, conn *sql.DB, public string) int64 {
@@ -78,7 +59,7 @@ func newTestKeeper(t *testing.T) *testKeeper {
 	t.Helper()
 	conn, q := dbtest.Open(t)
 	tk := &testKeeper{Keeper: NewKeeper(), out: &bytes.Buffer{}, conn: conn, q: q, ai: aitest.New(), now: time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC)}
-	tk.log = slog.New(Wrap(slog.NewTextHandler(tk.out, &slog.HandlerOptions{Level: slog.LevelWarn}), tk.Keeper))
+	tk.log = slog.New(logline.Wrap(slog.NewTextHandler(tk.out, &slog.HandlerOptions{Level: slog.LevelWarn}), tk.Keeper))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := tk.Start(ctx, Options{Conn: conn, Queries: q, Gateway: tk.ai, Now: func() time.Time { return tk.now },
 		Log:     slog.New(slog.DiscardHandler),

@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,6 +22,7 @@ import (
 	"watchmymedia/server/internal/livetv/guide/guidetest"
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
+	"watchmymedia/server/internal/logline/linetest"
 	"watchmymedia/server/internal/settings"
 )
 
@@ -96,7 +96,7 @@ func newEnv(t *testing.T, serve func(http.Handler) *httptest.Server) *env {
 		t.Fatal(err)
 	}
 	e.g = New(q, e.store, e.live, Options{
-		Log:       slog.New(slog.NewTextHandler(e.log, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Log:       linetest.Both(e.log),
 		Transport: route{"api.hdhomerun.com": sd, "img.hdhomerun.com": pics},
 		ArtDir:    filepath.Join(t.TempDir(), "live-tv-art"),
 	})

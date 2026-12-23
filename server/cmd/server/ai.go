@@ -17,8 +17,10 @@ import (
 	"watchmymedia/server/internal/lists"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/playlog"
 	"watchmymedia/server/internal/probe"
 	"watchmymedia/server/internal/scanner"
+	"watchmymedia/server/internal/serverlog"
 	"watchmymedia/server/internal/settings"
 	onlinesubs "watchmymedia/server/internal/subtitles"
 	"watchmymedia/server/internal/tmdb"
@@ -59,6 +61,13 @@ type aiInputs struct {
 	prober    *probe.Prober
 	subtitles *playback.Subtitles
 	online    *onlinesubs.Service
+
+	// playLines keeps each play's lines for its page in Activity; nil
+	// keeps none. playOf finds a session's play, and keptLog is given the
+	// lines a play's log has that nothing logged.
+	playLines *playlog.Keeper
+	playOf    func(session string) string
+	keptLog   *serverlog.Log
 }
 
 // startAI builds the AI features' services and starts their background

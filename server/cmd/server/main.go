@@ -46,11 +46,13 @@ import (
 	"watchmymedia/server/internal/livetv/dvr"
 	"watchmymedia/server/internal/livetv/guide"
 	"watchmymedia/server/internal/livetv/guide/enrich"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/mdblist"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/opensubtitles"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/playlog"
 	"watchmymedia/server/internal/plexsync"
 	"watchmymedia/server/internal/probe"
 	"watchmymedia/server/internal/ratings"
@@ -58,6 +60,7 @@ import (
 	"watchmymedia/server/internal/related"
 	"watchmymedia/server/internal/scanner"
 	"watchmymedia/server/internal/segments"
+	"watchmymedia/server/internal/serverlog"
 	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/shares"
 	"watchmymedia/server/internal/sidecars"
@@ -211,8 +214,14 @@ func serve(parent context.Context) error {
 	if err != nil {
 		return err
 	}
-	log := withPlayLog(cfg, newLogger(cfg.Log))
+	// Everything the server logs goes to the log as it is, and cleaned to a
+	// play's own lines and to the log the server keeps, which wait in
+	// memory until the database is open.
+	playLines, kept := playlog.NewKeeper(), serverlog.New()
+	log := slog.New(logline.Wrap(newLogger(cfg.Log).Handler(), playLines, kept))
 	slog.SetDefault(log)
+	// in is the logger of one part of the server.
+	in := func(p logline.Part) *slog.Logger { return logline.In(log, logline.Scope{Part: p}) }
 
 	for _, dir := range []string{cfg.DataDir, cfg.Transcode.Dir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -246,33 +255,51 @@ func serve(parent context.Context) error {
 		return err
 	}
 	// The database closes last, after the workers server once there is
-	// one (lastToClose).
+	// one and the kept log (lastToClose).
 	last := &lastToClose{database: conn}
 	defer last.close()
 	if err := db.Migrate(ctx, conn); err != nil {
 		return err
 	}
 	queries := db.New(conn)
+	bus := events.NewBus()
+	// Values saved from the settings page win over config.yaml and env.
+	store := settings.New(queries)
+	// The kept log finds a line's play by its session, once there is a
+	// playback manager.
+	var playing atomic.Pointer[playback.Manager]
+	playOf := func(session string) string {
+		if m := playing.Load(); m != nil {
+			if s, ok := m.Get(session); ok {
+				return s.PlayID
+			}
+		}
+		return ""
+	}
+	logCtx, stopLog := context.WithCancel(context.Background())
+	defer stopLog()
+	if err := kept.Start(logCtx, serverlog.Options{Conn: conn, Queries: queries, Settings: store, Resolve: playOf,
+		Changed: api.LogChangedPublisher(bus, kept), Log: log}); err != nil {
+		return fmt.Errorf("the server's log: %w", err)
+	}
+	last.log = func() { stopLog(); <-kept.Done() }
 
-	if err := library.EnsureFromConfig(ctx, queries, cfg.Libraries, log); err != nil {
+	if err := library.EnsureFromConfig(ctx, queries, cfg.Libraries, in(logline.Library)); err != nil {
 		return err
 	}
 	// A Windows service can't see drive letters mapped in someone's own
 	// account: the shares they stood for replace them before any scan, and
 	// it signs in to each share with the sign-in kept for its computer.
 	if serviceAccount != "" {
-		if err := library.ApplyDriveMap(ctx, queries, cfg.DataDir, log); err != nil {
+		if err := library.ApplyDriveMap(ctx, queries, cfg.DataDir, in(logline.Library)); err != nil {
 			log.Warn("folder: drive letters left as they were", "err", err)
 		}
 	}
-	shareSignIns, err := shares.Open(shares.Options{DataDir: cfg.DataDir, Account: serviceAccount, Log: log})
+	shareSignIns, err := shares.Open(shares.Options{DataDir: cfg.DataDir, Account: serviceAccount, Log: in(logline.Library)})
 	if err != nil {
 		return fmt.Errorf("share sign-ins: %w", err)
 	}
 
-	bus := events.NewBus()
-	// Values saved from the settings page win over config.yaml and env.
-	store := settings.New(queries)
 	tmdbKey, _ := store.Get(ctx, settings.KeyTMDBAPIKey, cfg.TMDB.APIKey)
 	hwaccel, hwdevice, err := store.HardwarePreference(ctx, cfg.Transcode.HWAccel, cfg.Transcode.HWDevice)
 	if err != nil {
@@ -283,18 +310,18 @@ func serve(parent context.Context) error {
 	// local choices safe from imports.
 	watch := watchstate.New(queries, bus)
 	// Plex imports stay off until an admin applies a preview and enables them.
-	plexLink, err := plexsync.New(ctx, queries, watch, cfg.DataDir, plexsync.Options{Log: log, Bus: bus})
+	plexLink, err := plexsync.New(ctx, queries, watch, cfg.DataDir, plexsync.Options{Log: in(logline.Library), Bus: bus})
 	if err != nil {
 		return fmt.Errorf("plex: %w", err)
 	}
 	plexDone := make(chan struct{})
 	go func() { defer close(plexDone); plexLink.Run(ctx) }()
-	matcher := metadata.New(queries, tmdbClient, bus, log, metadata.Options{Workers: 4, Watch: watch})
+	matcher := metadata.New(queries, tmdbClient, bus, in(logline.Library), metadata.Options{Workers: 4, Watch: watch})
 	go matcher.Run(ctx)
 
 	prober := &probe.Prober{Path: cfg.FFmpeg.FFprobe}
 	subtitleFiles := sidecars.New()
-	sc := scanner.New(queries, prober, bus, log, scanner.Options{
+	sc := scanner.New(queries, prober, bus, logline.In(log, logline.Scope{Part: logline.Library, Area: logline.AreaScan}), scanner.Options{
 		Workers:      cfg.Scan.Workers,
 		StableFor:    cfg.Scan.StableFor,
 		Interval:     api.ScanInterval(ctx, store, cfg.Scan.Interval),
@@ -315,7 +342,7 @@ func serve(parent context.Context) error {
 		}
 		sc.Run(ctx)
 	}()
-	links := integrations.New(queries, sc, log)
+	links := integrations.New(queries, sc, in(logline.Library))
 	if err := links.Load(ctx); err != nil {
 		return fmt.Errorf("integrations: %w", err)
 	}
@@ -323,14 +350,14 @@ func serve(parent context.Context) error {
 	matcher.SetHints(links.Hint)
 	go links.Run(ctx)
 	if cfg.Scan.DetectSegments {
-		detector := segments.NewDetector(queries, conn, bus, segments.Decoder{FFmpeg: cfg.FFmpeg.FFmpeg, Nice: true}, log)
+		detector := segments.NewDetector(queries, conn, bus, segments.Decoder{FFmpeg: cfg.FFmpeg.FFmpeg, Nice: true}, in(logline.Library))
 		go detector.Run(ctx)
 	}
 	// Movies' TMDB trailers come with their details when they are matched;
 	// this asks again for those matched before, and for recent films.
-	trailerJob := trailers.New(queries, tmdbClient, log, api.TrailersYouTube(ctx, store))
+	trailerJob := trailers.New(queries, tmdbClient, in(logline.Library), api.TrailersYouTube(ctx, store))
 	go trailerJob.Run(ctx)
-	relatedJob := related.New(queries, tmdbClient, log)
+	relatedJob := related.New(queries, tmdbClient, in(logline.Library))
 	go relatedJob.Run(ctx)
 	// Lists that rows come from are fetched again in the background, from
 	// TMDB and, with the admin's key, MDBList. Lists and review scores
@@ -338,12 +365,12 @@ func serve(parent context.Context) error {
 	mdbKey, _ := store.Get(ctx, settings.KeyListsMDBListKey, "")
 	mdbClient := mdblist.New(mdbKey, mdblist.Options{})
 	listService := lists.New(lists.Options{Queries: queries, Conn: conn, TMDB: tmdbClient, MDBList: mdbClient,
-		Bus: bus, Log: log, Disabled: !cfg.Lists.Enabled, Changed: api.ListsChangedPublisher(bus)})
+		Bus: bus, Log: in(logline.Library), Disabled: !cfg.Lists.Enabled, Changed: api.ListsChangedPublisher(bus)})
 	listsDone := make(chan struct{})
 	go func() { defer close(listsDone); listService.Run(ctx) }()
 	// Review scores come from MDBList while an admin has them on, and
 	// TMDB's own score is refreshed on the same schedule either way.
-	ratingJob := ratings.New(ratings.Options{Queries: queries, MDBList: mdbClient, TMDB: tmdbClient, Changed: api.RatingsChangedPublisher(bus), Fetched: api.RatingsFetchedPublisher(bus), Log: log})
+	ratingJob := ratings.New(ratings.Options{Queries: queries, MDBList: mdbClient, TMDB: tmdbClient, Changed: api.RatingsChangedPublisher(bus), Fetched: api.RatingsFetchedPublisher(bus), Log: in(logline.Library)})
 	if err := ratingJob.Load(ctx); err != nil {
 		log.Warn("review scores: could not read their settings", "err", err)
 	}
@@ -352,7 +379,7 @@ func serve(parent context.Context) error {
 	// What each person with limits can see is worked out again at start,
 	// the safety net for anything changed while the server was off, and
 	// after every scan, match and change of folders.
-	limits := access.New(queries, conn, log)
+	limits := access.New(queries, conn, in(logline.SignIn))
 	if err := limits.RebuildAll(ctx); err != nil {
 		log.Warn("limits: working out what people can see failed", "err", err)
 	}
@@ -368,7 +395,8 @@ func serve(parent context.Context) error {
 		log.Warn("could not clear unused posters", "err", err)
 	}
 
-	sessions := playback.NewManager(cfg.FFmpeg.FFmpeg, cfg.Transcode.Dir, playback.Capabilities{}, cfg.Transcode.IdleTimeout, cfg.Transcode.MaxSessions, log)
+	sessions := playback.NewManager(cfg.FFmpeg.FFmpeg, cfg.Transcode.Dir, playback.Capabilities{}, cfg.Transcode.IdleTimeout, cfg.Transcode.MaxSessions, in(logline.Playback))
+	playing.Store(sessions)
 	sessions.SetWindowsService(serviceAccount != "")
 	sessions.SetResourceLimits(playback.ResourceLimits{MaxCacheBytes: cfg.Transcode.MaxCacheBytes,
 		MaxSessionBytes: cfg.Transcode.MaxSessionBytes, MinFreeBytes: cfg.Transcode.MinFreeBytes,
@@ -391,7 +419,7 @@ func serve(parent context.Context) error {
 		return fmt.Errorf("load remote upload policy: %w", err)
 	}
 	uploadLimiter := upload.New(uploadPolicy.Bps, uploadPolicy.Enforce)
-	tracker := activity.New(conn, bus, log, activity.Options{Sessions: sessions, Config: api.ActivityConfig(ctx, store), OnEnd: uploadLimiter.Release,
+	tracker := activity.New(conn, bus, in(logline.Playback), activity.Options{Sessions: sessions, Config: api.ActivityConfig(ctx, store), OnEnd: uploadLimiter.Release,
 		UpgradeReady: func(playID string, remote bool, bitrate int64) bool {
 			if !remote || !uploadLimiter.Snapshot().Enforcing {
 				return true
@@ -406,17 +434,17 @@ func serve(parent context.Context) error {
 		osKey = cfg.OpenSubtitles.APIKey
 	}
 	online := onlinesubs.New(queries, store, opensubtitles.New(osKey, "WatchMyMedia v"+version, cfg.OpenSubtitles.BaseURL),
-		filepath.Join(cfg.DataDir, backup.DownloadedSubtitlesDir), log)
+		filepath.Join(cfg.DataDir, backup.DownloadedSubtitlesDir), in(logline.Playback))
 	online.Load(ctx)
 	log.Info("online subtitles", "available", online.Available())
-	keyframes := playback.NewKeyframes(cfg.FFmpeg.FFprobe, filepath.Join(cfg.DataDir, "keyframes"), log)
+	keyframes := playback.NewKeyframes(cfg.FFmpeg.FFprobe, filepath.Join(cfg.DataDir, "keyframes"), in(logline.Playback))
 	// Seek thumbnails are made in the background, at low priority, and
 	// wait while anything plays. Live TV and recordings are made further
 	// down, while the thumbnail job already runs, so its check reads them
 	// through atomic pointers.
 	var liveNow atomic.Pointer[livetv.Sessions]
 	var recordingNow atomic.Pointer[dvr.Service]
-	thumbs := trickplay.New(queries, conn, bus, log, trickplay.Options{
+	thumbs := trickplay.New(queries, conn, bus, in(logline.Library), trickplay.Options{
 		FFmpeg:  cfg.FFmpeg.FFmpeg,
 		Dir:     filepath.Join(cfg.DataDir, "trickplay"),
 		Enabled: api.TrickplayEnabled(ctx, store),
@@ -441,7 +469,7 @@ func serve(parent context.Context) error {
 		close(thumbsDone)
 	}()
 
-	authSvc := startAuth(ctx, queries, cfg.Auth, log)
+	authSvc := startAuth(ctx, queries, cfg.Auth, in(logline.SignIn))
 	// Restore keys sign in past sign-in protection, so an admin's "off"
 	// that can't be read counts as off until the switch is saved again.
 	if v, err := store.Get(ctx, settings.KeyRestoreKeys, "1"); err != nil || v == "0" {
@@ -460,7 +488,7 @@ func serve(parent context.Context) error {
 	// counted a check, and once more after the last request at shutdown.
 	checksDone := make(chan struct{})
 	go func() { defer close(checksDone); googleChecks.Run(ctx) }()
-	bot, err := signInProtection(ctx, cfg.Auth, store, googleChecks, log)
+	bot, err := signInProtection(ctx, cfg.Auth, store, googleChecks, in(logline.SignIn))
 	if err != nil {
 		return err
 	}
@@ -517,7 +545,7 @@ func serve(parent context.Context) error {
 	checker := updates.New(updatesURL, version, cfg.Updates.Install)
 	liveSources := livetv.New(queries, store, nil)
 	liveSessions := livetv.NewSessions(liveSources, sessions, livetv.SessionOptions{
-		Log:          log,
+		Log:          in(logline.LiveTV),
 		ShareSources: cfg.LiveTV.ShareSources,
 		FFmpeg:       cfg.FFmpeg.FFmpeg, FFprobe: cfg.FFmpeg.FFprobe, Dir: filepath.Join(cfg.Transcode.Dir, playback.SessionsDir, "live"),
 		OnEnd: uploadLimiter.Release,
@@ -543,13 +571,14 @@ func serve(parent context.Context) error {
 	liveDone := make(chan struct{})
 	go func() { liveSessions.Run(ctx); close(liveDone) }()
 	defer liveSessions.Close()
-	recordings := dvr.New(queries, store, liveSources, liveSessions, dvr.Options{Scanner: sc, Bus: bus, Watch: watch, Log: log})
+	recordingLog := logline.In(log, logline.Scope{Part: logline.LiveTV, Area: logline.AreaRecording})
+	recordings := dvr.New(queries, store, liveSources, liveSessions, dvr.Options{Scanner: sc, Bus: bus, Watch: watch, Log: recordingLog})
 	recordingNow.Store(recordings)
 	matcher.SetHints(metadata.ChainHints(links.Hint, recordings.Hint))
 	recordingsDone := make(chan struct{})
 	go func() { defer close(recordingsDone); recordings.Run(ctx) }()
 	defer recordings.Close()
-	ads := segments.NewAdDetector(queries, conn, bus, log, segments.AdOptions{FFmpeg: cfg.FFmpeg.FFmpeg, Candidates: recordings.AdCandidates, Enabled: func(ctx context.Context) bool { v, err := recordings.Settings(ctx); return err == nil && v.FindAds }, Gate: bgwork.Gate{Dir: cfg.DataDir, MinFree: 5 << 30, Busy: func() bool {
+	ads := segments.NewAdDetector(queries, conn, bus, recordingLog, segments.AdOptions{FFmpeg: cfg.FFmpeg.FFmpeg, Candidates: recordings.AdCandidates, Enabled: func(ctx context.Context) bool { v, err := recordings.Settings(ctx); return err == nil && v.FindAds }, Gate: bgwork.Gate{Dir: cfg.DataDir, MinFree: 5 << 30, Busy: func() bool {
 		return tracker.Playing() > 0 || len(sessions.Sessions()) > 0 || len(liveSessions.Activity(livetv.Owner{}, true)) > 0 || recordings.Active() > 0
 	}}})
 	adsDone := make(chan struct{})
@@ -560,9 +589,9 @@ func serve(parent context.Context) error {
 	// pictures and descriptions are matched to them unless the admin's
 	// switch is off.
 	var listings *guide.Service
-	enricher := enrich.New(queries, tmdbClient, enrich.Options{Log: log, On: func(ctx context.Context) bool { return listings.TMDB(ctx) }})
+	enricher := enrich.New(queries, tmdbClient, enrich.Options{Log: in(logline.LiveTV), On: func(ctx context.Context) bool { return listings.TMDB(ctx) }})
 	listings = guide.New(queries, store, liveSources, guide.Options{
-		Log: log, ArtDir: filepath.Join(cfg.DataDir, "live-tv-art"), Enrich: enricher.Enrich, Bus: bus,
+		Log: in(logline.LiveTV), ArtDir: filepath.Join(cfg.DataDir, "live-tv-art"), Enrich: enricher.Enrich, Bus: bus,
 	})
 	liveSources.OnLineup(listings.LineupChanged)
 	listings.OnSaved(func(ctx context.Context) {
@@ -583,7 +612,7 @@ func serve(parent context.Context) error {
 	}
 	aiDeps, aiWait, err := startAI(aiInputs{ctx: ctx, cfg: cfg, version: version, log: log, conn: conn, queries: queries, settings: store, bus: bus, auth: authSvc, access: limits,
 		tmdb: tmdbClient, matcher: matcher, scanner: sc, watch: watch, activity: tracker, lists: listService, integrations: links,
-		playback: sessions, prober: prober, subtitles: subtitles, online: online})
+		playback: sessions, playLines: playLines, playOf: playOf, keptLog: kept, prober: prober, subtitles: subtitles, online: online})
 	if err != nil {
 		return fmt.Errorf("start the AI features: %w", err)
 	}
@@ -611,7 +640,7 @@ func serve(parent context.Context) error {
 		}
 		return paths, err
 	}
-	pool, err := workers.NewServer(ctx, workers.Options{Keys: workerKeys, Queries: queries, Settings: store, Version: version, Log: log, Folders: libraryFolders, Subtitles: subtitles,
+	pool, err := workers.NewServer(ctx, workers.Options{Keys: workerKeys, Queries: queries, Settings: store, Version: version, Log: in(logline.Workers), Folders: libraryFolders, Subtitles: subtitles,
 		Placement: workers.Placement(cfg.Workers.Placement), Bus: bus})
 	if err != nil {
 		return fmt.Errorf("workers: %w", err)
@@ -625,7 +654,7 @@ func serve(parent context.Context) error {
 		HSTS:   cfg.Auth.SecureCookies, Activity: tracker, Discovery: discoveryDep(advertiser), Challenge: bot,
 		Cast: api.CastOptions{Enabled: cfg.Cast.Enabled, AppID: cfg.Cast.AppID, URL: cfg.Cast.URL, ReceiverOrigins: cfg.Cast.ReceiverOrigins,
 			Host: cfg.Host, Port: cfg.Port},
-		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits, WebPush: webPush, AI: aiDeps, Workers: pool})
+		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits, WebPush: webPush, AI: aiDeps, Workers: pool, ServerLog: kept})
 	log.Info("network", "trusted_proxies", cfg.Network.TrustedProxies, "admin_networks", cfg.Network.AdminNetworks, "secure_cookies", cfg.Auth.SecureCookies)
 	check := "off"
 	if p, _, _ := bot.Keys(); p != nil {

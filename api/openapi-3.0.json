@@ -9529,6 +9529,450 @@
         ],
         "type": "object"
       },
+      "LogChanged": {
+        "additionalProperties": false,
+        "properties": {
+          "detailed": {
+            "description": "Whether detailed logging is on now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "detailed"
+        ],
+        "type": "object"
+      },
+      "LogDetailed": {
+        "additionalProperties": false,
+        "properties": {
+          "appsSending": {
+            "description": "Apps sending their players' events now.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "found": {
+            "description": "Things found since.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lines": {
+            "description": "Lines kept since it was turned on.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "parts": {
+            "description": "What it covers while on, or would when turned on with no parts chosen.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "parts",
+          "lines",
+          "found",
+          "appsSending"
+        ],
+        "type": "object"
+      },
+      "LogFound": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "firstAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "listLogLines takes it, as found.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "part-failed, player-error, server-error, waited, slow-start, refused, slow-answers, stalled, worker, lines-lost or mark. A plain string.",
+            "example": "part-failed",
+            "type": "string"
+          },
+          "lastAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lines": {
+            "description": "How many lines it has.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "machine": {
+            "type": "string"
+          },
+          "play": {
+            "type": "string"
+          },
+          "recording": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "mark"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "Its newest line, in short. A marked moment's note, which may be empty.",
+            "type": "string"
+          },
+          "times": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "example": "A part of the video could not be made",
+            "type": "string"
+          },
+          "viewing": {
+            "$ref": "#/components/schemas/LogViewing"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "severity",
+          "title",
+          "text",
+          "firstAt",
+          "lastAt",
+          "times",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "LogFoundList": {
+        "additionalProperties": false,
+        "properties": {
+          "found": {
+            "description": "Errors, then warnings, then marks; the newest first within each.",
+            "items": {
+              "$ref": "#/components/schemas/LogFound"
+            },
+            "type": "array"
+          },
+          "on": {
+            "description": "These are being found now; otherwise they are the last time's.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on",
+          "found"
+        ],
+        "type": "object"
+      },
+      "LogKept": {
+        "additionalProperties": false,
+        "properties": {
+          "detailedDays": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "detailedLines": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "usualDays": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "usualLines": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usualDays",
+          "usualLines",
+          "detailedDays",
+          "detailedLines"
+        ],
+        "type": "object"
+      },
+      "LogKeyInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "hint": {
+            "description": "The key's last characters.",
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "description": "Right to a minute. Absent until it is used.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "madeAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "madeBy": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "hint",
+          "madeBy",
+          "madeAt"
+        ],
+        "type": "object"
+      },
+      "LogLine": {
+        "additionalProperties": false,
+        "properties": {
+          "area": {
+            "description": "What in the part wrote it: play, decide, convert, seek, serve, quality, ffmpeg, app, live-tv, recording, scan, library, sign-in, worker, request, server or marked. A plain string.",
+            "example": "convert",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "data": {
+            "description": "What the line carries beside its text, as an object."
+          },
+          "detailed": {
+            "description": "Kept only because detailed logging was on.",
+            "type": "boolean"
+          },
+          "device": {
+            "description": "The kind of device its play is on.",
+            "example": "WatchMyMedia for Android TV",
+            "type": "string"
+          },
+          "id": {
+            "description": "Only goes up: carry on after the last one read.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "level": {
+            "enum": [
+              "debug",
+              "info",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "machine": {
+            "description": "The other machine that converts it is about. Through the log's key, a stand-in for its name.",
+            "type": "string"
+          },
+          "part": {
+            "description": "The part of the server it is from. everything is what belongs to no other part.",
+            "enum": [
+              "playback",
+              "live-tv",
+              "library",
+              "sign-in",
+              "workers",
+              "everything"
+            ],
+            "type": "string"
+          },
+          "person": {
+            "description": "Whose request or mark it is. Never through the log's key.",
+            "type": "string"
+          },
+          "play": {
+            "description": "The play it is about, by its public ID: the same for each of its lines.",
+            "type": "string"
+          },
+          "recording": {
+            "type": "string"
+          },
+          "session": {
+            "description": "The playback or Live TV session it is about.",
+            "type": "string"
+          },
+          "source": {
+            "description": "app is a player's own event, and mark a moment an admin marked.",
+            "enum": [
+              "server",
+              "app",
+              "mark"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "With addresses as at home or away and paths cut to file names, and no person's name.",
+            "type": "string"
+          },
+          "viewing": {
+            "$ref": "#/components/schemas/LogViewing",
+            "description": "Its play as Activity has it, while Activity keeps it. Never through the log's key."
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "level",
+          "part",
+          "area",
+          "source",
+          "text"
+        ],
+        "type": "object"
+      },
+      "LogLines": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/LogLine"
+            },
+            "type": "array"
+          },
+          "more": {
+            "description": "There may be older ones.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lines",
+          "more"
+        ],
+        "type": "object"
+      },
+      "LogRun": {
+        "additionalProperties": false,
+        "properties": {
+          "endedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "found": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "parts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parts",
+          "startedAt",
+          "endedAt",
+          "found"
+        ],
+        "type": "object"
+      },
+      "LogState": {
+        "additionalProperties": false,
+        "properties": {
+          "detailed": {
+            "$ref": "#/components/schemas/LogDetailed"
+          },
+          "kept": {
+            "$ref": "#/components/schemas/LogKept"
+          },
+          "key": {
+            "$ref": "#/components/schemas/LogKeyInfo",
+            "description": "The key that reads the log. Absent when there is none."
+          },
+          "lastRun": {
+            "$ref": "#/components/schemas/LogRun",
+            "description": "The last time detailed logging was on and ended."
+          }
+        },
+        "required": [
+          "detailed",
+          "kept"
+        ],
+        "type": "object"
+      },
+      "LogViewing": {
+        "additionalProperties": false,
+        "properties": {
+          "deviceName": {
+            "type": "string"
+          },
+          "episodeNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "groupId": {
+            "description": "The viewing, as HistoryRow.groupId: getHistoryViewing takes it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "person": {
+            "type": "string"
+          },
+          "playId": {
+            "description": "The play, as HistoryRow.id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "seasonNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "showTitle": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "episode",
+              "file"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "playId",
+          "groupId",
+          "person",
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
       "MadeWorkerKey": {
         "additionalProperties": false,
         "properties": {
@@ -9547,6 +9991,22 @@
           "key",
           "info",
           "file"
+        ],
+        "type": "object"
+      },
+      "MakeLogKeyInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Where it will be used.",
+            "example": "Robin's MacBook",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -9648,6 +10108,16 @@
           "startMs",
           "endMs"
         ],
+        "type": "object"
+      },
+      "MarkLogInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "MatchApplied": {
@@ -12387,6 +12857,23 @@
         "required": [
           "cursor",
           "shows"
+        ],
+        "type": "object"
+      },
+      "NewLogKey": {
+        "additionalProperties": false,
+        "properties": {
+          "info": {
+            "$ref": "#/components/schemas/LogKeyInfo"
+          },
+          "key": {
+            "description": "Shown this once: the server keeps only its hash.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "info"
         ],
         "type": "object"
       },
@@ -18928,6 +19415,41 @@
         ],
         "type": "object"
       },
+      "SetDetailedLogInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "turnOn is for an hour; while it is on, it changes what is covered and leaves an hour at least. addHour goes to a day ahead at most.",
+            "enum": [
+              "turnOn",
+              "addHour",
+              "turnOff"
+            ],
+            "type": "string"
+          },
+          "parts": {
+            "description": "What turnOn covers: playback and live-tv when none are given.",
+            "items": {
+              "enum": [
+                "playback",
+                "live-tv",
+                "library",
+                "sign-in",
+                "workers",
+                "everything"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
       "SetPosterInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -25250,6 +25772,41 @@
                           "event"
                         ],
                         "title": "Event live.reminders.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/LogChanged"
+                          },
+                          "event": {
+                            "description": "The event name.",
+                            "enum": [
+                              "log.changed"
+                            ],
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event log.changed",
                         "type": "object"
                       },
                       {
@@ -33161,6 +33718,416 @@
         "summary": "Keep a live session while playing or briefly paused",
         "tags": [
           "live-tv"
+        ]
+      }
+    },
+    "/api/log": {
+      "get": {
+        "description": "The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line says why the reply ended: {\"ended\": reason, \"text\": in words, \"last\": the last line it came to}, where reason is detailed-logging-ended, key-ended, signed-out, too-slow, server-stopping or failed. Two readers at most: 429 to a third. The log's key opens this route and no other.",
+        "operationId": "followLog",
+        "parameters": [
+          {
+            "description": "The last line read, to carry on after it. Without it the reply starts with the newest 200.",
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "description": "The last line read, to carry on after it. Without it the reply starts with the newest 200.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "One part's lines, with every marked moment.",
+            "explode": false,
+            "in": "query",
+            "name": "part",
+            "schema": {
+              "description": "One part's lines, with every marked moment.",
+              "enum": [
+                "playback",
+                "live-tv",
+                "library",
+                "sign-in",
+                "workers",
+                "everything"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {}
+            },
+            "description": "Lines of JSON"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Follow the server's log (admin, or the log's key)",
+        "tags": [
+          "log"
+        ]
+      }
+    },
+    "/api/log/detailed": {
+      "put": {
+        "description": "Detailed logging keeps debug lines and every request's line for the parts it covers, and finds what went wrong in them. It ends by itself. addHour while it is off is 409, with the problem type detailed-logging-off.",
+        "operationId": "setDetailedLog",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDetailedLogInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn detailed logging on or off, or add an hour (admin)",
+        "tags": [
+          "log"
+        ]
+      }
+    },
+    "/api/log/download": {
+      "get": {
+        "description": "The lines as the log's key would read them: nobody is named in it.",
+        "operationId": "downloadLog",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {}
+            },
+            "description": "Text"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The log's last hour as a text file (admin)",
+        "tags": [
+          "log"
+        ]
+      }
+    },
+    "/api/log/found": {
+      "get": {
+        "description": "What the server's rules found in the log while detailed logging is on, or the last time it was. No AI reads the log.",
+        "operationId": "getLogFound",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogFoundList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What detailed logging found (admin)",
+        "tags": [
+          "log"
+        ]
+      }
+    },
+    "/api/log/key": {
+      "delete": {
+        "description": "Whoever follows the log with it is told so and stops reading. Nothing happens when there is none.",
+        "operationId": "endLogKey",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "End the key that follows the log (admin)",
+        "tags": [
+          "log"
+        ]
+      },
+      "post": {
+        "description": "The key opens followLog and nothing else, and ends with detailed logging, when an admin ends it, or when the admin who made it stops being one. There is one at a time: a new one takes the last one's place. Away from home it asks for the password (problem type confirm-password). While detailed logging is off: 409, with the problem type detailed-logging-off.",
+        "operationId": "makeLogKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeLogKeyInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewLogKey"
+                }
+              }
+            },
+            "description": "Created",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Make the key that follows the log (admin)",
+        "tags": [
+          "log"
+        ]
+      }
+    },
+    "/api/log/lines": {
+      "get": {
+        "operationId": "listLogLines",
+        "parameters": [
+          {
+            "description": "Lines older than this one: the last of the page before.",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "description": "Lines older than this one: the last of the page before.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "One part's lines, with every marked moment.",
+            "explode": false,
+            "in": "query",
+            "name": "part",
+            "schema": {
+              "description": "One part's lines, with every marked moment.",
+              "enum": [
+                "playback",
+                "live-tv",
+                "library",
+                "sign-in",
+                "workers",
+                "everything"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The least level.",
+            "explode": false,
+            "in": "query",
+            "name": "level",
+            "schema": {
+              "description": "The least level.",
+              "enum": [
+                "debug",
+                "info",
+                "warning",
+                "error"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the lines of one found thing, by its id.",
+            "explode": false,
+            "in": "query",
+            "name": "found",
+            "schema": {
+              "description": "Only the lines of one found thing, by its id.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogLines"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Lines of the server's log (admin)",
+        "tags": [
+          "log"
+        ]
+      }
+    },
+    "/api/log/marks": {
+      "post": {
+        "description": "Adds a line that says so, with the note if there is one, and keeps the lines of the two minutes either side however many there are. While detailed logging is off: 409, with the problem type detailed-logging-off.",
+        "operationId": "markLog",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkLogInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogLine"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Mark this moment in the log (admin)",
+        "tags": [
+          "log"
+        ]
+      }
+    },
+    "/api/log/state": {
+      "get": {
+        "operationId": "getLogState",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Detailed logging, the log's key and what is kept (admin)",
+        "tags": [
+          "log"
         ]
       }
     },

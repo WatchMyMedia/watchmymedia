@@ -129,6 +129,11 @@ const (
 	// placementConfiguredType: 409, the configuration sets which machine
 	// takes a play (workers.placement).
 	placementConfiguredType = problemBase + "placement-configured"
+
+	// detailedLoggingOffType: 409, detailed logging has to be on for this:
+	// making the log's key, marking a moment, adding an hour. It ends by
+	// itself, so a page may still show it as on.
+	detailedLoggingOffType = problemBase + "detailed-logging-off"
 )
 
 // problem is a refusal with status, problem type typ and detail, as huma's

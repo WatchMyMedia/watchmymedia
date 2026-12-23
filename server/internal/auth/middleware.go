@@ -70,11 +70,14 @@ func WithUser(ctx context.Context, u User) context.Context {
 // bearer token or, on media paths, in access_token. An offline token works
 // only on the routes of its own download record: offlineRoute names the
 // record a path belongs to (nil names none). mediaPath must not match
-// offline routes, so media and cast tokens never open them. refused, when
+// offline routes, so media and cast tokens never open them. A log key works
+// only as a bearer token on the routes logRoute allows (nil allows none),
+// with no account (LogKeyFrom), and is refused everywhere else, the routes
+// that need no sign-in included. refused, when
 // set, is what an API request whose session token signs nobody in is told
 // in place of the plain 401: the problem to send, or nil for the plain one.
 func (s *Service) Middleware(exempt, mediaPath func(path string) bool, castRoute func(method, path string) bool, offlineRoute func(path string) (string, bool),
-	refused func(ctx context.Context, token string) any) func(http.Handler) http.Handler {
+	logRoute func(method, path string) bool, refused func(ctx context.Context, token string) any) func(http.Handler) http.Handler {
 	castOK := func(r *http.Request) bool { return castRoute != nil && castRoute(r.Method, r.URL.Path) }
 	// offline authenticates an offline token on its own record's routes.
 	offline := func(ctx context.Context, r *http.Request, token string) (User, context.Context, error) {
@@ -94,8 +97,34 @@ func (s *Service) Middleware(exempt, mediaPath func(path string) bool, castRoute
 		}
 		return user, context.WithValue(ctx, offlineKey{}, Offline{Record: id, Token: token}), nil
 	}
+	refuse := func(w http.ResponseWriter, status int, p any) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(p)
+	}
+	unauthorized := func(w http.ResponseWriter, p any) { refuse(w, http.StatusUnauthorized, p) }
+	plain := func(detail string) map[string]any {
+		return map[string]any{"title": "Unauthorized", "status": http.StatusUnauthorized, "detail": detail}
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if token, bearer := BearerToken(r); bearer && IsLogKey(token) {
+				if logRoute == nil || !logRoute(r.Method, r.URL.Path) {
+					unauthorized(w, plain("this key reads the server's log and nothing else"))
+					return
+				}
+				key, err := s.AuthenticateLogKey(r.Context(), token)
+				if errors.Is(err, ErrUnauthenticated) {
+					unauthorized(w, plain("this key has ended; an admin makes a new one while detailed logging is on"))
+					return
+				}
+				if err != nil { // the key may be good: don't say it isn't
+					refuse(w, http.StatusServiceUnavailable, map[string]any{"title": "Service Unavailable", "status": http.StatusServiceUnavailable, "detail": "the key could not be checked; try again in a moment"})
+					return
+				}
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), logKeyKey{}, key)))
+				return
+			}
 			// Attach the user whenever the token is good, even on public
 			// routes, so /auth/status can report who is signed in.
 			ctx := r.Context()
@@ -153,15 +182,13 @@ func (s *Service) Middleware(exempt, mediaPath func(path string) bool, castRoute
 					return
 				}
 				if strings.HasPrefix(r.URL.Path, "/api/") {
-					var p any = map[string]any{"title": "Unauthorized", "status": 401, "detail": "sign in required"}
+					var p any = plain("sign in required")
 					if refused != nil && session != "" && errors.Is(err, ErrUnauthenticated) {
 						if said := refused(ctx, session); said != nil {
 							p = said
 						}
 					}
-					w.Header().Set("Content-Type", "application/problem+json")
-					w.WriteHeader(http.StatusUnauthorized)
-					_ = json.NewEncoder(w).Encode(p)
+					unauthorized(w, p)
 					return
 				}
 				next.ServeHTTP(w, r) // the SPA shell handles its own sign-in screen
