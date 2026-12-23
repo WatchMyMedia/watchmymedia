@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"testing"
 	"time"
@@ -85,5 +86,16 @@ func TestPlexHistoryFilters(t *testing.T) {
 	}
 	if r := doJSON(t, member, http.MethodGet, srv.URL+"/api/plex-history?userId=1&q=heat", "", nil); r.StatusCode != http.StatusForbidden {
 		t.Errorf("a member searches another's -> %d", r.StatusCode)
+	}
+	// Case doesn't matter in any alphabet.
+	for title := range foldedSearches {
+		add(account.ID, "movie", title, "", 0, 0, at(5, 9))
+	}
+	for title, typed := range foldedSearches {
+		for _, q := range typed {
+			if l, got := read(member, "q="+url.QueryEscape(q)); !slices.Equal(got, []string{title}) || *l.Total != 1 {
+				t.Errorf("%q finds %q, want %q", q, got, title)
+			}
+		}
 	}
 }

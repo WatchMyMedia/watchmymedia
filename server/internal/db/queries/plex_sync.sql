@@ -120,7 +120,7 @@ WHERE he.user_id=sqlc.arg(user_id) AND he.id<sqlc.arg(before_id) AND he.viewed_a
 AND (CAST(sqlc.arg(item_type) AS TEXT)='' OR he.item_type=sqlc.arg(item_type))
 AND he.viewed_at>=sqlc.arg(from_at) AND (CAST(sqlc.arg(to_at) AS TEXT)='' OR he.viewed_at<sqlc.arg(to_at))
 AND he.season=COALESCE(sqlc.narg(season), he.season) AND he.episode=COALESCE(sqlc.narg(episode), he.episode)
-AND NOT EXISTS (SELECT 1 FROM json_each(CAST(sqlc.arg(words) AS TEXT)) w WHERE instr(lower(he.title || ' ' || he.show_title), w.value)=0)
+AND NOT EXISTS (SELECT 1 FROM json_each(CAST(sqlc.arg(words) AS TEXT)) w WHERE instr(fold(he.title || ' ' || he.show_title), w.value)=0)
 ORDER BY he.id DESC LIMIT sqlc.arg(max_rows);
 
 -- name: ListPlexHistory :many

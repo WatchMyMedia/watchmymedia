@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -278,6 +279,43 @@ func TestHistoryTellsHowPlaysWaited(t *testing.T) {
 	e.get(e.client, "/history?movie=99", &all)
 	if r := all.Items[0]; *r.Waits != 1 || *r.WaitedMs != 3000 || r.Trouble {
 		t.Errorf("after deleting a sitting: %s", asJSON(t, r.Waited))
+	}
+}
+
+// foldedSearches are titles with capitals English doesn't have, and what
+// people type to find each.
+var foldedSearches = map[string][]string{
+	"Élite":     {"Élite", "élite", "ÉLITE", "lite"},
+	"Брат":      {"Брат", "брат", "БРАТ", "бр", "БР"},
+	"Ωmega Män": {"ωmega", "mÄN", "ÄN"},
+}
+
+// A search ignores case in any alphabet, in titles and in people's and
+// devices' names, however short.
+func TestHistorySearchIgnoresCaseInAnyAlphabet(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true})
+	id := int64(0)
+	for title := range foldedSearches {
+		id++
+		e.start(1, filmItem(id, title), 0, activity.Stream{}).watch(time.Minute).stop()
+	}
+	e.start(e.memberID, filmItem(50, "Heat"), 0, activity.Stream{}).watch(time.Minute).stop()
+	for _, q := range []string{`UPDATE users SET name = 'Émile' WHERE id = 2`, `UPDATE devices SET name = 'Телевизор' WHERE user_id = 2`} {
+		if _, err := e.conn.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	searches := maps.Clone(foldedSearches)
+	searches["Heat"] = []string{"heat", "émile", "ÉM", "телевизор", "ТЕ"}
+	for title, typed := range searches {
+		for _, q := range typed {
+			var page activity.Page
+			e.get(e.client, "/history?q="+url.QueryEscape(q), &page)
+			if !slices.Equal(seen(page), []string{title}) || page.Total != 1 {
+				t.Errorf("%q finds %q (total %d), want %q", q, seen(page), page.Total, title)
+			}
+		}
 	}
 }
 

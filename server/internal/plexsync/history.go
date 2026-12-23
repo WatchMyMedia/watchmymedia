@@ -9,6 +9,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"sync"
 	"time"
 
 	"watchmymedia/server/internal/activity"
@@ -370,22 +371,77 @@ type HistoryFilter struct {
 	Before int64
 }
 
+// all says whether the filter keeps everything.
+func (f HistoryFilter) all() bool {
+	return f.Search.Text == "" && f.Type == "" && f.From == "" && f.To == ""
+}
+
 // maxHistoryTotal is as far as a history is counted.
 const maxHistoryTotal = 10_000
+
+// historyTotals are how much history people have, counted up to one more than
+// maxHistoryTotal: pages ask for the newest of it over and over. One counts
+// until that person's history changes.
+type historyTotals struct {
+	mu      sync.Mutex
+	of      map[int64]historyTotal
+	changes int
+}
+
+type historyTotal struct {
+	n int
+	// cutoff is where the history began then. It moves on by itself where old
+	// history is let go, which is done by the hour.
+	cutoff time.Time
+}
+
+// get returns the total if it still holds, and how many changes there have
+// been, for set.
+func (t *historyTotals) get(user int64, cutoff time.Time) (n, changes int, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	had, ok := t.of[user]
+	return had.n, t.changes, ok && cutoff.Sub(had.cutoff).Abs() < time.Hour
+}
+
+// set keeps a total, unless some history has changed since get.
+func (t *historyTotals) set(user int64, cutoff time.Time, n, changes int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.changes == changes {
+		if t.of == nil {
+			t.of = map[int64]historyTotal{}
+		}
+		t.of[user] = historyTotal{n: n, cutoff: cutoff}
+	}
+}
+
+func (t *historyTotals) changed(user int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.changes++
+	delete(t.of, user)
+}
 
 func (s *Service) History(ctx context.Context, user int64, f HistoryFilter) (PlexHistoryList, error) {
 	limit, before := f.Limit, f.Before
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	// The first page counts them all: finding the matches once does both.
-	find := limit + 1
-	if before <= 0 {
-		before, find = math.MaxInt64, maxHistoryTotal+1
-	}
 	cutoff, err := s.historyCutoff(ctx, s.q, user)
 	if err != nil {
 		return PlexHistoryList{}, err
+	}
+	// The first page says how much there is. Unless that is known, finding
+	// all of it once gives both.
+	find := limit + 1
+	total, changes, known := s.totals.get(user, cutoff)
+	known = known && f.all()
+	if before <= 0 {
+		before = math.MaxInt64
+		if !known {
+			find = maxHistoryTotal + 1
+		}
 	}
 	words, err := json.Marshal(append([]string{}, f.Search.Words...))
 	if err != nil {
@@ -398,8 +454,13 @@ func (s *Service) History(ctx context.Context, user int64, f HistoryFilter) (Ple
 	}
 	out := PlexHistoryList{Items: []PlexHistoryItem{}}
 	if f.Before <= 0 {
-		out.TotalCapped = len(ids) > maxHistoryTotal
-		out.Total = new(int64(min(len(ids), maxHistoryTotal)))
+		if !known || len(ids) <= limit { // the page is all there is
+			total = len(ids)
+		}
+		if f.all() && !known {
+			s.totals.set(user, cutoff, total, changes)
+		}
+		out.Total, out.TotalCapped = new(int64(min(total, maxHistoryTotal))), total > maxHistoryTotal
 	}
 	if len(ids) > limit {
 		out.Next = &ids[limit-1]

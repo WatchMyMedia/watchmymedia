@@ -298,7 +298,7 @@ WHERE he.user_id=?1 AND he.id<?2 AND he.viewed_at>?3
 AND (CAST(?4 AS TEXT)='' OR he.item_type=?4)
 AND he.viewed_at>=?5 AND (CAST(?6 AS TEXT)='' OR he.viewed_at<?6)
 AND he.season=COALESCE(?7, he.season) AND he.episode=COALESCE(?8, he.episode)
-AND NOT EXISTS (SELECT 1 FROM json_each(CAST(?9 AS TEXT)) w WHERE instr(lower(he.title || ' ' || he.show_title), w.value)=0)
+AND NOT EXISTS (SELECT 1 FROM json_each(CAST(?9 AS TEXT)) w WHERE instr(fold(he.title || ' ' || he.show_title), w.value)=0)
 ORDER BY he.id DESC LIMIT ?10
 `
 

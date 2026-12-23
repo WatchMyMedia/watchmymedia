@@ -51,7 +51,7 @@ func TestHistorySearch(t *testing.T) {
 		{"BREAKING bad", []string{"Breaking Bad Cat's in the Bag...", "Breaking Bad Pilot"}},
 		{"breaking s01e02", []string{"Breaking Bad Cat's in the Bag..."}},
 		{"s1", []string{"The Bear System", "Breaking Bad Cat's in the Bag...", "Breaking Bad Pilot"}},
-		{"he", []string{"Heat", "The Bear System", "Breaking Bad Cat's in the Bag..."}},                           // two letters: LIKE on titles
+		{"he", []string{"Heat", "The Bear System", "Breaking Bad Cat's in the Bag..."}},                           // two letters: a look at each title
 		{"bob", []string{"The Bear System"}},                                                                      // a user
 		{"safari", []string{"Heat", "The Bear System", "Breaking Bad Cat's in the Bag...", "Breaking Bad Pilot"}}, // a device
 		{"203.0.", []string{"The Bear System"}},                                                                   // an address prefix
@@ -181,6 +181,52 @@ func TestHistorySearchOfMostPlays(t *testing.T) {
 		for _, r := range p.Items {
 			if f.Type != "" && r.Item.Type != f.Type || f.Mode != "" && r.Mode != f.Mode || f.Trouble && !r.Trouble {
 				t.Fatalf("%+v found %s %s", f, r.Item.Type, r.Mode)
+			}
+		}
+	}
+}
+
+// A search among the plays that had trouble, or were converted for a reason,
+// finds the ones that are in both, whether it reads those plays or looks up
+// what it matches.
+func TestHistorySearchAmongTroubleAndReasons(t *testing.T) {
+	t.Parallel()
+	conn := openDB(t)
+	end := time.Date(2026, 10, 29, 20, 0, 0, 0, time.UTC)
+	seedHistory(t, conn, 15_000, end)
+	tr := New(conn, nil, quiet(), Options{Location: time.UTC, Now: func() time.Time { return end }})
+	all := func(f Filter) (ids []int64) {
+		t.Helper()
+		if err := tr.Each(t.Context(), f, 20_000, func(r HistoryRow) error { ids = append(ids, r.ID); return nil }); err != nil {
+			t.Fatalf("%+v: %v", f, err)
+		}
+		return ids
+	}
+	for _, ungrouped := range []bool{false, true} {
+		for q, narrow := range map[string]bool{"chrome": true, "user03": false, "winter": false, "203.0.1": false, "ow": false} {
+			matched := map[int64]bool{}
+			for _, id := range all(Filter{Q: q, Ungrouped: ungrouped}) {
+				matched[id] = true
+			}
+			for _, f := range []Filter{{Trouble: true}, {Reason: "audio-format"}, {Reason: "subtitles"}, {Trouble: true, Reason: "resolution"}} {
+				f.Ungrouped = ungrouped
+				want := slices.DeleteFunc(all(f), func(id int64) bool { return !matched[id] })
+				f.Q = q
+				if got := all(f); !slices.Equal(got, want) {
+					t.Errorf("%+v finds %d plays, want %d", f, len(got), len(want))
+				}
+				f.DayTotals = true
+				p, err := tr.History(t.Context(), f)
+				if err != nil || p.Total != int64(len(want)) || (len(p.Days) > 0) != (len(want) > 0) {
+					t.Errorf("%+v counts %d (%v), want %d", f, p.Total, err, len(want))
+				}
+				arms, err := tr.arms(t.Context(), q)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, err := tr.narrow(t.Context(), f, arms); err != nil || got != (narrow || f.Trouble || ungrouped) {
+					t.Errorf("%+v reads the plays the filter keeps: %v, %v", f, got, err)
+				}
 			}
 		}
 	}
