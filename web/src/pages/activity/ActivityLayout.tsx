@@ -41,8 +41,9 @@ function SectionHead({ path, admin }: { path: string; admin: boolean }) {
     on: t.under ? t.under.some((u) => path.startsWith(u)) : path.replace(/\/$/, '') === t.to,
     count: t.under ? undefined : watching,
   }))
-  // Now playing can be shown to the whole household, by a setting only admins are told of.
-  const note = admin || path.replace(/\/$/, '') === '/activity' ? undefined : 'Only you and this server’s admins can see this.'
+  // Said of a member's own pages. Not of Now playing, which a setting only admins are told of can show the
+  // whole household, nor of an address that isn't theirs to open, which has no tab here and nothing to see.
+  const note = !admin && tabs.some((t) => t.on && t.to !== '/activity') ? 'Only you and this server’s admins can see this.' : undefined
   return (
     <>
       <ActivityHead title={admin ? 'Activity' : 'Your activity'} tabs={tabs} note={note} />

@@ -30,6 +30,14 @@ describe('The section’s head', () => {
     expect((await draw(<ActivityLayout />, { path: '/activity', auth: person(false) })).words()).not.toContain('Only you')
   })
 
+  it('promises nothing above a page that isn’t theirs to open', async () => {
+    for (const path of ['/activity/users', '/activity/users/1', '/activity/downloads']) {
+      const p = await draw(<ActivityLayout />, { path, auth: person(false) })
+      expect(tabs()).toEqual(['Now playing1', 'History', 'Stats'])
+      expect(p.words()).not.toContain('Only you')
+    }
+  })
+
   it('counts what Plex brought as History', async () => {
     await draw(<ActivityLayout />, { path: '/activity/plex-history' })
     expect(current()).toBe('History')
