@@ -66,8 +66,8 @@ export function dayTotals(pages: readonly Pick<components['schemas']['ActivityPa
   return new Map(pages.flatMap((p) => p.days ?? []).map((d) => [d.day, totalWords(d)]))
 }
 
-/** The day a viewing is listed under, which the server gives: its own days begin at its own midnight. */
-export const dayOf = (v: Pick<Row, 'day' | 'startedAt'>): string => v.day ?? dayKey(new Date(v.startedAt))
+/** The day a viewing is listed under, which the server gives: its own days begin at its own midnight. One from Plex has only when it was watched. */
+export const dayOf = (v: { day?: string } & ({ startedAt: string } | { viewedAt: string })): string => v.day ?? dayKey(new Date('startedAt' in v ? v.startedAt : v.viewedAt))
 
 /** When a viewing began on the day it is listed under: its first sitting, unless that was on another day. */
 export function beganAt(v: Pick<Row, 'startedAt' | 'groupStartedAt'>): string {

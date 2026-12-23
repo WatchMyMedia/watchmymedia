@@ -1,10 +1,7 @@
 import type { InfiniteData } from '@tanstack/react-query'
 import type { components } from '../api/schema'
 
-/** One viewing, with the day it was on by the server's calendar where the server says so. */
-export type PlexHistoryItem = components['schemas']['PlexHistoryItem'] & { day?: string }
-/** A page of them, with the server's own day where it says so. */
-export type PlexHistoryPage = Omit<components['schemas']['PlexHistoryList'], 'items'> & { items: PlexHistoryItem[]; today?: string }
+export type PlexHistoryPage = components['schemas']['PlexHistoryList']
 export type PlexHistoryPages = InfiniteData<PlexHistoryPage>
 
 /** Keep the original upper boundary even if its first or last row is deleted. */

@@ -10,17 +10,17 @@ import { Failed, Nothing } from '../../components/activity/Parts'
 import { PersonChip } from '../../components/activity/PersonChip'
 import { HistoryRow } from '../../components/activity/ViewingRow'
 import { quietLink, smallButton } from '../../components/activity/styles'
-import { useToday } from '../../components/activity/useToday'
+import { dayTold, useToday } from '../../components/activity/useToday'
 import { OpensElsewhere } from '../../components/Icon'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { PlexConfirmation } from '../../components/PlexConfirmation'
 import { timeWords } from '../../lib/activityWords'
 import { authScope } from '../../lib/authScope'
-import { dayFrom, dayKey, noonOn } from '../../lib/days'
+import { dayFrom, noonOn } from '../../lib/days'
 import { plexReason } from '../../lib/plex'
 import { plexHistoryCursor, plexHistoryRows, retainPlexHistoryHead } from '../../lib/plexHistory'
 import { itemSaid, itemWords, type Titled } from '../../lib/titles'
-import { byDay, datesIn, plexSum, showingWords, titlesWords } from '../../lib/viewings'
+import { byDay, datesIn, dayOf, plexSum, showingWords, titlesWords } from '../../lib/viewings'
 import { useSettingsAccess } from '../settings/shared'
 import type { PlexSearch } from './shared'
 
@@ -50,8 +50,9 @@ function Imported({ userId, admin, search }: { userId?: number; admin: boolean; 
   const navigate = useNavigate()
   const set = (patch: Partial<PlexSearch>) => void navigate({ to: '.', search: { ...search, user: userId, ...patch }, replace: true })
   const scope = authScope()
-  // The server's day, once a reply has named it. The list is read again every half minute, so it turns with the server's.
-  const [named, setNamed] = useState<string>()
+  const qc = useQueryClient()
+  // The server's day, once a reply has named it, this list's or another's. The list is read again every half minute, so it turns with the server's.
+  const [named, setNamed] = useState(() => dayTold(qc))
   const now = new Date(noonOn(useToday(named)))
   const { q, type, days, from, to } = search
   // Its list goes by first and last day alone.
@@ -61,10 +62,9 @@ function Imported({ userId, admin, search }: { userId?: number; admin: boolean; 
   // Whose it is, which only a name needs.
   const people = useQuery({ ...activityUsersQuery, enabled: !!userId, staleTime: 60_000 })
   const history = useQuery({ ...plexHistoryQuery(userId, filters), placeholderData: keepPreviousData })
-  if (history.data && history.data.today !== named) setNamed(history.data.today)
+  if (history.data?.today && history.data.today !== named) setNamed(history.data.today)
   const retainedOptions = plexHistoryPagesQuery(userId, history.data, filters)
   const retained = useInfiniteQuery(retainedOptions)
-  const qc = useQueryClient()
   const remove = useDeletePlexHistory(userId)
   const clear = useClearPlexHistory(userId)
   const [deleting, setDeleting] = useState<PlexHistoryItem | 'all' | null>(null)
@@ -144,7 +144,7 @@ function Imported({ userId, admin, search }: { userId?: number; admin: boolean; 
         </div>
       )}
 
-      <DayList days={byDay(rows, (r) => r.day ?? dayKey(new Date(r.viewedAt)), now)} dim={history.isPlaceholderData} total={(d, last) => (last && more ? undefined : titlesWords(d.rows.length))}>
+      <DayList days={byDay(rows, dayOf, now)} dim={history.isPlaceholderData} total={(d, last) => (last && more ? undefined : titlesWords(d.rows.length))}>
         {(d) =>
           d.rows.map((item) => {
             const { title, subtitle } = itemWords(titled(item))

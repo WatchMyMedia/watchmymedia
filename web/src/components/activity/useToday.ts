@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import type { QueryClient } from '@tanstack/react-query'
 import { dayKey } from '../../lib/days'
 import { useNow } from '../useNow'
 
@@ -21,4 +22,12 @@ export function useToday(server: string | undefined, again?: () => unknown): str
     if (server && server < here) void read.current?.()
   }, [hour, here, server])
   return server ?? here
+}
+
+type Says = { today?: string }
+
+/** The server's day as the histories already read have told it, for a page that must name a day before its own list answers. */
+export function dayTold(qc: QueryClient): string | undefined {
+  const lists = qc.getQueriesData<Says & { pages?: Says[] }>({ predicate: ({ queryKey }) => queryKey[1] === 'history' })
+  return lists.flatMap(([, data]) => (data?.pages ?? [data]).flatMap((page) => page?.today ?? [])).sort().at(-1)
 }

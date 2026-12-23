@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { historyQuery } from '../../api/activity'
 import type { PlexHistoryItem } from '../../api/plex'
 import { ago, answer, holdClock, MIN, robin, sam, summary } from '../../testing/household'
 import { choose, draw, fakeServer, menuItems, pass, person, press, settle, type as typeInto } from '../../testing/press'
@@ -72,16 +73,34 @@ describe('What came from Plex', () => {
     expect(p.router.state.location.search).toMatchObject({ user: 2, q: 'ferry' })
   })
 
-  it('goes by the server’s days where it gives them, for its headings and for a period', async () => {
-    // Still the 23rd here, and the next day there already.
-    answer(server, { '/api/plex-history': { items: [brought(5, { day: '2026-12-24', viewedAt: ago(5) }), brought(4, { day: '2026-12-23', viewedAt: ago(60) })], total: 2, today: '2026-12-24' } })
-    await draw(<PlexHistory search={{ days: 7 }} />)
-    expect(days()).toEqual(['Today', 'Yesterday'])
-    // Until it has said which day it is the browser's own is all there is to go by.
-    expect(asked().map((q) => q!.from)).toEqual(['2026-12-17', '2026-12-18'])
-    server.sent.length = 0
-    await draw(<PlexHistory search={{}} />)
-    expect(asked()).toHaveLength(1)
+  describe('where it is still the 23rd here, and the next day on the server already', () => {
+    beforeEach(() => answer(server, { '/api/plex-history': { items: [brought(5, { day: '2026-12-24', viewedAt: ago(5) }), brought(4, { day: '2026-12-23', viewedAt: ago(60) })], total: 2, today: '2026-12-24' } }))
+
+    it('goes by the server’s days, for its headings and for a period', async () => {
+      const p = await draw(FromAddress, { path: '/activity/plex-history' })
+      expect(days()).toEqual(['Today', 'Yesterday'])
+      await press(p.button(/^When/))
+      await choose('Last 7 days')
+      expect(asked().map((q) => q!.from)).toEqual([undefined, '2026-12-18'])
+    })
+
+    it('asks once for a period where a history read before has said which day it is', async () => {
+      const p = await draw(<PlexHistory search={{}} />)
+      server.sent.length = 0
+      await draw(<PlexHistory search={{ user: 2, days: 7 }} />, { qc: p.qc })
+      expect(asked().map((q) => q!.from)).toEqual(['2026-12-18'])
+      // The other source says so as well.
+      const other = await draw(() => null)
+      other.qc.setQueryData(historyQuery({ days: 7 }).queryKey, { pages: [{ items: [], total: 0, totalCapped: false, playedMs: 0, today: '2026-12-24' }], pageParams: [''] })
+      server.sent.length = 0
+      await draw(<PlexHistory search={{ days: 7 }} />, { qc: other.qc })
+      expect(asked().map((q) => q!.from)).toEqual(['2026-12-18'])
+    })
+
+    it('has only this browser’s day to ask by at first where nothing has, and puts it right', async () => {
+      await draw(<PlexHistory search={{ days: 7 }} />)
+      expect(asked().map((q) => q!.from)).toEqual(['2026-12-17', '2026-12-18'])
+    })
   })
 
   it('goes by this browser’s days where the server gives none, and on past midnight', async () => {
