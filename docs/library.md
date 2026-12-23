@@ -239,7 +239,19 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
 
 Each play keeps its own lines from the server's log, cleaned of addresses, paths and names, for
 as long as Activity keeps the play; with AI on, an admin can ask why it played as it did
-([A play's log](ai.md#activity-a-plays-log-and-why-a-play-stuttered)).
+([A play's log](ai.md#activity-a-plays-log-and-why-a-play-stuttered)). Where it jumped and
+where it waited for the server, how often and how long, and how long it took to start are kept
+with it too. A viewing counts as having had trouble once it waited five seconds in all, or three
+times; the start doesn't count, nor does waiting for other sound, subtitles or another quality you
+picked, nor a wait of under five seconds straight after a jump.
+
+A period counts whole days in the server's time zone: the last 30 days are today and the 29
+before it, and a play counts once it has ended. A resumed play is one viewing: History has it
+under the day it was last picked up, and by viewings the heatmap has it at the hour it began.
+
+The reasons plays were converted count the plays whose sound or picture was converted, not those
+only repackaged, which play the file as it is. One converted only for Boost dialogue or Reduce
+loud sounds counts under that setting.
 
 The Activity API also reports complete server-prepared ranges and lead for HLS
 plays, even when a short ffmpeg run ends before its first progress update.

@@ -11125,6 +11125,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/OfflineDownload/decision`.
             public var decision: Components.Schemas.Decision?
+            /// The device's own ID, as in the list of sessions: names are not unique. For admins, in everyone's downloads.
+            ///
+            /// - Remark: Generated from `#/components/schemas/OfflineDownload/deviceId`.
+            public var deviceId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/OfflineDownload/deviceName`.
             public var deviceName: Swift.String?
             /// queued, downloading, downloaded or removed, as the device last reported.
@@ -11190,6 +11194,7 @@ extension Components {
             ///   - completedAt:
             ///   - createdAt:
             ///   - decision: Made downloads only: the playback decision, with url pointing at the offline route.
+            ///   - deviceId: The device's own ID, as in the list of sessions: names are not unique. For admins, in everyone's downloads.
             ///   - deviceName:
             ///   - deviceState: queued, downloading, downloaded or removed, as the device last reported.
             ///   - fileId:
@@ -11213,6 +11218,7 @@ extension Components {
                 completedAt: Foundation.Date? = nil,
                 createdAt: Foundation.Date,
                 decision: Components.Schemas.Decision? = nil,
+                deviceId: Swift.String? = nil,
                 deviceName: Swift.String? = nil,
                 deviceState: Swift.String? = nil,
                 fileId: Swift.Int64,
@@ -11236,6 +11242,7 @@ extension Components {
                 self.completedAt = completedAt
                 self.createdAt = createdAt
                 self.decision = decision
+                self.deviceId = deviceId
                 self.deviceName = deviceName
                 self.deviceState = deviceState
                 self.fileId = fileId
@@ -11260,6 +11267,7 @@ extension Components {
                 case completedAt
                 case createdAt
                 case decision
+                case deviceId
                 case deviceName
                 case deviceState
                 case fileId

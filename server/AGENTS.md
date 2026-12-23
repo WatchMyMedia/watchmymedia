@@ -463,6 +463,35 @@ Activity. The handler never waits and never reads the database: the
 playback manager logs while holding its own lock, so a session is told
 apart from its play in the keeper's goroutine.
 
+**Trouble, conversions and their reasons.** Each has one definition, which
+the history's rows, its filters, its export and the statistics all read:
+`troubled` (`internal/activity/play_events.go`) for a viewing that had
+trouble, `converted` and `conversionKinds` (`converted.go`) for a play the
+server converted and why. A reason's kind comes from its words
+(`playback.ReasonKindsOf`), so SQL asks Go for it through the function
+`play_has_reason`, which `converted.go` registers with the driver for every
+connection. Only the server's own connections have it: keep it out of
+indexes, views and triggers, or `sqlite3` can't open the database's tables.
+A play's jumps, waits and changes of stream come from `follow` and
+`changed`, once: they go to `play_events` with the play's next write and, on
+the event bus, to its log. A change is the viewer's when the stream's
+`Choice` isn't the last one's, so a new thing they can pick belongs in it.
+
+**Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
+function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know
+no capitals but the English alphabet's. The same goes for it as for
+`play_has_reason`.
+
+**Days in history and statistics.** `local_day`, set when the play starts,
+is the day a play belongs to. A number of days (`days`) is today and the
+ones before it on the server's calendar, everywhere: `firstDay` is the
+first of them and `since` the moment it started (`stats.go`). Don't count
+back in hours, or a period's total stops being the sum of its days; only a
+person's "Last 24 hours" does. A play still running is in no total
+(`finished`): the daily ones take it in when it ends. Statistics can
+outlive trimmed plays, so past the retention the series has days that the
+cards, which read plays, no longer count.
+
 **Episodes named after files.** A numbered file whose show is known but
 whose season or episode TMDB does not list is linked to an episode of that
 show at its numbers, titled with the file's name (`episodes.file_named`,

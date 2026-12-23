@@ -58,7 +58,7 @@ func TestHistoryBudgetVisitsEveryMappedScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	history, err := e.svc.History(t.Context(), e.viewer, 50, 0)
+	history, err := e.svc.History(t.Context(), e.viewer, HistoryFilter{})
 	if err != nil || len(history.Items) != 1 {
 		t.Fatalf("last scoped event not imported: %+v %v", history, err)
 	}

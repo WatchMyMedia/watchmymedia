@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ func TestHistorySearch(t *testing.T) {
 		{"BREAKING bad", []string{"Breaking Bad Cat's in the Bag...", "Breaking Bad Pilot"}},
 		{"breaking s01e02", []string{"Breaking Bad Cat's in the Bag..."}},
 		{"s1", []string{"The Bear System", "Breaking Bad Cat's in the Bag...", "Breaking Bad Pilot"}},
-		{"he", []string{"Heat", "The Bear System", "Breaking Bad Cat's in the Bag..."}},                           // two letters: LIKE on titles
+		{"he", []string{"Heat", "The Bear System", "Breaking Bad Cat's in the Bag..."}},                           // two letters: a look at each title
 		{"bob", []string{"The Bear System"}},                                                                      // a user
 		{"safari", []string{"Heat", "The Bear System", "Breaking Bad Cat's in the Bag...", "Breaking Bad Pilot"}}, // a device
 		{"203.0.", []string{"The Bear System"}},                                                                   // an address prefix
@@ -85,6 +86,156 @@ func TestHistorySearch(t *testing.T) {
 		p, err := tr.History(ctx, tc.f)
 		if err != nil || len(p.Items) != tc.want {
 			t.Errorf("%s: %d rows (%v), want %d", name, len(p.Items), err, tc.want)
+		}
+	}
+}
+
+// Days stay whole where clocks change: one of 23 hours or 25, one whose
+// midnight doesn't happen, and one that has it twice.
+func TestDaysWhereClocksChange(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ zone, today, hour string }{
+		{"America/New_York", "2026-03-10", "00:30"}, // on from 2 to 3 on the 8th
+		{"America/New_York", "2026-11-02", "00:30"}, // back from 2 to 1 on the 1st
+		{"America/Santiago", "2026-09-07", "12:00"}, // on from midnight to 1 on the 6th
+		{"Asia/Amman", "2021-10-30", "23:30"},       // back from 1 to midnight on the 29th
+	} {
+		loc, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, err := time.ParseInLocation("2006-01-02 15:04", tc.today+" "+tc.hour, loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &clock{t: now.UTC()}
+		tr := New(openDB(t), nil, quiet(), Options{Now: c.now, Location: loc})
+		tr.SetConfig(noMin())
+		today, _ := time.Parse(time.DateOnly, tc.today)
+		var starts []time.Time
+		for days := 1; days <= 4; days++ {
+			want := today.AddDate(0, 0, 1-days).Format(time.DateOnly)
+			at := db.ParseTime(tr.since(days)).In(loc)
+			if tr.firstDay(days) != want || at.Format(time.DateOnly) != want {
+				t.Errorf("%s: %d days start %s, want on %s", tc.zone, days, at, want)
+			}
+			if last := at.Add(-time.Millisecond); last.Format(time.DateOnly) == want {
+				t.Errorf("%s: %s starts at %s, after %s", tc.zone, want, at, last)
+			}
+			starts = append(starts, at)
+		}
+		// Each day's first minute, and the last before it.
+		for i, at := range starts {
+			for j, when := range []time.Time{at, at.Add(-time.Minute)} {
+				c.t = when.UTC()
+				play(t, tr, c, playOpts{user: 1, item: movie(int64(1+2*i+j), "Heat"), length: 30 * time.Second})
+			}
+		}
+		c.t = now.UTC()
+		for days := 1; days <= 4; days++ {
+			cards, err := tr.Cards(t.Context(), StatsQuery{Days: days, Compare: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := tr.Series(t.Context(), SeriesQuery{Days: days})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var sum int64
+			for _, l := range s.Lines {
+				for _, v := range l.Values {
+					sum += v
+				}
+			}
+			// Two a day, but today's first alone, and the last of the day
+			// before them all.
+			total := func(days int) int64 { return int64(min(2*days-1, 8)) }
+			if want := total(days); cards.Plays != want || sum != want {
+				t.Errorf("%s: %d days have %d plays, %d by the day, want %d", tc.zone, days, cards.Plays, sum, want)
+			}
+			if want := total(2*days) - total(days); cards.Previous.Plays != want {
+				t.Errorf("%s: the %d days before have %d plays, want %d", tc.zone, days, cards.Previous.Plays, want)
+			}
+			if len(slices.Compact(s.Buckets)) != days || !slices.IsSorted(s.Buckets) || s.Buckets[days-1] != tc.today {
+				t.Errorf("%s: %d days are %q", tc.zone, days, s.Buckets)
+			}
+		}
+	}
+}
+
+// Searches of a history long enough for each way there is to run one.
+func TestHistorySearchWithFilters(t *testing.T) {
+	if raceDetector {
+		t.Skip("one goroutine reading, which the race detector only slows, tens of times")
+	}
+	t.Parallel()
+	conn := openDB(t)
+	end := time.Date(2026, 10, 29, 20, 0, 0, 0, time.UTC)
+	seedHistory(t, conn, 15_000, end)
+	tr := New(conn, nil, quiet(), Options{Location: time.UTC, Now: func() time.Time { return end }})
+	t.Run("matching most plays", func(t *testing.T) { searchMostPlays(t, tr) })
+	t.Run("with trouble or a reason", func(t *testing.T) { searchTroubleAndReasons(t, tr) })
+}
+
+// A search most of the history matches keeps to the other filters too.
+func searchMostPlays(t *testing.T, tr *Tracker) {
+	for _, f := range []Filter{{Q: "chrome"}, {Q: "chrome", Type: "episode"}, {Q: "chrome", Type: "episode", Trouble: true}, {Q: "chrome", Type: "movie", Mode: "transcode", DayTotals: true}} {
+		p, err := tr.History(t.Context(), f)
+		if err != nil {
+			t.Fatalf("%+v: %v", f, err)
+		}
+		if (p.Total <= denseAt) != (f.Mode != "" || f.Trouble) || len(p.Items) != int(min(p.Total, 50)) {
+			t.Errorf("%+v finds %d", f, p.Total)
+		}
+		for _, r := range p.Items {
+			if f.Type != "" && r.Item.Type != f.Type || f.Mode != "" && r.Mode != f.Mode || f.Trouble && !r.Trouble {
+				t.Fatalf("%+v found %s %s", f, r.Item.Type, r.Mode)
+			}
+		}
+	}
+}
+
+// A search among the plays that had trouble, or were converted for a reason,
+// finds the ones that are in both, whether it reads those plays or looks up
+// what it matches.
+func searchTroubleAndReasons(t *testing.T, tr *Tracker) {
+	all := func(f Filter) (ids []int64) {
+		t.Helper()
+		if err := tr.Each(t.Context(), f, 20_000, func(r HistoryRow) error { ids = append(ids, r.ID); return nil }); err != nil {
+			t.Fatalf("%+v: %v", f, err)
+		}
+		return ids
+	}
+	filters := []Filter{{Trouble: true}, {Reason: "audio-format"}, {Reason: "subtitles"}, {Trouble: true, Reason: "resolution"}}
+	for _, ungrouped := range []bool{false, true} {
+		kept := make([][]int64, len(filters))
+		for i, f := range filters {
+			f.Ungrouped = ungrouped
+			kept[i] = all(f)
+		}
+		for q, narrow := range map[string]bool{"chrome": true, "user03": false, "winter": false, "203.0.1": false, "ow": false} {
+			matched := map[int64]bool{}
+			for _, id := range all(Filter{Q: q, Ungrouped: ungrouped}) {
+				matched[id] = true
+			}
+			arms, err := tr.arms(t.Context(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, f := range filters {
+				f.Q, f.Ungrouped, f.DayTotals = q, ungrouped, true
+				want := slices.DeleteFunc(slices.Clone(kept[i]), func(id int64) bool { return !matched[id] })
+				if got := all(f); !slices.Equal(got, want) {
+					t.Errorf("%+v finds %d plays, want %d", f, len(got), len(want))
+				}
+				p, err := tr.History(t.Context(), f)
+				if err != nil || p.Total != int64(len(want)) || (len(p.Days) > 0) != (len(want) > 0) {
+					t.Errorf("%+v counts %d (%v), want %d", f, p.Total, err, len(want))
+				}
+				if got, err := tr.narrow(t.Context(), f, arms); err != nil || got != (narrow || f.Trouble || ungrouped) {
+					t.Errorf("%+v reads the plays the filter keeps: %v, %v", f, got, err)
+				}
+			}
 		}
 	}
 }
@@ -293,9 +444,10 @@ func TestStatsCountWhyPlaysWereConverted(t *testing.T) {
 	for _, r := range cards.Conversions.Reasons {
 		got[r.Reason] = r.Plays
 	}
-	want := map[string]int64{"video-format": 1, "resolution": 1, "smaller": 1, "container": 1}
-	if cards.Conversions.Plays != 3 || !maps.Equal(got, want) {
-		t.Errorf("conversions = %d %v, want 3 %v", cards.Conversions.Plays, got, want)
+	// The one only repackaged played the file as it is.
+	want := map[string]int64{"video-format": 1, "resolution": 1, "smaller": 1}
+	if cards.Conversions.Plays != 2 || !maps.Equal(got, want) || cards.OriginalPlays != 2 {
+		t.Errorf("conversions = %d %v and %d as they are, want 2 %v and 2", cards.Conversions.Plays, got, cards.OriginalPlays, want)
 	}
 	if cards.Peak.All.Count != 3 || cards.Peak.All.Converted == nil || *cards.Peak.All.Converted != 2 || cards.Peak.Direct.Converted != nil {
 		t.Errorf("peak = %+v, converted %v", cards.Peak.All, cards.Peak.All.Converted)

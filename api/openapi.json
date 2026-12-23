@@ -881,10 +881,25 @@
         "properties": {
           "conversions": {
             "$ref": "#/components/schemas/ActivityConversions",
-            "description": "With conversions=true: why the period's plays were converted rather than played directly (API level 34)."
+            "description": "With conversions=true: why the period's plays had their sound or picture converted (API level 34)."
+          },
+          "originalMs": {
+            "description": "Of playedMs, the time those played.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "originalPlays": {
+            "description": "Of plays, those sent as the file is: played directly, or only repackaged.",
+            "format": "int64",
+            "type": "integer"
           },
           "peak": {
             "$ref": "#/components/schemas/ActivityPeaks"
+          },
+          "people": {
+            "description": "How many people have an account, for watchers out of them; absent for one person's cards.",
+            "format": "int64",
+            "type": "integer"
           },
           "playedMs": {
             "format": "int64",
@@ -905,6 +920,10 @@
               "$ref": "#/components/schemas/ActivityStatItem"
             },
             "type": "array"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ActivityTotals",
+            "description": "With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, and when plays that old aren't kept."
           },
           "recent": {
             "items": {
@@ -935,11 +954,14 @@
               "$ref": "#/components/schemas/ActivityStatItem"
             },
             "type": "array"
+          },
+          "watchers": {
+            "description": "Different people who watched.",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
-          "plays",
-          "playedMs",
           "topShows",
           "topMovies",
           "popularShows",
@@ -947,7 +969,9 @@
           "topUsers",
           "topDevices",
           "peak",
-          "recent"
+          "recent",
+          "plays",
+          "playedMs"
         ],
         "type": "object"
       },
@@ -959,7 +983,7 @@
             "type": "integer"
           },
           "reason": {
-            "description": "video-format (a codec, profile, bit depth or HDR the device can't play), resolution, bitrate, smaller (a quality below the original, chosen or Automatic's, such as away from home), audio-format, audio-channels, audio-track (the chosen track needed a remux), container, subtitles (burned in) or other. Apps show kinds they don't know as other.",
+            "description": "video-format (a codec, profile, bit depth or HDR the device can't play), resolution, bitrate, smaller (a quality below the original, chosen or Automatic's, such as away from home), audio-format, audio-channels, audio-track (the chosen track needed a remux), container, subtitles (burned in), sound-settings (only for the person's Boost dialogue or Reduce loud sounds) or other. Apps show kinds they don't know as other.",
             "type": "string"
           }
         },
@@ -973,7 +997,7 @@
         "additionalProperties": false,
         "properties": {
           "plays": {
-            "description": "Plays not played directly, counted as plays are.",
+            "description": "Plays with their sound or picture converted, counted as plays are. Not those only repackaged, which play the file as it is.",
             "format": "int64",
             "type": "integer"
           },
@@ -988,6 +1012,30 @@
         "required": [
           "plays",
           "reasons"
+        ],
+        "type": "object"
+      },
+      "ActivityDayTotal": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "description": "YYYY-MM-DD in the server's time zone.",
+            "type": "string"
+          },
+          "playedMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "plays": {
+            "description": "Rows whose day it is, each viewing once.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "plays",
+          "playedMs"
         ],
         "type": "object"
       },
@@ -1116,11 +1164,44 @@
         ],
         "type": "object"
       },
+      "ActivityHeldDownloads": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "copies": {
+            "description": "Downloads on their devices or on their way there, those whose file has left the server too. Not revoked ones, nor those the device has removed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "deviceName": {
+            "description": "The device, when they are all on one.",
+            "type": "string"
+          },
+          "devices": {
+            "description": "How many devices they are on.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "copies",
+          "bytes",
+          "devices"
+        ],
+        "type": "object"
+      },
       "ActivityHistoryRow": {
         "additionalProperties": false,
         "properties": {
           "completed": {
             "type": "boolean"
+          },
+          "day": {
+            "description": "The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play.",
+            "type": "string"
           },
           "detail": {
             "$ref": "#/components/schemas/ActivityPlayExtra"
@@ -1210,12 +1291,31 @@
             "format": "date-time",
             "type": "string"
           },
+          "startupMs": {
+            "description": "From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.",
+            "format": "int64",
+            "type": "integer"
+          },
           "stoppedAt": {
             "format": "date-time",
             "type": "string"
           },
+          "trouble": {
+            "description": "It waited long or often enough to say so.",
+            "type": "boolean"
+          },
           "user": {
             "$ref": "#/components/schemas/ActivityUserRef"
+          },
+          "waitedMs": {
+            "description": "How long those waits lasted together.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "waits": {
+            "description": "How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble.",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -1542,6 +1642,13 @@
       "ActivityPage": {
         "additionalProperties": false,
         "properties": {
+          "days": {
+            "description": "With dayTotals=true: each day this page has rows of, newest first, with everything that day has under the same filters, on this page or not.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDayTotal"
+            },
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ActivityHistoryRow"
@@ -1556,6 +1663,10 @@
             "description": "Time played across the matching rows; 0 when the total is capped.",
             "format": "int64",
             "type": "integer"
+          },
+          "today": {
+            "description": "The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by.",
+            "type": "string"
           },
           "total": {
             "description": "Matching rows, counted up to 10,000.",
@@ -1649,6 +1760,55 @@
           "step",
           "floor",
           "switches"
+        ],
+        "type": "object"
+      },
+      "ActivityPlayEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "afterJumpMs": {
+            "description": "For a wait straight after a jump, where that landed; absent for any other.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "counted": {
+            "description": "The wait is one of the viewing's waits and waitedMs. A short one straight after a jump isn't.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "start, jump, wait, switch (the viewer changed the sound, the subtitles or the quality) or stop.",
+            "type": "string"
+          },
+          "playId": {
+            "description": "The sitting it belongs to: an item's id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "positionMs": {
+            "description": "Where in the title: for a jump, where it left.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "toMs": {
+            "description": "Where a jump landed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "waitedMs": {
+            "description": "How long a wait lasted; for a switch, the wait for the new stream, absent when the player told of none.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "playId",
+          "kind",
+          "at",
+          "positionMs"
         ],
         "type": "object"
       },
@@ -2006,6 +2166,39 @@
         ],
         "type": "object"
       },
+      "ActivityTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "originalMs": {
+            "description": "Of playedMs, the time those played.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "originalPlays": {
+            "description": "Of plays, those sent as the file is: played directly, or only repackaged.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "playedMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "plays": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "watchers": {
+            "description": "Different people who watched.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plays",
+          "playedMs"
+        ],
+        "type": "object"
+      },
       "ActivityTranscode": {
         "additionalProperties": false,
         "properties": {
@@ -2101,6 +2294,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "downloads": {
+            "$ref": "#/components/schemas/ActivityHeldDownloads",
+            "description": "What the person has downloaded to watch offline."
+          },
           "firstPlayAt": {
             "description": "When the person's first play in the history started; absent with none (API level 34).",
             "format": "date-time",
@@ -2108,6 +2305,9 @@
           },
           "isAdmin": {
             "type": "boolean"
+          },
+          "last30Days": {
+            "$ref": "#/components/schemas/ActivityWindow"
           },
           "lastPlayed": {
             "$ref": "#/components/schemas/ActivityHistoryRow"
@@ -2134,13 +2334,26 @@
           "recordHistory": {
             "type": "boolean"
           },
+          "topDevice": {
+            "$ref": "#/components/schemas/ActivityStatItem",
+            "description": "The device with the most plays in the last 30 days."
+          },
           "topMovies": {
+            "description": "The movies watched longest, all time.",
             "items": {
               "$ref": "#/components/schemas/ActivityStatItem"
             },
             "type": "array"
           },
           "topShows": {
+            "description": "The shows watched longest, all time.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityStatItem"
+            },
+            "type": "array"
+          },
+          "topTitles": {
+            "description": "The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then.",
             "items": {
               "$ref": "#/components/schemas/ActivityStatItem"
             },
@@ -2198,6 +2411,9 @@
           "isAdmin": {
             "type": "boolean"
           },
+          "last30Days": {
+            "$ref": "#/components/schemas/ActivityWindow"
+          },
           "lastPlayed": {
             "$ref": "#/components/schemas/ActivityHistoryRow"
           },
@@ -2222,6 +2438,17 @@
           },
           "recordHistory": {
             "type": "boolean"
+          },
+          "topDevice": {
+            "$ref": "#/components/schemas/ActivityStatItem",
+            "description": "The device with the most plays in the last 30 days."
+          },
+          "topTitles": {
+            "description": "The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityStatItem"
+            },
+            "type": "array"
           },
           "user": {
             "$ref": "#/components/schemas/ActivityUserRef"
@@ -5558,11 +5785,37 @@
       "GroupOutputBody": {
         "additionalProperties": false,
         "properties": {
+          "events": {
+            "description": "What happened along the viewing, oldest first: each item from its start to its stop, with its jumps and waits in between. A play from before these were kept has only its start and stop.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityPlayEvent"
+            },
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ActivityHistoryRow"
             },
             "type": "array"
+          },
+          "startupMs": {
+            "description": "From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "trouble": {
+            "description": "It waited long or often enough to say so.",
+            "type": "boolean"
+          },
+          "waitedMs": {
+            "description": "How long those waits lasted together.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "waits": {
+            "description": "How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent for a play from before this was kept, as are the next two, and for a viewing with one among its plays, unless the others already make trouble.",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -7661,6 +7914,10 @@
               "$ref": "#/components/schemas/LiveTVRecording"
             },
             "type": "array"
+          },
+          "tuners": {
+            "$ref": "#/components/schemas/LiveTVTuners",
+            "description": "For admins: how many of the server's tuners are in use. Absent without a tuner."
           }
         },
         "required": [
@@ -9622,6 +9879,25 @@
         "required": [
           "channelId",
           "requestId"
+        ],
+        "type": "object"
+      },
+      "LiveTVTuners": {
+        "additionalProperties": false,
+        "properties": {
+          "inUse": {
+            "description": "One for each channel being recorded, and one for each being watched without a recording of it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "inUse",
+          "total"
         ],
         "type": "object"
       },
@@ -12653,6 +12929,10 @@
             "$ref": "#/components/schemas/Decision",
             "description": "Made downloads only: the playback decision, with url pointing at the offline route."
           },
+          "deviceId": {
+            "description": "The device's own ID, as in the list of sessions: names are not unique. For admins, in everyone's downloads.",
+            "type": "string"
+          },
           "deviceName": {
             "type": "string"
           },
@@ -14666,6 +14946,15 @@
           "next": {
             "format": "int64",
             "type": "integer"
+          },
+          "total": {
+            "description": "Matching events, counted up to 10,000. On the first page only.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalCapped": {
+            "description": "There are more than total.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -27375,6 +27664,26 @@
         "operationId": "listHistory",
         "parameters": [
           {
+            "description": "First day, YYYY-MM-DD in the server's time zone.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "First day, YYYY-MM-DD in the server's time zone.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Last day, inclusive.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Last day, inclusive.",
+              "type": "string"
+            }
+          },
+          {
             "description": "Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address.",
             "explode": false,
             "in": "query",
@@ -27458,23 +27767,16 @@
             }
           },
           {
-            "description": "First day, YYYY-MM-DD in the server's time zone.",
+            "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
             "explode": false,
             "in": "query",
-            "name": "from",
+            "name": "days",
             "schema": {
-              "description": "First day, YYYY-MM-DD in the server's time zone.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Last day, inclusive.",
-            "explode": false,
-            "in": "query",
-            "name": "to",
-            "schema": {
-              "description": "Last day, inclusive.",
-              "type": "string"
+              "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
+              "format": "int64",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
@@ -27515,6 +27817,50 @@
             "schema": {
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only what has trouble set.",
+            "explode": false,
+            "in": "query",
+            "name": "trouble",
+            "schema": {
+              "description": "Only what has trouble set.",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only what had its sound or picture converted for this reason, as the statistics' conversions count it.",
+            "explode": false,
+            "in": "query",
+            "name": "reason",
+            "schema": {
+              "description": "Only what had its sound or picture converted for this reason, as the statistics' conversions count it.",
+              "enum": [
+                "",
+                "video-format",
+                "resolution",
+                "bitrate",
+                "smaller",
+                "audio-format",
+                "audio-channels",
+                "audio-track",
+                "container",
+                "subtitles",
+                "sound-settings",
+                "other"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also total each day this page has rows of (days).",
+            "explode": false,
+            "in": "query",
+            "name": "dayTotals",
+            "schema": {
+              "description": "Also total each day this page has rows of (days).",
+              "type": "boolean"
             }
           },
           {
@@ -27583,6 +27929,26 @@
         "operationId": "exportHistory",
         "parameters": [
           {
+            "description": "First day, YYYY-MM-DD in the server's time zone.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "First day, YYYY-MM-DD in the server's time zone.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Last day, inclusive.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Last day, inclusive.",
+              "type": "string"
+            }
+          },
+          {
             "description": "Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address.",
             "explode": false,
             "in": "query",
@@ -27666,23 +28032,16 @@
             }
           },
           {
-            "description": "First day, YYYY-MM-DD in the server's time zone.",
+            "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
             "explode": false,
             "in": "query",
-            "name": "from",
+            "name": "days",
             "schema": {
-              "description": "First day, YYYY-MM-DD in the server's time zone.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Last day, inclusive.",
-            "explode": false,
-            "in": "query",
-            "name": "to",
-            "schema": {
-              "description": "Last day, inclusive.",
-              "type": "string"
+              "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
+              "format": "int64",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
@@ -27723,6 +28082,50 @@
             "schema": {
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only what has trouble set.",
+            "explode": false,
+            "in": "query",
+            "name": "trouble",
+            "schema": {
+              "description": "Only what has trouble set.",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only what had its sound or picture converted for this reason, as the statistics' conversions count it.",
+            "explode": false,
+            "in": "query",
+            "name": "reason",
+            "schema": {
+              "description": "Only what had its sound or picture converted for this reason, as the statistics' conversions count it.",
+              "enum": [
+                "",
+                "video-format",
+                "resolution",
+                "bitrate",
+                "smaller",
+                "audio-format",
+                "audio-channels",
+                "audio-track",
+                "container",
+                "subtitles",
+                "sound-settings",
+                "other"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also total each day this page has rows of (days).",
+            "explode": false,
+            "in": "query",
+            "name": "dayTotals",
+            "schema": {
+              "description": "Also total each day this page has rows of (days).",
+              "type": "boolean"
             }
           },
           {
@@ -36007,6 +36410,50 @@
         "operationId": "listPlexHistory",
         "parameters": [
           {
+            "description": "First day, YYYY-MM-DD in the server's time zone.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "First day, YYYY-MM-DD in the server's time zone.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Last day, inclusive.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Last day, inclusive.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Words of a title or its show's, or SxxEyy.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Words of a title or its show's, or SxxEyy.",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "enum": [
+                "",
+                "movie",
+                "episode"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Omit for your own history; another account requires an admin on an allowed admin network.",
             "explode": false,
             "in": "query",
@@ -40685,13 +41132,13 @@
         "operationId": "getStatsCards",
         "parameters": [
           {
-            "description": "0 is all time.",
+            "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
             "explode": false,
             "in": "query",
             "name": "days",
             "schema": {
               "default": 30,
-              "description": "0 is all time.",
+              "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
               "format": "int64",
               "maximum": 36500,
               "minimum": 0,
@@ -40740,6 +41187,16 @@
               "description": "Also count why the period's plays were converted (conversions). From API level 34.",
               "type": "boolean"
             }
+          },
+          {
+            "description": "Also total the same number of days straight before the period (previous).",
+            "explode": false,
+            "in": "query",
+            "name": "compare",
+            "schema": {
+              "description": "Also total the same number of days straight before the period (previous).",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -40775,13 +41232,13 @@
         "operationId": "getStatsHeatmap",
         "parameters": [
           {
-            "description": "0 is all time.",
+            "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
             "explode": false,
             "in": "query",
             "name": "days",
             "schema": {
               "default": 90,
-              "description": "0 is all time.",
+              "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
               "format": "int64",
               "maximum": 36500,
               "minimum": 0,
@@ -40846,13 +41303,13 @@
         "operationId": "getStatsSeries",
         "parameters": [
           {
-            "description": "0 is all time.",
+            "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
             "explode": false,
             "in": "query",
             "name": "days",
             "schema": {
               "default": 30,
-              "description": "0 is all time.",
+              "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
               "format": "int64",
               "maximum": 36500,
               "minimum": 0,

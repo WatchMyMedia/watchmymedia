@@ -198,6 +198,16 @@ func TestLiveTVRouterOwnershipAndMediaTokens(t *testing.T) {
 	if v, err := manager.WaitReady(ctx, owner, session.ID); err != nil || v.State != "playing" {
 		t.Fatalf("ready: %+v %v", v, err)
 	}
+	// Admins see how many tuners that takes, and others no such thing.
+	var playing LiveTVActivityOutput
+	doJSON(t, srv.client, "GET", srv.URL+"/api/live-tv/activity", "", &playing.Body)
+	if tuners := playing.Body.Tuners; len(playing.Body.Items) != 1 || tuners == nil || *tuners != (livetv.Tuners{InUse: 1, Total: 2}) {
+		t.Fatalf("an admin's Live TV activity: %+v, tuners %+v", playing.Body.Items, tuners)
+	}
+	viewer, _ := securityTestUser(t, srv, "viewer")
+	if r := doJSON(t, viewer, "GET", srv.URL+"/api/live-tv/activity", "", nil); r.StatusCode != 200 || strings.Contains(string(r.Body), "tuners") {
+		t.Fatalf("a member's Live TV activity: %d %s", r.StatusCode, r.Body)
+	}
 	var token MediaToken
 	doJSON(t, srv.client, "POST", srv.URL+"/api/auth/media-token", "", &token)
 	mediaURL := srv.URL + session.URL + "?access_token=" + url.QueryEscape(token.Token)

@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"strings"
 )
 
 const addPlexHistoryCount = `-- name: AddPlexHistoryCount :exec
@@ -289,6 +290,65 @@ OR (user_id IN (SELECT id FROM users WHERE record_history=0) AND run_id IN (SELE
 func (q *Queries) DeletePlexPrivateScope(ctx context.Context, finishedAt *string) error {
 	_, err := q.db.ExecContext(ctx, deletePlexPrivateScope, finishedAt)
 	return err
+}
+
+const findPlexHistory = `-- name: FindPlexHistory :many
+SELECT he.id FROM plex_history_events he JOIN users u ON u.id=he.user_id AND u.record_history=1
+WHERE he.user_id=?1 AND he.id<?2 AND he.viewed_at>?3
+AND (CAST(?4 AS TEXT)='' OR he.item_type=?4)
+AND he.viewed_at>=?5 AND (CAST(?6 AS TEXT)='' OR he.viewed_at<?6)
+AND he.season=COALESCE(?7, he.season) AND he.episode=COALESCE(?8, he.episode)
+AND NOT EXISTS (SELECT 1 FROM json_each(CAST(?9 AS TEXT)) w WHERE instr(fold(he.title || ' ' || he.show_title), w.value)=0)
+ORDER BY he.id DESC LIMIT ?10
+`
+
+type FindPlexHistoryParams struct {
+	UserID   int64  `json:"user_id"`
+	BeforeID int64  `json:"before_id"`
+	Cutoff   string `json:"cutoff"`
+	ItemType string `json:"item_type"`
+	FromAt   string `json:"from_at"`
+	ToAt     string `json:"to_at"`
+	Season   *int64 `json:"season"`
+	Episode  *int64 `json:"episode"`
+	Words    string `json:"words"`
+	MaxRows  int64  `json:"max_rows"`
+}
+
+// A person's imported history under a list's filters: a page of it and how
+// much there is are both read from these IDs.
+func (q *Queries) FindPlexHistory(ctx context.Context, arg FindPlexHistoryParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, findPlexHistory,
+		arg.UserID,
+		arg.BeforeID,
+		arg.Cutoff,
+		arg.ItemType,
+		arg.FromAt,
+		arg.ToAt,
+		arg.Season,
+		arg.Episode,
+		arg.Words,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const finishPlexRun = `-- name: FinishPlexRun :execrows
@@ -898,25 +958,21 @@ func (q *Queries) ListPlexExclusions(ctx context.Context, connectionID int64) ([
 }
 
 const listPlexHistory = `-- name: ListPlexHistory :many
-SELECT he.id, he.machine_identifier, he.source_epoch, he.user_id, he.plex_user_id, he.source_key, he.fingerprint, he.item_type, he.item_id, he.title, he.show_title, he.season, he.episode, he.viewed_at, he.imported_at, he.run_id FROM plex_history_events he JOIN users u ON u.id=he.user_id AND u.record_history=1
-WHERE he.user_id=?1 AND he.id<?2 AND he.viewed_at>?3
-ORDER BY he.id DESC LIMIT ?4
+SELECT id, machine_identifier, source_epoch, user_id, plex_user_id, source_key, fingerprint, item_type, item_id, title, show_title, season, episode, viewed_at, imported_at, run_id FROM plex_history_events WHERE id IN (/*SLICE:ids*/?) ORDER BY id DESC
 `
 
-type ListPlexHistoryParams struct {
-	UserID   int64  `json:"user_id"`
-	BeforeID int64  `json:"before_id"`
-	Cutoff   string `json:"cutoff"`
-	PageSize int64  `json:"page_size"`
-}
-
-func (q *Queries) ListPlexHistory(ctx context.Context, arg ListPlexHistoryParams) ([]PlexHistoryEvent, error) {
-	rows, err := q.db.QueryContext(ctx, listPlexHistory,
-		arg.UserID,
-		arg.BeforeID,
-		arg.Cutoff,
-		arg.PageSize,
-	)
+func (q *Queries) ListPlexHistory(ctx context.Context, ids []int64) ([]PlexHistoryEvent, error) {
+	query := listPlexHistory
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

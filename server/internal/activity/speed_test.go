@@ -73,10 +73,20 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 	}
 	var items []item
 	id := int64(0)
+	add, err := tx.PrepareContext(ctx, `INSERT INTO history_items (id, item_type, item_id, movie_id, show_id, library_id, title, year, show_title, season_number, episode_number)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer func() { _ = add.Close() }()
+	title := func(args ...any) {
+		if _, err := add.ExecContext(ctx, args...); err != nil {
+			tb.Fatal(err)
+		}
+	}
 	for m := 1; m <= 2000; m++ {
 		id++
-		exec(`INSERT INTO history_items (id, item_type, item_id, movie_id, library_id, title, year) VALUES (?, 'movie', ?, ?, 1, ?, ?)`,
-			id, m, m, phrase(r, 1+r.IntN(3)), 1950+r.IntN(75))
+		title(id, "movie", m, m, nil, 1, phrase(r, 1+r.IntN(3)), 1950+r.IntN(75), "", nil, nil)
 		items = append(items, item{id: id, typ: "movie", duration: int64(85+r.IntN(70)) * 60_000, libraryID: 1})
 	}
 	ep := 0
@@ -85,8 +95,7 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 		for e := range 60 {
 			id++
 			ep++
-			exec(`INSERT INTO history_items (id, item_type, item_id, show_id, library_id, title, show_title, season_number, episode_number) VALUES (?, 'episode', ?, ?, 2, ?, ?, ?, ?)`,
-				id, ep, s, phrase(r, 1+r.IntN(4)), show, 1+e/10, 1+e%10)
+			title(id, "episode", ep, nil, s, 2, phrase(r, 1+r.IntN(4)), nil, show, 1+e/10, 1+e%10)
 			items = append(items, item{id: id, show: int64(s), typ: "episode", duration: int64(22+r.IntN(40)) * 60_000, libraryID: 2})
 		}
 	}
@@ -100,8 +109,9 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 	}
 	ins, err := tx.PrepareContext(ctx, `INSERT INTO plays (public_id, user_id, user_name, device_id, history_item_id, library_id, item_type, show_id,
 		state, started_at, stopped_at, last_seen_at, played_ms, paused_ms, start_position_ms, end_position_ms, max_position_ms, duration_ms, completed, end_reason,
-		mode, reasons, quality, ip, network, local_day, local_hour, local_weekday, group_id, group_latest, group_started_at, group_played_ms, group_count)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'stopped', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'stopped', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		mode, reasons, quality, ip, network, local_day, local_hour, local_weekday, group_id, group_latest, group_started_at, group_played_ms, group_count,
+		waits, waited_ms, group_waits, group_waited_ms)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'stopped', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'stopped', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -135,7 +145,7 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 		}
 		groupID := row + 1
 		groupStarted := ""
-		var groupPlayed, pos int64
+		var groupPlayed, pos, groupWaits, groupWaited int64
 		for s := 0; s < sittings && row < int64(n); s++ {
 			row++
 			started := start.Add(time.Duration(row) * step)
@@ -159,11 +169,21 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 			if it.show > 0 {
 				show = it.show
 			}
+			// One play in ten waited once, and one in fifty often.
+			waits, waited := int64(0), int64(0)
+			switch {
+			case row%50 == 0:
+				waits, waited = 4, 9000
+			case row%10 == 0:
+				waits, waited = 1, 1200
+			}
+			groupWaits += waits
+			groupWaited += waited
 			loc := started.UTC()
 			_, err := ins.ExecContext(ctx, strconv.FormatInt(row, 36)+"x", user, fmt.Sprintf("user%02d", user), device, it.id, it.libraryID, it.typ, show,
 				db.FormatTime(started), db.FormatTime(stopped), db.FormatTime(stopped), played, from, pos, pos, it.duration, completed,
 				mode, reasons[mode], quality, ip, netguard.Classify(netip.MustParseAddr(ip)), loc.Format(time.DateOnly), loc.Hour(), int(loc.Weekday()),
-				groupID, db.BoolInt(last), groupStarted, groupPlayed, s+1)
+				groupID, db.BoolInt(last), groupStarted, groupPlayed, s+1, waits, waited, groupWaits, groupWaited)
 			if err != nil {
 				tb.Fatal(err)
 			}
@@ -181,7 +201,7 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 // TestHistorySpeed seeds a busy household's history and times each kind
 // of history and statistics query. The budgets are 10 ms at the 95th
 // percentile for history and search and 50 ms for statistics (which are
-// also cached), with the two exceptions noted below. `make bench` runs it with 250,000 plays and fails when
+// also cached), with the exceptions noted below. `make bench` runs it with 250,000 plays and fails when
 // the 95th percentile is over budget. Plain `go test` (CI) uses 50,000 plays
 // and fails only when the median is over five times the budget, ten on
 // Windows, since shared runners are slow and noisy.
@@ -233,7 +253,7 @@ func TestHistorySpeed(t *testing.T) {
 		{"one user, 30 days, transcodes", 10 * time.Millisecond, history(Filter{UserID: 3, From: "2026-09-30", Mode: "transcode"})},
 		{"search a title word", 10 * time.Millisecond, history(Filter{Q: "winter"})},
 		{"search two words", 10 * time.Millisecond, history(Filter{Q: "dark river"})},
-		// One or two letters cannot use trigrams: LIKE reads every title, twice.
+		// One or two letters cannot use trigrams: every title is read.
 		{"search two letters", 25 * time.Millisecond, history(Filter{Q: "ow"})},
 		{"search SxxEyy", 10 * time.Millisecond, history(Filter{Q: "s02e03"})},
 		{"search a user", 10 * time.Millisecond, history(Filter{Q: "user07"})},
@@ -241,6 +261,24 @@ func TestHistorySpeed(t *testing.T) {
 		{"search with no match", 10 * time.Millisecond, history(Filter{Q: "zzzqqq"})},
 		{"one show's plays", 10 * time.Millisecond, history(Filter{ShowID: 42, Limit: 10})},
 		{"one movie's plays", 10 * time.Millisecond, history(Filter{MovieID: 42, Limit: 10})},
+		{"newest 50 with day totals", 10 * time.Millisecond, history(Filter{DayTotals: true})},
+		{"page 201 with day totals", 10 * time.Millisecond, history(Filter{Cursor: deep, DayTotals: true})},
+		{"one user, day totals", 10 * time.Millisecond, history(Filter{UserID: 3, DayTotals: true})},
+		{"a title word, day totals", 15 * time.Millisecond, history(Filter{Q: "winter", DayTotals: true})},
+		{"plays with trouble", 10 * time.Millisecond, history(Filter{Trouble: true})},
+		{"one user's plays with trouble", 10 * time.Millisecond, history(Filter{UserID: 3, Trouble: true, DayTotals: true})},
+		{"plays with trouble, 30 days", 10 * time.Millisecond, history(Filter{Trouble: true, Days: 30, DayTotals: true})},
+		{"a device's plays with trouble", 10 * time.Millisecond, history(Filter{Q: "chrome", Trouble: true, DayTotals: true})},
+		{"a user's name and trouble", 10 * time.Millisecond, history(Filter{Q: "user03", Trouble: true, DayTotals: true})},
+		{"a title word and trouble", 10 * time.Millisecond, history(Filter{Q: "winter", Trouble: true, DayTotals: true})},
+		{"one reason, 30 days", 10 * time.Millisecond, history(Filter{Reason: "audio-format", Days: 30})},
+		{"one reason, 365 days", 50 * time.Millisecond, history(Filter{Reason: "audio-format", Days: 365})},
+		// The most it can take: every converted play's reasons are read, and
+		// none is found.
+		{"a reason no play has, all time", 75 * time.Millisecond, history(Filter{Reason: "subtitles"})},
+		{"a device's plays for a reason", 75 * time.Millisecond, history(Filter{Q: "chrome", Reason: "subtitles", DayTotals: true})},
+		{"a user's name and a reason", 25 * time.Millisecond, history(Filter{Q: "user03", Reason: "subtitles", DayTotals: true})},
+		{"a title word and a reason", 25 * time.Millisecond, history(Filter{Q: "winter", Reason: "subtitles", DayTotals: true})},
 		{"cards, 30 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Cards(ctx, StatsQuery{Days: 30}); return err })},
 		// 250,000 plays put 50,000 in a year, five times a busy household's.
 		{"cards, 365 days", 60 * time.Millisecond, fresh(func() error { _, err := tr.Cards(ctx, StatsQuery{Days: 365}); return err })},
@@ -250,13 +288,22 @@ func TestHistorySpeed(t *testing.T) {
 			_, err := tr.Cards(ctx, StatsQuery{Days: 365, Conversions: true})
 			return err
 		})},
+		{"cards against 365 days before", 75 * time.Millisecond, fresh(func() error {
+			_, err := tr.Cards(ctx, StatsQuery{Days: 365, Compare: true})
+			return err
+		})},
 		{"series by day, 90 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Series(ctx, SeriesQuery{Days: 90, Split: "type"}); return err })},
+		{"series by month, 365 days", 50 * time.Millisecond, fresh(func() error {
+			_, err := tr.Series(ctx, SeriesQuery{Days: 365, Split: "type", Bucket: "month"})
+			return err
+		})},
 		{"series by month, all time", 50 * time.Millisecond, fresh(func() error {
 			_, err := tr.Series(ctx, SeriesQuery{Split: "mode", Bucket: "month"})
 			return err
 		})},
 		{"heatmap, 365 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Heatmap(ctx, 365, false, 0); return err })},
 		{"users", 50 * time.Millisecond, fresh(func() error { _, err := tr.Users(ctx); return err })},
+		{"one user", 60 * time.Millisecond, fresh(func() error { _, err := tr.User(ctx, 3); return err })},
 	}
 	// Outside make bench the median is judged, not the 95th percentile: of 25
 	// runs on a shared runner that is one or two slow ones. On GitHub's

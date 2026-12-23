@@ -5,11 +5,14 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"math"
 	"strconv"
+	"sync"
 	"time"
 
+	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/plex"
 	"watchmymedia/server/internal/settings"
@@ -348,29 +351,124 @@ type PlexHistoryItem struct {
 	Source     string `json:"source" enum:"plex"`
 }
 type PlexHistoryList struct {
-	Items []PlexHistoryItem `json:"items" nullable:"false"`
-	Next  *int64            `json:"next,omitempty"`
+	Items       []PlexHistoryItem `json:"items" nullable:"false"`
+	Next        *int64            `json:"next,omitempty"`
+	Total       *int64            `json:"total,omitempty" required:"false" doc:"Matching events, counted up to 10,000. On the first page only."`
+	TotalCapped bool              `json:"totalCapped,omitempty" required:"false" doc:"There are more than total."`
 }
 
-func (s *Service) History(ctx context.Context, user int64, limit int, before int64) (PlexHistoryList, error) {
+// HistoryFilter is which of a person's imported history to list, newest
+// import first.
+type HistoryFilter struct {
+	Search activity.Search
+	// Type is movie or episode, or "" for both.
+	Type string
+	// From and To are stored times: watched at or after From, and before To.
+	// "" is no limit.
+	From, To string
+	Limit    int
+	// Before is the last page's last event.
+	Before int64
+}
+
+// all says whether the filter keeps everything.
+func (f HistoryFilter) all() bool {
+	return f.Search.Text == "" && f.Type == "" && f.From == "" && f.To == ""
+}
+
+// maxHistoryTotal is as far as a history is counted.
+const maxHistoryTotal = 10_000
+
+// historyTotals are how much history people have, counted up to one more than
+// maxHistoryTotal: pages ask for the newest of it over and over. One counts
+// until that person's history changes.
+type historyTotals struct {
+	mu      sync.Mutex
+	of      map[int64]historyTotal
+	changes int
+}
+
+type historyTotal struct {
+	n int
+	// cutoff is where the history began then. It moves on by itself where old
+	// history is let go, which is done by the hour.
+	cutoff time.Time
+}
+
+// get returns the total if it still holds, and how many changes there have
+// been, for set.
+func (t *historyTotals) get(user int64, cutoff time.Time) (n, changes int, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	had, ok := t.of[user]
+	return had.n, t.changes, ok && cutoff.Sub(had.cutoff).Abs() < time.Hour
+}
+
+// set keeps a total, unless some history has changed since get.
+func (t *historyTotals) set(user int64, cutoff time.Time, n, changes int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.changes == changes {
+		if t.of == nil {
+			t.of = map[int64]historyTotal{}
+		}
+		t.of[user] = historyTotal{n: n, cutoff: cutoff}
+	}
+}
+
+func (t *historyTotals) changed(user int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.changes++
+	delete(t.of, user)
+}
+
+func (s *Service) History(ctx context.Context, user int64, f HistoryFilter) (PlexHistoryList, error) {
+	limit, before := f.Limit, f.Before
 	if limit <= 0 || limit > 200 {
 		limit = 50
-	}
-	if before <= 0 {
-		before = math.MaxInt64
 	}
 	cutoff, err := s.historyCutoff(ctx, s.q, user)
 	if err != nil {
 		return PlexHistoryList{}, err
 	}
-	rows, err := s.q.ListPlexHistory(ctx, db.ListPlexHistoryParams{UserID: user, BeforeID: before, PageSize: int64(limit + 1), Cutoff: stamp(cutoff)})
+	// The first page says how much there is. Unless that is known, finding
+	// all of it once gives both.
+	find := limit + 1
+	total, changes, known := s.totals.get(user, cutoff)
+	known = known && f.all()
+	if before <= 0 {
+		before = math.MaxInt64
+		if !known {
+			find = maxHistoryTotal + 1
+		}
+	}
+	words, err := json.Marshal(append([]string{}, f.Search.Words...))
+	if err != nil {
+		return PlexHistoryList{}, err
+	}
+	ids, err := s.q.FindPlexHistory(ctx, db.FindPlexHistoryParams{UserID: user, BeforeID: before, Cutoff: stamp(cutoff), ItemType: f.Type, FromAt: f.From, ToAt: f.To,
+		Season: f.Search.Season, Episode: f.Search.Episode, Words: string(words), MaxRows: int64(find)})
 	if err != nil {
 		return PlexHistoryList{}, err
 	}
 	out := PlexHistoryList{Items: []PlexHistoryItem{}}
-	if len(rows) > limit {
-		out.Next = &rows[limit-1].ID
-		rows = rows[:limit]
+	if f.Before <= 0 {
+		if !known || len(ids) <= limit { // the page is all there is
+			total = len(ids)
+		}
+		if f.all() && !known {
+			s.totals.set(user, cutoff, total, changes)
+		}
+		out.Total, out.TotalCapped = new(int64(min(total, maxHistoryTotal))), total > maxHistoryTotal
+	}
+	if len(ids) > limit {
+		out.Next = &ids[limit-1]
+		ids = ids[:limit]
+	}
+	rows, err := s.q.ListPlexHistory(ctx, ids)
+	if err != nil {
+		return PlexHistoryList{}, err
 	}
 	for _, r := range rows {
 		out.Items = append(out.Items, PlexHistoryItem{ID: r.ID, UserID: r.UserID, ItemType: r.ItemType, ItemID: r.ItemID, Title: r.Title, Show: r.ShowTitle, Season: r.Season, Episode: r.Episode, ViewedAt: r.ViewedAt, ImportedAt: r.ImportedAt, Source: "plex"})

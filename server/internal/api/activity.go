@@ -266,6 +266,7 @@ func streamInfo(info *probe.MediaInfo, ext string, d playback.Decision, req play
 	}
 	s := activity.Stream{Mode: string(d.Mode), Reasons: reasons, Source: src, Stream: out, Quality: req.Quality, SessionID: d.SessionID}
 	s.Adaptive = d.Adaptive
+	s.Choice = activity.Choice{Quality: req.Quality, Audio: d.Audio.Index, Subtitle: d.SubtitleID, Sound: req.Effects}
 	s.AutoRecovery = req.AutoRecovery && req.Quality == playback.QualityAuto
 	s.OriginalBps = info.BitRate
 	if s.OriginalBps <= 0 {
@@ -384,7 +385,15 @@ type StopPlayInput struct {
 	}
 }
 
+// HistoryDays are the days a history is kept to: WatchMyMedia's own, and
+// what was imported from Plex.
+type HistoryDays struct {
+	From string `query:"from" doc:"First day, YYYY-MM-DD in the server's time zone."`
+	To   string `query:"to" doc:"Last day, inclusive."`
+}
+
 type HistoryInput struct {
+	HistoryDays
 	Q         string `query:"q" maxLength:"200" doc:"Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address."`
 	User      int64  `query:"user" doc:"Admins only; others always see their own."`
 	Device    int64  `query:"device"`
@@ -392,12 +401,14 @@ type HistoryInput struct {
 	Library   int64  `query:"library"`
 	Mode      string `query:"mode" enum:",direct,remux,audio,transcode"`
 	Network   string `query:"network" enum:",local,tailnet,remote"`
-	From      string `query:"from" doc:"First day, YYYY-MM-DD in the server's time zone."`
-	To        string `query:"to" doc:"Last day, inclusive."`
+	Days      int    `query:"days" minimum:"0" maximum:"36500" doc:"Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time."`
 	Completed string `query:"completed" enum:",true,false"`
 	Movie     int64  `query:"movie"`
 	Show      int64  `query:"show"`
 	Episode   int64  `query:"episode"`
+	Trouble   bool   `query:"trouble" doc:"Only what has trouble set."`
+	Reason    string `query:"reason" enum:",video-format,resolution,bitrate,smaller,audio-format,audio-channels,audio-track,container,subtitles,sound-settings,other" doc:"Only what had its sound or picture converted for this reason, as the statistics' conversions count it."`
+	DayTotals bool   `query:"dayTotals" doc:"Also total each day this page has rows of (days)."`
 	Grouped   bool   `query:"grouped" default:"true" doc:"One row per group of resumed plays."`
 	Cursor    string `query:"cursor"`
 	Limit     int    `query:"limit" minimum:"1" maximum:"500" default:"50"`
@@ -405,7 +416,7 @@ type HistoryInput struct {
 
 func (in *HistoryInput) filter(ctx context.Context, v activity.Viewer, vis *activity.Visible) activity.Filter {
 	f := activity.Filter{Q: in.Q, UserID: in.User, DeviceID: in.Device, Type: in.Type, LibraryID: in.Library, Mode: in.Mode, Network: in.Network,
-		From: in.From, To: in.To, MovieID: in.Movie, ShowID: in.Show, EpisodeID: in.Episode, Ungrouped: !in.Grouped, Cursor: in.Cursor, Limit: in.Limit,
+		From: in.From, To: in.To, Days: in.Days, Trouble: in.Trouble, Reason: in.Reason, DayTotals: in.DayTotals, MovieID: in.Movie, ShowID: in.Show, EpisodeID: in.Episode, Ungrouped: !in.Grouped, Cursor: in.Cursor, Limit: in.Limit,
 		Visible: vis}
 	if in.Completed != "" {
 		c := in.Completed == "true"
@@ -424,6 +435,9 @@ type GroupInput struct {
 type GroupOutput struct {
 	Body struct {
 		Items []activity.HistoryRow `json:"items" nullable:"false"`
+		// How much the whole viewing waited: the items' own, together.
+		activity.Waited
+		Events []activity.PlayEvent `json:"events" required:"false" nullable:"false" doc:"What happened along the viewing, oldest first: each item from its start to its stop, with its jumps and waits in between. A play from before these were kept has only its start and stop."`
 	}
 }
 
@@ -441,7 +455,7 @@ type DeleteHistoryOutput struct {
 }
 
 type StatsInput struct {
-	Days    int    `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"0 is all time."`
+	Days    int    `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"Today and the days before it, so many in all, in the server's time zone; 0 is all time."`
 	By      string `query:"by" enum:"plays,time" default:"plays"`
 	User    int64  `query:"user" doc:"Admins only; others always see their own."`
 	Library int64  `query:"library"`
@@ -453,10 +467,11 @@ type CardsOutput struct{ Body activity.Cards }
 type StatsCardsInput struct {
 	StatsInput
 	Conversions bool `query:"conversions" required:"false" doc:"Also count why the period's plays were converted (conversions). From API level 34."`
+	Compare     bool `query:"compare" required:"false" doc:"Also total the same number of days straight before the period (previous)."`
 }
 
 type SeriesInput struct {
-	Days   int    `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"0 is all time."`
+	Days   int    `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"Today and the days before it, so many in all, in the server's time zone; 0 is all time."`
 	By     string `query:"by" enum:"plays,time" default:"plays"`
 	Split  string `query:"split" enum:"type,mode,user,network" default:"type"`
 	Bucket string `query:"bucket" enum:"day,month" default:"day"`
@@ -466,7 +481,7 @@ type SeriesInput struct {
 type SeriesOutput struct{ Body activity.Series }
 
 type HeatmapInput struct {
-	Days int    `query:"days" minimum:"0" maximum:"36500" default:"90" doc:"0 is all time."`
+	Days int    `query:"days" minimum:"0" maximum:"36500" default:"90" doc:"Today and the days before it, so many in all, in the server's time zone; 0 is all time."`
 	By   string `query:"by" enum:"plays,time" default:"plays"`
 	User int64  `query:"user" doc:"Admins only; others always see their own."`
 }
@@ -604,7 +619,7 @@ func registerActivity(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &GroupOutput{}
-		out.Body.Items = []activity.HistoryRow{}
+		out.Body.Items, out.Body.Events = []activity.HistoryRow{}, []activity.PlayEvent{}
 		if deps.Activity == nil {
 			return out, nil
 		}
@@ -617,8 +632,9 @@ func registerActivity(h huma.API, deps Deps) {
 		if len(items) == 0 || !historyRowSeen(ctx, deps, items[0]) {
 			return nil, huma.Error404NotFound("no such history row")
 		}
-		out.Body.Items = items
-		return out, nil
+		out.Body.Items, out.Body.Waited = items, items[len(items)-1].Viewing
+		out.Body.Events, err = deps.Activity.Events(ctx, items)
+		return out, err
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
@@ -711,7 +727,7 @@ func registerActivity(h huma.API, deps Deps) {
 			return nil, err
 		}
 		c, err := deps.Activity.Cards(ctx, activity.StatsQuery{Days: in.Days, ByTime: in.By == "time", UserID: scopeUser(ctx, v, in.User), LibraryID: in.Library,
-			Conversions: in.Conversions, Visible: vis})
+			Compare: in.Compare, Conversions: in.Conversions, Visible: vis})
 		return &CardsOutput{Body: c}, err
 	})
 
@@ -817,6 +833,9 @@ func registerActivity(h huma.API, deps Deps) {
 		d, err := deps.Activity.UserFor(ctx, in.ID, vis)
 		if err != nil {
 			return nil, notFound(err, "user not found")
+		}
+		if d.Downloads, err = heldDownloads(ctx, deps, in.ID); err != nil {
+			return nil, err
 		}
 		return &ActivityUserOutput{Body: d}, nil
 	})

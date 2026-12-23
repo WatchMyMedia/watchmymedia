@@ -64,6 +64,58 @@ func (r *tunerReader) Close() error {
 	return r.ReadCloser.Close()
 }
 
+// Tuners is how many of the server's tuners are in use, of how many.
+type Tuners struct {
+	InUse int64 `json:"inUse" doc:"One for each channel being recorded, and one for each being watched without a recording of it."`
+	Total int64 `json:"total"`
+}
+
+// Tuners counts the tuners of every device that is on; nil without one.
+func (s *Service) Tuners(ctx context.Context) (*Tuners, error) {
+	sources, err := s.q.ListLiveSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.viewers != nil {
+		s.viewers.mu.Lock()
+		defer s.viewers.mu.Unlock()
+	}
+	var out *Tuners
+	for _, source := range sources {
+		if source.Enabled == 0 {
+			continue
+		}
+		if out == nil {
+			out = &Tuners{}
+		}
+		out.InUse += s.heldLocked(source.ID)
+		out.Total += source.TunerCount
+	}
+	return out, nil
+}
+
+// heldLocked counts a source's tuners in use: a recording's or a shared
+// channel's, and a viewer's who has a stream to themselves. The caller
+// holds Service.mu, and the viewers' lock when there are any.
+func (s *Service) heldLocked(sourceID string) int64 {
+	held := int64(0)
+	for _, id := range s.recorders {
+		if id == sourceID {
+			held++
+		}
+	}
+	if s.viewers != nil {
+		for _, v := range s.viewers.items {
+			if v.sourceID == sourceID && v.endedAt.IsZero() && !v.shared {
+				held++
+			}
+		}
+	}
+	return held
+}
+
 // ReserveViewerSource claims one physical tuner for a shared channel group.
 // Joining that group claims no additional tuner. Recording reservations use
 // the same admission lock and may later take over a viewer-only group.
@@ -77,22 +129,11 @@ func (s *Service) ReserveViewerSource(ctx context.Context, id, sourceID string) 
 	if s.recorders == nil {
 		s.recorders = map[string]string{}
 	}
-	count := 0
-	for _, current := range s.recorders {
-		if current == sourceID {
-			count++
-		}
-	}
 	if s.viewers != nil {
 		s.viewers.mu.Lock()
-		for _, v := range s.viewers.items {
-			if v.sourceID == sourceID && v.endedAt.IsZero() && !v.shared {
-				count++
-			}
-		}
-		s.viewers.mu.Unlock()
+		defer s.viewers.mu.Unlock()
 	}
-	if count >= int(source.TunerCount) {
+	if s.heldLocked(sourceID) >= source.TunerCount {
 		return nil, hdhomerun.Busy
 	}
 	s.recorders[id] = sourceID
@@ -119,25 +160,20 @@ func (s *Service) ReserveRecording(ctx context.Context, id, sourceID string, war
 	if s.recorders == nil {
 		s.recorders = map[string]string{}
 	}
-	count := 0
-	for _, source := range s.recorders {
-		if source == sourceID {
-			count++
-		}
-	}
 	var victim *session
 	victimWarned := false
 	borrowed := ""
 	if s.viewers != nil {
 		s.viewers.mu.Lock()
+	}
+	full := s.heldLocked(sourceID) >= source.TunerCount
+	if s.viewers != nil {
 		for _, v := range s.viewers.items {
 			if v.sourceID != sourceID || !v.endedAt.IsZero() || v.parentID != "" {
 				continue
 			}
 			candidate := ""
-			if !v.shared {
-				count++
-			} else {
+			if v.shared {
 				candidate = s.borrowedLocked(v)
 				if candidate == "" {
 					continue
@@ -152,7 +188,7 @@ func (s *Service) ReserveRecording(ctx context.Context, id, sourceID string, war
 				}
 			}
 		}
-		if count >= int(source.TunerCount) && victim != nil {
+		if full && victim != nil {
 			for _, v := range s.viewers.items {
 				if v != victim && (borrowed == "" || !v.shared || v.sourceID != victim.sourceID || v.view.Channel.ID != victim.view.Channel.ID) {
 					continue
@@ -169,12 +205,12 @@ func (s *Service) ReserveRecording(ctx context.Context, id, sourceID string, war
 		}
 		s.viewers.mu.Unlock()
 	}
-	if count >= int(source.TunerCount) && victim == nil {
+	if full && victim == nil {
 		s.mu.Unlock()
 		return nil, hdhomerun.Busy
 	}
 	takeover := s.recorderTakeovers[borrowed]
-	if count >= int(source.TunerCount) && borrowed != "" {
+	if full && borrowed != "" {
 		if s.recorderTaken == nil {
 			s.recorderTaken = map[string]bool{}
 		}
@@ -190,7 +226,7 @@ func (s *Service) ReserveRecording(ctx context.Context, id, sourceID string, war
 		delete(s.recorderTaken, id)
 		s.mu.Unlock()
 	}
-	if count >= int(source.TunerCount) {
+	if full {
 		if borrowed != "" && takeover != nil {
 			takeover()
 		} else {
@@ -325,20 +361,12 @@ func (m *Sessions) warnLocked(now time.Time, force bool) {
 		if err == nil {
 			capacity = source.TunerCount
 		}
-		holders := planned[w.SourceID]
+		holders := planned[w.SourceID] + m.service.heldLocked(w.SourceID)
 		planned[w.SourceID]++
-		for _, source := range m.service.recorders {
-			if source == w.SourceID {
-				holders++
-			}
-		}
 		var victim *session
 		victimGroup := ""
 		for _, v := range m.items {
 			if v.parentID == "" && v.sourceID == w.SourceID && v.endedAt.IsZero() && (!v.shared || m.service.borrowedLocked(v) != "") {
-				if !v.shared {
-					holders++
-				}
 				group := v.view.ID
 				if v.shared {
 					group = m.service.borrowedLocked(v)

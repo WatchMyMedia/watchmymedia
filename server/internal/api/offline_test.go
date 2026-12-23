@@ -431,6 +431,100 @@ func TestOfflineRevokeAndRemove(t *testing.T) {
 	}
 }
 
+// A person's page sums up the downloads their devices hold: the ones the
+// list of everyone's has for them that are neither revoked nor removed. The
+// list tells two devices of one name apart.
+func TestAPersonsDownloadsInShort(t *testing.T) {
+	t.Parallel()
+	e := newOfflineEnv(t, func(d *Deps) {
+		d.Activity = activity.New(d.Conn, d.Bus, nil, activity.Options{})
+	})
+	e.setAccess(t, "everyone")
+	ctx := t.Context()
+	sam, err := e.q.GetUserByName(ctx, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := fmt.Sprintf("/api/activity/users/%d", sam.ID)
+	held := func(when string, want activity.HeldDownloads) {
+		t.Helper()
+		var admins, own activity.UserDetail
+		doJSON(t, e.client, http.MethodGet, e.URL+page, "", &admins)
+		e.as(t, e.member, http.MethodGet, page, "", &own)
+		if admins.Downloads == nil || *admins.Downloads != want || own.Downloads == nil || *own.Downloads != want {
+			t.Errorf("%s: %+v to the admin, %+v to sam, want %+v", when, admins.Downloads, own.Downloads, want)
+		}
+		var all OfflineDownloadList
+		doJSON(t, e.client, http.MethodGet, e.URL+"/api/offline/downloads?all=true", "", &all)
+		listed, devices := activity.HeldDownloads{DeviceName: want.DeviceName}, map[string]bool{}
+		for _, d := range all.Items {
+			if d.User.ID == sam.ID && d.State != offlineRevoked && d.DeviceState != "removed" {
+				listed.Copies, listed.Bytes, devices[d.DeviceID] = listed.Copies+1, listed.Bytes+d.SizeBytes, true
+			}
+		}
+		if listed.Devices = int64(len(devices)); listed != want {
+			t.Errorf("%s: the list has %+v, want %+v", when, listed, want)
+		}
+	}
+	held("nothing downloaded", activity.HeldDownloads{})
+
+	phone, _ := e.download(t, e.member, "sam-phone", "")
+	size := phone.SizeBytes
+	if size == 0 {
+		t.Fatal("the download has no size")
+	}
+	e.download(t, e.admin, "admin-phone", "") // not sam's
+	held("one on the phone", activity.HeldDownloads{Copies: 1, Bytes: size, Devices: 1, DeviceName: phone.DeviceName})
+
+	// Two more, on another device of the same name.
+	other := func(id string, movie int64, state string) {
+		t.Helper()
+		if _, err := e.conn.ExecContext(ctx, `INSERT INTO offline_downloads (public_id, user_id, device_key, device_name, item_type, item_id, file_size, file_mtime, mode, request, size_bytes, state, device_state)
+			VALUES (?, ?, 'sam-other', ?, 'movie', ?, 1, '', 'direct', '{}', 1000, ?, 'downloaded')`, id, sam.ID, phone.DeviceName, movie, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other("gone", 9999, "ready") // its file has left the server
+	other("revoked", e.movie, "revoked")
+	held("with one whose file is gone and one revoked", activity.HeldDownloads{Copies: 2, Bytes: size + 1000, Devices: 2})
+	var all OfflineDownloadList
+	doJSON(t, e.client, http.MethodGet, e.URL+"/api/offline/downloads?all=true", "", &all)
+	ids := map[string]string{}
+	for _, d := range all.Items {
+		ids[d.ID] = d.DeviceID
+		if d.ID == "gone" && d.State != offlineGone {
+			t.Errorf("the one whose file is gone is %s", d.State)
+		}
+	}
+	if ids["gone"] != "sam-other" || ids[phone.ID] != "sam-phone" {
+		t.Errorf("devices = %v", ids)
+	}
+	if r := e.as(t, e.member, http.MethodGet, "/api/offline/downloads", "", nil); r.StatusCode != http.StatusOK || strings.Contains(string(r.Body), "deviceId") {
+		t.Errorf("sam's own list -> %d %s", r.StatusCode, r.Body)
+	}
+
+	if _, err := e.conn.ExecContext(ctx, `UPDATE offline_downloads SET device_state = 'removed' WHERE public_id = ?`, phone.ID); err != nil {
+		t.Fatal(err)
+	}
+	held("removed from the phone", activity.HeldDownloads{Copies: 1, Bytes: 1000, Devices: 1, DeviceName: phone.DeviceName})
+	// What their limits hide reads as revoked, though its record isn't yet.
+	// A film the library no longer has is hidden from anyone with limits.
+	limit := func(allow bool) {
+		t.Helper()
+		saveMemberLimits(t, e.testEnv, limitsWorld{memberID: sam.ID}, fmt.Sprintf(`{"allFolders":true,"titles":[{"type":"movie","tmdbId":329865,"allow":%t}]}`, allow))
+		if _, err := e.conn.ExecContext(ctx, `UPDATE offline_downloads SET device_state = 'downloaded', state = 'ready' WHERE public_id = ?`, phone.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limit(true)
+	held("with the film allowed by name", activity.HeldDownloads{Copies: 1, Bytes: size, Devices: 1, DeviceName: phone.DeviceName})
+	limit(false)
+	held("with the film hidden", activity.HeldDownloads{})
+	limit(true)
+	e.setAccess(t, "admins")
+	held("with downloads for admins only", activity.HeldDownloads{})
+}
+
 // syncOffline's table through the API: offline
 // progress applies by when it happened, corrected for the device's clock;
 // a play since on the server stays; a position past the watched point

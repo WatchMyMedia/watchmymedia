@@ -152,10 +152,10 @@ These ask no model and need no key. The web app shows them once AI is on.
 
 The server keeps each play's own lines from its log, for as long as Activity keeps the play:
 at most 300 lines a play (the first 100 and the newest 200), with the play's start, jumps,
-waits and stop. Admins read them on the viewing's page in Activity, under **The server's log
-for this viewing**, whether or not AI is on. Before a line is kept, addresses become "at home"
-or "away", paths become file names, and query strings and anything named like a secret or a
-person are left out.
+waits, changes of sound, subtitles or quality, and stop. Admins read them on the viewing's page
+in Activity, under **The server's log for this viewing**, whether or not AI is on. Before a line
+is kept, addresses become "at home" or "away", paths become file names, and query strings and
+anything named like a secret or a person are left out.
 
 With AI on, **Ask about this viewing** beside it offers **Why did it stall?**, or **Why did it
 play like this?** where nothing waited. It sends the play's record and those lines and explains

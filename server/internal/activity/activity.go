@@ -144,6 +144,17 @@ type Stream struct {
 	Adaptive     *playback.AdaptiveStream `json:"-"`
 	AutoRecovery bool                     `json:"-"`
 	OriginalBps  int64                    `json:"-"`
+	Choice       Choice                   `json:"-"`
+}
+
+// Choice is what the viewer chose of a stream. One that takes another's place
+// at a different choice is a switch they asked for; at the same one it is the
+// server's or the player's doing, as Automatic's changes are.
+type Choice struct {
+	Quality  string
+	Audio    int
+	Subtitle string
+	Sound    playback.AudioEffects
 }
 
 // AutoSwitch is a step down Automatic quality made, or for a fixed quality

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -428,34 +429,42 @@ func TestImportRacesLocalChanges(t *testing.T) {
 	}
 	importedFirst := 0
 	var mu sync.Mutex
+	// Each item's two writers race each other, a few items at a time: SQLite
+	// lets waiting writers in by luck, so with all of them at once an unlucky
+	// one on a slow disk can wait longer than a write may.
 	var wg sync.WaitGroup
-	start := make(chan struct{})
+	turns := make(chan struct{}, 4)
 	for i, m := range targets {
 		a := actions[i/perAction]
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			<-start
-			if err := a.do(m); err != nil {
-				t.Errorf("%s: %v", a.name, err)
+		turns <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-turns }()
+			writers := []func(){func() {
+				if err := a.do(m); err != nil {
+					t.Errorf("%s: %v", a.name, err)
+				}
+			}, func() {
+				got, err := f.s.Import(f.ctx, f.user, 9, []Target{m})
+				if err != nil {
+					t.Errorf("import: %v", err)
+					return
+				}
+				if got[0] == Applied {
+					mu.Lock()
+					importedFirst++
+					mu.Unlock()
+				}
+			}}
+			if i%2 == 0 { // the one started last tends to run first
+				slices.Reverse(writers)
 			}
-		}()
-		go func() {
-			defer wg.Done()
-			<-start
-			got, err := f.s.Import(f.ctx, f.user, 9, []Target{m})
-			if err != nil {
-				t.Errorf("import: %v", err)
-				return
+			var pair sync.WaitGroup
+			for _, write := range writers {
+				pair.Go(write)
 			}
-			if got[0] == Applied {
-				mu.Lock()
-				importedFirst++
-				mu.Unlock()
-			}
-		}()
+			pair.Wait()
+		})
 	}
-	close(start)
 	wg.Wait()
 	for i, m := range targets {
 		a := actions[i/perAction]
