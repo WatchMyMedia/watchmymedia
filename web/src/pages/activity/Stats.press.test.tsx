@@ -60,6 +60,14 @@ describe('Stats', () => {
     expect(p.words()).not.toMatch(/undefined|NaN/)
   })
 
+  it('counts up from a period before in which nothing was watched, and takes no share of it', async () => {
+    answer(server, { '/api/stats/cards': { ...cards, previous: { plays: 0, playedMs: 0, originalPlays: 0, originalMs: 0, watchers: 0 } } })
+    const p = await draw(<Stats search={{}} />)
+    const strip = document.querySelector('section[aria-label="The last 30 days in figures"]')!.textContent
+    expect(strip).toBe('Watched80 h80 h more than the 30 days beforeViewings100100 more than the 30 days beforePeople who watched8 of 15eight more than the 30 days beforePlayed as the file is75%')
+    expect(p.words()).not.toMatch(/NaN|Infinity/)
+  })
+
   it('leaves out what a server doesn’t say of a period', async () => {
     const { originalPlays, originalMs, watchers, people, ...older } = cards
     expect([originalPlays, originalMs, watchers, people]).toHaveLength(4)
