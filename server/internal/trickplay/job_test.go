@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -359,6 +361,29 @@ func TestFailures(t *testing.T) {
 	}
 }
 
+// An ffmpeg stopped at the time limit having had almost no CPU was starved,
+// and leaves no picture that looks made.
+func TestStarvedSheetIsErrBusy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	t.Parallel()
+	l := newTestLib(t)
+	asleep := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := ffexectest.WriteScript(asleep, "#!/bin/sh\nexec sleep 30\n"); err != nil {
+		t.Fatal(err)
+	}
+	l.g.ffmpeg, l.g.SheetTimeout = asleep, 300*time.Millisecond
+	out := filepath.Join(t.TempDir(), SheetName(0))
+	err := l.g.ffmpegSheet(t.Context(), sheetJob{path: "/m/film.mkv", tiles: 4, out: out})
+	if !errors.Is(err, errBusy) {
+		t.Errorf("%v, want errBusy", err)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a sheet was left behind: %v", err)
+	}
+}
+
 // A sheet stopped at its time limit having had almost no CPU says the
 // machine was busy, not that the file is bad: nothing is recorded, the
 // sheets made are kept, and the run stops rather than starve the next file.
@@ -369,16 +394,11 @@ func TestStarvedSheetsAreTriedAgain(t *testing.T) {
 	ctx := t.Context()
 	starved := l.add("starved.mkv", 90_000, time.Now())
 	other := l.add("other.mkv", 90_000, time.Now().Add(-time.Hour))
-	asleep := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := ffexectest.WriteScript(asleep, "#!/bin/sh\nexec sleep 30\n"); err != nil {
-		t.Fatal(err)
-	}
-	l.g.ffmpeg, l.g.SheetTimeout = asleep, 300*time.Millisecond
 	// The first sheet is made, and the second gets no CPU.
 	busy := true
 	l.g.makeSheet = func(ctx context.Context, s sheetJob) error {
 		if busy && s.sheet == 1 {
-			return l.g.ffmpegSheet(ctx, s)
+			return errBusy
 		}
 		return l.fake.make(ctx, s)
 	}
