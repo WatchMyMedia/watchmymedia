@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -34,6 +35,12 @@ const (
 	missingFor = 30 * 24 * time.Hour
 	// pageSize is how many files the work list reads at a time.
 	pageSize = 50
+	// starvedTries is how many times in a row a sheet may end in errBusy
+	// before its file is recorded as failed. ffmpeg waiting for a slow
+	// share or a drive that doesn't answer uses as little CPU as one the
+	// machine starved, and would read the same gigabytes for ever. With
+	// the waits between them (BusyWait), the tries take most of a day.
+	starvedTries = 6
 )
 
 // Why the job is waiting rather than making thumbnails (Status.Paused).
@@ -54,11 +61,12 @@ var errGone = errors.New("the file is gone or changed")
 // out of open files or processes. It says nothing about the file.
 var ErrNoDecoder = errors.New("could not run ffmpeg")
 
-// errBusy is a sheet that ran out of time having had almost no CPU: other
-// work at normal priority kept every core busy (a low-priority process on
-// macOS then gets next to nothing). It says nothing about the file, so
-// nothing is recorded, and the next file would fare no better, so the run
-// stops.
+// errBusy is a sheet that ran out of time having had almost no CPU, most
+// likely as other work at normal priority kept every core busy (a
+// low-priority process on macOS then gets next to nothing). That says
+// nothing about the file, so nothing is recorded, and the next file would
+// fare no better, so the run stops. A file it happens to again is put off
+// on its own, as the file's drive may be the trouble (starvedTries).
 var errBusy = errors.New("the machine was busy")
 
 // errOff ends a run when seek thumbnails are turned off.
@@ -140,9 +148,9 @@ type Generator struct {
 	// the file: minutes for a large remux on a slow share.
 	SheetTimeout time.Duration
 	// BusyWait is how long after a run that stopped because the machine
-	// was busy (errBusy) the next may start, library changes or not. It
-	// doubles with each such run that made no sheet, up to Every, so a file
-	// on a drive that never answers is not read all day.
+	// was busy (errBusy) the next may start, library changes or not, and
+	// how long the file it stopped on is put off. A file's wait doubles
+	// each time it happens to it again, up to Every.
 	BusyWait time.Duration
 
 	enabled atomic.Bool
@@ -150,12 +158,11 @@ type Generator struct {
 	// work is held while a file's thumbnails are made or put in place, so
 	// DeleteAll does not delete under them.
 	work sync.Mutex
-	// starved is the files whose sheet ended in errBusy, which a run takes
-	// after the others, and busyRuns how many runs in a row stopped on one
-	// without making a sheet. Only the run in progress uses them, and Run
-	// between runs.
-	starved  map[fileVersion]bool
-	busyRuns int
+	// starved is the files put off since their last sheet ended in errBusy.
+	// Only the run in progress uses it, and Run between runs. forget has
+	// the next run take them all as if it had never happened.
+	starved map[fileVersion]starve
+	forget  atomic.Bool
 
 	mu        sync.Mutex
 	cancelRun context.CancelFunc // ends the run in progress
@@ -183,6 +190,17 @@ type fileVersion struct {
 	mtime    string
 }
 
+func versionOf(f db.ListFilesNeedingTrickplayRow) fileVersion {
+	return fileVersion{f.ID, f.Size, f.Mtime}
+}
+
+// starve is a file put off: how many times in a row its sheet ended in
+// errBusy, and when to try it again.
+type starve struct {
+	times int
+	next  time.Time
+}
+
 // progress is the sheet being made.
 type progress struct {
 	fileID        int64
@@ -201,7 +219,7 @@ func New(q *db.Queries, conn *sql.DB, bus *events.Bus, log *slog.Logger, o Optio
 		toneMapping: o.ToneMapping, busy: o.Busy, free: freeBytes, now: time.Now, exists: fileExists,
 		Delay: 2 * time.Minute, Every: 6 * time.Hour, Resume: 2 * time.Minute, Poll: 15 * time.Second, DiskPoll: time.Minute,
 		SweepEvery: 24 * time.Hour, SheetTimeout: 30 * time.Minute, BusyWait: 30 * time.Minute,
-		starved: map[fileVersion]bool{}, wake: make(chan struct{}, 1)}
+		starved: map[fileVersion]starve{}, wake: make(chan struct{}, 1)}
 	g.enabled.Store(o.Enabled)
 	g.runOnce = g.RunOnce
 	g.makeSheet = g.ffmpegSheet
@@ -225,8 +243,10 @@ func (g *Generator) SetEnabled(on bool) {
 	}
 }
 
-// Wake starts a run now, or after the one in progress.
+// Wake starts a run now, or after the one in progress, as an admin asked
+// for: it takes files put off as well.
 func (g *Generator) Wake() {
+	g.forget.Store(true)
 	select {
 	case g.wake <- struct{}{}:
 	default:
@@ -252,10 +272,10 @@ func (g *Generator) Played() {
 // Run makes thumbnails Delay after start, after library changes, every
 // Every and when turned on, until ctx ends; it returns once the run in
 // progress has stopped. After a run that stopped because the machine was
-// busy, the next waits BusyWait or longer (busyWait), unless an admin turns
-// thumbnails on or has them made again. Once a day, and before the first
-// run, it sweeps away folders that no longer match a file. Plays seen on
-// the bus count as something playing (Played).
+// busy, the next waits BusyWait, unless an admin turns thumbnails on or
+// has them made again; and a run starts when a file put off is due. Once a
+// day, and before the first run, it sweeps away folders that no longer
+// match a file. Plays seen on the bus count as something playing (Played).
 func (g *Generator) Run(ctx context.Context) {
 	sub, stop := g.bus.Subscribe()
 	defer stop()
@@ -331,13 +351,16 @@ func (g *Generator) Run(ctx context.Context) {
 			g.cancelRun = nil
 			g.mu.Unlock()
 			switch {
-			case err == nil, ctx.Err() != nil, errors.Is(err, context.Canceled), errors.Is(err, errOff):
+			case err == nil:
+				if next := g.nextStarved(); !dirty && !next.IsZero() {
+					later(max(g.Delay, next.Sub(g.now())))
+				}
+			case ctx.Err() != nil, errors.Is(err, context.Canceled), errors.Is(err, errOff):
 			case errors.Is(err, errBusy):
 				// The files left come back then whatever changes.
-				wait := g.busyWait()
-				notBefore = g.now().Add(wait)
+				notBefore = g.now().Add(g.BusyWait)
 				dirty = true
-				g.log.Info("seek thumbnails wait for a quieter machine", "for", wait, "err", err)
+				g.log.Info("seek thumbnails wait for a quieter machine", "for", g.BusyWait, "err", err)
 			default:
 				g.log.Warn("seek thumbnails stopped", "err", err)
 			}
@@ -353,21 +376,37 @@ func (g *Generator) Run(ctx context.Context) {
 	}
 }
 
-// busyWait is how long to wait after a run that stopped on errBusy.
-func (g *Generator) busyWait() time.Duration {
-	wait := g.BusyWait
-	for n := 1; n < g.busyRuns && wait < g.Every; n++ {
+// nextStarved is when the first of the files put off is due, or zero.
+func (g *Generator) nextStarved() time.Time {
+	var next time.Time
+	for _, s := range g.starved {
+		if next.IsZero() || s.next.Before(next) {
+			next = s.next
+		}
+	}
+	return next
+}
+
+// putOff puts a file off whose sheet ended in errBusy, longer each time,
+// and returns for how long and how many times in a row it has happened.
+func (g *Generator) putOff(f fileVersion) (wait time.Duration, times int) {
+	times = g.starved[f].times + 1
+	wait = g.BusyWait
+	for n := 1; n < times && wait < g.Every; n++ {
 		wait *= 2
 	}
-	return min(wait, g.Every)
+	wait = min(wait, g.Every)
+	g.starved[f] = starve{times, g.now().Add(wait)}
+	return wait, times
 }
 
 // RunOnce makes thumbnails for every file that needs them, newest first,
 // until there are none left, ctx ends or the setting is turned off. When
 // ffmpeg cannot be run at all, or the machine is too busy to give it the
-// CPU (errBusy), it stops, and the files left wait for the next run. Files
-// that ended a run so come last, so that one whose drive is the trouble
-// holds up no other.
+// CPU (errBusy), it stops, and the files left wait for the next run. A file
+// that ended a run so is put off, and taken after the others once it is due;
+// when it happens to it again the run goes on, so that a file whose drive
+// is the trouble holds up no other for longer than its own sheet takes.
 func (g *Generator) RunOnce(ctx context.Context) error {
 	if !g.enabled.Load() {
 		return nil
@@ -380,6 +419,9 @@ func (g *Generator) RunOnce(ctx context.Context) error {
 		g.running, g.paused, g.current = false, "", nil
 		g.mu.Unlock()
 	}()
+	if g.forget.Swap(false) {
+		clear(g.starved)
+	}
 	start := time.Now()
 	made := 0
 	tm := g.tones()
@@ -389,10 +431,13 @@ func (g *Generator) RunOnce(ctx context.Context) error {
 		switch {
 		case err == nil:
 			made++
+			delete(g.starved, versionOf(f))
 		case errors.Is(err, errBusy):
-			g.starved[fileVersion{f.ID, f.Size, f.Mtime}] = true
-			g.busyRuns++
-			return err
+			wait, times := g.putOff(versionOf(f))
+			if times == 1 {
+				return err
+			}
+			g.log.Info("seek thumbnails of a file put off again", "file", f.ID, "for", wait, "times", times, "err", err)
 		case errors.Is(err, ErrNoDecoder), ctx.Err() != nil, errors.Is(err, errOff):
 			return err
 		case errors.Is(err, errGone):
@@ -402,7 +447,8 @@ func (g *Generator) RunOnce(ctx context.Context) error {
 		}
 		return nil
 	}
-	var last []db.ListFilesNeedingTrickplayRow
+	var due []db.ListFilesNeedingTrickplayRow // put off before, and due now
+	listed := map[fileVersion]bool{}          // put off, and still to do
 	// The newest first_seen_at sorts below this, whatever its form.
 	seen, id := "\uffff", int64(math.MaxInt64)
 	for {
@@ -415,8 +461,11 @@ func (g *Generator) RunOnce(ctx context.Context) error {
 			break
 		}
 		for _, f := range page {
-			if g.starved[fileVersion{f.ID, f.Size, f.Mtime}] {
-				last = append(last, f)
+			if s, ok := g.starved[versionOf(f)]; ok {
+				listed[versionOf(f)] = true
+				if !s.next.After(g.now()) {
+					due = append(due, f)
+				}
 				continue
 			}
 			if err := do(f); err != nil {
@@ -426,12 +475,13 @@ func (g *Generator) RunOnce(ctx context.Context) error {
 		end := page[len(page)-1]
 		seen, id = end.FirstSeenAt, end.ID
 	}
-	for _, f := range last {
+	// Those gone or changed since are not waited for.
+	maps.DeleteFunc(g.starved, func(f fileVersion, _ starve) bool { return !listed[f] })
+	for _, f := range due {
 		if err := do(f); err != nil {
 			return err
 		}
 	}
-	clear(g.starved) // each was tried again, or needs none now
 	if made > 0 {
 		g.log.Info("seek thumbnails made", "files", made, "took", time.Since(start).Round(time.Second))
 	}
@@ -460,7 +510,8 @@ type sheetJob struct {
 // folder moved into place and recorded with how HDR was mapped, so they are
 // made again if ffmpeg can later do better. A file ffmpeg cannot read is
 // recorded as failed, and not tried again until the file or AlgoVersion
-// changes. A sheet the machine starved (errBusy) records nothing.
+// changes. A sheet that ends in errBusy records nothing until it is the
+// starvedTries'th in a row.
 func (g *Generator) file(ctx context.Context, f db.ListFilesNeedingTrickplayRow, tm ToneMapping) error {
 	g.work.Lock()
 	defer g.work.Unlock()
@@ -493,8 +544,14 @@ func (g *Generator) file(ctx context.Context, f db.ListFilesNeedingTrickplayRow,
 		}
 		g.setProgress(&progress{fileID: f.ID, sheet: s + 1, sheets: sheets})
 		err := g.makeSheet(ctx, sheetJob{path: f.Path, sheet: s, tiles: g.layout.TilesIn(s, tiles), tone: tone, out: out})
-		if errors.Is(err, ErrNoDecoder) || errors.Is(err, errBusy) || ctx.Err() != nil {
+		if errors.Is(err, ErrNoDecoder) || ctx.Err() != nil {
 			return err
+		}
+		if errors.Is(err, errBusy) {
+			if g.starved[versionOf(f)].times+1 < starvedTries {
+				return err
+			}
+			err = fmt.Errorf("ran out of time %d times: %w", starvedTries, err)
 		}
 		if err != nil && !g.exists(f.Path) {
 			_ = os.RemoveAll(tmp)
@@ -509,7 +566,7 @@ func (g *Generator) file(ctx context.Context, f db.ListFilesNeedingTrickplayRow,
 			g.log.Warn("could not make seek thumbnails", "file", f.ID, "sheet", s, "err", err)
 			return nil
 		}
-		g.busyRuns = 0
+		delete(g.starved, versionOf(f)) // it gets somewhere
 	}
 	width, height, size, err := g.finish(tmp, sheets)
 	if err != nil {

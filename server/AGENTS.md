@@ -632,7 +632,10 @@ been starved of the CPU rather than slow, which says nothing about the file:
 ask `ffexec.Starved` before recording a failure, and when it was, record
 nothing, stop the run and wait (intro detection's `segments.ErrBusy`, seek
 thumbnails' `errBusy`). Seek thumbnails recorded it as the file's failure
-until 2026-12-23, and never tried the file again. A test that waits for a low-priority process slows or fails
+until 2026-12-23, and never tried the file again. A process waiting for a
+slow share uses as little CPU, so also limit the tries of one file and put
+off that file rather than the job (`trickplay`'s `starvedTries`, `putOff`).
+A test that waits for a low-priority process slows or fails
 with the machine's load, and the suite's own parallel
 transcodes are that load. `TestDownloadSession` (`internal/playback`) is the
 one test that runs a download's ffmpeg at low priority, before its package's
