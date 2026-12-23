@@ -142,6 +142,7 @@ type live struct {
 	paceGeneration uint64
 	rate           rate
 	auto           autoPlay
+	along          along
 
 	lastWrite   time.Time
 	lastPublish time.Time
@@ -149,8 +150,10 @@ type live struct {
 
 // apply counts the time since the last report towards the state the play
 // was in, then takes the new report. Time counts only up to twice the
-// reporting interval, so a tab that went quiet cannot pile it up.
-func (p *live) apply(now time.Time, r Report) (changed bool) {
+// reporting interval, so a tab that went quiet cannot pile it up. It
+// returns whether the play changed state, and what happened along it.
+func (p *live) apply(now time.Time, r Report) (changed bool, happened []PlayEvent) {
+	happened = p.follow(now, r)
 	elapsed := now.Sub(p.stateAt)
 	limit := 2 * playInterval
 	if p.state != StatePlaying {
@@ -182,10 +185,10 @@ func (p *live) apply(now time.Time, r Report) (changed bool) {
 	case StatePlaying, StatePaused, StateBuffering:
 		if r.State != p.state {
 			p.state = r.State
-			return true
+			return true, happened
 		}
 	}
-	return false
+	return false, happened
 }
 
 // position estimates where a playing play is now, between reports.
@@ -252,7 +255,7 @@ func (t *Tracker) Begin(ctx context.Context, s Start) (string, error) {
 		network: netguard.Classify(s.IP), fileID: s.FileID, item: s.Item, stream: s.Stream,
 		state: StateBuffering, startedAt: now, lastSeen: now, stateAt: now,
 		startPos: s.PositionMs, pos: s.PositionMs, maxPos: s.PositionMs, durationMs: s.DurationMs, watchedAtMs: s.WatchedAtMs,
-		lastWrite: now, lastPublish: now,
+		along: along{waitFrom: now, waitPos: s.PositionMs}, lastWrite: now, lastPublish: now,
 	}
 	t.mu.Lock()
 	link := t.link(p.device.Key, p.ip, now)
@@ -268,7 +271,7 @@ func (t *Tracker) Begin(ctx context.Context, s Start) (string, error) {
 	t.mu.Lock()
 	t.plays[p.id] = p
 	t.mu.Unlock()
-	t.publish("activity.started", p)
+	t.publish("activity.started", p, nil)
 	return p.id, nil
 }
 
@@ -306,7 +309,7 @@ func (t *Tracker) ContinueWithSwitch(ctx context.Context, playID string, userID,
 	v := p.values()
 	t.mu.Unlock()
 	t.write(ctx, v)
-	t.publish("activity.updated", p)
+	t.publish("activity.updated", p, nil)
 	return nil
 }
 
@@ -326,7 +329,8 @@ func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID i
 		return nil, ErrUnknownPlay
 	}
 	now := t.now()
-	changed := p.apply(now, r)
+	changed, happened := p.apply(now, r)
+	changed = changed || len(happened) > 0
 	if r.State == StateStopped || r.State == StateClosed {
 		delete(t.plays, playID)
 		t.mu.Unlock()
@@ -378,6 +382,7 @@ func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID i
 	if changed || now.Sub(p.lastWrite) >= writeEvery {
 		p.lastWrite = now
 		x := p.values()
+		x.happened = happened
 		v = &x
 	}
 	publish := changed || now.Sub(p.lastPublish) >= publishEvery
@@ -392,7 +397,7 @@ func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID i
 		t.write(ctx, *v)
 	}
 	if publish {
-		t.publish("activity.updated", p)
+		t.publish("activity.updated", p, happened)
 	}
 	return dir, nil
 }
@@ -534,7 +539,7 @@ func (t *Tracker) Terminate(ctx context.Context, playID, message string) error {
 }
 
 // end writes a play's final state. A play that ended by itself keeps the
-// time up to its last report.
+// time up to its last report, and one left while it waited has waited.
 func (t *Tracker) end(ctx context.Context, p *live, reason string, at time.Time, message string) {
 	if t.onEnd != nil {
 		t.onEnd(p.id)
@@ -542,11 +547,13 @@ func (t *Tracker) end(ctx context.Context, p *live, reason string, at time.Time,
 	if t.sessions != nil {
 		t.sessions.ReleasePlay(p.id, p.userID)
 	}
-	t.publishStop(p, reason, message)
+	happened := p.along.endWait(at)
+	t.publishStop(p, reason, message, happened)
 	if p.row == 0 {
 		return
 	}
 	v := p.values()
+	v.happened = happened
 	// The play is out of memory now, so its row must be finished even if
 	// the request that ended it goes away (a page closing, say).
 	if err := t.finish(context.WithoutCancel(ctx), &v, at, reason); err != nil {
@@ -750,6 +757,9 @@ type ActivityEvent struct {
 	// Set on activity.stopped.
 	Reason  string `json:"reason,omitempty" enum:",stopped,ended,closed,timeout,terminated"`
 	Message string `json:"message,omitempty"`
+	// Along is what happened since the last event, for the play's log on
+	// this server; clients aren't sent it.
+	Along []PlayEvent `json:"-"`
 }
 
 // The event stream names each event by its payload's type.
@@ -766,12 +776,12 @@ func (t *Tracker) audience(userID int64) *events.Audience {
 	return &events.Audience{UserID: userID, Anywhere: true}
 }
 
-func (t *Tracker) publish(kind string, p *live) {
+func (t *Tracker) publish(kind string, p *live, happened []PlayEvent) {
 	if t.bus == nil {
 		return
 	}
 	t.mu.Lock()
-	e := ActivityEvent{PlayID: p.id, UserID: p.userID, State: p.state, PositionMs: p.pos}
+	e := ActivityEvent{PlayID: p.id, UserID: p.userID, State: p.state, PositionMs: p.pos, Along: happened}
 	t.mu.Unlock()
 	var data any = Updated(e)
 	if kind == "activity.started" {
@@ -780,12 +790,12 @@ func (t *Tracker) publish(kind string, p *live) {
 	t.bus.Publish(events.Event{Type: kind, Data: data, To: t.audience(p.userID)})
 }
 
-func (t *Tracker) publishStop(p *live, reason, message string) {
+func (t *Tracker) publishStop(p *live, reason, message string, happened []PlayEvent) {
 	t.version.Add(1)
 	if t.bus == nil {
 		return
 	}
-	e := Stopped{PlayID: p.id, UserID: p.userID, State: StateStopped, PositionMs: p.pos, Reason: reason, Message: message}
+	e := Stopped{PlayID: p.id, UserID: p.userID, State: StateStopped, PositionMs: p.pos, Reason: reason, Message: message, Along: happened}
 	t.bus.Publish(events.Event{Type: "activity.stopped", Data: e, To: t.audience(p.userID)})
 }
 

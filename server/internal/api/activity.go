@@ -384,7 +384,15 @@ type StopPlayInput struct {
 	}
 }
 
+// HistoryDays are the days a history is kept to: WatchMyMedia's own, and
+// what was imported from Plex.
+type HistoryDays struct {
+	From string `query:"from" doc:"First day, YYYY-MM-DD in the server's time zone."`
+	To   string `query:"to" doc:"Last day, inclusive."`
+}
+
 type HistoryInput struct {
+	HistoryDays
 	Q         string `query:"q" maxLength:"200" doc:"Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address."`
 	User      int64  `query:"user" doc:"Admins only; others always see their own."`
 	Device    int64  `query:"device"`
@@ -392,12 +400,14 @@ type HistoryInput struct {
 	Library   int64  `query:"library"`
 	Mode      string `query:"mode" enum:",direct,remux,audio,transcode"`
 	Network   string `query:"network" enum:",local,tailnet,remote"`
-	From      string `query:"from" doc:"First day, YYYY-MM-DD in the server's time zone."`
-	To        string `query:"to" doc:"Last day, inclusive."`
+	Days      int    `query:"days" minimum:"0" maximum:"36500" doc:"Only what started in the last so many days, as the statistics of that many days count them; 0 is all time."`
 	Completed string `query:"completed" enum:",true,false"`
 	Movie     int64  `query:"movie"`
 	Show      int64  `query:"show"`
 	Episode   int64  `query:"episode"`
+	Trouble   bool   `query:"trouble" doc:"Only what has trouble set."`
+	Reason    string `query:"reason" enum:",video-format,resolution,bitrate,smaller,audio-format,audio-channels,audio-track,container,subtitles,sound-settings,other" doc:"Only what had its sound or picture converted for this reason, as the statistics' conversions count it."`
+	DayTotals bool   `query:"dayTotals" doc:"Also total each day this page has rows of (days)."`
 	Grouped   bool   `query:"grouped" default:"true" doc:"One row per group of resumed plays."`
 	Cursor    string `query:"cursor"`
 	Limit     int    `query:"limit" minimum:"1" maximum:"500" default:"50"`
@@ -405,7 +415,7 @@ type HistoryInput struct {
 
 func (in *HistoryInput) filter(ctx context.Context, v activity.Viewer, vis *activity.Visible) activity.Filter {
 	f := activity.Filter{Q: in.Q, UserID: in.User, DeviceID: in.Device, Type: in.Type, LibraryID: in.Library, Mode: in.Mode, Network: in.Network,
-		From: in.From, To: in.To, MovieID: in.Movie, ShowID: in.Show, EpisodeID: in.Episode, Ungrouped: !in.Grouped, Cursor: in.Cursor, Limit: in.Limit,
+		From: in.From, To: in.To, Days: in.Days, Trouble: in.Trouble, Reason: in.Reason, DayTotals: in.DayTotals, MovieID: in.Movie, ShowID: in.Show, EpisodeID: in.Episode, Ungrouped: !in.Grouped, Cursor: in.Cursor, Limit: in.Limit,
 		Visible: vis}
 	if in.Completed != "" {
 		c := in.Completed == "true"
@@ -424,6 +434,9 @@ type GroupInput struct {
 type GroupOutput struct {
 	Body struct {
 		Items []activity.HistoryRow `json:"items" nullable:"false"`
+		// How much the whole viewing waited: the items' own, together.
+		activity.Waited
+		Events []activity.PlayEvent `json:"events" required:"false" nullable:"false" doc:"What happened along the viewing, oldest first: each item from its start to its stop, with its jumps and waits in between. A play from before these were kept has only its start and stop."`
 	}
 }
 
@@ -453,6 +466,7 @@ type CardsOutput struct{ Body activity.Cards }
 type StatsCardsInput struct {
 	StatsInput
 	Conversions bool `query:"conversions" required:"false" doc:"Also count why the period's plays were converted (conversions). From API level 34."`
+	Compare     bool `query:"compare" required:"false" doc:"Also total as many days before the period (previous)."`
 }
 
 type SeriesInput struct {
@@ -617,8 +631,9 @@ func registerActivity(h huma.API, deps Deps) {
 		if len(items) == 0 || !historyRowSeen(ctx, deps, items[0]) {
 			return nil, huma.Error404NotFound("no such history row")
 		}
-		out.Body.Items = items
-		return out, nil
+		out.Body.Items, out.Body.Waited = items, items[len(items)-1].Viewing
+		out.Body.Events, err = deps.Activity.Events(ctx, items)
+		return out, err
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
@@ -711,7 +726,7 @@ func registerActivity(h huma.API, deps Deps) {
 			return nil, err
 		}
 		c, err := deps.Activity.Cards(ctx, activity.StatsQuery{Days: in.Days, ByTime: in.By == "time", UserID: scopeUser(ctx, v, in.User), LibraryID: in.Library,
-			Conversions: in.Conversions, Visible: vis})
+			Compare: in.Compare, Conversions: in.Conversions, Visible: vis})
 		return &CardsOutput{Body: c}, err
 	})
 

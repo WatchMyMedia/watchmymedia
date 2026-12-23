@@ -89,6 +89,29 @@ func TestHistorySearch(t *testing.T) {
 	}
 }
 
+// A search most of the history matches keeps to the other filters too.
+func TestHistorySearchOfMostPlays(t *testing.T) {
+	t.Parallel()
+	conn := openDB(t)
+	end := time.Date(2026, 10, 29, 20, 0, 0, 0, time.UTC)
+	seedHistory(t, conn, 6000, end)
+	tr := New(conn, nil, quiet(), Options{Location: time.UTC, Now: func() time.Time { return end }})
+	for _, f := range []Filter{{Q: "chrome"}, {Q: "chrome", Type: "episode"}, {Q: "chrome", Type: "episode", Trouble: true}, {Q: "chrome", Type: "movie", Mode: "transcode", DayTotals: true}} {
+		p, err := tr.History(t.Context(), f)
+		if err != nil {
+			t.Fatalf("%+v: %v", f, err)
+		}
+		if (p.Total <= denseAt) != (f.Mode != "" || f.Trouble) || len(p.Items) != int(min(p.Total, 50)) {
+			t.Errorf("%+v finds %d", f, p.Total)
+		}
+		for _, r := range p.Items {
+			if f.Type != "" && r.Item.Type != f.Type || f.Mode != "" && r.Mode != f.Mode || f.Trouble && !r.Trouble {
+				t.Fatalf("%+v found %s %s", f, r.Item.Type, r.Mode)
+			}
+		}
+	}
+}
+
 func equal(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -293,9 +316,10 @@ func TestStatsCountWhyPlaysWereConverted(t *testing.T) {
 	for _, r := range cards.Conversions.Reasons {
 		got[r.Reason] = r.Plays
 	}
-	want := map[string]int64{"video-format": 1, "resolution": 1, "smaller": 1, "container": 1}
-	if cards.Conversions.Plays != 3 || !maps.Equal(got, want) {
-		t.Errorf("conversions = %d %v, want 3 %v", cards.Conversions.Plays, got, want)
+	// The one only repackaged played the file as it is.
+	want := map[string]int64{"video-format": 1, "resolution": 1, "smaller": 1}
+	if cards.Conversions.Plays != 2 || !maps.Equal(got, want) || cards.OriginalPlays != 2 {
+		t.Errorf("conversions = %d %v and %d as they are, want 2 %v and 2", cards.Conversions.Plays, got, cards.OriginalPlays, want)
 	}
 	if cards.Peak.All.Count != 3 || cards.Peak.All.Converted == nil || *cards.Peak.All.Converted != 2 || cards.Peak.Direct.Converted != nil {
 		t.Errorf("peak = %+v, converted %v", cards.Peak.All, cards.Peak.All.Converted)

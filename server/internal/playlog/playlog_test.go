@@ -190,10 +190,12 @@ func TestPlayLogFromActivity(t *testing.T) {
 		tk.now = time.Date(2026, 12, 1, 20, 0, s, 0, time.UTC)
 		tk.activity(events.Event{Type: typ, Data: data})
 	}
+	landed := int64(600_000)
 	at(0, "activity.started", activity.Started{PlayID: "play-3", State: activity.StatePlaying})
-	at(10, "activity.updated", activity.Updated{PlayID: "play-3", State: activity.StatePlaying, PositionMs: 600_000})
-	at(11, "activity.updated", activity.Updated{PlayID: "play-3", State: activity.StateBuffering, PositionMs: 600_000})
-	at(14, "activity.updated", activity.Updated{PlayID: "play-3", State: activity.StatePlaying, PositionMs: 600_000})
+	at(10, "activity.updated", activity.Updated{PlayID: "play-3", State: activity.StateBuffering, PositionMs: 600_000,
+		Along: []activity.PlayEvent{{Kind: activity.PlayJumped, ToMs: &landed}}})
+	at(14, "activity.updated", activity.Updated{PlayID: "play-3", State: activity.StatePlaying, PositionMs: 600_000,
+		Along: []activity.PlayEvent{{Kind: activity.PlayWaited, PositionMs: 600_000, WaitedMs: 3000, AfterJumpMs: &landed}}})
 	at(20, "activity.updated", activity.Updated{PlayID: "play-3", State: activity.StatePlaying, PositionMs: 606_000})
 	at(30, "activity.stopped", activity.Stopped{PlayID: "play-3", State: activity.StateStopped, PositionMs: 616_000, Reason: "stopped"})
 	tk.Flush(ctx)

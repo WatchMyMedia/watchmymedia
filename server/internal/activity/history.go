@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,17 +32,27 @@ type Filter struct {
 	Mode      string
 	Network   string
 	// From and To are days in the server's time zone (YYYY-MM-DD), inclusive.
-	From, To  string
+	From, To string
+	// Days keeps what started in the last so many days, to the minute, as
+	// the statistics of that many days count.
+	Days      int
 	Completed *bool
 	MovieID   int64
 	ShowID    int64
 	EpisodeID int64
+	// Trouble keeps what waited long or often enough to count as trouble.
+	Trouble bool
+	// Reason keeps what was converted for one kind of reason
+	// (playback.ReasonKinds), as the statistics count it.
+	Reason string
 	// Ungrouped lists every play instead of one row per group.
 	Ungrouped bool
 	Cursor    string
 	Limit     int
 	// Visible leaves out plays of what a person with limits can't see.
 	Visible *Visible
+	// DayTotals also totals each day the page touches.
+	DayTotals bool
 	// noTotal skips counting, for callers that only want the newest rows.
 	noTotal bool
 }
@@ -52,6 +63,7 @@ type HistoryRow struct {
 	GroupID        int64      `json:"groupId"`
 	GroupCount     int64      `json:"groupCount" doc:"Plays in the group; resumed plays of an item join the one they pick up."`
 	StartedAt      time.Time  `json:"startedAt"`
+	Day            string     `json:"day,omitempty" required:"false" doc:"The day it started, YYYY-MM-DD in the server's time zone: the one a page's days and the statistics count it on."`
 	GroupStartedAt time.Time  `json:"groupStartedAt"`
 	StoppedAt      time.Time  `json:"stoppedAt"`
 	User           UserRef    `json:"user"`
@@ -69,6 +81,9 @@ type HistoryRow struct {
 	Completed      bool       `json:"completed"`
 	EndReason      string     `json:"endReason" enum:"stopped,ended,closed,timeout,terminated"`
 	Detail         *PlayExtra `json:"detail,omitempty"`
+	Waited
+	// Viewing is how much the whole viewing waited, on its newest play.
+	Viewing Waited `json:"-"`
 }
 
 // PlayExtra is the stream detail of one play.
@@ -88,6 +103,15 @@ type Page struct {
 	// TotalCapped is set when there are more than Total.
 	TotalCapped bool  `json:"totalCapped"`
 	PlayedMs    int64 `json:"playedMs" doc:"Time played across the matching rows; 0 when the total is capped."`
+	// Days are only there when asked for: they cost a query of their own.
+	Days []DayTotal `json:"days,omitempty" required:"false" nullable:"false" doc:"With dayTotals=true: each day this page has rows of, newest first, with everything that day has under the same filters, on this page or not."`
+}
+
+// DayTotal is what one day has under a history's filters.
+type DayTotal struct {
+	Day      string `json:"day" doc:"YYYY-MM-DD in the server's time zone."`
+	Plays    int64  `json:"plays" doc:"Rows that started that day."`
+	PlayedMs int64  `json:"playedMs"`
 }
 
 var (
@@ -95,6 +119,35 @@ var (
 	ip4Re = regexp.MustCompile(`^\d{1,3}(\.\d{0,3}){1,3}$`)
 	ip6Re = regexp.MustCompile(`^[0-9a-f]{0,4}(:[0-9a-f]{0,4}){1,7}$`)
 )
+
+// Search is what a person typed to find history, read: every word is to be
+// in the title or the show's, and one like S02E03 names a season and maybe
+// an episode.
+type Search struct {
+	// Text is all of it, lower case, without spaces around it.
+	Text            string
+	Words           []string
+	Season, Episode *int64
+}
+
+// ParseSearch reads a history search.
+func ParseSearch(q string) Search {
+	s := Search{Text: strings.ToLower(strings.TrimSpace(q))}
+	for w := range strings.FieldsSeq(s.Text) {
+		m := seRe.FindStringSubmatch(w)
+		if m == nil {
+			s.Words = append(s.Words, w)
+			continue
+		}
+		season, _ := strconv.ParseInt(m[1], 10, 64)
+		s.Season = &season
+		if m[2] != "" {
+			episode, _ := strconv.ParseInt(m[2], 10, 64)
+			s.Episode = &episode
+		}
+	}
+	return s
+}
 
 // where builds the WHERE clause for f, without the cursor.
 func (t *Tracker) where(f Filter) (string, []any) {
@@ -136,6 +189,17 @@ func (t *Tracker) where(f Filter) (string, []any) {
 	if to, ok := t.dayStart(f.To, 1); ok {
 		add("p.started_at < ?", to)
 	}
+	if f.Days > 0 {
+		add("p.started_at >= ?", t.since(f.Days))
+	}
+	if f.Trouble && f.Ungrouped {
+		add(playTroubled)
+	} else if f.Trouble {
+		add(viewingTroubled)
+	}
+	if f.Reason != "" {
+		add(converted+" AND "+hasReason, f.Reason)
+	}
 	switch {
 	case f.EpisodeID != 0:
 		add("p.history_item_id IN (SELECT id FROM history_items WHERE item_type = 'episode' AND item_id = ?)", f.EpisodeID)
@@ -149,6 +213,36 @@ func (t *Tracker) where(f Filter) (string, []any) {
 		add(c, a...)
 	}
 	return strings.Join(conds, " AND "), args
+}
+
+// matches are the plays (p) a filter keeps, as a query reads them.
+type matches struct {
+	from, where string
+	args        []any
+	// played is the column with a row's time.
+	played string
+	// listed is set when where is a list of plays, to be looked up, rather
+	// than conditions to find them by.
+	listed bool
+}
+
+// matches builds them, but for what the filter searches for.
+func (t *Tracker) matches(f Filter) matches {
+	m := matches{from: "plays p", played: "p.group_played_ms"}
+	m.where, m.args = t.where(f)
+	switch {
+	case f.Ungrouped:
+		m.played = "p.played_ms"
+	case f.MovieID != 0 || f.ShowID != 0 || f.EpisodeID != 0:
+	// Trouble and conversions have indexes of their own. They are named, as
+	// the planner, without statistics, would rather walk all of history in
+	// order until it had found enough.
+	case f.Trouble:
+		m.from += " INDEXED BY plays_waited_idx"
+	case f.Reason != "":
+		m.from += " INDEXED BY plays_conversions_idx"
+	}
+	return m
 }
 
 // An arm is one way a search can match: a list of IDs for a column of
@@ -189,20 +283,13 @@ func (a arm) cond(scan bool) (string, []any) {
 // on ip. Alternatives that match nothing are left out, so most searches
 // become a single index lookup on plays.
 func (t *Tracker) arms(ctx context.Context, q string) ([]arm, error) {
-	q = strings.ToLower(strings.TrimSpace(q))
+	s := ParseSearch(q)
+	q = s.Text
 	if q == "" {
 		return nil, nil
 	}
 	var terms, short []string
-	season, episode := int64(-1), int64(-1)
-	for w := range strings.FieldsSeq(q) {
-		if m := seRe.FindStringSubmatch(w); m != nil {
-			season, _ = strconv.ParseInt(m[1], 10, 64)
-			if m[2] != "" {
-				episode, _ = strconv.ParseInt(m[2], 10, 64)
-			}
-			continue
-		}
+	for _, w := range s.Words {
 		if utf8.RuneCountInString(w) >= 3 {
 			terms = append(terms, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
 		} else {
@@ -219,12 +306,12 @@ func (t *Tracker) arms(ctx context.Context, q string) ([]arm, error) {
 		conds = append(conds, `(h.title LIKE ? ESCAPE '\' OR h.show_title LIKE ? ESCAPE '\')`)
 		args = append(args, pat, pat)
 	}
-	if season >= 0 {
+	if s.Season != nil {
 		conds = append(conds, "h.season_number = ?")
-		args = append(args, season)
-		if episode >= 0 {
+		args = append(args, *s.Season)
+		if s.Episode != nil {
 			conds = append(conds, "h.episode_number = ?")
-			args = append(args, episode)
+			args = append(args, *s.Episode)
 		}
 	}
 	var out []arm
@@ -243,7 +330,7 @@ func (t *Tracker) arms(ctx context.Context, q string) ([]arm, error) {
 			return nil, err
 		}
 	}
-	if season < 0 {
+	if s.Season == nil {
 		pat := "%" + likeEscape(q) + "%"
 		if err := add("p.user_id", `SELECT id FROM users WHERE name LIKE ? ESCAPE '\'`, pat); err != nil {
 			return nil, err
@@ -293,6 +380,15 @@ func (t *Tracker) dayStart(day string, offset int) (string, bool) {
 	return db.FormatTime(d.AddDate(0, 0, offset)), true
 }
 
+// DayRange is the stored times a history's from and to days lie between:
+// at or after start, and before end. A day that is empty or isn't one
+// leaves its side open, as "".
+func (t *Tracker) DayRange(from, to string) (start, end string) {
+	start, _ = t.dayStart(from, 0)
+	end, _ = t.dayStart(to, 1)
+	return start, end
+}
+
 type cursor struct {
 	started string
 	id      int64
@@ -318,11 +414,35 @@ func decodeCursor(s string) (cursor, bool) {
 // ErrBadCursor is returned for a cursor this server did not make.
 var ErrBadCursor = errors.New("invalid cursor")
 
-const rowColumns = `p.id, COALESCE(p.group_id, p.id), p.group_count, p.started_at, COALESCE(p.group_started_at, p.started_at), COALESCE(p.stopped_at, p.last_seen_at),
+var rowColumns = `p.id, COALESCE(p.group_id, p.id), p.group_count, p.started_at, COALESCE(p.group_started_at, p.started_at), COALESCE(p.stopped_at, p.last_seen_at),
 	p.user_id, p.user_name, p.device_id, COALESCE(d.name, ''), COALESCE(d.product, ''), COALESCE(d.platform, ''), p.ip, p.network, p.media_file_id, p.mode,
 	p.played_ms, p.group_played_ms, p.paused_ms, p.end_position_ms, p.max_position_ms, p.duration_ms, p.completed, COALESCE(p.end_reason, ''),
 	h.item_type, h.item_id, h.movie_id, h.show_id, h.library_id, h.title, h.show_title, h.season_number, h.episode_number, h.year, h.poster_path, h.art_path,
-	p.reasons, p.source, p.stream, p.encoder, p.quality, p.auto, p.bytes_sent, p.buffering_ms, p.start_position_ms`
+	p.reasons, p.source, p.stream, p.encoder, p.quality, p.auto, p.bytes_sent, p.buffering_ms, p.start_position_ms, p.local_day,
+	p.waits, p.waited_ms, p.startup_ms, COALESCE(` + playTroubled + `, 0),
+	p.group_waits, p.group_waited_ms, p.group_startup_ms, COALESCE(` + viewingTroubled + `, 0)`
+
+// rowTables joins what rowColumns reads to plays (p).
+const rowTables = `
+	JOIN history_items h ON h.id = p.history_item_id
+	LEFT JOIN devices d ON d.id = p.device_id`
+
+// rowsPicked reads the history rows of the plays a query picks, newest
+// first. The query runs by itself first, so the planner picks from an index
+// of plays rather than starting from the joined tables, and its plays are
+// then looked up one by one: CROSS JOIN keeps the planner from walking all
+// of history to have the rows in order.
+func (t *Tracker) rowsPicked(ctx context.Context, grouped bool, pick string, args ...any) ([]HistoryRow, error) {
+	return readAll(ctx, t.db, func(rows *sql.Rows, r *HistoryRow) error {
+		var err error
+		*r, err = scanRow(rows, grouped, false)
+		return err
+	}, `
+		WITH page AS MATERIALIZED (`+pick+`)
+		SELECT `+rowColumns+`
+		FROM page CROSS JOIN plays p ON p.id = page.id`+rowTables+`
+		ORDER BY p.started_at DESC, p.id DESC`, args...)
+}
 
 func scanRow(rows *sql.Rows, grouped, detail bool) (HistoryRow, error) {
 	var (
@@ -340,7 +460,9 @@ func scanRow(rows *sql.Rows, grouped, detail bool) (HistoryRow, error) {
 		&played, &groupPlayed, &r.PausedMs, &r.PositionMs, &maxPos, &r.DurationMs, &completed, &r.EndReason,
 		&r.Item.Type, &r.Item.ItemID, &r.Item.MovieID, &r.Item.ShowID, &r.Item.LibraryID, &r.Item.Title, &r.Item.ShowTitle,
 		&r.Item.SeasonNumber, &r.Item.EpisodeNumber, &r.Item.Year, &r.Item.PosterPath, &r.Item.ArtPath,
-		&reasons, &source, &stream, &extra.Stream.Encoder, &extra.Stream.Quality, &auto, &extra.BytesSent, &extra.BufferingMs, &extra.StartPositionMs)
+		&reasons, &source, &stream, &extra.Stream.Encoder, &extra.Stream.Quality, &auto, &extra.BytesSent, &extra.BufferingMs, &extra.StartPositionMs, &r.Day,
+		&r.Waits, &r.WaitedMs, &r.StartupMs, &r.Trouble,
+		&r.Viewing.Waits, &r.Viewing.WaitedMs, &r.Viewing.StartupMs, &r.Viewing.Trouble)
 	if err != nil {
 		return r, err
 	}
@@ -358,7 +480,7 @@ func scanRow(rows *sql.Rows, grouped, detail bool) (HistoryRow, error) {
 	}
 	r.PlayedMs = played
 	if grouped {
-		r.PlayedMs = groupPlayed
+		r.PlayedMs, r.Waited = groupPlayed, r.Viewing
 	} else {
 		r.GroupCount = 1
 	}
@@ -411,7 +533,7 @@ func (t *Tracker) History(ctx context.Context, f Filter) (Page, error) {
 			return page, ErrBadCursor
 		}
 	}
-	base, args := t.where(f)
+	m := t.matches(f)
 	arms, err := t.arms(ctx, f.Q)
 	if err != nil {
 		return page, err
@@ -423,16 +545,14 @@ func (t *Tracker) History(ctx context.Context, f Filter) (Page, error) {
 	// The total, capped. A search needs it to choose its plan, so it is
 	// counted on every page; otherwise only on the first.
 	if (f.Cursor == "" && !f.noTotal) || len(arms) > 0 {
-		played := "p.group_played_ms"
-		if f.Ungrouped {
-			played = "p.played_ms"
+		from := m.from
+		if len(arms) > 0 {
+			from = "plays p" // each arm has its own index
 		}
-		inner := `SELECT p.id, ` + played + ` AS x FROM plays p WHERE ` + base
-		var q string
-		var qargs []any
-		if len(arms) == 0 {
-			q, qargs = inner, args
-		} else {
+		inner := `SELECT p.id, ` + m.played + ` AS x FROM ` + from + ` WHERE ` + m.where
+		q, qargs := inner, slices.Clone(m.args)
+		if len(arms) > 0 {
+			qargs = nil
 			// One index lookup per arm, each capped (SQLite would otherwise
 			// finish the first arm before the outer LIMIT applies), then
 			// deduplicated.
@@ -440,7 +560,7 @@ func (t *Tracker) History(ctx context.Context, f Filter) (Page, error) {
 			for i, a := range arms {
 				cond, cargs := a.cond(false)
 				parts[i] = "SELECT * FROM (" + inner + " AND " + cond + " LIMIT ?)"
-				qargs = append(append(append(qargs, args...), cargs...), CountCap+1)
+				qargs = append(append(append(qargs, m.args...), cargs...), CountCap+1)
 			}
 			q = strings.Join(parts, " UNION ")
 		}
@@ -462,55 +582,64 @@ func (t *Tracker) History(ctx context.Context, f Filter) (Page, error) {
 					cond, a := a.cond(true)
 					conds, cargs = append(conds, cond), append(cargs, a...)
 				}
-				base += " AND (" + strings.Join(conds, " OR ") + ")"
+				m.where += " AND (" + strings.Join(conds, " OR ") + ")"
+				m.args = append(slices.Clone(m.args), cargs...)
 			} else {
 				for _, a := range arms {
 					cond, a := a.cond(false)
-					conds = append(conds, `SELECT p.id FROM plays p WHERE `+base+` AND `+cond)
-					cargs = append(append(cargs, args...), a...)
+					conds = append(conds, `SELECT p.id FROM plays p WHERE `+m.where+` AND `+cond)
+					cargs = append(append(cargs, m.args...), a...)
 				}
-				base = "p.id IN (" + strings.Join(conds, " UNION ") + ")"
+				m = matches{from: "plays p", where: "p.id IN (" + strings.Join(conds, " UNION ") + ")", args: cargs, played: m.played, listed: true}
 			}
-			args = cargs
 		}
 	}
+	pick, pargs := `SELECT p.id FROM `+m.from+` WHERE `+m.where, slices.Clone(m.args)
 	if f.Cursor != "" {
-		base += " AND (p.started_at, p.id) < (?, ?)"
-		args = append(args, c.started, c.id)
+		pick += " AND (p.started_at, p.id) < (?, ?)"
+		pargs = append(pargs, c.started, c.id)
 	}
-	// The page is picked from plays alone, so the planner walks an index of
-	// plays rather than starting from the joined tables.
-	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
-	rows, err := t.db.QueryContext(ctx, `
-		WITH page AS MATERIALIZED (
-			SELECT p.id FROM plays p WHERE `+base+`
-			ORDER BY p.started_at DESC, p.id DESC LIMIT ?
-		)
-		SELECT `+rowColumns+`
-		FROM page JOIN plays p ON p.id = page.id
-		JOIN history_items h ON h.id = p.history_item_id
-		LEFT JOIN devices d ON d.id = p.device_id
-		ORDER BY p.started_at DESC, p.id DESC`, append(args, f.Limit+1)...)
+	rows, err := t.rowsPicked(ctx, !f.Ungrouped, pick+` ORDER BY p.started_at DESC, p.id DESC LIMIT ?`, append(pargs, f.Limit+1)...)
 	if err != nil {
 		return page, err
 	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		r, err := scanRow(rows, !f.Ungrouped, false)
-		if err != nil {
-			return page, err
-		}
-		page.Items = append(page.Items, r)
-	}
-	if err := rows.Err(); err != nil {
-		return page, err
-	}
+	page.Items = append(page.Items, rows...)
 	if len(page.Items) > f.Limit {
 		page.Items = page.Items[:f.Limit]
 		last := page.Items[len(page.Items)-1]
 		page.NextCursor = encodeCursor(cursor{started: db.FormatTime(last.StartedAt), id: last.ID})
 	}
+	if f.DayTotals && len(page.Items) > 0 {
+		if page.Days, err = t.dayTotals(ctx, m, page.Items); err != nil {
+			return page, err
+		}
+	}
 	return page, nil
+}
+
+// dayTotals totals the days a page's rows started on, over every match
+// there is. A page's rows are next to each other in the history, so reading
+// from its oldest day to its newest reads little more than the page did:
+// the rest of those two days.
+func (t *Tracker) dayTotals(ctx context.Context, m matches, items []HistoryRow) ([]DayTotal, error) {
+	first, last := items[len(items)-1].Day, items[0].Day
+	for _, r := range items {
+		first, last = min(first, r.Day), max(last, r.Day)
+	}
+	// The rows' own days decide. The times only bound what is read, with a
+	// day to spare for plays from when the server was in another time zone.
+	from, _ := t.dayStart(first, -1)
+	to, _ := t.dayStart(last, 2)
+	started := "p.started_at"
+	if m.listed {
+		// Look those plays up rather than walk the days.
+		started = "+p.started_at"
+	}
+	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
+	return readAll(ctx, t.db, func(rows *sql.Rows, d *DayTotal) error { return rows.Scan(&d.Day, &d.Plays, &d.PlayedMs) }, `
+		SELECT p.local_day, COUNT(*), SUM(`+m.played+`) FROM `+m.from+`
+		WHERE `+m.where+` AND `+started+` >= ? AND `+started+` < ? AND +p.local_day BETWEEN ? AND ?
+		GROUP BY +p.local_day ORDER BY 1 DESC`, append(slices.Clone(m.args), from, to, first, last)...)
 }
 
 // Group returns every play of a group, oldest first, with stream detail.
@@ -521,32 +650,25 @@ func (t *Tracker) Group(ctx context.Context, groupID, userID int64) ([]HistoryRo
 		return out, nil
 	}
 	q := `SELECT ` + rowColumns + `
-		FROM plays p JOIN history_items h ON h.id = p.history_item_id LEFT JOIN devices d ON d.id = p.device_id
+		FROM plays p` + rowTables + `
 		WHERE p.group_id = ? AND p.stopped_at IS NOT NULL`
 	args := []any{groupID}
 	if userID != 0 {
 		q += " AND p.user_id = ?"
 		args = append(args, userID)
 	}
-	rows, err := t.db.QueryContext(ctx, q+" ORDER BY p.started_at, p.id", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		r, err := scanRow(rows, false, true)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	rows, err := readAll(ctx, t.db, func(rows *sql.Rows, r *HistoryRow) error {
+		var err error
+		*r, err = scanRow(rows, false, true)
+		return err
+	}, q+" ORDER BY p.started_at, p.id", args...)
+	return append(out, rows...), err
 }
 
 // Each calls fn for every row matching f, newest first, up to max rows;
 // for exports.
 func (t *Tracker) Each(ctx context.Context, f Filter, max int, fn func(HistoryRow) error) error {
-	f.Limit, f.Cursor = 500, ""
+	f.Limit, f.Cursor, f.DayTotals, f.noTotal = 500, "", false, true
 	n := 0
 	for {
 		page, err := t.History(ctx, f)

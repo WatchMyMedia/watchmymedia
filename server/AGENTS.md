@@ -463,6 +463,19 @@ Activity. The handler never waits and never reads the database: the
 playback manager logs while holding its own lock, so a session is told
 apart from its play in the keeper's goroutine.
 
+**Trouble, conversions and their reasons.** Each has one definition, which
+the history's rows, its filters, its export and the statistics all read:
+`troubled` (`internal/activity/play_events.go`) for a viewing that had
+trouble, `converted` and `conversionKinds` (`converted.go`) for a play the
+server converted and why. A reason's kind comes from its words
+(`playback.ReasonKindsOf`), so SQL asks Go for it through the function
+`play_has_reason`, which `converted.go` registers with the driver for every
+connection. Only the server's own connections have it: keep it out of
+indexes, views and triggers, or `sqlite3` can't open the database's tables.
+A play's jumps and waits come from `follow`, once: they go to `play_events`
+and, on the event bus, to the play's log. `local_day`, set when the play
+starts, is the day a play belongs to.
+
 **Episodes named after files.** A numbered file whose show is known but
 whose season or episode TMDB does not list is linked to an episode of that
 show at its numbers, titled with the file's name (`episodes.file_named`,

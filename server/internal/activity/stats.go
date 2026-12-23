@@ -3,11 +3,8 @@ package activity
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +22,8 @@ type StatsQuery struct {
 	ByTime    bool
 	UserID    int64
 	LibraryID int64
+	// Compare also totals the same number of days before the period.
+	Compare bool
 	// Conversions also counts why the plays were converted, which reads
 	// another index: only the pages that show it ask.
 	Conversions bool
@@ -63,10 +62,23 @@ type Peaks struct {
 	Transcode Peak `json:"transcode" doc:"Audio-only and full transcodes."`
 }
 
+// Totals sum up a period.
+type Totals struct {
+	Plays    int64 `json:"plays"`
+	PlayedMs int64 `json:"playedMs"`
+	// The rest came later: optional, for apps that read older servers.
+	Watchers      int64 `json:"watchers" required:"false" doc:"Different people who watched."`
+	OriginalPlays int64 `json:"originalPlays" required:"false" doc:"Of plays, those sent as the file is: played directly, or only repackaged."`
+	OriginalMs    int64 `json:"originalMs" required:"false" doc:"Of playedMs, the time those played."`
+}
+
 // Cards are the statistics page's top lists for a period.
 type Cards struct {
-	Plays         int64        `json:"plays"`
-	PlayedMs      int64        `json:"playedMs"`
+	Totals
+	// People and Previous compare the totals: with everyone there is, and
+	// with the period before.
+	People        int64        `json:"people,omitempty" required:"false" doc:"How many people have an account, for watchers out of them; absent for one person's cards."`
+	Previous      *Totals      `json:"previous,omitempty" required:"false" doc:"With compare=true: the same totals for as many days before the period. Absent for all time, and when plays that old aren't kept."`
 	TopShows      []StatItem   `json:"topShows" nullable:"false"`
 	TopMovies     []StatItem   `json:"topMovies" nullable:"false"`
 	PopularShows  []StatItem   `json:"popularShows" nullable:"false"`
@@ -76,13 +88,12 @@ type Cards struct {
 	Peak          Peaks        `json:"peak"`
 	Recent        []HistoryRow `json:"recent" nullable:"false"`
 	// Conversions is from API level 34.
-	Conversions *Conversions `json:"conversions,omitempty" required:"false" doc:"With conversions=true: why the period's plays were converted rather than played directly (API level 34)."`
+	Conversions *Conversions `json:"conversions,omitempty" required:"false" doc:"With conversions=true: why the period's plays had their sound or picture converted (API level 34)."`
 }
 
-// Conversions counts the reasons a period's plays were not played
-// directly.
+// Conversions counts the reasons a period's plays were converted.
 type Conversions struct {
-	Plays   int64              `json:"plays" doc:"Plays not played directly, counted as plays are."`
+	Plays   int64              `json:"plays" doc:"Plays with their sound or picture converted, counted as plays are. Not those only repackaged, which play the file as it is."`
 	Reasons []ConversionReason `json:"reasons" nullable:"false" doc:"How many of them had each reason, most first; a play counts once under each of its reasons, so these can add up to more than plays."`
 }
 
@@ -90,7 +101,7 @@ type Conversions struct {
 type ConversionReason struct {
 	// Reason is a plain string so a kind added later can't break decoding
 	// in an older app.
-	Reason string `json:"reason" doc:"video-format (a codec, profile, bit depth or HDR the device can't play), resolution, bitrate, smaller (a quality below the original, chosen or Automatic's, such as away from home), audio-format, audio-channels, audio-track (the chosen track needed a remux), container, subtitles (burned in) or other. Apps show kinds they don't know as other."`
+	Reason string `json:"reason" doc:"video-format (a codec, profile, bit depth or HDR the device can't play), resolution, bitrate, smaller (a quality below the original, chosen or Automatic's, such as away from home), audio-format, audio-channels, audio-track (the chosen track needed a remux), container, subtitles (burned in), sound-settings (only for the person's Boost dialogue or Reduce loud sounds) or other. Apps show kinds they don't know as other."`
 	Plays  int64  `json:"plays"`
 }
 
@@ -99,17 +110,19 @@ const topN = 5
 type statsCache struct {
 	mu      sync.Mutex
 	version int64
+	hour    int64
 	m       map[string]any
 }
 
 // cached returns the value stored under key while history has not changed,
-// else computes it.
+// else computes it. It is kept within the hour at most: a period of days
+// moves on with nobody watching too.
 func cached[T any](t *Tracker, key string, fn func() (T, error)) (T, error) {
-	v := t.version.Load()
+	v, hour := t.version.Load(), t.now().Unix()/3600
 	c := &t.cache
 	c.mu.Lock()
-	if c.version != v || c.m == nil || len(c.m) > 500 {
-		c.version, c.m = v, map[string]any{}
+	if c.version != v || c.hour != hour || c.m == nil || len(c.m) > 500 {
+		c.version, c.hour, c.m = v, hour, map[string]any{}
 	}
 	if x, ok := c.m[key]; ok {
 		c.mu.Unlock()
@@ -121,25 +134,31 @@ func cached[T any](t *Tracker, key string, fn func() (T, error)) (T, error) {
 		return x, err
 	}
 	c.mu.Lock()
-	if c.version == v {
+	if c.version == v && c.hour == hour {
 		c.m[key] = x
 	}
 	c.mu.Unlock()
 	return x, nil
 }
 
-// since is the earliest start in the period, as a stored timestamp.
+// since is the earliest start in the last so many days of 24 hours, as a
+// stored timestamp.
 func (t *Tracker) since(days int) string {
 	if days <= 0 {
 		return ""
 	}
-	return db.FormatTime(t.now().AddDate(0, 0, -days))
+	return db.FormatTime(t.now().UTC().AddDate(0, 0, -days))
 }
 
-// scope is the shared WHERE clause for a period, user and library.
-func (t *Tracker) scope(q StatsQuery) (string, []any) {
+// scope is the shared WHERE clause for a user, a library and a period: all
+// that started from one time on, and before another unless that is "".
+func scope(q StatsQuery, from, before string) (string, []any) {
 	w := "p.started_at >= ?"
-	args := []any{t.since(q.Days)}
+	args := []any{from}
+	if before != "" {
+		w += " AND p.started_at < ?"
+		args = append(args, before)
+	}
 	if q.UserID != 0 {
 		w += " AND p.user_id = ?"
 		args = append(args, q.UserID)
@@ -172,7 +191,8 @@ func (t *Tracker) cards(ctx context.Context, q StatsQuery) (Cards, error) {
 	if t.db == nil {
 		return c, nil
 	}
-	where, args := t.scope(q)
+	since := t.since(q.Days)
+	where, args := scope(q, since, "")
 	shows, movies, users, devices, err := t.scan(ctx, where, args, &c)
 	if err != nil {
 		return c, err
@@ -195,6 +215,18 @@ func (t *Tracker) cards(ctx context.Context, q StatsQuery) (Cards, error) {
 	if c.TopDevices, err = t.describe(ctx, "device", top(devices, q.ByTime, false)); err != nil {
 		return c, err
 	}
+	if q.UserID == 0 {
+		if err := t.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&c.People); err != nil {
+			return c, err
+		}
+	}
+	if kept := t.Config().RetentionDays; q.Compare && q.Days > 0 && (kept <= 0 || kept >= 2*q.Days) {
+		prev, err := t.totals(ctx, q, t.since(2*q.Days), since)
+		if err != nil {
+			return c, err
+		}
+		c.Previous = &prev
+	}
 	recent, err := t.History(ctx, Filter{UserID: q.UserID, LibraryID: q.LibraryID, Limit: 8, Visible: q.Visible, noTotal: true})
 	if err != nil {
 		return c, err
@@ -210,15 +242,28 @@ func (t *Tracker) cards(ctx context.Context, q StatsQuery) (Cards, error) {
 	return c, nil
 }
 
-// conversions reads the reasons of the period's plays that were not played
-// directly, from the index that holds only those plays. Plays of one file
-// on one kind of device share their reasons, so each is worked out once.
+// totals sums up a period, as scan does the one whose cards it counts.
+func (t *Tracker) totals(ctx context.Context, q StatsQuery, from, before string) (Totals, error) {
+	var out Totals
+	where, args := scope(q, from, before)
+	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
+	err := t.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(p.group_latest), 0), COALESCE(SUM(p.played_ms), 0), COUNT(DISTINCT p.user_id),
+			COALESCE(SUM(p.group_latest) FILTER (WHERE `+original+`), 0), COALESCE(SUM(p.played_ms) FILTER (WHERE `+original+`), 0)
+		FROM plays p INDEXED BY plays_stats_idx WHERE `+where, args...).
+		Scan(&out.Plays, &out.PlayedMs, &out.Watchers, &out.OriginalPlays, &out.OriginalMs)
+	return out, err
+}
+
+// conversions reads the reasons of the period's converted plays, from the
+// index that holds only plays not played directly. Plays of one file on one
+// kind of device share their reasons, so each is worked out once.
 func (t *Tracker) conversions(ctx context.Context, where string, args []any) (Conversions, error) {
 	out := Conversions{Reasons: []ConversionReason{}}
 	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
 	rows, err := t.db.QueryContext(ctx, `
 		SELECT p.reasons, p.quality, p.auto
-		FROM plays p INDEXED BY plays_conversions_idx WHERE `+where+` AND p.group_latest = 1 AND p.mode != 'direct'`, args...)
+		FROM plays p INDEXED BY plays_conversions_idx WHERE `+where+` AND p.group_latest = 1 AND `+converted, args...)
 	if err != nil {
 		return out, err
 	}
@@ -253,37 +298,6 @@ func (t *Tracker) conversions(ctx context.Context, where string, args []any) (Co
 	return out, nil
 }
 
-// conversionKinds are the kinds of a play's stored reasons. A play at a
-// quality below the original counts its size and bit rate reasons as
-// smaller: the quality chose them, not the device.
-func conversionKinds(reasons, quality, auto string) map[string]bool {
-	var list []string
-	_ = json.Unmarshal([]byte(reasons), &list)
-	step := quality
-	if quality == playback.QualityAuto {
-		var a struct {
-			Step string `json:"step"`
-		}
-		_ = json.Unmarshal([]byte(auto), &a)
-		step = a.Step
-	}
-	smaller := step != "" && step != "original" && step != playback.QualityAuto
-	kinds := map[string]bool{}
-	for _, r := range list {
-		k := playback.ReasonKind(r)
-		if smaller && (k == playback.ReasonResolution || k == playback.ReasonBitrate) {
-			k = playback.ReasonSmaller
-		}
-		if k != "" {
-			kinds[k] = true
-		}
-	}
-	if len(kinds) == 0 {
-		kinds[playback.ReasonOther] = true
-	}
-	return kinds
-}
-
 type agg struct {
 	key      sql.NullInt64
 	plays    int64
@@ -298,7 +312,7 @@ func (t *Tracker) scan(ctx context.Context, where string, args []any, c *Cards) 
 	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
 	rows, err := t.db.QueryContext(ctx, `
 		SELECT p.user_id, p.history_item_id, p.show_id, p.device_id, p.item_type = 'movie',
-			CASE p.mode WHEN 'direct' THEN 0 WHEN 'remux' THEN 1 ELSE 2 END, p.played_ms, p.group_latest, p.started_at, p.stopped_at
+			`+howPlayed+`, p.played_ms, p.group_latest, p.started_at, p.stopped_at
 		FROM plays p INDEXED BY plays_stats_idx WHERE `+where, args...)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -326,15 +340,19 @@ func (t *Tracker) scan(ctx context.Context, where string, args []any, c *Cards) 
 			user, show, device  sql.NullInt64
 			item, played, plays int64
 			isMovie             bool
-			mode                int
+			how                 int
 			at                  string
 			stopped             sql.NullString
 		)
-		if err := rows.Scan(&user, &item, &show, &device, &isMovie, &mode, &played, &plays, &at, &stopped); err != nil {
+		if err := rows.Scan(&user, &item, &show, &device, &isMovie, &how, &played, &plays, &at, &stopped); err != nil {
 			return nil, nil, nil, nil, err
 		}
 		c.Plays += plays
 		c.PlayedMs += played
+		if how != playedConverted {
+			c.OriginalPlays += plays
+			c.OriginalMs += played
+		}
 		switch {
 		case show.Valid:
 			count(bys[0], show, user.Int64, plays, played, at)
@@ -346,7 +364,7 @@ func (t *Tracker) scan(ctx context.Context, where string, args []any, c *Cards) 
 			count(bys[3], device, user.Int64, plays, played, at)
 		}
 		if stopped.Valid && stopped.String > at {
-			edges = append(edges, edge{at, 1, mode}, edge{stopped.String, -1, mode})
+			edges = append(edges, edge{at, 1, how}, edge{stopped.String, -1, how})
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -358,6 +376,11 @@ func (t *Tracker) scan(ctx context.Context, where string, args []any, c *Cards) 
 		for _, a := range m {
 			a.users = int64(len(a.viewers))
 			out[i] = append(out[i], a.agg)
+		}
+	}
+	for _, a := range out[2] {
+		if a.key.Valid {
+			c.Watchers++
 		}
 	}
 	return out[0], out[1], out[2], out[3], nil
@@ -398,57 +421,88 @@ func top(as []agg, byTime, popular bool) []agg {
 
 // describe names the entries of a top list.
 func (t *Tracker) describe(ctx context.Context, kind string, as []agg) ([]StatItem, error) {
-	out := make([]StatItem, 0, len(as))
-	for _, a := range as {
-		it := StatItem{Plays: a.plays, PlayedMs: a.playedMs, Users: a.users, LastAt: db.ParseTime(a.last)}
-		id := a.key.Int64
-		var err error
-		switch kind {
-		case "show":
-			it.ShowID = &id
-			err = t.db.QueryRowContext(ctx, `SELECT show_title, poster_path FROM history_items WHERE show_id = ? ORDER BY updated_at DESC LIMIT 1`, id).
-				Scan(&it.Title, &it.PosterPath)
-		case "movie":
-			var year sql.NullInt64
-			err = t.db.QueryRowContext(ctx, `SELECT movie_id, title, year, poster_path FROM history_items WHERE id = ?`, id).
-				Scan(&it.MovieID, &it.Title, &year, &it.PosterPath)
-			if year.Valid {
-				it.Subtitle = fmt.Sprint(year.Int64)
-			}
-		case "user":
-			if a.key.Valid {
-				it.UserID = &id
-				err = t.db.QueryRowContext(ctx, `SELECT name FROM users WHERE id = ?`, id).Scan(&it.Title)
-			}
-			if !a.key.Valid || errors.Is(err, sql.ErrNoRows) {
-				it.Title, err = "Deleted user", nil
-			}
-		case "device":
-			it.DeviceID = &id
-			var user string
-			err = t.db.QueryRowContext(ctx, `SELECT d.name, d.platform, u.name FROM devices d JOIN users u ON u.id = d.user_id WHERE d.id = ?`, id).
-				Scan(&it.Title, &it.Subtitle, &user)
-			if err == nil {
-				it.Subtitle = strings.Trim(user+" · "+it.Subtitle, " ·")
-			}
-		}
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, it)
-	}
-	return out, nil
+	names, err := t.names(ctx, kind, as)
+	return named(names, as), err
 }
 
-// An edge is a play starting (d 1) or ending (d -1); mode is 0 for direct
-// play, 1 for direct stream and 2 for a transcode.
+// named is a top list with its entries named, without any whose show,
+// movie or device is gone.
+func named(names map[sql.NullInt64]StatItem, as []agg) []StatItem {
+	out := make([]StatItem, 0, len(as))
+	for _, a := range as {
+		it, ok := names[a.key]
+		if !ok {
+			continue
+		}
+		it.Plays, it.PlayedMs, it.Users, it.LastAt = a.plays, a.playedMs, a.users, db.ParseTime(a.last)
+		out = append(out, it)
+	}
+	return out
+}
+
+// nameQueries read what names each kind of entry, for a list of IDs: an ID
+// column of the entry's own, its title, subtitle and poster. Each looks its
+// rows up by ID, one after the other.
+var nameQueries = map[string]string{
+	"show": `SELECT j.value, h.show_id, h.show_title, '', h.poster_path FROM json_each(?) j
+		CROSS JOIN history_items h ON h.id = (SELECT n.id FROM history_items n WHERE n.show_id = j.value ORDER BY n.updated_at DESC LIMIT 1)`,
+	"movie": `SELECT j.value, h.movie_id, h.title, COALESCE(h.year, ''), h.poster_path FROM json_each(?) j CROSS JOIN history_items h ON h.id = j.value`,
+	"user":  `SELECT j.value, u.id, u.name, '', '' FROM json_each(?) j CROSS JOIN users u ON u.id = j.value`,
+	"device": `SELECT j.value, d.id, d.name, trim(u.name || ' · ' || d.platform, ' ·'), '' FROM json_each(?) j
+		CROSS JOIN devices d ON d.id = j.value JOIN users u ON u.id = d.user_id`,
+}
+
+// names reads the names of every entry of some top lists of one kind, in
+// one query.
+func (t *Tracker) names(ctx context.Context, kind string, as []agg) (map[sql.NullInt64]StatItem, error) {
+	out := map[sql.NullInt64]StatItem{}
+	var ids []int64
+	for _, a := range as {
+		if a.key.Valid {
+			ids = append(ids, a.key.Int64)
+		}
+		if kind == "user" {
+			out[a.key] = StatItem{Title: "Deleted user"}
+			if a.key.Valid {
+				out[a.key] = StatItem{Title: "Deleted user", UserID: new(a.key.Int64)}
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	type name struct {
+		key sql.NullInt64
+		it  StatItem
+	}
+	rows, err := readAll(ctx, t.db, func(rows *sql.Rows, n *name) error {
+		var id *int64
+		if err := rows.Scan(&n.key, &id, &n.it.Title, &n.it.Subtitle, &n.it.PosterPath); err != nil {
+			return err
+		}
+		switch kind {
+		case "show":
+			n.it.ShowID = id
+		case "movie":
+			n.it.MovieID = id
+		case "user":
+			n.it.UserID = id
+		case "device":
+			n.it.DeviceID = id
+		}
+		return nil
+	}, nameQueries[kind], jsonText(ids))
+	for _, n := range rows {
+		out[n.key] = n.it
+	}
+	return out, err
+}
+
+// An edge is a play starting (d 1) or ending (d -1), and how it was sent.
 type edge struct {
-	at   string
-	d    int
-	mode int
+	at  string
+	d   int
+	how int
 }
 
 // peaks finds the most plays running at once, overall and by mode, by
@@ -478,17 +532,17 @@ func peaks(edges []edge) Peaks {
 		// The streams converted now: those running, with this edge's own
 		// counted before the mode's total below takes it in.
 		converted := remux + trans
-		if e.mode != 0 {
+		if e.how != playedDirect {
 			converted += e.d
 		}
 		if bump(&ps.All, all, e.at) {
 			ps.All.Converted = new(converted)
 		}
-		switch e.mode {
-		case 0:
+		switch e.how {
+		case playedDirect:
 			direct += e.d
 			bump(&ps.Direct, direct, e.at)
-		case 1:
+		case playedRepackaged:
 			remux += e.d
 			bump(&ps.Remux, remux, e.at)
 		default:
