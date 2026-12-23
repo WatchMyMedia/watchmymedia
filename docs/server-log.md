@@ -20,6 +20,7 @@ The server writes its log to its output, which goes where the machine keeps such
 | Docker and Unraid | `docker compose logs` or `docker logs`; the container's **Logs** on Unraid |
 | The Linux packages | `journalctl -u watchmymedia` |
 | The Mac app | `~/Library/Logs/WatchMyMedia/server.log` |
+| The Windows app | The tray's **Show logs**: `%LOCALAPPDATA%\WatchMyMedia\Logs\server.log`, or in `%ProgramData%\WatchMyMedia\Logs` as a service |
 | From a terminal | The terminal |
 
 Two settings in `config.yaml` change it, or their variables, which win over the file. A change
@@ -84,7 +85,7 @@ The reply stays open. It starts with the newest 200 lines and then has each new 
 about half a second, as one JSON object a line:
 
 ```json
-{"id":48213,"at":"2026-12-23T20:14:07.412Z","level":"warning","part":"playback","area":"serve","source":"server","play":"6f0c2a9e4b7d1835","session":"0c1d2e3f40516273","device":"WatchMyMedia for Android TV","text":"playback segment not ready segment=212 waited_ms=30000"}
+{"id":48213,"at":"2026-12-23T20:14:07.412Z","level":"warning","part":"playback","area":"serve","source":"server","play":"6f0c2a9e4b7d1835","session":"0c1d2e3f40516273","device":"WatchMyMedia for Android TV","text":"playback segment not ready segment=212 run=3 pieces=2 reached_ms=848000 speed=0.8"}
 ```
 
 An empty line comes every 15 seconds while nothing is logged. The last line says why the reply
