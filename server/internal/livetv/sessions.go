@@ -237,26 +237,17 @@ func (m *Sessions) StartWithProfile(ctx context.Context, owner Owner, channelID,
 	if source.Enabled == 0 {
 		return SessionView{}, ErrDisabled
 	}
-	n := int64(0)
 	own := 0
 	for _, s := range m.items {
 		if s.owner.SignInID == owner.SignInID && s.parentID == "" {
 			own++
 		}
-		if s.sourceID == source.ID && s.endedAt.IsZero() && !s.shared {
-			n++
-		}
 	}
 	if own >= 64 {
 		return SessionView{}, playback.ErrTooManySessions
 	}
-	for _, srcID := range m.service.recorders {
-		if srcID == source.ID {
-			n++
-		}
-	}
 	shared := m.sharing != nil && m.sharing(channelID)
-	if !shared && n >= source.TunerCount {
+	if !shared && m.service.heldLocked(source.ID) >= source.TunerCount {
 		return SessionView{}, hdhomerun.Busy
 	}
 	if err := m.playback.CheckStorage(); err != nil {
