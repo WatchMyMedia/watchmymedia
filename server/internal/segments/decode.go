@@ -31,12 +31,6 @@ var ErrBusy = fmt.Errorf("%w: the machine was busy", ErrNotNow)
 // decodeTimeout is how long one decode may take.
 const decodeTimeout = 5 * time.Minute
 
-// starved reports whether a decode stopped at its timeout was kept from the
-// CPU rather than slow: it had under a quarter of the time on the CPU. An
-// intro or credits window decodes in seconds of CPU; one that used minutes
-// and still did not finish is a file that will not, and stays recorded.
-func starved(cpu, timeout time.Duration) bool { return cpu < timeout/4 }
-
 // unopenable reports whether ffmpeg's stderr says the file could not be
 // opened for a reason that passes: it is not there (replaced, or its drive
 // away; a scan marks a file that is really gone), or the open was
@@ -79,7 +73,7 @@ func (d Decoder) PCM(ctx context.Context, path string, index int, startMs, lengt
 		msg := cmd.Tail()
 		noDecoder := ctx.Err() == nil && !ffexec.RanOnFile(err, msg)
 		timedOut := parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
-		if timedOut && starved(cmd.CPUTime(), timeout) {
+		if timedOut && ffexec.Starved(cmd.CPUTime(), timeout) {
 			return nil, fmt.Errorf("decode audio: %w: ffmpeg had %s of CPU in %s", ErrBusy, cmd.CPUTime().Round(time.Millisecond), timeout)
 		}
 		notNow := !noDecoder && ctx.Err() == nil && unopenable(msg)

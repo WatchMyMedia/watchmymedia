@@ -165,6 +165,13 @@ func (c *Cmd) CPUTime() time.Duration {
 	return c.cmd.ProcessState.UserTime() + c.cmd.ProcessState.SystemTime()
 }
 
+// Starved reports whether a process stopped at its time limit was kept from
+// the CPU rather than slow: it had under a quarter of the time on the CPU.
+// A background decode takes seconds of CPU, or minutes for a sheet of 4K
+// thumbnails, of a limit many times that; one that used the CPU for most of
+// the limit and still did not finish is a file that will not.
+func Starved(cpu, limit time.Duration) bool { return cpu < limit/4 }
+
 // name is the program's name for messages: "ffmpeg", "ffprobe".
 func name(bin string) string {
 	return strings.TrimSuffix(filepath.Base(bin), ".exe")

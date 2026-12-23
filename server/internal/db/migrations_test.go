@@ -1291,3 +1291,38 @@ func TestMigrationWorkerKeysBindBy(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Migration 69 has the files whose seek thumbnails ran out of time tried
+// once more, and leaves the thumbnails made and the other failures.
+func TestMigrationRetriesTimedOutThumbnails(t *testing.T) {
+	t.Parallel()
+	provider, q := migrateTo(t, 68)
+	ctx := t.Context()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := q.db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO libraries (id, type, name, path) VALUES (1, 'movie', 'Movies', '/m')`)
+	for id, r := range map[int]struct{ status, err string }{
+		1: {"failed", "sheet 0 took over 30m0s"},
+		2: {"failed", "sheet 12 took over 30m0s"},
+		3: {"failed", "ffmpeg: Decoding error: Invalid data found when processing input"},
+		4: {"done", ""},
+	} {
+		exec(`INSERT INTO media_files (id, library_id, path, size, mtime, added_at) VALUES (?, 1, ?, 1, '', '2026-12-01T00:00:00.000Z')`, id, fmt.Sprintf("/m/%d.mkv", id))
+		exec(`INSERT INTO trickplay (media_file_id, version, algo_version, file_size, file_mtime, tone_map, status, interval_ms, width, height, columns, rows, tiles, sheets, bytes, error)
+			VALUES (?, 'v', 1, 1, '', 'sdr', ?, 10000, 0, 0, 10, 10, 0, 0, 0, ?)`, id, r.status, r.err)
+	}
+	if _, err := provider.UpTo(ctx, 69); err != nil {
+		t.Fatal(err)
+	}
+	var left string
+	if err := q.db.QueryRowContext(ctx, `SELECT group_concat(media_file_id, ',') FROM (SELECT media_file_id FROM trickplay ORDER BY media_file_id)`).Scan(&left); err != nil || left != "3,4" {
+		t.Errorf("thumbnail rows left for files %s, %v, want 3,4", left, err)
+	}
+	if _, err := provider.DownTo(ctx, 68); err != nil {
+		t.Fatal(err)
+	}
+}

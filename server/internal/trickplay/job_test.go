@@ -22,6 +22,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/ffexec/ffexectest"
 )
 
 // smallLayout keeps the fake sheets tiny: 2 × 2 tiles of 32 × 18, one
@@ -355,6 +356,56 @@ func TestFailures(t *testing.T) {
 	}
 	if _, ok := l2.row(f.ID); ok {
 		t.Error("recorded a file ffmpeg never ran on")
+	}
+}
+
+// A sheet stopped at its time limit having had almost no CPU says the
+// machine was busy, not that the file is bad: nothing is recorded, the
+// sheets made are kept, and the run stops rather than starve the next file.
+// The next run takes the starved file after the others, so a file whose
+// drive is the trouble holds up no other.
+func TestStarvedSheetsAreTriedAgain(t *testing.T) {
+	t.Parallel()
+	l := newTestLib(t)
+	ctx := t.Context()
+	starved := l.add("starved.mkv", 90_000, time.Now())
+	other := l.add("other.mkv", 90_000, time.Now().Add(-time.Hour))
+	asleep := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := ffexectest.WriteScript(asleep, "#!/bin/sh\nexec sleep 30\n"); err != nil {
+		t.Fatal(err)
+	}
+	l.g.ffmpeg, l.g.SheetTimeout = asleep, 300*time.Millisecond
+	// The first sheet is made, and the second gets no CPU.
+	busy := true
+	l.g.makeSheet = func(ctx context.Context, s sheetJob) error {
+		if busy && s.sheet == 1 {
+			return l.g.ffmpegSheet(ctx, s)
+		}
+		return l.fake.make(ctx, s)
+	}
+	if err := l.g.RunOnce(ctx); !errors.Is(err, errBusy) {
+		t.Fatalf("run on a busy machine -> %v, want errBusy", err)
+	}
+	for _, f := range []db.MediaFile{starved, other} {
+		if r, ok := l.row(f.ID); ok {
+			t.Errorf("%s recorded: %+v", f.Path, r)
+		}
+	}
+	if s, _ := l.g.Status(ctx); s.Failed != 0 || s.Pending != 2 || s.Running {
+		t.Errorf("status %+v, want both files still to do", s)
+	}
+	busy = false
+	if err := l.g.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"starved.mkv:0", "other.mkv:0", "other.mkv:1", "other.mkv:2", "starved.mkv:1", "starved.mkv:2"}
+	if got := l.fake.list(); !slices.Equal(got, want) {
+		t.Errorf("sheets made %v, want %v", got, want)
+	}
+	for _, f := range []db.MediaFile{starved, other} {
+		if r, _ := l.row(f.ID); r.Status != "done" {
+			t.Errorf("%s: %+v", f.Path, r)
+		}
 	}
 }
 
@@ -798,6 +849,69 @@ func TestRunFollowsTheSetting(t *testing.T) {
 			t.Fatalf("turning it on started %d runs, want one more", n-1)
 		}
 		close(block)
+		cancel()
+		<-stopped
+	})
+}
+
+// After a run the busy machine stopped, no run starts for BusyWait, library
+// changes or not; the wait doubles while runs make nothing, up to Every,
+// and starts over once one makes a sheet. An admin turning thumbnails on
+// waits for none of it.
+func TestRunWaitsForAQuieterMachine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newTestLib(t)
+		l.g.Delay, l.g.BusyWait, l.g.Every = time.Minute, 30*time.Minute, 100*time.Minute
+		l.add("film.mkv", 90_000, time.Now())
+		var mu sync.Mutex
+		var at []time.Duration
+		start := time.Now()
+		var makesOne atomic.Bool // whether a run makes its first sheet
+		l.g.makeSheet = func(ctx context.Context, s sheetJob) error {
+			if s.sheet == 0 && makesOne.Load() {
+				return l.fake.make(ctx, s)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			at = append(at, time.Since(start))
+			return errBusy
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		stopped := make(chan struct{})
+		go func() {
+			l.g.Run(ctx)
+			close(stopped)
+		}()
+		check := func(what string, want ...time.Duration) {
+			t.Helper()
+			synctest.Wait()
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(at, want) {
+				t.Fatalf("%s: runs at %v, want %v", what, at, want)
+			}
+			at = nil
+		}
+		time.Sleep(2 * time.Minute)
+		check("the first run", time.Minute)
+		l.g.bus.Publish(events.Event{Type: "library.changed"})
+		time.Sleep(28 * time.Minute)
+		check("a library change while it waits")
+		time.Sleep(2 * time.Minute) // 32
+		check("after BusyWait", 31*time.Minute)
+		time.Sleep(60 * time.Minute) // 92
+		check("after twice that", 91*time.Minute)
+		time.Sleep(100 * time.Minute) // 192
+		check("after Every, which is less than four times that", 191*time.Minute)
+		// The machine gets busy again only after a sheet.
+		makesOne.Store(true)
+		time.Sleep(100 * time.Minute) // 292
+		check("a run that made a sheet", 291*time.Minute)
+		time.Sleep(30 * time.Minute) // 322
+		check("BusyWait after it", 321*time.Minute)
+		l.g.SetEnabled(false)
+		l.g.SetEnabled(true)
+		check("turned on again", 322*time.Minute)
 		cancel()
 		<-stopped
 	})

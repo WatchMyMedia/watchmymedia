@@ -627,7 +627,12 @@ macOS `taskpolicy -c utility -d throttle`, the utility clamp with disk reads
 in the throttled tier (the same 0.2 s transcode took 3.9 s). Beside a libx264
 play running flat out the play was 3.7% slower than alone, against 2.4% beside
 a background process, and no slower to start; set `Awaited` only where
-someone waits. A test that waits for a low-priority process slows or fails
+someone waits. A background job's ffmpeg that runs out of time may have
+been starved of the CPU rather than slow, which says nothing about the file:
+ask `ffexec.Starved` before recording a failure, and when it was, record
+nothing, stop the run and wait (intro detection's `segments.ErrBusy`, seek
+thumbnails' `errBusy`). Seek thumbnails recorded it as the file's failure
+until 2026-12-23, and never tried the file again. A test that waits for a low-priority process slows or fails
 with the machine's load, and the suite's own parallel
 transcodes are that load. `TestDownloadSession` (`internal/playback`) is the
 one test that runs a download's ffmpeg at low priority, before its package's
