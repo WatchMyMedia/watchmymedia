@@ -211,26 +211,33 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   row opens the title or the person and, last, lets an admin stop the play with a message the
   viewer sees. Under the plays are the recordings running, what was watched earlier today, and
   what records next while nothing does. Beside them, admins see what the server has in use:
-  conversions, sending away from home and space for converted files, and with
-  [transcoding workers](workers.md) each machine's share, or why it is taking no plays.
-- **History**: every viewing by day, newest first, each saying whether it was finished or where
-  it stopped. A viewing is one watch of one title, in as many sittings as it took. Episodes of a
+  conversions, sending away from home, the Live TV tuners and who holds them, and space for
+  converted files, and with [transcoding workers](workers.md) each machine's share, or why it is
+  taking no plays.
+- **History**: every viewing by day, newest first, with each day's total, and each viewing
+  saying whether it was finished or where it stopped, and a mark if it kept its viewer waiting.
+  Filter has **Had trouble**, for those alone. A viewing is one watch of one title, in as many
+  sittings as it took. Episodes of a
   show watched one after another fold into a line that opens in place; More has a switch for
   that, the CSV export and, last and for admins, deleting viewings. Search matches any part of a
   title, `S02E03`, people, devices and the start of an IP address, and answers in milliseconds
-  even over a quarter of a million plays. What was brought from Plex is History's other source:
-  titles and when they were watched, as Plex says nothing of how long or how.
+  even over a quarter of a million plays. What was brought from Plex is History's other source,
+  searched by title and narrowed by date: titles and when they were watched, as Plex says
+  nothing of how long or how.
 - **A viewing** has a page of its own: how it went in a sentence, the parts of the title that
-  were watched, each sitting, the stream's details, and the same person's other viewings of it.
+  were watched with its jumps, waits and changes in order, each sitting, the stream's details, and
+  the same person's other viewings of it. A viewing from before the server kept those says so.
   Admins also see the server's own lines for it. An old link to a play's log opens its viewing at
   those lines.
 - **Stats**: for 7, 30 or 90 days, 12 months or all time, by time watched or by viewings: the
-  figures, each day by movies and episodes, how things played and why some were converted, a
-  weekday-by-hour heatmap, the devices used most, and the shows, movies and people watched most.
-  Each chart can be read as a table.
-- **People**: a table of who watched last, what and how much, with whoever hasn't watched, and
-  whoever's history is off, folded into a line under it. A person's page has how much they
-  watch, what they watched lately and watch most, and their devices.
+  figures beside those of the period before, each day by movies and episodes, how things played
+  and why some were converted, a weekday-by-hour heatmap, the devices used most, and the shows,
+  movies and people watched most. A reason opens the viewings it counts in History. Each chart can
+  be read as a table.
+- **People**: a table of who watched last, what, and how much, which titles and mostly on what in
+  the last 30 days, with whoever hasn't watched, and whoever's history is off, folded into a line
+  under it. A person's page has how much they watch, what they watched lately and watch most, their
+  devices and what those hold as downloads.
 - **Downloads**: what each phone and tablet holds to watch without a connection, whose it is,
   how much space it takes and what is on its way, for everyone or one person, with Revoke for
   one title or for everything on a device (see [Offline downloads](apps.md#offline-downloads)).

@@ -60,10 +60,14 @@ the user asks in this conversation; see Authority in the root file.
 - **Activity's pages** are made from the shared parts in
   `src/components/activity/`: one row for a viewing (`ViewingRow.tsx`), one
   table, one strip of figures, one closed panel and one filter chip
-  (`Parts.tsx`), whose menu is `MoreMenu`. Their words are in
+  (`Parts.tsx`), whose menu is `MoreMenu`; the chips for when, what and
+  whom are `FilterChips.tsx` and `PersonChip.tsx`. Their words are in
   `src/lib/activityWords.ts`, `viewings.ts` (rows), `oneViewing.ts`,
-  `statsWords.ts`, `peopleWords.ts` and `days.ts`: one module for each page
-  or two, so no page loads another's. Their tests draw
+  `statsWords.ts`, `reasons.ts`, `peopleWords.ts` and `days.ts`: one module
+  for each page or two, so no page loads another's. What the server decides
+  they only say: which day a viewing falls on, that day's total, how many
+  days a period is, and whether a viewing had trouble. A field that is
+  absent is not known, and nothing is drawn for it. Their tests draw
   the made-up household in `src/testing/household.ts`. A new tab is an entry
   in `TABS` in `src/pages/activity/ActivityLayout.tsx`, and
   `src/pages/activity/shared.ts`, which the router loads for every page,
