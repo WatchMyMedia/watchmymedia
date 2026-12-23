@@ -745,3 +745,25 @@ func TestRefusedChannelIsLogged(t *testing.T) {
 		t.Errorf("logged %q", logged.Texts())
 	}
 }
+
+// A handler's panic, and a failure's reason, are found with the request
+// they were for, and name nothing its path held.
+func TestFailedRequestsAreFound(t *testing.T) {
+	t.Parallel()
+	e := newLogServer(t)
+	e.turnOn("everything")
+	e.Config.Handler.(*chi.Mux).Get("/api/panics/{code}", func(http.ResponseWriter, *http.Request) { panic("divide by zero") })
+	if r := doJSON(t, e.client, "GET", e.URL+"/api/panics/fictional-code", "", nil); r.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("%d %s", r.StatusCode, r.Body)
+	}
+	for _, l := range e.lines("?level=error") {
+		if !strings.HasPrefix(l.Text, "request panicked method=GET path=/api/panics/{code} panic=divide by zero") || strings.Contains(l.Text, "fictional-code") || strings.Contains(l.Text, "/Users/") {
+			t.Errorf("kept %+v", l)
+		}
+	}
+	var found LogFoundList
+	e.do(200, "GET", "/found", "", &found)
+	if len(found.Found) != 1 || found.Found[0].Kind != "server-error" || found.Found[0].Times != 1 {
+		t.Errorf("found %+v", found)
+	}
+}

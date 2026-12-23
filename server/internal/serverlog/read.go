@@ -406,7 +406,11 @@ func (r *Reader) Follow(ctx context.Context, f Follow) (why Ending, last int64) 
 		if err != nil {
 			return ended(ctx, Failed), last
 		}
-		if n := len(lines); n > 0 {
+		n := len(lines)
+		// It has caught up once there is no more to read, whatever comes
+		// while this much is sent.
+		caughtUp = caughtUp || n < readSome
+		if n > 0 {
 			last = lines[n-1].ID
 			if err := send(lines); err != nil {
 				return ended(ctx, Stopping), last
@@ -418,7 +422,6 @@ func (r *Reader) Follow(ctx context.Context, f Follow) (why Ending, last int64) 
 				continue
 			}
 		}
-		caughtUp = true
 		select {
 		case <-ctx.Done():
 			return Stopping, last
