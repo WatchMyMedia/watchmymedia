@@ -185,12 +185,17 @@ func (r *logReply) until(text string) LogLine {
 	}
 }
 
-// end reads on to the reply's last line.
+// end reads on to the reply's last line, which has to come at once: a
+// reader nobody tells finds out by itself, but not until its next beat.
 func (r *logReply) end() LogEnd {
 	r.t.Helper()
+	asked := time.Now()
 	for {
 		var e LogEnd
 		if raw := r.next(); json.Unmarshal([]byte(raw), &e) == nil && e.Ended != "" {
+			if took := time.Since(asked); took > serverlog.BeatEvery/2 {
+				r.t.Errorf("the reader was told %q only after %v", e.Ended, took)
+			}
 			if r.scan.Scan() {
 				r.t.Fatalf("after its last line came %q", r.scan.Text())
 			}

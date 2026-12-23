@@ -205,9 +205,9 @@ func TestFoundKeepsSomeLines(t *testing.T) {
 	}
 }
 
-// Every code a rule reads is logged somewhere, and every code logged is one
-// a rule reads: a line whose words change is still found, and one whose code
-// is lost fails here.
+// Every code a rule reads is logged, each where it always was, and every code
+// logged is one a rule reads. A line's words may change at any time; one that
+// loses its code would be found no more, and fails here.
 func TestRulesReadWhatIsLogged(t *testing.T) {
 	t.Parallel()
 	read := map[string]bool{ // what remember reads
@@ -218,39 +218,88 @@ func TestRulesReadWhatIsLogged(t *testing.T) {
 			read[r.code] = true
 		}
 	}
-	codes := map[string]string{} // by their constants' names
-	var logged []string
+	codes := map[string]string{}    // by their constants' names
+	logged := map[string][]string{} // the functions that log each, once for each time
 	linetest.Source(t, func(path string, at *token.FileSet, f *ast.File) {
-		if path == "internal/logline/codes.go" {
-			ast.Inspect(f, func(n ast.Node) bool {
-				if v, ok := n.(*ast.ValueSpec); ok && v.Names[0].Name != "CodeKey" {
-					codes[v.Names[0].Name], _ = strconv.Unquote(v.Values[0].(*ast.BasicLit).Value)
-				}
-				return true
-			})
-			return
-		}
 		if path == "internal/serverlog/found.go" {
 			return
 		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			if s, ok := n.(*ast.SelectorExpr); ok && strings.HasPrefix(s.Sel.Name, "Code") && s.Sel.Name != "CodeKey" {
-				if x, ok := s.X.(*ast.Ident); ok && x.Name == "logline" {
-					logged = append(logged, s.Sel.Name)
+		for _, d := range f.Decls {
+			if d, ok := d.(*ast.GenDecl); ok && path == "internal/logline/codes.go" {
+				for _, s := range d.Specs {
+					if v := s.(*ast.ValueSpec); v.Names[0].Name != "CodeKey" {
+						codes[v.Names[0].Name], _ = strconv.Unquote(v.Values[0].(*ast.BasicLit).Value)
+					}
 				}
 			}
-			return true
-		})
-	})
-	if len(codes) < 10 || len(logged) < 20 {
-		t.Fatalf("found %d codes, logged in %d places", len(codes), len(logged))
-	}
-	for name, code := range codes {
-		if !slices.Contains(logged, name) {
-			t.Errorf("nothing logs logline.%s", name)
+			in, ok := d.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			hasCode := func(n ast.Node) (has bool) {
+				ast.Inspect(n, func(n ast.Node) bool {
+					if s, ok := n.(*ast.SelectorExpr); ok && strings.HasPrefix(s.Sel.Name, "Code") && s.Sel.Name != "CodeKey" {
+						if x, ok := s.X.(*ast.Ident); ok && x.Name == "logline" {
+							has = true
+						}
+					}
+					return true
+				})
+				return has
+			}
+			ast.Inspect(in, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok && (strings.HasPrefix(path, "internal/playback/") || strings.HasPrefix(path, "internal/livetv/")) {
+					s, ok := c.Fun.(*ast.SelectorExpr)
+					if !ok {
+						return true
+					}
+					if x, ok := s.X.(*ast.Ident); s.Sel.Name == "Error" && (!ok || x.Name != "http") && len(c.Args) > 1 && !hasCode(c) {
+						t.Errorf("%s: an error of a play's or a channel's with no code (logline.CodeKey): no rule finds it", at.Position(c.Pos()))
+					}
+				}
+				if s, ok := n.(*ast.SelectorExpr); ok && hasCode(s) {
+					logged[s.Sel.Name] = append(logged[s.Sel.Name], strings.TrimPrefix(path, "internal/")+" "+in.Name.Name)
+				}
+				return true
+			})
 		}
+	})
+	for name, code := range codes {
 		if !read[code] {
 			t.Errorf("no rule reads logline.%s", name)
 		}
+	}
+	for name, where := range map[string][]string{
+		"CodePartFailed": {
+			"playback/vod.go launchLocked", "playback/vod.go refreshLocked", "playback/vod.go warnNotReady", "playback/package_sound.go indexSoundLocked",
+			"playback/event.go wait", "playback/event.go wait", "playback/event.go resumeRun",
+			"livetv/sessions.go fail", "livetv/sessions.go run", "livetv/sessions.go run",
+		},
+		"CodeAnswerFailed": {
+			"api/request_log.go answerCode", "api/noted_errors.go serverFailed", "api/panics.go Panic", "api/playback.go serveVOD", "api/playback.go writeSubtitle",
+			"api/trickplay.go serveIFrames", "api/ai_scene.go registerScene",
+		},
+		"CodeAnswerWhy":     {"api/api.go init"},
+		"CodeAnswerSlow":    {"api/request_log.go answerCode"},
+		"CodeServiceFailed": {"api/request_log.go answerCode", "api/noted_errors.go otherService", "images/images.go Handler", "livetv/guide/art/cache.go Handler"},
+		"CodeRefused": {
+			"api/noted_errors.go noRoom", "api/live_tv_sessions.go registerLiveTVSessions", "livetv/sessions.go fail", "livetv/dvr/recorder.go copy", "livetv/dvr/service.go plan",
+		},
+		"CodePlayStarted": {"playlog/keeper.go activity"},
+		"CodeWaited":      {"playlog/keeper.go activity"},
+		"CodeSlowStart":   {"playback/starttiming.go Log"},
+		"CodeStalled":     {"api/stalled_media.go resetStalledMedia"},
+		"CodeWorkerLeft":  {"workers/server.go dropLocked", "playback/machine.go moveLocked", "playback/vod.go launchLocked"},
+		"CodeLinesLost":   {"serverlog/serverlog.go flush", "playlog/keeper.go write"},
+	} {
+		slices.Sort(where)
+		slices.Sort(logged[name])
+		if !slices.Equal(logged[name], where) {
+			t.Errorf("logline.%s is logged in\n%q\nand was in\n%q\nIf a line is new or has moved, say so here; if one lost its code, give it back.", name, logged[name], where)
+		}
+		delete(codes, name)
+	}
+	for name := range codes {
+		t.Errorf("logline.%s is logged in %q: say so here", name, logged[name])
 	}
 }

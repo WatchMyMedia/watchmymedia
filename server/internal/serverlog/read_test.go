@@ -304,6 +304,20 @@ func TestFollowThatCannotRead(t *testing.T) {
 	if why, last := w.ended(t); why != Failed || last != 1 {
 		t.Errorf("ended %s after %d", why, last)
 	}
+
+	// The lines themselves can't be, while it waits for them and to begin with.
+	w = e.follow(Follow{}, nil)
+	w.until(t, "nothing came", func() bool { return len(w.ids()) == 2 })
+	if _, err := e.conn.ExecContext(t.Context(), "ALTER TABLE log_lines RENAME TO elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	e.CheckReaders()
+	if why, last := w.ended(t); why != Failed || last != 2 {
+		t.Errorf("ended %s after %d", why, last)
+	}
+	if why, _ := e.follow(Follow{}, nil).ended(t); why != Failed {
+		t.Errorf("ended %s before it began", why)
+	}
 }
 
 // A reader that can't keep up is dropped, and the log never waited for it.

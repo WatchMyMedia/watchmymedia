@@ -115,7 +115,7 @@ func TestNameless(t *testing.T) {
 		{"could not read", " file=Robinson.mkv", "could not read file=Robinson.mkv"},
 		{"told", " who=jo ann, Z", "told who=someone, Z"},
 		// The longest name first, and what stands in for one is no name.
-		{"told", " who=Jo Ann and Jo, not Jo-Ann's or Joan", "told who=someone and someone, not someone-Ann's or Joan"},
+		{"told", " who=Jo Ann and Jo, not Jo-Ann's, Joan or Banjo", "told who=someone and someone, not someone-Ann's, Joan or Banjo"},
 		{"told", " who=some", "told who=someone"},
 	} {
 		l := Line{Msg: c.msg, Text: c.msg + c.rest}
