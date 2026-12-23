@@ -167,8 +167,11 @@ describe('one viewing', () => {
     const events = [jump(5, 20), wait(20, 6_000, 300), jump(30, 10)]
     const whole = one(events, { positionMs: 40 * MIN, playedMs: 17 * MIN })
     const cut: Told = { ...whole, eventsCut: true }
+    // The start and the stop, which every sitting has, aren't among those kept.
+    const ends: Told = { ...cut, events: ['start', ...cut.events!, 'stop'].map((e) => (typeof e === 'string' ? { ...cut.events![0], kind: e, toMs: undefined } : e)) }
     expect(notKeptWords(whole)).toBe('')
     expect(notKeptWords(cut)).toBe('Only the first 3 events of this viewing were kept, so the last of its jumps, waits and changes aren’t here.')
+    expect(notKeptWords(ends)).toBe(notKeptWords(cut))
     expect(notKeptWords({ ...told, eventsCut: true })).toBe('Only the first 2 events of a sitting were kept, so the last of its jumps, waits and changes aren’t here.')
     expect(notKeptWords({ ...told, items: [sittings[0], told.items[1]], eventsCut: true })).toMatch(/^One of its sittings is from before .* Only the first 2 events of a sitting were kept/)
     // Two minutes were played after the last jump kept: not the half hour from there to where it stopped.

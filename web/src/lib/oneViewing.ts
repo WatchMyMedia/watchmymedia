@@ -13,7 +13,7 @@ import { inWords, inWordsFirst, timesWords } from './wording'
  * first, its waits across them, and what happened along them. Its waits are
  * absent where they weren't kept for every sitting.
  */
-export type Told = components['schemas']['GroupOutputBody'] & { eventsCut?: true }
+export type Told = components['schemas']['GroupOutputBody']
 type Event = components['schemas']['ActivityPlayEvent']
 
 /** What the words read of a viewing as a whole. */
@@ -112,16 +112,19 @@ export function viewingFigures(v: Whole, told: Told): Figure[] {
 
 // ---------------------------------------------------------------- along the title
 
+/** Something that happened between a sitting's start and its stop, which every sitting has. */
+const between = (e: Event) => e.kind !== 'start' && e.kind !== 'stop'
+
 /** Whether what happened along a sitting was kept: its waits are known, were it none, or something of it is there. */
-const kept = (s: Sitting, events: readonly Event[]) => s.waits !== undefined || events.some((e) => e.playId === s.id && e.kind !== 'start' && e.kind !== 'stop')
+const kept = (s: Sitting, events: readonly Event[]) => s.waits !== undefined || events.some((e) => e.playId === s.id && between(e))
 
 /** What is missing from what happened along a viewing, for under it: a sitting from before any of it was kept, and one in which too much happened to keep it all. */
 export const notKeptWords = (told: Told) => [fromBefore(told), cutShort(told)].filter(Boolean).join(' ')
 
-/** Of a sitting that went on past the most the server keeps, which is as many as came of it. */
+/** Of a sitting that went on past the most the server keeps, which is as many as came of it between its start and its stop. */
 function cutShort({ items, events = [], eventsCut }: Told): string {
   if (!eventsCut) return ''
-  const most = Math.max(...items.map((s) => events.filter((e) => e.playId === s.id).length))
+  const most = Math.max(...items.map((s) => events.filter((e) => e.playId === s.id && between(e)).length))
   return `Only the first ${count(most)} events of ${items.length > 1 ? 'a sitting' : 'this viewing'} were kept, so the last of its jumps, waits and changes aren’t here.`
 }
 
