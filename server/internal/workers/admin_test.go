@@ -312,7 +312,9 @@ func TestPauseAndDrain(t *testing.T) {
 		s, _ := p.m.Start(ctx, spec)
 		started <- s
 	}()
-	eventually(t, "the run did not start", func() bool { return p.worker(t, "attic").Runs == 1 })
+	// The worker has it, not only the server's order for it: one that stops
+	// before its order reaches it leaves at once.
+	eventually(t, "the run did not start", func() bool { return p.worker(t, "attic").Runs == 1 && c.active() == 1 })
 
 	if err := p.srv.SetPaused(ctx, "attic", true); err != nil {
 		t.Fatal(err)
