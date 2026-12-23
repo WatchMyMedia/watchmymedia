@@ -9,10 +9,7 @@ import { inWordsFirst } from './wording'
  * where each title stands. A download is not a play, so these never touch
  * History's wording.
  */
-export type OfflineDownload = components['schemas']['OfflineDownload'] & {
-  /** Which device it is on, where the server says: two of a person's can go by one name. */
-  deviceId?: string | number
-}
+export type OfflineDownload = components['schemas']['OfflineDownload']
 export type OfflineTransfer = components['schemas']['OfflineTransfer']
 
 /** A copy's quality: "Original", "720p". */
@@ -61,6 +58,7 @@ export function byDevice(items: readonly OfflineDownload[], transfers: readonly 
   const running = new Map(transfers.map((t) => [t.downloadId, t]))
   const devices = new Map<string, DeviceDownloads>()
   for (const download of items) {
+    // By the device itself: two of a person's can go by one name.
     const key = `${download.user?.id ?? 0}/${download.deviceId ?? download.deviceName ?? ''}`
     const d = devices.get(key) ?? { key, name: download.deviceName || 'A device', user: download.user, rows: [], held: 0, bytes: 0 }
     // A finished one isn't being fetched, whatever the last report of it said.

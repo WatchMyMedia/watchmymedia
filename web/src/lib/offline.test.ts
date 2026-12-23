@@ -96,7 +96,7 @@ describe('Downloads by device', () => {
   })
 
   it('tells two of a person’s devices with one name apart, once the server says which is which', () => {
-    const two = [download({ id: 'a', deviceId: 7 }), download({ id: 'b', deviceId: 8 })]
+    const two = [download({ id: 'a', deviceId: 'phone-7' }), download({ id: 'b', deviceId: 'phone-8' })]
     expect(byDevice(two, []).map((d) => d.rows.map((r) => r.download.id))).toEqual([['a'], ['b']])
     expect(byDevice(two.map((d) => ({ ...d, deviceId: undefined })), [])).toHaveLength(1)
   })

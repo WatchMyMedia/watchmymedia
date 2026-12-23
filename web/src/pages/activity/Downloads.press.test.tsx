@@ -43,6 +43,17 @@ describe('Downloads', () => {
     expect(p.words()).toContain('40%')
   })
 
+  it('keeps two devices of one name apart by their ids, and goes by the name where there is none', async () => {
+    const two = [copy('a', { deviceId: 'phone-7' }), copy('b', { item: part(5), deviceId: 'phone-8' })]
+    have(two)
+    const p = await draw(<Downloads search={{}} />)
+    expect(document.querySelectorAll('table')).toHaveLength(2)
+    expect(p.words()).toContain('2 devices hold 2 downloads')
+    have(two.map((d) => ({ ...d, deviceId: undefined })))
+    await draw(<Downloads search={{}} />)
+    expect(document.querySelectorAll('table')).toHaveLength(1)
+  })
+
   it('splits several devices, and an admin removes one copy or all of a device’s after a question', async () => {
     have([copy('a'), copy('b', { item: part(5) }), copy('c', { user: leo, deviceName: 'Kitchen iPad', item: film })])
     await draw(<Downloads search={{}} />)
