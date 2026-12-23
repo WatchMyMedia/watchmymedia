@@ -99,21 +99,6 @@ func TestDecoderTellsNotNowFromBadFile(t *testing.T) {
 	}
 }
 
-// A decode that worked the CPU for most of its time and still did not
-// finish is a slow file, recorded as it was; one that had a sliver of it
-// was starved.
-func TestStarved(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		cpu  time.Duration
-		want bool
-	}{{0, true}, {10 * time.Second, true}, {74 * time.Second, true}, {75 * time.Second, false}, {4 * time.Minute, false}} {
-		if got := starved(c.cpu, 5*time.Minute); got != c.want {
-			t.Errorf("starved(%s) = %v, want %v", c.cpu, got, c.want)
-		}
-	}
-}
-
 // seasonsOfTwo makes two seasons of two 40-minute episodes each, named
 // /tv/Show/S<s>E<e>.mkv, and returns their file IDs by season.
 func seasonsOfTwo(t *testing.T, ctx context.Context, q *db.Queries) [2][]int64 {

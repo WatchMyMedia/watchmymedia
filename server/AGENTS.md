@@ -652,7 +652,15 @@ macOS `taskpolicy -c utility -d throttle`, the utility clamp with disk reads
 in the throttled tier (the same 0.2 s transcode took 3.9 s). Beside a libx264
 play running flat out the play was 3.7% slower than alone, against 2.4% beside
 a background process, and no slower to start; set `Awaited` only where
-someone waits. A test that waits for a low-priority process slows or fails
+someone waits. A background job's ffmpeg that runs out of time may have
+been starved of the CPU rather than slow, which says nothing about the file:
+ask `ffexec.Starved` before recording a failure, and when it was, record
+nothing, stop the run and wait (intro detection's `segments.ErrBusy`, seek
+thumbnails' `errBusy`). Seek thumbnails recorded it as the file's failure
+until 2026-12-23, and never tried the file again. A process waiting for a
+slow share uses as little CPU, so also limit the tries of one file and put
+off that file rather than the job (`trickplay`'s `starvedTries`, `putOff`).
+A test that waits for a low-priority process slows or fails
 with the machine's load, and the suite's own parallel
 transcodes are that load. `TestDownloadSession` (`internal/playback`) is the
 one test that runs a download's ffmpeg at low priority, before its package's
@@ -1291,7 +1299,13 @@ ffmpeg's muxer does. A run's edit list places it to the millisecond, so its
 times are snapped onto that grid (`soundIndex.gridSnap`). A request takes
 its sound from a run that has it before the one still making it, and the
 sound goes on from a stopped run only when no other run has or makes it
-(`TestSoundGoesOnOnce`). A sound run's ffmpeg exits before the session
+(`TestSoundGoesOnOnce`). A run just started has no timescale until its
+init segment is read, so ask how far its sound goes with `soundIndex.past`,
+not `soundUs`: a second request at the moment a run went on divided by that
+0 (2026-12-22, `TestSoundWhileTheNextRunStarts`), and as the lock wasn't let
+go of in a panic, which the API recovers from, the play took no more
+requests. Look for the sound under a lock a deferred call lets go of
+(`trySound`, `TestSoundLockIsLetGoOnAPanic`). A sound run's ffmpeg exits before the session
 reads what it made last (`watchSound` waits for the lock that a seek holds
 while it waits for the run), so a request that finds the session's run
 ended and unread reads it first (`readLast`, `TestSoundFromARunJustEnded`):
@@ -1570,6 +1584,11 @@ as no row, so a "no" found after the context ended counts as a failed read.
   say what each client got (direct, remux, audio, transcode); match them by
   client address and time. The menu bar app writes
   `~/Library/Logs/WatchMyMedia/server.log` on the machine it runs on.
+- A handler that panics logs `request panicked` as an error, with the
+  request and the stack (`logPanics`), and net/http's own complaints, such
+  as a panic in a workers' route, are errors too (`http.Server.ErrorLog`).
+  Up to 3.4.0 both had no level or said INFO: in an older log, look for lines
+  that don't start with `time=` (or `{`).
 - A play that was slow to start logs `slow playback start` with
   `steps_ms.<step>` for each step: the file lookup and path check, the
   subtitle files beside the video (`sidecars`: from the scanner's index,

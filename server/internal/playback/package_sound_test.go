@@ -149,6 +149,11 @@ func TestSoundGoesOnOnce(t *testing.T) {
 		return &vodState{bounds: []int64{0, 6 * sec, 12 * sec, 18 * sec, 24 * sec, 30 * sec, 60 * sec},
 			soundRuns: runs, soundRun: cur, resume: 5 * time.Second}
 	}
+	// A run just started: its init segment isn't read yet, so its sound has
+	// no timescale.
+	started := func(n int, fromUs int64) *vodRun {
+		return &vodRun{n: n, done: make(chan struct{}), sound: &soundIndex{from: fromUs}}
+	}
 	paused := run(1, 0, 14*sec, true)
 	for _, c := range []struct {
 		name string
@@ -159,6 +164,8 @@ func TestSoundGoesOnOnce(t *testing.T) {
 		{"the player is near where it paused", state(paused, paused), 10 * sec, 2},
 		{"the player is not near yet", state(paused, paused), 8 * sec, -1},
 		{"another run goes on from there", state(run(2, 10*sec, 10*sec, false), paused, run(2, 10*sec, 10*sec, false)), 10 * sec, -1},
+		{"another run has only started there", state(started(2, 10*sec), paused, started(2, 10*sec)), 10 * sec, -1},
+		{"a run from before a seek never made any", state(run(4, 50*sec, 52*sec, false), paused, started(3, 10*sec), run(4, 50*sec, 52*sec, false)), 10 * sec, 2},
 		{"a run before a seek back has it", state(run(4, 50*sec, 52*sec, false), paused, run(3, 0, 40*sec, true), run(4, 50*sec, 52*sec, false)), 10 * sec, -1},
 		{"the session's run is past a seek", state(run(4, 50*sec, 52*sec, false), paused, run(4, 50*sec, 52*sec, false)), 10 * sec, 2},
 	} {
@@ -186,6 +193,56 @@ func TestSoundGoesOnOnce(t *testing.T) {
 	if r := state(stopped, short, stopped).soundServingLocked(10*sec, (20+vodTimeOffset)*1000); r != nil {
 		t.Errorf("run %d serves sound it neither has nor makes", r.n)
 	}
+}
+
+// Two requests at the point where the sound goes on: the first starts the
+// run that goes on, and the second finds that run before its init segment
+// is read. The second takes its sound from the run that has it, as the
+// first did, and the play's lock is let go of afterwards. Before, the
+// second divided by the new run's timescale, still 0, and panicked with
+// the lock held, so every later request of the play waited for good
+// (2026-12-22).
+func TestSoundWhileTheNextRunStarts(t *testing.T) {
+	t.Parallel()
+	sec := time.Second.Microseconds()
+	x := &soundIndex{scale: 1000, end: (14 + vodTimeOffset) * 1000}
+	x.samples = []soundSample{{dts: x.end - 32, dur: 32}}
+	paused := &vodRun{n: 1, paused: true, done: make(chan struct{}), sound: x}
+	started := &vodRun{n: 2, done: make(chan struct{}), sound: &soundIndex{from: 10 * sec}}
+	v := &vodState{bounds: []int64{0, 6 * sec, 12 * sec, 18 * sec}, soundRuns: []*vodRun{paused, started}, soundRun: started, resume: 5 * time.Second}
+	r, err := v.waitSound(t.Context(), 1, 10*sec, (12+vodTimeOffset)*1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r != paused {
+		t.Errorf("the sound is taken from run %d, want the one that has it", r.n)
+	}
+	if v.mu.TryLock() {
+		t.Error("the lock was let go of before the caller had opened the run's pieces")
+	}
+	v.mu.Unlock()
+	if len(v.soundRuns) != 2 || v.soundRun != started {
+		t.Errorf("%d sound runs, want the two there were", len(v.soundRuns))
+	}
+}
+
+// A panic while a request looks for its sound, which the API recovers
+// from, costs that request and not the play: the next one gets the lock.
+func TestSoundLockIsLetGoOnAPanic(t *testing.T) {
+	t.Parallel()
+	v := &vodState{soundRuns: []*vodRun{nil}}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("no panic: the test needs another way to cause one")
+			}
+		}()
+		_, _ = v.waitSound(t.Context(), 0, 0, 1)
+	}()
+	if !v.mu.TryLock() {
+		t.Fatal("the play's lock is still held")
+	}
+	v.mu.Unlock()
 }
 
 // soundTimes is when each segment's sound samples are decoded, and for

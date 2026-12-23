@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTailKeepsTheEnd(t *testing.T) {
@@ -62,5 +63,20 @@ func TestExitError(t *testing.T) {
 	// A program that does not start is not an exit.
 	if err := Command(context.Background(), "/nonexistent/ffmpeg").Run(); err == nil || errors.As(err, &exit) {
 		t.Errorf("missing program: %v", err)
+	}
+}
+
+// A decode that worked the CPU for most of its time and still did not
+// finish is a slow file, recorded as it was; one that had a sliver of it
+// was starved.
+func TestStarved(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		cpu  time.Duration
+		want bool
+	}{{0, true}, {10 * time.Second, true}, {74 * time.Second, true}, {75 * time.Second, false}, {4 * time.Minute, false}} {
+		if got := Starved(c.cpu, 5*time.Minute); got != c.want {
+			t.Errorf("Starved(%s) = %v, want %v", c.cpu, got, c.want)
+		}
 	}
 }
