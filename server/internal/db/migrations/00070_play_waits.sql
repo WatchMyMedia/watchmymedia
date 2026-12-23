@@ -32,6 +32,13 @@ DROP INDEX plays_conversions_idx;
 CREATE INDEX plays_conversions_idx ON plays (started_at, user_id, library_id, group_latest, mode, quality, auto, reasons)
     WHERE mode != 'direct';
 
+-- A search looks titles up by trigrams, whose index keeps these letters
+-- apart from the ones people type for them: ss, and i with or without its
+-- dot. The titles with one are few, and are compared one by one
+-- (internal/db/fold.go has the same condition).
+CREATE INDEX history_items_letters_idx ON history_items (id)
+    WHERE title || show_title GLOB '*[ßẞıİ]*';
+
 -- A play's jumps, waits and changes of stream the viewer chose, numbered in
 -- the order they happened, up to a limit the server keeps and one more, which
 -- says that there were others: rows of their own,
@@ -55,6 +62,7 @@ CREATE TABLE play_events (
 
 -- +goose Down
 DROP TABLE play_events;
+DROP INDEX history_items_letters_idx;
 DROP INDEX plays_conversions_idx;
 CREATE INDEX plays_conversions_idx ON plays (started_at, user_id, library_id, group_latest, mode, quality, auto, reasons)
     WHERE group_latest = 1 AND mode != 'direct';

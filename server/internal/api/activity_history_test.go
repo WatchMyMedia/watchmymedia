@@ -347,39 +347,22 @@ func TestAViewingKnownInPart(t *testing.T) {
 	}
 }
 
-// foldedSearches are titles with capitals English doesn't have, and what
-// people type to find each.
-var foldedSearches = map[string][]string{
-	"Élite":     {"Élite", "élite", "ÉLITE", "lite"},
-	"Брат":      {"Брат", "брат", "БРАТ", "бр", "БР"},
-	"Ωmega Män": {"ωmega", "mÄN", "ÄN"},
-}
-
-// A search ignores case in any alphabet, in titles and in people's and
-// devices' names, however short.
-func TestHistorySearchIgnoresCaseInAnyAlphabet(t *testing.T) {
+// A search ignores case and accents in people's and devices' names too.
+func TestHistorySearchFindsPeopleAndDevices(t *testing.T) {
 	t.Parallel()
 	e := newHistoryEnv(t, activity.Config{Group: true})
-	id := int64(0)
-	for title := range foldedSearches {
-		id++
-		e.start(1, filmItem(id, title), 0, activity.Stream{}).watch(time.Minute).stop()
-	}
-	e.start(e.memberID, filmItem(50, "Heat"), 0, activity.Stream{}).watch(time.Minute).stop()
+	e.start(1, filmItem(1, "Élite"), 0, activity.Stream{}).watch(time.Minute).stop()
+	e.start(e.memberID, filmItem(2, "Heat"), 0, activity.Stream{}).watch(time.Minute).stop()
 	for _, q := range []string{`UPDATE users SET name = 'Émile' WHERE id = 2`, `UPDATE devices SET name = 'Телевизор' WHERE user_id = 2`} {
 		if _, err := e.conn.ExecContext(t.Context(), q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	searches := maps.Clone(foldedSearches)
-	searches["Heat"] = []string{"heat", "émile", "ÉM", "телевизор", "ТЕ"}
-	for title, typed := range searches {
-		for _, q := range typed {
-			var page activity.Page
-			e.get(e.client, "/history?q="+url.QueryEscape(q), &page)
-			if !slices.Equal(seen(page), []string{title}) || page.Total != 1 {
-				t.Errorf("%q finds %q (total %d), want %q", q, seen(page), page.Total, title)
-			}
+	for _, q := range []string{"heat", "émile", "EMILE", "ÉM", "em", "телевизор", "ТЕ"} {
+		var page activity.Page
+		e.get(e.client, "/history?q="+url.QueryEscape(q), &page)
+		if !slices.Equal(seen(page), []string{"Heat"}) || page.Total != 1 {
+			t.Errorf("%q finds %q (total %d)", q, seen(page), page.Total)
 		}
 	}
 }

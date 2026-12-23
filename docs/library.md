@@ -216,6 +216,7 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   grouped into a row that links to the title. Plays brought from Plex are a second source.
   The search box matches any part of a title, `S02E03`, people, devices and the start of
   an IP address, and answers in milliseconds even over a quarter of a million plays.
+  Capitals and Latin letters' accents make no difference, nor does ß typed as ss.
   Rows expand to each play's stream detail; admins can delete rows and export CSV.
 - **Stats**: plays or time per day or month by type and by stream, a weekday-by-hour
   heatmap, most watched and most popular shows and movies, top people and devices, and the

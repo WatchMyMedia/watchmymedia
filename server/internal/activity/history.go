@@ -296,9 +296,11 @@ func (t *Tracker) arms(ctx context.Context, q string) ([]arm, error) {
 		return nil, nil
 	}
 	var terms, short []string
+	var long []any
 	for _, w := range s.Words {
 		if utf8.RuneCountInString(w) >= 3 {
 			terms = append(terms, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
+			long = append(long, w)
 		} else {
 			short = append(short, w)
 		}
@@ -306,8 +308,13 @@ func (t *Tracker) arms(ctx context.Context, q string) ([]arm, error) {
 	var conds []string
 	var args []any
 	if len(terms) > 0 {
-		conds = append(conds, "h.id IN (SELECT rowid FROM history_items_fts WHERE history_items_fts MATCH ?)")
+		// The few titles whose letters the trigram index knows differently
+		// are looked at one by one.
+		conds = append(conds, "h.id IN (SELECT rowid FROM history_items_fts WHERE history_items_fts MATCH ? UNION ALL "+
+			"SELECT id FROM history_items INDEXED BY history_items_letters_idx WHERE "+db.FoldedApart+
+			strings.Repeat(" AND "+holds("title", "show_title"), len(long))+")")
 		args = append(args, strings.Join(terms, " "))
+		args = append(args, long...)
 	} else if len(short) > 0 {
 		conds = append(conds, holds("h.title", "h.show_title"))
 		args = append(args, strings.Join(short, " "))

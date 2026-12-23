@@ -486,7 +486,10 @@ doubt it is no pick. How often a play waited is written once, with its end
 **Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
 function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know
 no capitals but the English alphabet's. The same goes for it as for
-`play_has_reason`.
+`play_has_reason`. It folds as the trigram index's tokenizer does, so History
+finds the same by the index as without, and so does the history imported from
+Plex, which has none. The tokenizer keeps ß, ı and İ apart from ss and i:
+titles with one are in an index of their own (`FoldedApart`), read beside it.
 
 **Days in history and statistics.** `local_day`, set when the play starts,
 is the day a play belongs to. A number of days (`days`) is today and the
