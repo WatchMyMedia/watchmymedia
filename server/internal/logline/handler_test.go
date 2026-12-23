@@ -170,6 +170,24 @@ func TestHandlerMakesNothingUnwanted(t *testing.T) {
 	}
 }
 
+// Names are taken out of a line's values, and not out of what the values
+// are called: "admin" is what half the servers' first accounts are.
+func TestNamelessKeepsKeys(t *testing.T) {
+	t.Parallel()
+	c := &taker{}
+	slog.New(Wrap(slog.DiscardHandler, c)).With("play_file", "Play it (2019).mkv").Info("network", "admin_networks", "admin", "file", "Admin.mkv", "admin", 3, "Admin", 4)
+	names := NamesOf([]string{"admin", "play", "network"})
+	if got, want := c.lines[0].Nameless(names), "network play_file=someone it (2019).mkv admin_networks=someone file=someone.mkv admin=3 someone=4"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	// Someone is longer than some names: a line stays within its length.
+	slog.New(Wrap(slog.DiscardHandler, c)).Info("many", "a", strings.Repeat("play ", 60), "b", strings.Repeat("play ", 60), "c", strings.Repeat("play ", 3000/5),
+		"d", strings.Repeat("play ", 3000/5), "e", strings.Repeat("play ", 3000/5), "f", strings.Repeat("play ", 3000/5))
+	if got := c.lines[1].Nameless(names); len(got) > maxText || strings.Contains(got, "play") {
+		t.Errorf("%d bytes: %q", len(got), got)
+	}
+}
+
 func TestInLeavesOtherLoggers(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)

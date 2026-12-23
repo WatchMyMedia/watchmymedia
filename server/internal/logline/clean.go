@@ -671,14 +671,34 @@ func NamesOf(names []string) Names {
 
 // Nameless is l's text without names, the people's the server knows: a
 // value it logged may hold one, as a file's name or another server's reply
-// can. The message itself is the server's own words and stays, so an
-// account called "play" doesn't blank half the log.
+// can. The message itself and what its values are called are the server's
+// own words and stay, so an account called "play" or "admin" doesn't blank
+// half the log, or show in what is missing.
 func (l *Line) Nameless(names Names) string {
 	from := 0
 	if strings.HasPrefix(l.Text, l.Msg) {
 		from = len(l.Msg)
 	}
-	return l.Text[:from] + Unnamed(l.Text[from:], names)
+	rest := Unnamed(l.Text[from:], names)
+	if len(l.attrs) == 0 || rest == l.Text[from:] {
+		return l.Text[:from] + rest
+	}
+	var b strings.Builder
+	b.Grow(len(l.Text) + 32)
+	b.WriteString(l.Msg)
+	for _, a := range l.attrs {
+		if !serversKey(a.key) {
+			a.key = Unnamed(a.key, names)
+		}
+		attr{a.key, Unnamed(a.value, names)}.write(&b)
+	}
+	return Clip(b.String(), maxText)
+}
+
+// serversKey reports whether a value is called as the server's code calls
+// them, in small letters, and not by something it was given.
+func serversKey(key string) bool {
+	return strings.IndexFunc(key, func(r rune) bool { return r != '_' && r != '.' && (r < 'a' || r > 'z') && (r < '0' || r > '9') }) < 0
 }
 
 // Unnamed is s with someone in place of each of names.

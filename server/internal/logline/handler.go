@@ -303,11 +303,17 @@ func (b *builder) put(key, v string) {
 	if !plainWord(key) {
 		key = Clean(key)
 	}
-	b.attrs = append(b.attrs, attr{key, v})
-	b.text.WriteByte(' ')
-	b.text.WriteString(key)
-	b.text.WriteByte('=')
-	b.text.WriteString(v)
+	a := attr{key, v}
+	b.attrs = append(b.attrs, a)
+	a.write(&b.text)
+}
+
+// write puts a in a line's text.
+func (a attr) write(text *strings.Builder) {
+	text.WriteByte(' ')
+	text.WriteString(a.key)
+	text.WriteByte('=')
+	text.WriteString(a.value)
 }
 
 // value is an attribute's value as a line keeps it.
