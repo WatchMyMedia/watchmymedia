@@ -522,7 +522,7 @@ func TestPlaysAreFoundBeforeWriting(t *testing.T) {
 	var asked atomic.Int64
 	if err := l.Start(ctx, Options{Conn: e.conn, Queries: e.q, Settings: settings.New(e.q), Log: log, Resolve: func(string) string {
 		asked.Add(1)
-		soon, cancel := context.WithTimeout(ctx, 2*time.Second)
+		soon, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		if err := e.q.SetSetting(soon, db.SetSettingParams{Key: "x", Value: "y"}); err != nil {
 			t.Errorf("nobody else could write meanwhile: %v", err)

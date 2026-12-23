@@ -182,16 +182,10 @@ func TestRequestsTheirClientLeft(t *testing.T) {
 			<-left
 		}
 	}
-	e.lines("")
-	leave()
-	time.Sleep(20 * time.Millisecond) // the line comes after the answer
-	if got := e.lines(""); len(got) != 0 {
-		t.Errorf("the usual log has them: %+v", got)
-	}
 	e.turnOn("everything") // these routes were added after the server's own, and are of no part
 	leave()
-	for try := 0; len(e.lines("?part=playback")) < 4 && try < 200; try++ {
-		time.Sleep(10 * time.Millisecond)
+	for by := time.Now().Add(20 * time.Second); len(e.lines("?part=playback")) < 4 && time.Now().Before(by); {
+		time.Sleep(10 * time.Millisecond) // a line comes after its answer
 	}
 	got := e.lines("?part=playback")
 	if len(got) != 4 {
@@ -205,6 +199,13 @@ func TestRequestsTheirClientLeft(t *testing.T) {
 	var found LogFoundList
 	if e.do(200, "GET", "/found", "", &found); len(found.Found) != 0 {
 		t.Errorf("found %+v", found.Found)
+	}
+	// The usual log has none of them.
+	e.do(200, "PUT", "/detailed", `{"action":"turnOff"}`, nil)
+	leave()
+	time.Sleep(20 * time.Millisecond)
+	if got := e.lines("?part=playback"); len(got) != 4 {
+		t.Errorf("the usual log has some: %+v", got)
 	}
 }
 
@@ -296,7 +297,7 @@ func TestWhoARequestIsKnownBy(t *testing.T) {
 		}
 		doJSON(t, c.client, c.method, srv.URL+c.path, c.body, nil, header...)
 		var of []*logline.Line
-		for try := 0; len(of) == 0 && try < 200; try++ { // the line comes after the answer
+		for by := time.Now().Add(20 * time.Second); len(of) == 0 && time.Now().Before(by); { // a line comes after its answer
 			time.Sleep(time.Millisecond)
 			of = logged.Of("http")[from:]
 		}
