@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ago, answer, coast, converted, historyPage, holdClock, kites, leo, live, livePlay, MIN, noTuner, NOW, robin, sam, viewing } from '../../testing/household'
-import { answerDialog, choose, dialog, draw, fakeServer, menuItems, openPanel, person, press } from '../../testing/press'
+import { answerDialog, choose, dialog, draw, fakeServer, menuItems, openPanel, pass, person, press } from '../../testing/press'
 import { ActivityLayout } from './ActivityLayout'
 import { NowPlaying } from './NowPlaying'
 
@@ -60,11 +60,11 @@ describe('Now playing', () => {
   })
 
   it('says how many tuners are in use and by what, to admins alone', async () => {
-    const onAir = { ...show, state: 'recording', start: ago(20), number: '4.1' }
+    const onAir = { ...show, state: 'recording', start: ago(20), number: '4.1', channelId: '4.1' }
     const channels = { items: [news], recordings: [onAir], tuners: { inUse: 2, total: 2 } }
     answer(server, { '/api/live-tv/capabilities': tuner, '/api/live-tv/activity': channels })
     const p = await draw(<NowPlaying />)
-    expect(document.querySelector('aside')!.textContent).toContain('Live TV tuners2 of 2 in useSam is watching 7.1 and 4.1 is recording. A new channel or recording waits for one.')
+    expect(document.querySelector('aside')!.textContent).toContain('Live TV tuners2 of 2 in useSam is watching 7.1 and 4.1 is recording. A new channel can’t start until one is free. A recording takes one from whoever began watching last.')
     expect(p.words()).toContain('Both tuners are in use')
     // Two on one channel hold one tuner, by the server's own count.
     answer(server, { '/api/live-tv/activity': { items: [news, { ...news, id: 's2', userId: 3, userName: 'Leo' }], recordings: [], tuners: { inUse: 1, total: 2 } } })
@@ -74,6 +74,31 @@ describe('Now playing', () => {
     // A member is sent no count, and has no panel to draw one in.
     answer(server, { '/api/live-tv/activity': { items: [], recordings: [onAir] } })
     expect((await draw(<NowPlaying />, { auth: person(false) })).words()).not.toMatch(/tuner/i)
+  })
+
+  it('tells what has run out to admins alone, whoever the reply was meant for', async () => {
+    const cache = { complete: true, scanComplete: true, temporaryBytes: 0, maxCacheBytes: 2 ** 36, minFreeBytes: 2 ** 34, freeBytes: 2 ** 30 }
+    answer(server, { '/api/activity': live([livePlay()], { cache } as never) })
+    const says = 'Space for converted files is low, so a new stream may be refused'
+    expect((await draw(<NowPlaying />)).words()).toContain(says)
+    expect((await draw(<NowPlaying />, { auth: person(false) })).words()).not.toContain(says)
+  })
+
+  it('starts Earlier today over as the day turns, on a page left open', async () => {
+    let today = '2026-12-23'
+    answer(server, { '/api/activity': live(), '/api/history': () => historyPage(today === '2026-12-23' ? [viewing({ item: kites(4), startedAt: ago(-60) })] : [], { today }) })
+    holdClock(new Date(2026, 11, 23, 23, 55), true)
+    const p = await draw(<NowPlaying />)
+    expect(p.words()).toContain('Paper KitesS1 E4 · Part 4')
+    // Kept for its five minutes and more until then.
+    await pass(4 * MIN)
+    expect(server.to('GET', '/api/history')).toHaveLength(1)
+    today = '2026-12-24'
+    await pass(3 * MIN)
+    expect(server.to('GET', '/api/history')).toHaveLength(2)
+    expect(p.words()).toContain('Nothing yet today.')
+    await pass(3 * 60 * MIN)
+    expect(server.to('GET', '/api/history')).toHaveLength(2)
   })
 
   it('leaves which day is today to the server', async () => {

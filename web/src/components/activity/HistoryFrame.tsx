@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { Day } from '../../lib/viewings'
+import { LONGEST_SEARCH } from '../../pages/activity/shared'
 import { Icon } from '../Icon'
 import { Failed, type Asked } from './Parts'
+import { takesFocus } from './focus'
 import { rowsPanel, smallButton } from './styles'
 
 // History is one page over two sources, what was watched here and what Plex
 // brought across: this is what both are drawn with.
 
-/** Which of the two is shown, keeping the person chosen, and what it adds up to. */
-export function HistorySource({ plex, user, children }: { plex: boolean; user?: number; children?: ReactNode }) {
+/** Which of the two is shown, keeping the person chosen, and what it adds up to: not until it has answered, as the count still here is of what was asked before. */
+export function HistorySource({ plex, user, of, children }: { plex: boolean; user?: number; of: { isPending: boolean; isPlaceholderData: boolean }; children?: ReactNode }) {
   const search = user ? { user } : {}
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 pt-5">
@@ -22,7 +24,7 @@ export function HistorySource({ plex, user, children }: { plex: boolean; user?: 
         </Link>
       </nav>
       <p aria-live="polite" className="ml-auto text-[13.5px] text-neutral-400 max-md:ml-0 max-md:basis-full [&_b]:font-semibold [&_b]:text-neutral-100">
-        {children}
+        {of.isPending || of.isPlaceholderData ? 'Loading…' : children}
       </p>
     </div>
   )
@@ -63,6 +65,7 @@ export function HistorySearchBox({ value, says, onSearch }: { value: string | un
       <input
         type="search"
         value={text}
+        maxLength={LONGEST_SEARCH}
         onChange={(e) => setText(e.target.value)}
         placeholder={says}
         className="min-w-0 flex-1 border-0 bg-transparent text-sm text-neutral-100 outline-none placeholder:text-neutral-400"
@@ -96,12 +99,23 @@ type Pages = Pick<Asked, 'error'> & { hasNextPage: boolean; isFetchingNextPage: 
 
 /** How much of it is shown, and the way to the rest: a page that couldn't be read says so here, and only it is asked for again. */
 export function HistoryFoot({ words, of, more = of.hasNextPage, onMore = of.fetchNextPage }: { words: string; of: Pages; more?: boolean; onMore?: () => unknown }) {
+  const [pressed, setPressed] = useState(false)
   if (of.isFetchNextPageError) return <Failed of={{ isError: true, error: of.error, refetch: onMore }} message="Couldn’t read earlier days. Check your connection and try again." className="mt-[26px] justify-center" />
   return (
     <div className="mt-[26px] flex flex-wrap items-center justify-center gap-x-4 gap-y-2.5 text-[13px] text-neutral-400">
-      <span>{words}</span>
+      <span ref={pressed && !more ? takesFocus : undefined} tabIndex={-1}>
+        {words}
+      </span>
       {more && (
-        <button type="button" disabled={of.isFetchingNextPage} onClick={() => void onMore()} className={smallButton}>
+        <button
+          type="button"
+          disabled={of.isFetchingNextPage}
+          onClick={() => {
+            setPressed(true)
+            void onMore()
+          }}
+          className={smallButton}
+        >
           {of.isFetchingNextPage ? 'Loading…' : 'Show earlier days'}
         </button>
       )}

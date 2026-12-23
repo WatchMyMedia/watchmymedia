@@ -4,20 +4,19 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { plexHistoryPagesQuery, plexHistoryQuery, resetPlexHistoryPages, useClearPlexHistory, useDeletePlexHistory, type PlexHistoryFilters, type PlexHistoryItem } from '../../api/plex'
 import { activityUsersQuery } from '../../api/activity'
 import { useAuth } from '../../authContext'
-import { WhatChip, WhenChip } from '../../components/activity/FilterChips'
+import { ClearFilters, WhatChip, WhenChip } from '../../components/activity/FilterChips'
 import { DayList, HistoryFoot, HistorySearchBox, HistorySource } from '../../components/activity/HistoryFrame'
 import { Failed, Nothing } from '../../components/activity/Parts'
 import { PersonChip } from '../../components/activity/PersonChip'
 import { HistoryRow } from '../../components/activity/ViewingRow'
 import { quietLink, smallButton } from '../../components/activity/styles'
+import { useToday } from '../../components/activity/useToday'
 import { OpensElsewhere } from '../../components/Icon'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { PlexConfirmation } from '../../components/PlexConfirmation'
-import { thumb } from '../../components/thumb'
-import { useNow } from '../../components/useNow'
 import { timeWords } from '../../lib/activityWords'
 import { authScope } from '../../lib/authScope'
-import { dayFrom, dayKey } from '../../lib/days'
+import { dayFrom, dayKey, noonOn } from '../../lib/days'
 import { plexReason } from '../../lib/plex'
 import { plexHistoryCursor, plexHistoryRows, retainPlexHistoryHead } from '../../lib/plexHistory'
 import { itemSaid, itemWords, type Titled } from '../../lib/titles'
@@ -51,7 +50,9 @@ function Imported({ userId, admin, search }: { userId?: number; admin: boolean; 
   const navigate = useNavigate()
   const set = (patch: Partial<PlexSearch>) => void navigate({ to: '.', search: { ...search, user: userId, ...patch }, replace: true })
   const scope = authScope()
-  const now = new Date(useNow(60_000))
+  // The server's day, once a reply has named it. The list is read again every half minute, so it turns with the server's.
+  const [named, setNamed] = useState<string>()
+  const now = new Date(noonOn(useToday(named)))
   const { q, type, days, from, to } = search
   // Its list goes by first and last day alone.
   const first = days ? dayFrom(1 - days, now) : from
@@ -60,6 +61,7 @@ function Imported({ userId, admin, search }: { userId?: number; admin: boolean; 
   // Whose it is, which only a name needs.
   const people = useQuery({ ...activityUsersQuery, enabled: !!userId, staleTime: 60_000 })
   const history = useQuery({ ...plexHistoryQuery(userId, filters), placeholderData: keepPreviousData })
+  if (history.data && history.data.today !== named) setNamed(history.data.today)
   const retainedOptions = plexHistoryPagesQuery(userId, history.data, filters)
   const retained = useInfiniteQuery(retainedOptions)
   const qc = useQueryClient()
@@ -95,13 +97,11 @@ function Imported({ userId, admin, search }: { userId?: number; admin: boolean; 
 
   return (
     <div>
-      <HistorySource plex user={userId}>
+      <HistorySource plex user={userId} of={history}>
         {sum?.total ? (
           <>
             <b>{sum.count}</b> {[`${other ?? 'you'} watched in Plex${filtered ? '' : ','}`, filtered ? datesIn(search, now) : sum.brought].filter(Boolean).join(' ')}
           </>
-        ) : history.isPending ? (
-          'Loading…'
         ) : null}
       </HistorySource>
       <p className="mt-3 max-w-[760px] text-[13.5px] text-neutral-400">
@@ -117,11 +117,7 @@ function Imported({ userId, admin, search }: { userId?: number; admin: boolean; 
         {admin && <PersonChip user={userId} none={auth.user?.name} without={auth.user?.id} onPick={(user) => set({ user })} />}
         <WhenChip search={search} now={now} onPick={set} />
         <WhatChip type={type} onPick={(type) => set({ type })} />
-        {filtered && (
-          <button type="button" onClick={() => void navigate({ to: '.', search: { user: userId }, replace: true })} className={`${quietLink} px-1 text-[13px] ${thumb}`}>
-            Clear filters
-          </button>
-        )}
+        {filtered && <ClearFilters onClear={() => void navigate({ to: '.', search: { user: userId }, replace: true })} />}
         <div className="ml-auto flex items-center gap-2">
           <button type="button" disabled={busy} onClick={refresh} className={smallButton}>
             Refresh viewings
@@ -148,7 +144,7 @@ function Imported({ userId, admin, search }: { userId?: number; admin: boolean; 
         </div>
       )}
 
-      <DayList days={byDay(rows, (r) => dayKey(new Date(r.viewedAt)), now)} dim={history.isPlaceholderData} total={(d, last) => (last && more ? undefined : titlesWords(d.rows.length))}>
+      <DayList days={byDay(rows, (r) => r.day ?? dayKey(new Date(r.viewedAt)), now)} dim={history.isPlaceholderData} total={(d, last) => (last && more ? undefined : titlesWords(d.rows.length))}>
         {(d) =>
           d.rows.map((item) => {
             const { title, subtitle } = itemWords(titled(item))

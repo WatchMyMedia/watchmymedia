@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PlexHistoryItem } from '../../api/plex'
-import { ago, answer, holdClock, robin, sam, summary } from '../../testing/household'
-import { choose, draw, fakeServer, menuItems, person, press, settle, type as typeInto } from '../../testing/press'
+import { ago, answer, holdClock, MIN, robin, sam, summary } from '../../testing/household'
+import { choose, draw, fakeServer, menuItems, pass, person, press, settle, type as typeInto } from '../../testing/press'
 import { PlexHistory } from './PlexHistory'
+import { validatePlexSearch } from './shared'
 
 const brought = (id: number, over: Partial<PlexHistoryItem> = {}): PlexHistoryItem => ({ id, itemType: 'episode', itemId: 600 + id, title: `Part ${id}`, show: 'Paper Kites', season: 1, episode: id, viewedAt: ago(60 * 24 * 40), importedAt: ago(60 * 24 * 32), ...over }) as PlexHistoryItem
 
@@ -17,6 +19,12 @@ beforeEach(() => {
   })
 })
 afterEach(() => vi.useRealTimers())
+
+/** The page as its route draws it, following the address. */
+const FromAddress = () => <PlexHistory search={validatePlexSearch(useSearch({ strict: false }))} />
+const count = () => document.querySelector('[aria-live="polite"]')!.textContent
+const days = () => [...document.querySelectorAll('h2')].map((h) => h.textContent)
+const asked = () => server.to('GET', '/api/plex-history').map((s) => s.query)
 
 describe('What came from Plex', () => {
   it('is History’s other source: titles by day, and nothing it can’t know', async () => {
@@ -62,6 +70,82 @@ describe('What came from Plex', () => {
     await new Promise((r) => setTimeout(r, 180))
     await settle()
     expect(p.router.state.location.search).toMatchObject({ user: 2, q: 'ferry' })
+  })
+
+  it('goes by the server’s days where it gives them, for its headings and for a period', async () => {
+    // Still the 23rd here, and the next day there already.
+    answer(server, { '/api/plex-history': { items: [brought(5, { day: '2026-12-24', viewedAt: ago(5) }), brought(4, { day: '2026-12-23', viewedAt: ago(60) })], total: 2, today: '2026-12-24' } })
+    await draw(<PlexHistory search={{ days: 7 }} />)
+    expect(days()).toEqual(['Today', 'Yesterday'])
+    // Until it has said which day it is the browser's own is all there is to go by.
+    expect(asked().map((q) => q!.from)).toEqual(['2026-12-17', '2026-12-18'])
+    server.sent.length = 0
+    await draw(<PlexHistory search={{}} />)
+    expect(asked()).toHaveLength(1)
+  })
+
+  it('goes by this browser’s days where the server gives none, and on past midnight', async () => {
+    answer(server, { '/api/plex-history': { items: [brought(5, { viewedAt: ago(5) })], total: 1 } })
+    holdClock(new Date(2026, 11, 23, 23, 55), true)
+    await draw(<PlexHistory search={{}} />)
+    expect(days()).toEqual(['Today'])
+    await pass(10 * MIN)
+    expect(days()).toEqual(['Yesterday'])
+  })
+
+  it('reads earlier days with the filters chosen', async () => {
+    server.on('GET', '/api/plex-history', (req) => ({ status: 200, body: req.query?.before ? { items: [brought(3)], total: 3 } : { items: [brought(5), brought(4)], next: 4, total: 3 } }))
+    const p = await draw(FromAddress, { path: '/activity/plex-history?type=episode&q=kites&from=2026-11-01' })
+    await press(p.button('Show earlier days'))
+    expect(asked().at(-1)).toEqual({ q: 'kites', type: 'episode', from: '2026-11-01', before: '4', limit: '50' })
+    expect(p.words()).toContain('Part 3')
+    expect(p.words()).toContain('All 3 titles')
+  })
+
+  it('forgets the earlier days of a search once its first page holds all of it', async () => {
+    let cleared = false
+    server.on('GET', '/api/plex-history', (req) => ({ status: 200, body: cleared ? { items: [brought(5)], total: 1 } : req.query?.before ? { items: [brought(3)], total: 3 } : { items: [brought(5), brought(4)], next: 4, total: 3 } }))
+    const p = await draw(<PlexHistory search={{ q: 'kites' }} />)
+    await press(p.button('Show earlier days'))
+    expect(p.words()).toContain('Part 3')
+    const kept = () => p.qc.getQueriesData<{ pages: unknown[] }>({ queryKey: ['plex', 'history'] }).filter(([key]) => key.includes('pages')).map(([, data]) => data?.pages.length)
+    expect(kept()).toEqual([2])
+    // Deleted on another device, and found as the first page is next read.
+    cleared = true
+    void p.qc.refetchQueries({ predicate: ({ queryKey }) => queryKey.includes('head') })
+    await settle()
+    expect(p.words()).not.toContain('Part 3')
+    expect(kept()).toEqual([0])
+  })
+
+  it('counts nothing and offers no earlier days beside new filters until they have answered', async () => {
+    answer(server, { '/api/plex-history': { items: [brought(5), brought(4)], next: 4, total: 9 } })
+    const p = await draw(FromAddress, { path: '/activity/plex-history' })
+    expect(count()).toContain('9 titles')
+    expect(p.maybeButton('Show earlier days')).toBeDefined()
+    let reply = () => {}
+    server.on('GET', '/api/plex-history', () => new Promise((resolve) => { reply = () => resolve({ status: 200, body: { items: [brought(5)], total: 1 } }) }))
+    await press(p.button(/^What/))
+    await choose('Shows')
+    expect(count()).toBe('Loading…')
+    expect(p.maybeButton('Show earlier days')).toBeUndefined()
+    reply()
+    await settle()
+    expect(count()).toBe('1 title you watched in Plex')
+  })
+
+  it('draws an address edited by hand without the dates that are none', async () => {
+    const p = await draw(FromAddress, { path: '/activity/plex-history?from=abc&days=99999999999' })
+    expect(p.words()).toContain('3 titles')
+    expect(asked()).toEqual([{ limit: '50' }])
+  })
+
+  it('keeps focus among the filters as they are cleared', async () => {
+    const p = await draw(FromAddress, { path: '/activity/plex-history?type=episode' })
+    p.button('Clear filters').focus()
+    await press(p.button('Clear filters'))
+    expect(p.maybeButton('Clear filters')).toBeUndefined()
+    expect(document.activeElement).toBe(p.button(/^What/))
   })
 
   it('says nothing matches a search, and still offers to delete the rest', async () => {

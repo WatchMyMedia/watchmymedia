@@ -3,20 +3,22 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { historyCSV, historyGroupQuery, historyQuery } from '../../api/activity'
 import { DeleteViewings } from '../../components/activity/DeleteViewings'
-import { WhatChip, WhenChip } from '../../components/activity/FilterChips'
+import { ClearFilters, WhatChip, WhenChip } from '../../components/activity/FilterChips'
 import { DayList, HistoryFoot, HistorySearchBox, HistorySource } from '../../components/activity/HistoryFrame'
 import { Failed, FilterChip, Nothing } from '../../components/activity/Parts'
 import { PersonChip } from '../../components/activity/PersonChip'
 import { EntryRow, OutcomeWords, RowToggle } from '../../components/activity/ViewingRow'
 import { WatchedTrack } from '../../components/activity/WatchedTrack'
+import { toFilters } from '../../components/activity/focus'
 import { SubtitleLink } from '../../components/activity/links'
 import { quietLink, smallButton } from '../../components/activity/styles'
+import { useReadAtTop } from '../../components/activity/useReadAtTop'
+import { useToday } from '../../components/activity/useToday'
 import { Icon } from '../../components/Icon'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { thumb } from '../../components/thumb'
-import { useNow } from '../../components/useNow'
 import { placeWords, sentShort, timeWords, viewingsWords, watchedWords } from '../../lib/activityWords'
-import { dayKey, noonOn } from '../../lib/days'
+import { noonOn } from '../../lib/days'
 import { sittingWords, waitedAt, watchedParts, wentWords } from '../../lib/oneViewing'
 import { REASONS } from '../../lib/reasons'
 import { itemSaid, itemWords } from '../../lib/titles'
@@ -40,19 +42,19 @@ export function History({ search: asked }: { search: HistorySearch }) {
   // How the page folds it is nothing to the server.
   const { fold, ...filters } = search
   const folds = fold !== false
-  const history = useInfiniteQuery(historyQuery({ ...filters, dayTotals: true }))
+  const list = historyQuery({ ...filters, dayTotals: true })
+  const history = useInfiniteQuery(list)
+  const earlier = useReadAtTop(list.queryKey, history)
   // By viewing, not by line: a run that grows as earlier days load stays open, and picked.
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set())
   // The viewings chosen to delete, while they are being chosen.
   const [picked, setPicked] = useState<ReadonlySet<number> | null>(null)
   const [asking, setAsking] = useState(false)
-  const here = dayKey(new Date(useNow(60_000)))
 
   const filtered = Object.values(filters).some((v) => v !== undefined)
   const pages = history.data?.pages
   const first = pages?.[0]
-  // The server's day, which its rows are listed under; this browser's until it has answered.
-  const today = first?.today ?? here
+  const today = useToday(first?.today, history.refetch)
   const now = new Date(noonOn(today))
   const rows = useMemo(() => pages?.flatMap((p) => p.items) ?? [], [pages])
   const days = useMemo(() => linesByDay(rows, today, folds), [rows, today, folds])
@@ -72,25 +74,19 @@ export function History({ search: asked }: { search: HistorySearch }) {
 
   return (
     <div>
-      <HistorySource plex={false} user={search.user}>
-        {first ? (
+      <HistorySource plex={false} user={search.user} of={history}>
+        {first && (
           <>
             <b>{viewingsWords(first.total, first.totalCapped)}</b>
             {!first.totalCapped && first.playedMs > 0 && ` · ${watchedWords(first.playedMs)}`} {datesIn(search, now)}
           </>
-        ) : history.isPending ? (
-          'Loading…'
-        ) : null}
+        )}
       </HistorySource>
 
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
         <HistorySearchBox value={search.q} says={admin ? 'Search titles, people or devices' : 'Search titles or devices'} onSearch={(q) => set({ q })} />
         <Filters search={search} set={set} admin={admin} now={now} rows={rows} />
-        {filtered && (
-          <button type="button" onClick={() => void navigate({ to: '.', search: { fold }, replace: true })} className={`${quietLink} px-1 text-[13px] ${thumb}`}>
-            Clear filters
-          </button>
-        )}
+        {filtered && <ClearFilters onClear={() => void navigate({ to: '.', search: { fold }, replace: true })} />}
         <div className="ml-auto">
           <MoreMenu label="More" look="more" align="right" items={more} />
         </div>
@@ -131,7 +127,7 @@ export function History({ search: asked }: { search: HistorySearch }) {
         }
       </DayList>
 
-      {first && rows.length > 0 && <HistoryFoot words={showingWords(rows.length, first.total, first.totalCapped)} of={history} />}
+      {first && rows.length > 0 && <HistoryFoot words={showingWords(rows.length, first.total, first.totalCapped)} of={history} onMore={earlier} />}
 
       {asking && !!picked?.size && (
         <DeleteViewings
@@ -216,7 +212,16 @@ function Filters({ search, set, admin, now, rows }: { search: HistorySearch; set
       <WhenChip search={search} now={now} onPick={set} />
       <WhatChip type={search.type} other="Files" onPick={(type) => set({ type })} />
       {applied.map((f) => (
-        <button key={f.key} type="button" aria-label={`Stop showing only ${f.label}`} onClick={() => set({ [f.key]: undefined })} className={`chip max-w-full border-line-3 bg-raise pl-3 pr-2.5 ${thumb}`}>
+        <button
+          key={f.key}
+          type="button"
+          aria-label={`Stop showing only ${f.label}`}
+          onClick={(e) => {
+            toFilters(e.currentTarget)
+            set({ [f.key]: undefined })
+          }}
+          className={`chip max-w-full border-line-3 bg-raise pl-3 pr-2.5 ${thumb}`}
+        >
           {f.name} <b className="min-w-0 max-w-[280px] truncate font-semibold text-neutral-100">{f.label}</b>
           <Icon name="close" size={13} />
         </button>

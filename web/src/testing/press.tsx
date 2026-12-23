@@ -168,6 +168,20 @@ export async function type(el: HTMLInputElement, text: string) {
   await settle(1)
 }
 
+/** Leaves a field, as Tab or a press elsewhere does. */
+export async function leave(el: HTMLElement) {
+  await act(async () => {
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  })
+  await settle()
+}
+
+/** Moves a clock held with its intervals on by so long, and lets what was due run. */
+export async function pass(ms: number) {
+  await act(async () => { vi.advanceTimersByTime(ms) })
+  await settle()
+}
+
 export async function key(el: Element, k: string) {
   await act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })) })
   await settle()

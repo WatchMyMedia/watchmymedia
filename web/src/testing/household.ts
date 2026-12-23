@@ -11,9 +11,9 @@ type Item = Schemas['ActivityItem']
 
 /** Early on a Wednesday evening, by the clock wherever the tests run. */
 export const NOW = new Date(2026, 11, 23, 18, 0)
-/** Holds the clock at NOW; replies and timers still run. */
-export function holdClock() {
-  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+/** Holds the clock at NOW, or another time; replies and timers still run, but with `ticking` its intervals only as a test moves it on. */
+export function holdClock(now = NOW, ticking = false) {
+  vi.useFakeTimers({ toFake: ticking ? ['Date', 'setInterval', 'clearInterval'] : ['Date'], now })
 }
 export const MIN = 60_000
 /** That many minutes before NOW. */

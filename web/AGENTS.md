@@ -66,8 +66,14 @@ the user asks in this conversation; see Authority in the root file.
   `statsWords.ts`, `reasons.ts`, `peopleWords.ts` and `days.ts`: one module
   for each page or two, so no page loads another's. What the server decides
   they only say: which day a viewing falls on, that day's total, how many
-  days a period is, and whether a viewing had trouble. A field that is
-  absent is not known, and nothing is drawn for it. Their tests draw
+  days a period is, and whether a viewing had trouble. A list told by day
+  takes its day from `useToday`, which moves a page left open on past
+  midnight. A field that is absent is not known, and nothing is drawn for
+  it. An address holds only what the server takes (`shared.ts`), so a page
+  never checks it again. A button that goes with the press hands its focus
+  on (`focus.ts`). A play that ends refetches everything of Activity but a
+  list read past its first page, which waits until its reader is back at
+  its top (`useReadAtTop`). Their tests draw
   the made-up household in `src/testing/household.ts`. A new tab is an entry
   in `TABS` in `src/pages/activity/ActivityLayout.tsx`, and
   `src/pages/activity/shared.ts`, which the router loads for every page,

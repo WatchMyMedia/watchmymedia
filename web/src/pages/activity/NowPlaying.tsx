@@ -13,6 +13,7 @@ import { PersonLink, SubtitleLink, TitleLink } from '../../components/activity/l
 import { WatchingRow } from '../../components/activity/WatchingRow'
 import { rowsPanel, smallButton } from '../../components/activity/styles'
 import { useLiveNow } from '../../components/activity/useLiveNow'
+import { useToday } from '../../components/activity/useToday'
 import { Icon, PageChevron } from '../../components/Icon'
 import { LiveSessionRow } from '../../components/liveTV/LiveActivity'
 import { RecordingMark } from '../../components/Marks'
@@ -20,7 +21,6 @@ import type { MoreItem } from '../../components/MoreMenu'
 import { Poster } from '../../components/Poster'
 import { useNow } from '../../components/useNow'
 import { bandwidthLine, clockWords, lastEndedWords, nowSentence, placeWords, playDecision, rateWords, speedWords, timeWords, watchedWords } from '../../lib/activityWords'
-import { untilTomorrow } from '../../lib/days'
 import { endsAt } from '../../lib/endTime'
 import { formatBytes } from '../../lib/format'
 import { recordingProgress } from '../../lib/liveRecordings'
@@ -247,14 +247,15 @@ function NextRecording() {
   )
 }
 
-/** Today's, by the server's calendar; asked for again as the day turns, on a page left open. */
-const earlierTodayQuery = { ...historyQuery({ days: 1 }, 12), staleTime: KEPT, refetchInterval: () => untilTomorrow() }
+/** Today's, by the server's calendar. */
+const earlierTodayQuery = { ...historyQuery({ days: 1 }, 12), staleTime: KEPT }
 
 /** Up to four of today's viewings, a run of episodes as one, with the day's total. */
 function EarlierToday({ admin }: { admin: boolean }) {
   const auth = useAuth()
   const today = useInfiniteQuery(earlierTodayQuery)
   const page = today.data?.pages[0]
+  useToday(page?.today, today.refetch)
   if (!page) return null
   const entries = dayEntries(page.items, true).slice(0, 4)
   return (

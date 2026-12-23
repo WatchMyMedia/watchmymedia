@@ -14,9 +14,6 @@ export function dayFrom(offset: number, now = new Date()): string {
   return dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset))
 }
 
-/** How long until the day turns here. */
-export const untilTomorrow = (now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime()
-
 /** Noon on a day given as "2026-12-01", which no change of clocks moves to another. */
 export const noonOn = (day: string) => `${day}T12:00:00`
 

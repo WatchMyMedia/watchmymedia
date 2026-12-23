@@ -2,9 +2,10 @@
 import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answer, ago, coast, historyPage, holdClock, kites, leo, MIN, robin, sam, summary, streamed, viewing } from '../../testing/household'
-import { answerDialog, choose, dialog, draw, fakeServer, key, menuItems, person, press, settle, type as typeInto } from '../../testing/press'
+import { eventInvalidations } from '../../api/eventInvalidation'
+import { answerDialog, choose, dialog, draw, fakeServer, key, leave, menuItems, pass, person, press, settle, type as typeInto } from '../../testing/press'
 import { History } from './History'
-import type { HistorySearch } from './shared'
+import { validateHistorySearch, type HistorySearch } from './shared'
 
 const run = [4, 3, 2].map((e, i) => viewing({ id: 40 + e, item: kites(e), startedAt: ago(200 + i * 46), ...(e === 4 ? { positionMs: 12 * MIN } : {}) }))
 const movie = viewing({ id: 9, item: coast, user: leo, durationMs: 118 * MIN, positionMs: 84 * MIN, startedAt: ago(26 * 60), mode: 'transcode', network: 'remote', device: { id: 30, name: 'Kitchen iPad' }, groupCount: 2 })
@@ -23,7 +24,9 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 /** The page as its route draws it, following the address. */
-const FromAddress = () => <History search={useSearch({ strict: false })} />
+const FromAddress = () => <History search={validateHistorySearch(useSearch({ strict: false }))} />
+/** What the list adds up to, beside its two sources. */
+const count = () => document.querySelector('[aria-live="polite"]')!.textContent
 
 const asked = () => server.to('GET', '/api/history').at(-1)?.query
 const at = (search: HistorySearch, admin = true) => draw(<History search={search} />, { path: '/activity/history', auth: person(admin) })
@@ -58,6 +61,48 @@ describe('History', () => {
     await press(p.button('Show earlier days'))
     expect(document.querySelectorAll('h2')).toHaveLength(1)
     expect(heading().parentElement!.textContent).toBe('Today3 viewings · 1 h 40 min')
+  })
+
+  it('goes on past midnight on a page left open: today becomes yesterday, once the server says so', async () => {
+    const day = '2026-12-23'
+    let today = day
+    answer(server, { '/api/history': () => historyPage([viewing({ item: coast, startedAt: ago(-200), day })], { today }) })
+    holdClock(new Date(2026, 11, 23, 23, 30), true)
+    await at({})
+    const heading = () => document.querySelector('h2')!.textContent
+    await pass(20 * MIN)
+    expect([heading(), server.to('GET', '/api/history').length]).toEqual(['Today', 1])
+    // The server's midnight is an hour behind this browser's: it is asked again until it has passed there too.
+    await pass(20 * MIN)
+    expect([heading(), server.to('GET', '/api/history').length]).toEqual(['Today', 2])
+    today = '2026-12-24'
+    await pass(60 * MIN)
+    expect([heading(), server.to('GET', '/api/history').length]).toEqual(['Yesterday', 3])
+    await pass(3 * 60 * MIN)
+    expect(server.to('GET', '/api/history')).toHaveLength(3)
+  })
+
+  it('draws an address edited by hand without the dates that are none', async () => {
+    for (const bad of ['from=abc', 'from=2026-13-45&to=2026-1-5', 'days=99999999999']) {
+      const p = await draw(FromAddress, { path: `/activity/history?${bad}` })
+      expect(p.words(), bad).toContain('4 viewings')
+      expect(asked(), bad).toEqual({ dayTotals: 'true', grouped: 'true', limit: '50' })
+    }
+  })
+
+  it('counts nothing beside new filters until they have answered', async () => {
+    const p = await draw(FromAddress, { path: '/activity/history' })
+    expect(count()).toBe('4 viewings · 3 h 4 min ')
+    let reply = () => {}
+    server.on('GET', '/api/history', () => new Promise((resolve) => { reply = () => resolve({ status: 200, body: historyPage([movie]) }) }))
+    await press(p.button(/^When/))
+    await choose('Last 7 days')
+    // The rows of before stay to be read, faded, but not their count under the new words.
+    expect(count()).toBe('Loading…')
+    expect(p.words()).toContain('Paper Kites')
+    reply()
+    await settle()
+    expect(count()).toBe('1 viewing · 1 h 24 min in the last 7 days')
   })
 
   it('gives a day no total where the server sends none', async () => {
@@ -96,6 +141,21 @@ describe('History', () => {
     await press(document.querySelector('[aria-expanded="false"][aria-label*="Glass Coast"]')!)
     expect(p.words()).toContain('Waited once, for 14 s, right after a jump ahead.')
     expect(document.querySelector('[role="img"][aria-label^="Watched from"]')!.getAttribute('aria-label')).toBe('Watched from the start to 5:00, then from 20:00 to 1:24:00. One wait at 20:00.')
+  })
+
+  it('says a folded run had trouble, and which sitting of an opened viewing', async () => {
+    const [ashore, ...others] = run
+    answer(server, {
+      '/api/history': historyPage([{ ...ashore, waits: 2, waitedMs: 20_000, trouble: true }, { ...others[0], waits: 1, waitedMs: 9_000, trouble: true }, { ...others[1], waits: 1, waitedMs: 900 }, movie]),
+      '/api/history/{groupId}': { items: [viewing({ ...movie, id: 8, waits: 0, waitedMs: 0, detail: streamed() }), viewing({ ...movie, startedAt: ago(24 * 60), waits: 1, waitedMs: 14_000, trouble: true, detail: streamed(undefined, 50 * MIN) })], waits: 1, waitedMs: 14_000, trouble: true, events: [] },
+    })
+    await at({})
+    // The waits of the episodes marked, and not the short one that wasn't.
+    expect(document.querySelector('li')!.textContent).toContain('Waited 3 times')
+    await press(document.querySelector('[aria-expanded="false"][aria-label*="Glass Coast"]')!)
+    const lines = [...document.querySelectorAll('li li')].map((li) => li.textContent)
+    expect(lines).toHaveLength(2)
+    expect(lines.map((l) => /waited 14 s$/.test(l!))).toEqual([false, true])
   })
 
   it('unfolds a run in place, and folds it again', async () => {
@@ -162,6 +222,67 @@ describe('History', () => {
     expect(p.router.state.location.search).not.toHaveProperty('mode')
   })
 
+  it('keeps focus among the filters as one of them, or all, are dropped', async () => {
+    const p = await draw(FromAddress, { path: '/activity/history?mode=transcode&network=remote' })
+    const dropped = document.querySelector<HTMLElement>('[aria-label="Stop showing only Video converted"]')!
+    dropped.focus()
+    await press(dropped)
+    expect(dropped.isConnected).toBe(false)
+    expect(document.activeElement).toBe(p.button('Filter'))
+    p.button('Clear filters').focus()
+    await press(p.button('Clear filters'))
+    expect(p.maybeButton('Clear filters')).toBeUndefined()
+    expect(document.activeElement).toBe(p.button('Filter'))
+  })
+
+  it('takes dates of one’s own in place of a period', async () => {
+    const p = await draw(FromAddress, { path: '/activity/history?days=30' })
+    await press(p.button(/^When/))
+    await choose('Dates…')
+    expect(p.router.state.location.search).toEqual({ from: '2026-12-17', to: '2026-12-23' })
+    expect(asked()).toMatchObject({ from: '2026-12-17', to: '2026-12-23' })
+    expect(asked()).not.toHaveProperty('days')
+    const [from, to] = document.querySelectorAll<HTMLInputElement>('input[type="date"]')
+    // No later than its last day, no earlier than its first, and none after today.
+    expect([from.max, to.min, to.max]).toEqual(['2026-12-23', '2026-12-17', '2026-12-23'])
+  })
+
+  it('waits for a date to be one before it asks, and drops one that is emptied', async () => {
+    const p = await draw(FromAddress, { path: '/activity/history?from=2026-12-10&to=2026-12-20' })
+    const [from, to] = document.querySelectorAll<HTMLInputElement>('input[type="date"]')
+    server.sent.length = 0
+    // The year as it is typed, and a month that would put it after the last day.
+    for (const typed of ['0002-12-05', '0202-12-05', '2027-12-05', '']) await typeInto(from, typed)
+    await settle()
+    expect(from.isConnected).toBe(true)
+    expect(server.sent).toEqual([])
+    await typeInto(from, '2026-12-05')
+    await settle()
+    expect(asked()).toMatchObject({ from: '2026-12-05', to: '2026-12-20' })
+    await typeInto(to, '2026-12-01')
+    expect(to.value).toBe('2026-12-01')
+    await leave(to)
+    expect(to.value).toBe('2026-12-20')
+    await typeInto(to, '')
+    await leave(to)
+    expect(p.router.state.location.search).toEqual({ from: '2026-12-05' })
+  })
+
+  it('says when the people couldn’t be read, and asks again as their chip is opened', async () => {
+    const broken = () => ({ status: 500, body: { title: 'Error', status: 500, detail: 'broken' } })
+    server.on('GET', '/api/activity/users', broken)
+    const p = await at({})
+    await press(p.button(/^Person/))
+    expect(document.querySelector('[role="menu"]')!.textContent).toContain('Couldn’t read the people. Close this and open it again.')
+    expect(menuItems()).toEqual(['Everyone'])
+    await key(document.activeElement!, 'Escape')
+    answer(server, { '/api/activity/users': { items: [summary(sam)] } })
+    await press(p.button(/^Person/))
+    expect(menuItems()).toEqual(['Everyone', 'Sam'])
+    expect(document.querySelector('[role="menu"]')!.textContent).not.toContain('Couldn’t')
+    expect(server.to('GET', '/api/activity/users')).toHaveLength(2)
+  })
+
   it('gives focus back to a chip once it has been chosen from', async () => {
     const p = await at({})
     const when = p.button(/^When/)
@@ -192,7 +313,9 @@ describe('History', () => {
 
   it('says what its search looks through', async () => {
     const says = () => document.querySelector<HTMLInputElement>('input[type="search"]')!.placeholder
-    await at({})
+    const p = await at({})
+    // And takes no more than the server does.
+    expect(p.input(/Search/).maxLength).toBe(200)
     expect(says()).toBe('Search titles, people or devices')
     await at({}, false)
     expect(says()).toBe('Search titles or devices')
@@ -257,6 +380,58 @@ describe('History', () => {
         '/api/history': (req: { query?: { cursor?: string } }) => (req.query?.cursor ? historyPage([earlier]) : historyPage(run, { total: 4, nextCursor: 'c1' } as never)),
       })
     const box = () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+
+    it('hands focus to the count under the list with the last of them', async () => {
+      pages()
+      const p = await at({})
+      const more = p.button('Show earlier days')
+      more.focus()
+      await press(more)
+      expect(more.isConnected).toBe(false)
+      expect(document.activeElement!.textContent).toBe('All 4 viewings')
+    })
+
+    it('leaves the pages alone as somebody stops watching, and reads them again back at the top', async () => {
+      pages()
+      const p = await at({})
+      const down = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(2_000)
+      const scroll = async () => {
+        window.dispatchEvent(new Event('scroll'))
+        await settle()
+      }
+      const cursors = () => server.to('GET', '/api/history').splice(0).map((s) => s.query?.cursor ?? 'first')
+      const stopped = async () => {
+        server.sent.length = 0
+        eventInvalidations(p.qc)['activity.stopped']({})
+        await settle()
+      }
+      await stopped()
+      expect(cursors()).toEqual(['first'])
+      await press(p.button('Show earlier days'))
+      await stopped()
+      await scroll()
+      expect(cursors()).toEqual([])
+      down.mockReturnValue(0)
+      await scroll()
+      expect(cursors()).toEqual(['first', 'c1'])
+      // Once: it is up to date again.
+      server.sent.length = 0
+      await scroll()
+      expect(cursors()).toEqual([])
+      down.mockRestore()
+    })
+
+    it('still reads them again at the top where more were asked for in between', async () => {
+      answer(server, { '/api/history': (req: { query?: { cursor?: string } }) => (req.query?.cursor === 'c2' ? historyPage([movie]) : req.query?.cursor ? historyPage([earlier], { nextCursor: 'c2' }) : historyPage(run, { total: 5, nextCursor: 'c1' })) })
+      const p = await at({})
+      await press(p.button('Show earlier days'))
+      eventInvalidations(p.qc)['activity.stopped']({})
+      await press(p.button('Show earlier days'))
+      server.sent.length = 0
+      window.dispatchEvent(new Event('scroll'))
+      await settle()
+      expect(server.to('GET', '/api/history')).toHaveLength(3)
+    })
 
     it('keeps an opened run open when it grows', async () => {
       pages()
