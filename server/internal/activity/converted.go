@@ -4,9 +4,11 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"maps"
 
 	"modernc.org/sqlite"
 
+	"watchmymedia/server/internal/memo"
 	"watchmymedia/server/internal/playback"
 )
 
@@ -46,27 +48,53 @@ func init() {
 	})
 }
 
-// conversionKinds are the kinds of a converted play's stored reasons. A play at
-// a quality below the original counts its size and bit rate reasons as
-// smaller: the quality chose them, not the device.
-func conversionKinds(reasons, quality, auto string) map[string]bool {
+// reasonKinds are the kinds of a play's stored reasons: as they are, and for
+// a play at a quality below the original, whose size and bit rate reasons
+// count as smaller, since the quality chose them and not the device. That one
+// is nil when it is no different.
+type reasonKinds struct{ original, reduced map[string]bool }
+
+// readReasons keeps the reasons read last: plays of one file on one kind of
+// device share theirs, and a history kept to one reason reads every converted
+// play's. What it holds is shared, so nobody may change it.
+var readReasons = memo.NewMap[string, reasonKinds](0, 1000)
+
+func kindsOf(reasons string) reasonKinds {
+	if k, ok := readReasons.Get(reasons); ok {
+		return k
+	}
 	var list []string
 	_ = json.Unmarshal([]byte(reasons), &list)
-	step := quality
+	k := reasonKinds{original: map[string]bool{}}
+	for _, kind := range playback.ReasonKindsOf(list) {
+		k.original[kind] = true
+	}
+	if k.original[playback.ReasonResolution] || k.original[playback.ReasonBitrate] {
+		k.reduced = maps.Clone(k.original)
+		delete(k.reduced, playback.ReasonResolution)
+		delete(k.reduced, playback.ReasonBitrate)
+		k.reduced[playback.ReasonSmaller] = true
+	}
+	readReasons.Set(reasons, k)
+	return k
+}
+
+// conversionKinds are the kinds of a converted play's stored reasons, to be
+// read only. The quality of an Automatic play is the step it was at.
+func conversionKinds(reasons, quality, auto string) map[string]bool {
+	k := kindsOf(reasons)
+	if k.reduced == nil {
+		return k.original
+	}
 	if quality == playback.QualityAuto {
 		var a struct {
 			Step string `json:"step"`
 		}
 		_ = json.Unmarshal([]byte(auto), &a)
-		step = a.Step
+		quality = a.Step
 	}
-	smaller := step != "" && step != "original" && step != playback.QualityAuto
-	kinds := map[string]bool{}
-	for _, k := range playback.ReasonKindsOf(list) {
-		if smaller && (k == playback.ReasonResolution || k == playback.ReasonBitrate) {
-			k = playback.ReasonSmaller
-		}
-		kinds[k] = true
+	if quality == "" || quality == "original" || quality == playback.QualityAuto {
+		return k.original
 	}
-	return kinds
+	return k.reduced
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -457,15 +458,21 @@ func TestStatsCountWhyPlaysWereConverted(t *testing.T) {
 // Automatic's step, kept with the play, says whether it was sent smaller.
 func TestConversionKindsReadAutomaticsStep(t *testing.T) {
 	t.Parallel()
-	reasons := `["1920x1080 exceeds the client's 1280x720"]`
-	if k := conversionKinds(reasons, "auto", `{"on":true,"step":"720"}`); !k["smaller"] || len(k) != 1 {
-		t.Errorf("a step down: %v", k)
-	}
-	if k := conversionKinds(reasons, "auto", `{"on":true,"step":"original"}`); !k["resolution"] || len(k) != 1 {
-		t.Errorf("at the original: %v", k)
-	}
-	if k := conversionKinds(`[]`, "", ""); !k["other"] {
-		t.Errorf("no reasons kept: %v", k)
+	const reasons = `["1920x1080 exceeds the client's 1280x720", "client cannot decode hevc video"]`
+	for range 2 {
+		for _, tc := range []struct{ reasons, quality, auto, want string }{
+			{reasons, "auto", `{"on":true,"step":"720"}`, "smaller video-format"},
+			{reasons, "auto", `{"on":true,"step":"original"}`, "resolution video-format"},
+			{reasons, "480", "", "smaller video-format"},
+			{reasons, "original", "", "resolution video-format"},
+			{reasons, "", "", "resolution video-format"},
+			{`[]`, "720", "", "other"},
+			{"", "", "", "other"},
+		} {
+			if got := strings.Join(slices.Sorted(maps.Keys(conversionKinds(tc.reasons, tc.quality, tc.auto))), " "); got != tc.want {
+				t.Errorf("%s at %q %s: %s, want %s", tc.reasons, tc.quality, tc.auto, got, tc.want)
+			}
+		}
 	}
 }
 

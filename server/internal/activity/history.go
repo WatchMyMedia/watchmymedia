@@ -245,14 +245,16 @@ func (m matches) searched(arms []arm) matches {
 func (t *Tracker) matches(f Filter) matches {
 	m := matches{from: "plays p", played: "p.group_played_ms"}
 	m.where, m.args = t.where(f)
-	switch {
-	case f.Ungrouped:
+	if f.Ungrouped {
 		m.played = "p.played_ms"
+	}
+	switch {
 	case f.MovieID != 0 || f.ShowID != 0 || f.EpisodeID != 0:
-	// Trouble and conversions have indexes of their own. They are named, as
-	// the planner, without statistics, would rather walk all of history in
-	// order until it had found enough.
-	case f.Trouble:
+	// Trouble and conversions have indexes of their own, that of trouble for
+	// whole viewings only. They are named, as the planner, without
+	// statistics, would rather walk all of history in order until it had
+	// found enough.
+	case f.Trouble && !f.Ungrouped:
 		m.from += " INDEXED BY plays_waited_idx"
 	case f.Reason != "":
 		m.from += " INDEXED BY plays_conversions_idx"

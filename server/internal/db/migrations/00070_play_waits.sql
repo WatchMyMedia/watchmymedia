@@ -25,6 +25,13 @@ ALTER TABLE plays ADD COLUMN group_startup_ms INTEGER;
 CREATE INDEX plays_waited_idx ON plays (started_at, id, user_id, history_item_id, device_id, group_waits, group_waited_ms, group_played_ms)
     WHERE group_latest = 1 AND group_waits > 0;
 
+-- The reasons of converted plays are searched too now, sitting by sitting as
+-- well as by viewing, so their index holds every sitting's and no longer only
+-- a viewing's newest.
+DROP INDEX plays_conversions_idx;
+CREATE INDEX plays_conversions_idx ON plays (started_at, user_id, library_id, group_latest, mode, quality, auto, reasons)
+    WHERE mode != 'direct';
+
 -- A play's jumps, waits and changes of stream the viewer chose, numbered in
 -- the order they happened, up to a limit the server keeps and one more, which
 -- says that there were others: rows of their own,
@@ -48,6 +55,9 @@ CREATE TABLE play_events (
 
 -- +goose Down
 DROP TABLE play_events;
+DROP INDEX plays_conversions_idx;
+CREATE INDEX plays_conversions_idx ON plays (started_at, user_id, library_id, group_latest, mode, quality, auto, reasons)
+    WHERE group_latest = 1 AND mode != 'direct';
 DROP INDEX plays_waited_idx;
 ALTER TABLE plays DROP COLUMN group_startup_ms;
 ALTER TABLE plays DROP COLUMN group_waited_ms;
