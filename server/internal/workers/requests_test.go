@@ -1069,6 +1069,39 @@ func TestSettingsFromEitherSide(t *testing.T) {
 	}
 }
 
+// An admin's change and the machine's own at the same moment: whichever
+// the server takes first, the admin's stays, in what it keeps and in what
+// the worker is sent.
+func TestAdminsSettingStaysBesideTheMachines(t *testing.T) {
+	t.Parallel()
+	p := newServer(t, "ffmpeg", x264)
+	status, token := p.joinBy(t, testKey, "attic")
+	if status != http.StatusOK {
+		t.Fatal(status)
+	}
+	for i := range 40 {
+		var both sync.WaitGroup
+		both.Go(func() {
+			if status, _ := p.changeSettings(t, token, SettingsChange{Paused: new(true), MaxPlays: new(2)}); status != http.StatusOK {
+				t.Errorf("the machine's change: %d", status)
+			}
+		})
+		both.Go(func() {
+			if err := errors.Join(p.srv.SetPaused(t.Context(), "attic", false), p.srv.SetLimit(t.Context(), "attic", new(5))); err != nil {
+				t.Error(err)
+			}
+		})
+		both.Wait()
+		kept, err := p.q.GetWorker(t.Context(), "attic")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o := p.orders(t, token); kept.Paused != 0 || kept.MaxPlays == nil || *kept.MaxPlays != 5 || o.Settings.Paused || o.Settings.MaxPlays != 5 {
+			t.Fatalf("round %d: the server keeps paused %d and %v plays, and sent %+v", i, kept.Paused, kept.MaxPlays, o.Settings)
+		}
+	}
+}
+
 // joinWith joins as req says, converting on a GPU, and returns the reply.
 func (p *pool) joinWith(t *testing.T, req joinRequest) (int, joinReply) {
 	t.Helper()

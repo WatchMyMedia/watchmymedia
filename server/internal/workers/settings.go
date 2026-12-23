@@ -66,20 +66,7 @@ func (s *Server) workerSettings(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, maxReport, &ch) {
 		return
 	}
-	s.mu.Lock()
-	told, name := wk.told, wk.Name()
-	s.mu.Unlock()
-	ctx := r.Context()
-	var err error
-	if ch.Paused != nil && !told.paused {
-		err = s.setPaused(ctx, name, *ch.Paused, false)
-	}
-	if ch.MaxPlays != nil && !told.maxPlays && err == nil {
-		err = s.setLimit(ctx, name, limitSetting(*ch.MaxPlays), false)
-	}
-	if ch.Name != nil && !told.name && err == nil {
-		err = s.rename(ctx, name, statedText(*ch.Name), false)
-	}
+	name, err := s.takeChange(r.Context(), wk, ch)
 	switch {
 	case errors.Is(err, ErrNameTaken):
 		http.Error(w, err.Error(), http.StatusConflict)
@@ -99,6 +86,28 @@ func (s *Server) workerSettings(w http.ResponseWriter, r *http.Request) {
 	_ = writeJSON(w, set)
 }
 
+// takeChange makes the machine's own change ch, but for what an admin
+// changed that the worker hasn't been sent yet, and returns the name the
+// worker had. An admin's change made at the same time is either before it,
+// and seen in told, or after it, and replaces it.
+func (s *Server) takeChange(ctx context.Context, wk *worker, ch SettingsChange) (name string, err error) {
+	s.changing.Lock()
+	defer s.changing.Unlock()
+	s.mu.Lock()
+	told, name := wk.told, wk.Name()
+	s.mu.Unlock()
+	if ch.Paused != nil && !told.paused {
+		err = s.setPaused(ctx, name, *ch.Paused, false)
+	}
+	if ch.MaxPlays != nil && !told.maxPlays && err == nil {
+		err = s.setLimit(ctx, name, limitSetting(*ch.MaxPlays), false)
+	}
+	if ch.Name != nil && !told.name && err == nil {
+		err = s.rename(ctx, name, statedText(*ch.Name), false)
+	}
+	return name, err
+}
+
 // limitSetting is a limit of plays as a setting: nil for 0, automatic.
 func limitSetting(n int) *int {
 	if n == 0 {
@@ -111,9 +120,12 @@ func limitSetting(n int) *int {
 // paused). A paused worker finishes the runs it has; the plays on it move
 // their next runs to another machine where one can take them.
 func (s *Server) SetPaused(ctx context.Context, name string, paused bool) error {
+	s.changing.Lock()
+	defer s.changing.Unlock()
 	return s.setPaused(ctx, name, paused, true)
 }
 
+// setPaused is SetPaused under changing; tell has the worker told.
 func (s *Server) setPaused(ctx context.Context, name string, paused, tell bool) error {
 	if err := settingChanged(s.q.SetWorkerPaused(ctx, db.SetWorkerPausedParams{Paused: boolInt(paused), Name: name})); err != nil {
 		return err
@@ -130,9 +142,12 @@ func (s *Server) setPaused(ctx context.Context, name string, paused, tell bool) 
 // SetLimit sets how many plays a worker converts at once: nil for what
 // its own setting or speed gives.
 func (s *Server) SetLimit(ctx context.Context, name string, plays *int) error {
+	s.changing.Lock()
+	defer s.changing.Unlock()
 	return s.setLimit(ctx, name, plays, true)
 }
 
+// setLimit is SetLimit under changing; tell has the worker told.
 func (s *Server) setLimit(ctx context.Context, name string, plays *int, tell bool) error {
 	var n *int64
 	if plays != nil {
@@ -159,6 +174,8 @@ func (s *Server) setLimit(ctx context.Context, name string, plays *int, tell boo
 // and its own key. A joined worker goes by it at once here, and is told
 // with its next request for orders.
 func (s *Server) Rename(ctx context.Context, name, to string) error {
+	s.changing.Lock()
+	defer s.changing.Unlock()
 	return s.rename(ctx, name, to, true)
 }
 

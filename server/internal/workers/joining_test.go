@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -265,6 +266,58 @@ func TestWorkerAsksAndJoins(t *testing.T) {
 	}
 	if status, _ := p.joinAs(t, joinRequest{Key: key, Name: "Den mini", Version: "test"}, nvenc); status != http.StatusGone {
 		t.Errorf("joining with its key once it left: %d", status)
+	}
+}
+
+// A change made on the machine as the worker's own loop sends an earlier
+// one, as when it has just joined, is sent after it, and neither twice:
+// one sent again could undo what an admin changed in between.
+func TestSettingsAreSentOnce(t *testing.T) {
+	t.Parallel()
+	sent, answer := make(chan string, 4), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent <- string(b)
+		<-answer
+		_ = json.NewEncoder(w).Encode(Settings{Paused: true, MaxPlays: 3, Name: "attic"})
+	}))
+	t.Cleanup(srv.Close)
+	c := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
+	c.follow(ServerRef{ID: serverID, Address: srv.URL})
+	if _, err := c.ChangeSettings(t.Context(), SettingsChange{Paused: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	c.token.Store(new("token"))
+	c.joined.Store(true)
+	var both sync.WaitGroup
+	both.Go(func() {
+		if err := c.sendNoted(t.Context()); err != nil {
+			t.Error(err)
+		}
+	})
+	if got := <-sent; got != `{"paused":true}` {
+		t.Errorf("first sent %s", got)
+	}
+	both.Go(func() {
+		if _, err := c.ChangeSettings(t.Context(), SettingsChange{MaxPlays: new(3)}); err != nil {
+			t.Error(err)
+		}
+	})
+	select {
+	case got := <-sent:
+		t.Errorf("sent %s before the first was answered", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(answer)
+	both.Wait()
+	close(sent)
+	for got := range sent {
+		if got != `{"maxPlays":3}` {
+			t.Errorf("then sent %s", got)
+		}
+	}
+	if st := c.Status(); !st.Paused || st.MaxPlays != 3 {
+		t.Errorf("in the end: %+v", st)
 	}
 }
 
