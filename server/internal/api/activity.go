@@ -833,6 +833,9 @@ func registerActivity(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, notFound(err, "user not found")
 		}
+		if d.Downloads, err = heldDownloads(ctx, deps, in.ID); err != nil {
+			return nil, err
+		}
 		return &ActivityUserOutput{Body: d}, nil
 	})
 }

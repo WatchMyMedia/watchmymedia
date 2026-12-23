@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"reflect"
@@ -500,6 +501,134 @@ func TestHistoryDayTotals(t *testing.T) {
 	var plain activity.Page
 	if r := e.get(e.client, "/history", &plain); plain.Days != nil || strings.Contains(string(r.Body), `"days"`) {
 		t.Errorf("days without asking: %s", r.Body)
+	}
+}
+
+// A viewing is under one day, the one its newest sitting started on, and the
+// rows of a day come to what its total says, whichever filters they are
+// under and however many pages they take.
+func TestADaysRowsComeToItsTotal(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true})
+	day := func(d, hour, minute int) time.Time {
+		return time.Date(2026, 12, d, hour, minute, 0, 0, historyZone)
+	}
+	e.at(day(10, 20, 0))
+	e.start(1, filmItem(1, "Heat"), 0, activity.Stream{}).watch(5 * time.Minute).stop()
+	e.at(day(10, 23, 50)) // ends on the 11th
+	e.start(1, filmItem(2, "Ronin"), 0, activity.Stream{Mode: "audio"}).watch(30 * time.Minute).stop()
+	e.at(day(11, 22, 0)) // picked up on the 12th
+	e.start(1, filmItem(3, "Thief"), 0, activity.Stream{}).watch(10 * time.Minute).stop()
+	e.at(day(12, 9, 0))
+	e.start(1, filmItem(3, "Thief"), 10*time.Minute, activity.Stream{}).watch(20 * time.Minute).stop()
+	for i := range 5 {
+		e.at(day(12, 10+i, 0))
+		e.start([]int64{1, e.memberID}[i%2], filmItem(int64(10+i), "Collateral"), 0, activity.Stream{Mode: "audio"}).watch(time.Minute).stop()
+	}
+	e.at(day(13, 0, 0).Add(-time.Second))
+
+	for _, tc := range []struct {
+		query string
+		want  []activity.DayTotal
+	}{
+		{"", []activity.DayTotal{{Day: "2026-12-12", Plays: 6, PlayedMs: 35 * 60_000}, {Day: "2026-12-10", Plays: 2, PlayedMs: 35 * 60_000}}},
+		{"&mode=audio", []activity.DayTotal{{Day: "2026-12-12", Plays: 5, PlayedMs: 5 * 60_000}, {Day: "2026-12-10", Plays: 1, PlayedMs: 30 * 60_000}}},
+		{"&q=thief", []activity.DayTotal{{Day: "2026-12-12", Plays: 1, PlayedMs: 30 * 60_000}}},
+		{fmt.Sprintf("&user=%d", e.memberID), []activity.DayTotal{{Day: "2026-12-12", Plays: 2, PlayedMs: 2 * 60_000}}},
+		{"&grouped=false", []activity.DayTotal{{Day: "2026-12-12", Plays: 6, PlayedMs: 25 * 60_000}, {Day: "2026-12-11", Plays: 1, PlayedMs: 10 * 60_000}, {Day: "2026-12-10", Plays: 2, PlayedMs: 35 * 60_000}}},
+	} {
+		for _, limit := range []int{1, 2, 4, 50} {
+			said, rows := map[string]activity.DayTotal{}, map[string]activity.DayTotal{}
+			for cursor, pages := "", 0; pages == 0 || cursor != ""; pages++ {
+				var p activity.Page
+				e.get(e.client, fmt.Sprintf("/history?dayTotals=true&limit=%d%s&cursor=%s", limit, tc.query, cursor), &p)
+				cursor = p.NextCursor
+				if p.Today != "2026-12-12" {
+					t.Fatalf("today is %q", p.Today)
+				}
+				for _, d := range p.Days {
+					if before, ok := said[d.Day]; ok && before != d {
+						t.Errorf("%s by %d: %+v on one page and %+v on the next", tc.query, limit, before, d)
+					}
+					said[d.Day] = d
+				}
+				for _, r := range p.Items {
+					if _, ok := said[r.Day]; !ok || r.Day != r.StartedAt.In(historyZone).Format(time.DateOnly) {
+						t.Errorf("%s by %d: %s is on %s, which has no total", tc.query, limit, r.StartedAt, r.Day)
+					}
+					sum := rows[r.Day]
+					rows[r.Day] = activity.DayTotal{Day: r.Day, Plays: sum.Plays + 1, PlayedMs: sum.PlayedMs + r.PlayedMs}
+				}
+			}
+			want := map[string]activity.DayTotal{}
+			for _, d := range tc.want {
+				want[d.Day] = d
+			}
+			if !maps.Equal(said, want) || !maps.Equal(rows, want) {
+				t.Errorf("%s by %d: totals %v, rows %v, want %v", tc.query, limit, said, rows, want)
+			}
+		}
+	}
+}
+
+// By plays, the hours people watch count each viewing once, on the hour it
+// began, and so as many as the figure above them.
+func TestHoursCountViewings(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true})
+	// Begun on Thursday the 10th at 23:00, picked up twice on Friday.
+	pos := time.Duration(0)
+	for _, at := range []time.Time{
+		time.Date(2026, 12, 10, 23, 0, 0, 0, historyZone),
+		time.Date(2026, 12, 11, 9, 0, 0, 0, historyZone),
+		time.Date(2026, 12, 11, 21, 0, 0, 0, historyZone),
+	} {
+		e.at(at)
+		e.start(1, filmItem(1, "Heat"), pos, activity.Stream{}).watch(10 * time.Minute).stop()
+		pos += 10 * time.Minute
+	}
+	e.at(time.Date(2026, 12, 11, 9, 30, 0, 0, historyZone))
+	e.start(e.memberID, filmItem(2, "Ronin"), 0, activity.Stream{}).watch(5 * time.Minute).stop()
+	e.at(time.Date(2026, 12, 12, 12, 0, 0, 0, historyZone))
+	const thursday, friday = 4, 5
+	read := func(c *http.Client, query string) (cells map[[2]int]int64, sum int64) {
+		t.Helper()
+		var h activity.Heatmap
+		e.get(c, "/stats/heatmap?"+query, &h)
+		cells = map[[2]int]int64{}
+		for day, hours := range h.Values {
+			for hour, v := range hours {
+				if v != 0 {
+					cells[[2]int{day, hour}] = v
+					sum += v
+				}
+			}
+		}
+		return cells, sum
+	}
+	const min10 = 10 * 60_000
+	for query, want := range map[string]map[[2]int]int64{
+		"days=30&by=plays": {{thursday, 23}: 1, {friday, 9}: 1},
+		"days=0&by=plays":  {{thursday, 23}: 1, {friday, 9}: 1},
+		// The cards count it in these two days, though it began before them.
+		"days=2&by=plays":         {{thursday, 23}: 1, {friday, 9}: 1},
+		"days=30&by=plays&user=1": {{thursday, 23}: 1},
+		"days=30&by=time":         {{thursday, 23}: min10, {friday, 9}: min10 + min10/2, {friday, 21}: min10},
+		"days=2&by=time":          {{friday, 9}: min10 + min10/2, {friday, 21}: min10},
+	} {
+		cells, sum := read(e.client, query)
+		var c activity.Cards
+		e.get(e.client, "/stats/cards?"+query, &c)
+		figure := c.Plays
+		if strings.Contains(query, "time") {
+			figure = c.PlayedMs
+		}
+		if !maps.Equal(cells, want) || sum != figure {
+			t.Errorf("%s: %v, %d in all; want %v and the cards' %d", query, cells, sum, want, figure)
+		}
+	}
+	if cells, _ := read(e.member, "days=30&by=plays"); !maps.Equal(cells, map[[2]int]int64{{friday, 9}: 1}) {
+		t.Errorf("a member's hours: %v", cells)
 	}
 }
 

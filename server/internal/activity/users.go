@@ -64,6 +64,17 @@ type UserDetail struct {
 	DeviceSet   []DeviceSummary `json:"deviceList" nullable:"false"`
 	TopShows    []StatItem      `json:"topShows" nullable:"false"`
 	TopMovies   []StatItem      `json:"topMovies" nullable:"false"`
+	// Downloads is for the route to fill in: they aren't plays, and
+	// nothing here knows of them.
+	Downloads *HeldDownloads `json:"downloads,omitempty" required:"false" doc:"What the person has downloaded to watch offline."`
+}
+
+// HeldDownloads are the downloads a person's devices hold.
+type HeldDownloads struct {
+	Copies     int64  `json:"copies" doc:"Downloads on their devices or on their way there, those whose file has left the server too. Not revoked ones, nor those the device has removed."`
+	Bytes      int64  `json:"bytes"`
+	Devices    int64  `json:"devices" doc:"How many devices they are on."`
+	DeviceName string `json:"deviceName,omitempty" required:"false" doc:"The device, when they are all on one."`
 }
 
 // lastPlays picks each person's newest play, one seek each in their index.

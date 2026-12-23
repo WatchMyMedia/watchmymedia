@@ -112,6 +112,7 @@ type OfflineDownload struct {
 	// What the device last said, for lists.
 	DeviceState string       `json:"deviceState,omitempty" required:"false" doc:"queued, downloading, downloaded or removed, as the device last reported."`
 	DeviceName  string       `json:"deviceName,omitempty" required:"false"`
+	DeviceID    string       `json:"deviceId,omitempty" required:"false" doc:"The device's own ID, as in the list of sessions: names are not unique. For admins, in everyone's downloads."`
 	User        *OfflineUser `json:"user,omitempty" required:"false"`
 	SyncedAt    *time.Time   `json:"syncedAt,omitempty" required:"false" doc:"When the device last synced or fetched."`
 	CompletedAt *time.Time   `json:"completedAt,omitempty" required:"false"`
@@ -329,6 +330,55 @@ func offlineState(ctx context.Context, q *db.Queries, rec db.OfflineDownload, ma
 		return recordState{state: offlineRevoked, revokedBy: "access"}, nil
 	}
 	return recordState{state: offlineGone}, nil
+}
+
+// heldDownloads sums up the downloads a person's devices hold: every one
+// that is neither revoked, as offlineState tells it, nor removed.
+func heldDownloads(ctx context.Context, deps Deps, userID int64) (*activity.HeldDownloads, error) {
+	u, err := deps.Queries.GetUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := &activity.HeldDownloads{}
+	// Without the right to download, every one reads as revoked.
+	if !offline.Allowed(offline.Access(ctx, deps.Settings), u.IsAdmin == 1) {
+		return out, nil
+	}
+	rows, err := deps.Queries.ListUserOfflineDownloads(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	v, err := deps.Access.For(ctx, userID, u.IsAdmin == 1)
+	if err != nil {
+		return nil, err
+	}
+	devices := map[string]bool{}
+	for _, r := range rows {
+		if r.State == offlineRevoked || r.DeviceState == "removed" {
+			continue
+		}
+		// Limits can take more away, and only then is each file looked up.
+		if v.Limited() {
+			st, err := offlineState(ctx, deps.Queries, r, true, v)
+			if err != nil {
+				return nil, err
+			}
+			if st.state == offlineRevoked {
+				continue
+			}
+		}
+		out.Copies++
+		out.Bytes += r.SizeBytes
+		if !devices[r.DeviceKey] {
+			devices[r.DeviceKey] = true
+			out.Devices++
+			out.DeviceName = r.DeviceName
+		}
+	}
+	if out.Devices > 1 {
+		out.DeviceName = ""
+	}
+	return out, nil
 }
 
 // downloadHidden reports whether a download is of something v can't see:
@@ -687,6 +737,7 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 				}
 				v := offlineView(r.OfflineDownload, st)
 				v.User, v.RevokedByName = &OfflineUser{ID: r.OfflineDownload.UserID, Name: r.UserName}, r.RevokedByName
+				v.DeviceID = r.OfflineDownload.DeviceKey
 				out.Items = append(out.Items, v)
 			}
 		} else {

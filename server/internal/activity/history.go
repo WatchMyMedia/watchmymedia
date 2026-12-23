@@ -63,7 +63,7 @@ type HistoryRow struct {
 	GroupID        int64      `json:"groupId"`
 	GroupCount     int64      `json:"groupCount" doc:"Plays in the group; resumed plays of an item join the one they pick up."`
 	StartedAt      time.Time  `json:"startedAt"`
-	Day            string     `json:"day,omitempty" required:"false" doc:"The day it started, YYYY-MM-DD in the server's time zone: the one a page's days and the statistics count it on."`
+	Day            string     `json:"day,omitempty" required:"false" doc:"The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play."`
 	GroupStartedAt time.Time  `json:"groupStartedAt"`
 	StoppedAt      time.Time  `json:"stoppedAt"`
 	User           UserRef    `json:"user"`
@@ -101,8 +101,9 @@ type Page struct {
 	NextCursor string       `json:"nextCursor,omitempty" doc:"Pass back as cursor for the next page; absent on the last page."`
 	Total      int64        `json:"total" doc:"Matching rows, counted up to 10,000."`
 	// TotalCapped is set when there are more than Total.
-	TotalCapped bool  `json:"totalCapped"`
-	PlayedMs    int64 `json:"playedMs" doc:"Time played across the matching rows; 0 when the total is capped."`
+	TotalCapped bool   `json:"totalCapped"`
+	PlayedMs    int64  `json:"playedMs" doc:"Time played across the matching rows; 0 when the total is capped."`
+	Today       string `json:"today,omitempty" required:"false" doc:"The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by."`
 	// Days are only there when asked for: they cost a query of their own.
 	Days []DayTotal `json:"days,omitempty" required:"false" nullable:"false" doc:"With dayTotals=true: each day this page has rows of, newest first, with everything that day has under the same filters, on this page or not."`
 }
@@ -110,7 +111,7 @@ type Page struct {
 // DayTotal is what one day has under a history's filters.
 type DayTotal struct {
 	Day      string `json:"day" doc:"YYYY-MM-DD in the server's time zone."`
-	Plays    int64  `json:"plays" doc:"Rows that started that day."`
+	Plays    int64  `json:"plays" doc:"Rows whose day it is, each viewing once."`
 	PlayedMs int64  `json:"playedMs"`
 }
 
@@ -528,7 +529,7 @@ const denseAt = 2000
 
 // History returns a page of history, newest first.
 func (t *Tracker) History(ctx context.Context, f Filter) (Page, error) {
-	page := Page{Items: []HistoryRow{}}
+	page := Page{Items: []HistoryRow{}, Today: t.firstDay(1)}
 	if t.db == nil {
 		return page, nil
 	}

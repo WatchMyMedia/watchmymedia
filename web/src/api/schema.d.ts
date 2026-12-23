@@ -6247,7 +6247,7 @@ export interface components {
             playedMs: number;
             /**
              * Format: int64
-             * @description Rows that started that day.
+             * @description Rows whose day it is, each viewing once.
              */
             plays: number;
         };
@@ -6289,9 +6289,25 @@ export interface components {
             /** @description Seven rows (Sunday first) of 24 hours. */
             values: (number[] | null)[];
         };
+        ActivityHeldDownloads: {
+            /** Format: int64 */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Downloads on their devices or on their way there, those whose file has left the server too. Not revoked ones, nor those the device has removed.
+             */
+            copies: number;
+            /** @description The device, when they are all on one. */
+            deviceName?: string;
+            /**
+             * Format: int64
+             * @description How many devices they are on.
+             */
+            devices: number;
+        };
         ActivityHistoryRow: {
             completed: boolean;
-            /** @description The day it started, YYYY-MM-DD in the server's time zone: the one a page's days and the statistics count it on. */
+            /** @description The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play. */
             day?: string;
             detail?: components["schemas"]["ActivityPlayExtra"];
             device?: components["schemas"]["ActivityDevice"];
@@ -6503,6 +6519,8 @@ export interface components {
              * @description Time played across the matching rows; 0 when the total is capped.
              */
             playedMs: number;
+            /** @description The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by. */
+            today?: string;
             /**
              * Format: int64
              * @description Matching rows, counted up to 10,000.
@@ -6742,6 +6760,8 @@ export interface components {
             deviceList: components["schemas"]["ActivityDeviceSummary"][];
             /** Format: int64 */
             devices: number;
+            /** @description What the person has downloaded to watch offline. */
+            downloads?: components["schemas"]["ActivityHeldDownloads"];
             /**
              * Format: date-time
              * @description When the person's first play in the history started; absent with none (API level 34).
@@ -11108,6 +11128,8 @@ export interface components {
             createdAt: string;
             /** @description Made downloads only: the playback decision, with url pointing at the offline route. */
             decision?: components["schemas"]["Decision"];
+            /** @description The device's own ID, as in the list of sessions: names are not unique. For admins, in everyone's downloads. */
+            deviceId?: string;
             deviceName?: string;
             /** @description queued, downloading, downloaded or removed, as the device last reported. */
             deviceState?: string;

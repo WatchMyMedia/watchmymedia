@@ -747,7 +747,8 @@ type Heatmap struct {
 	Max    int64     `json:"max"`
 }
 
-// Heatmap counts plays by the weekday and hour they started.
+// Heatmap counts viewings by the weekday and hour they began, or time by
+// those of the sittings it was watched in.
 func (t *Tracker) Heatmap(ctx context.Context, days int, byTime bool, userID int64) (Heatmap, error) {
 	return cached(t, fmt.Sprintf("heat:%d:%v:%d", days, byTime, userID), func() (Heatmap, error) {
 		return t.heatmap(ctx, days, byTime, userID, nil)
@@ -771,11 +772,15 @@ func (t *Tracker) heatmap(ctx context.Context, days int, byTime bool, userID int
 	if t.db == nil {
 		return h, nil
 	}
-	value := "COUNT(*)"
-	if byTime {
-		value = "SUM(p.played_ms)"
+	// Time is on the hour of the sitting it was watched in. A viewing is
+	// counted once, as the cards count it, on the hour it began: that of its
+	// first sitting, whose ID the group has.
+	when, value, from, which := "p.local_weekday, p.local_hour", "SUM(p.played_ms)", "plays p", finished
+	if !byTime {
+		when, value, which = "COALESCE(g.local_weekday, p.local_weekday), COALESCE(g.local_hour, p.local_hour)", "COUNT(*)", "p.group_latest = 1"
+		from += " LEFT JOIN plays g ON g.id = NULLIF(p.group_id, p.id)" // none for a viewing of one sitting
 	}
-	where := "p.started_at >= ? AND " + finished
+	where := "p.started_at >= ? AND " + which
 	args := []any{t.since(days)}
 	if userID != 0 {
 		where += " AND p.user_id = ?"
@@ -786,7 +791,7 @@ func (t *Tracker) heatmap(ctx context.Context, days int, byTime bool, userID int
 		where += " AND " + c
 		args = append(args, a...)
 	}
-	rows, err := t.db.QueryContext(ctx, `SELECT p.local_weekday, p.local_hour, `+value+` FROM plays p WHERE `+where+` GROUP BY 1, 2`, args...)
+	rows, err := t.db.QueryContext(ctx, `SELECT `+when+`, `+value+` FROM `+from+` WHERE `+where+` GROUP BY 1, 2`, args...)
 	if err != nil {
 		return h, err
 	}
