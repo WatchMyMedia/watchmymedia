@@ -53,6 +53,14 @@ keeps. Every line is cleaned before it is kept, as
 
 The oldest go first. The kept log is left out of [backups](install.md#backups).
 
+Requests that end alike are counted: the first three a minute are kept, then one line that says
+how many more there were. What is logged about requests from anyone who isn't signed in has a
+limit of its own, 5,000 lines for 14 days, so nobody can push the server's own lines out by asking
+it for things.
+
+A server that nobody is using writes nothing here, so its disk can sleep, even while something
+follows the log.
+
 ## Detailed logging
 
 Detailed logging is for the time you are trying to see something go wrong. An admin turns it on
@@ -98,13 +106,14 @@ ended, and which line it came to:
 | Ended | Why |
 |---|---|
 | `detailed-logging-ended` | Its time was up, or an admin turned it off. The key ended with it |
-| `key-ended` | An admin ended the key or made another, or the admin who made it is no longer one |
+| `key-ended` | An admin ended the key or made another, or something else in [About the key](#follow-it-with-a-key) ended it |
+| `replaced` | Another reader with the same key took this one's place |
 | `signed-out` | The sign-in that was reading ended (an admin can follow the log without a key), or admin settings away from home were turned off for a reader that is away |
 | `too-slow` | The reader fell too far behind |
 | `server-stopping` | The server is stopping or restarting |
 | `failed` | The log couldn't be read |
 
-After the last three, carry on where you were with `after`, the last `id` you read. Nothing is
+After the last four, carry on where you were with `after`, the last `id` you read. Nothing is
 missed and nothing comes twice:
 
 ```sh
@@ -112,7 +121,9 @@ curl -N --oauth2-bearer "$WMM_LOG_KEY" "http://192.0.2.10:27587/api/log?after=48
 ```
 
 Add `part=live-tv`, or another part from the table above, for one part's lines and the marked
-moments. Two readers can follow at once; a third is refused with 429 until one of them stops.
+moments. Two readers can follow at once. A third is refused with 429 until one of them stops, unless
+it has the key and one of the two does too: then the older of those makes way for it, so a computer
+that went to sleep while it followed the log keeps nobody out.
 
 About the key:
 
@@ -121,8 +132,10 @@ About the key:
 - There is one at a time. A new one takes the last one's place.
 - It opens `GET /api/log` and nothing else: not the other routes on this page, not your library,
   and not a video.
-- It ends when detailed logging ends, when an admin ends it, and when the admin who made it stops
-  being one.
+- It ends when detailed logging ends and when an admin ends it. It ends with the admin who made it
+  too: when they stop being an admin, when their account is deleted, when their password is changed
+  or reset, and when the last browser or device they are signed in on is signed out. Signing out of
+  one of several leaves it. Whoever is reading with it stops at once.
 - At home it works over plain HTTP. Away from home it works only over HTTPS, and only while
   [admin settings away from home](accounts-and-security.md#admin-settings-away-from-home) are
   on; making one there asks for your password again.
@@ -135,9 +148,12 @@ When you see something go wrong, mark it. A mark is a line in the log with your 
 lines of the two minutes either side of it are kept for their seven days even if the log is full.
 
 While detailed logging is on, the server also looks through the lines as it keeps them, and lists
-what went wrong: a part of a video that could not be made, a request that failed on the server, a
-wait in the middle of a play, a slow start, every tuner busy, a play refused, a connection that
-stalled, answers that took too long, trouble with a worker. The same thing happening again adds to
+what went wrong: a part of a video that could not be made, a request that failed on the server, another
+service that didn't answer (TMDB, Sonarr or a tuner, by name), a wait in the middle of a play, a
+slow start, a play, a channel or a recording refused because everything is in use, a connection
+that stalled, answers that took too long, trouble with a worker. An answer given on purpose, such as
+"try again in a moment", isn't one of them, and nor is what a player asked for and then dropped, as
+it does each time somebody seeks. The same thing happening again adds to
 the one already listed. These are rules in the server's own code: no AI reads the log unless you
 give one the key.
 
@@ -145,21 +161,23 @@ give one the key.
 
 Every line the server keeps is cleaned first:
 
-- An address becomes "at home" or "away".
+- An IP address becomes "at home" or "away", and so does the name of a computer or a site, such as
+  `nas.local` or `films.example.com`. The services the server uses are called by their own names.
 - A folder path is cut to the file's name, and an address on the web loses its host and
-  everything after a `?`.
+  everything after a `?`. A share on a NAS loses the NAS's name.
 - A password, a key, a token or a cookie is never kept. Neither is anything named like one, or made
   like one.
-- A person's name is replaced with "someone". Beside the line the server keeps whose request it
-  was, so an admin reading the log in the app sees who; a play's lines lead to the play in
-  Activity.
+- An e-mail address, and the name of anyone who has an account here, is replaced with "someone".
+  Beside the line the server keeps whose request it was, so an admin reading the log in the app sees
+  who; a play's lines lead to the play in Activity.
 
 What a line does have is what an assistant needs: which play, session, channel or recording it is
 about, file names, and what the server did and when. File names say what was watched.
 
 Whoever reads with the key gets less than an admin does: no person at all, a device as its kind
-("WatchMyMedia for Android TV") and not the name you gave it, and a stand-in such as `machine-4f1c`
-for a worker's name. The download is the same.
+("WatchMyMedia for Android TV") and not the name you gave it, and a stand-in such as
+`machine-4f1c09ab` for a worker's name. The stand-in is the same on every line until detailed logging
+ends, and another the next time. The download is the same.
 
 Turning detailed logging on or off, and making or ending a key, are logged with who did it.
 

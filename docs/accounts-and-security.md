@@ -250,9 +250,10 @@ switch. Logs contain no passwords, API keys or tokens. Read the terminal/service
 Mac app.
 
 The server also keeps a cleaned copy of its log for admins to read: 14 days of it at most, or 7
-for the extra lines of detailed logging, with no names, no addresses and file names in place of
+for the extra lines of detailed logging, with nobody's name, no addresses and file names in place of
 folders. An admin can make a key that reads that copy and nothing else, for an assistant or a
-script, for as long as detailed logging is on. Whoever has the key learns which films and episodes
+script, for as long as detailed logging is on. It ends sooner if that admin's password changes, or
+they are signed out everywhere. Whoever has the key learns which films and episodes
 were played, from their file names, and what the server did for them, but not who watched or where
 from. [The server's log](server-log.md) has what is kept and how the key works.
 

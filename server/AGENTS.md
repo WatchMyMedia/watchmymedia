@@ -458,10 +458,10 @@ Plex and leaves watchlists alone.
 is kept for admins (`serverlog`), and one with a `session` (a playback
 session's ID) or `play` (a play's public ID) also for the play
 (`playlog`), at most 300 lines a play, deleted with the play. Both keep
-the same cleaned line: addresses become at home or away, paths file names,
-and query strings, tokens and attributes named like a secret, an address
-or a person are left out; `serverlog` also takes out the names of the
-people the server knows. Debug records, and the lines of ordinary
+the same cleaned line: addresses and computers' names become at home or
+away, paths file names, and query strings, tokens and attributes named like
+a secret, an address or a person are left out; `serverlog` also takes out
+the names of the people the server knows. Debug records, and the lines of ordinary
 requests, are kept only while detailed logging covers their part. When you
 log:
 
@@ -473,19 +473,33 @@ log:
   person. A line about a play without one of the first two can't be found
   from the play.
 - Write the message as fixed words and put what varies in attributes. The
-  rules that find what went wrong match the message (`rules` in
-  `internal/serverlog/found.go`): when you change one it names, change the
-  rule, and `TestRulesReadWhatIsLogged` fails until you do.
+  rules that find what went wrong (`rules` in `internal/serverlog/found.go`)
+  read a line's code and never its words: one that says something failed
+  carries `logline.CodeKey` with one of `internal/logline/codes.go`.
 - The cleaning covers every kept line, so never clean at the call. A value
   that needs its own words in the kept line goes in as
-  `logline.As`, as the request's path does.
+  `logline.As`, as the request's path does. When you log a value that can
+  hold an address, a computer, a path, a name or a secret in a form no line
+  has yet, put a real one in `TestCleanWhatIsLogged`
+  (`internal/logline/logged_test.go`).
+- Log with the request's context where there is one (`WarnContext`), so a
+  line somebody who never signed in caused is counted as theirs. Where there
+  is none, as on the workers' routes, use a logger with `Outside` set
+  (`logline.Scope`): what a stranger can have logged again and again must
+  not push the rest out.
+- An answer of 502 or 503 says what it is: `otherService`, `noRoom` or
+  `serverFailed` (`internal/api/noted_errors.go`). A 503 with none of them
+  is one the server gives on purpose, and no failure.
 - Build nothing for a Debug line that isn't wanted: guard arguments that
   cost something with `log.Enabled`. It answers yes for Debug only while
   detailed logging covers the logger's part, or when `log.level` is debug.
 
 The handler never waits and never reads the database: the playback manager
 logs while holding its own lock, so a session is told apart from its play
-in the sinks' goroutines. A setting that ends by itself, as detailed
+in the sinks' goroutines. What the kept log writes besides lines goes with
+them (`Options.With`), and its limits are held by counts in memory: an idle
+server must not wake its disk for its log (`TestIdleLogLeavesTheDiskAlone`).
+A setting that ends by itself, as detailed
 logging and a worker's hold do, is a `settings.Lasting`.
 
 **Episodes named after files.** A numbered file whose show is known but
