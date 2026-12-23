@@ -1266,7 +1266,13 @@ ffmpeg's muxer does. A run's edit list places it to the millisecond, so its
 times are snapped onto that grid (`soundIndex.gridSnap`). A request takes
 its sound from a run that has it before the one still making it, and the
 sound goes on from a stopped run only when no other run has or makes it
-(`TestSoundGoesOnOnce`). A sound run's ffmpeg exits before the session
+(`TestSoundGoesOnOnce`). A run just started has no timescale until its
+init segment is read, so ask how far its sound goes with `soundIndex.past`,
+not `soundUs`: a second request at the moment a run went on divided by that
+0 (2026-12-22, `TestSoundWhileTheNextRunStarts`), and as the lock wasn't let
+go of in a panic, which the API recovers from, the play took no more
+requests. Look for the sound under a lock a deferred call lets go of
+(`trySound`, `TestSoundLockIsLetGoOnAPanic`). A sound run's ffmpeg exits before the session
 reads what it made last (`watchSound` waits for the lock that a seek holds
 while it waits for the run), so a request that finds the session's run
 ended and unread reads it first (`readLast`, `TestSoundFromARunJustEnded`):
