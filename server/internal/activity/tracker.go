@@ -3,6 +3,7 @@ package activity
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"net/netip"
 	"sort"
@@ -41,9 +42,9 @@ type Options struct {
 }
 
 // Tracker keeps the live plays in memory and writes them to the plays
-// table: at start, on every state change and every 30 seconds, so a crash
-// loses at most that much. Plays left open by a crash are closed at
-// startup, at their last report.
+// table: at start, on every state change, every 30 seconds and when the
+// server stops, so only a crash loses anything, and at most that much. Plays
+// left open are closed at startup, at their last report.
 type Tracker struct {
 	db           *sql.DB
 	bus          *events.Bus
@@ -65,6 +66,11 @@ type Tracker struct {
 	// links holds each device's measured link per address, for where its
 	// next Automatic play starts.
 	links map[string]deviceLink
+	// unfinished are ended plays the database didn't take. Run tries them
+	// again, a pause apart, once failed tells it there are some.
+	unfinished []ending
+	failed     chan struct{}
+	pause      time.Duration
 
 	// version changes whenever history does, so cached statistics expire.
 	version atomic.Int64
@@ -91,6 +97,7 @@ func New(conn *sql.DB, bus *events.Bus, log *slog.Logger, opts Options) *Tracker
 	return &Tracker{
 		db: conn, bus: bus, log: log, sessions: opts.Sessions, loc: opts.Location, now: opts.Now, onEnd: opts.OnEnd, upgradeReady: opts.UpgradeReady,
 		cfg: opts.Config, plays: map[string]*live{}, terminated: map[string]termination{}, links: map[string]deviceLink{},
+		failed: make(chan struct{}, 1), pause: finishPause,
 	}
 }
 
@@ -305,9 +312,7 @@ func (t *Tracker) ContinueWithSwitch(ctx context.Context, playID string, userID,
 		s.Reasons = []string{}
 	}
 	old := p.stream
-	// Another choice is the viewer's; Automatic's own changes are made at
-	// the same one.
-	if generation == 0 && s.Choice != old.Choice {
+	if generation == 0 && s.Choice.chosenOver(old.Choice, now) {
 		p.along.changed(now, p.position(now))
 	}
 	p.stream, p.durationMs, p.watchedAtMs, p.lastSeen = s, durationMs, watchedAtMs, now
@@ -384,6 +389,9 @@ func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID i
 	}
 	dir, stepped := t.autoBeat(p, now, r, speed)
 	changed = changed || stepped
+	// A jump is no reason to write by itself: a scrub would write at every
+	// step. It goes with the next write, and a crash before that loses the
+	// last ones, which is accepted.
 	var v *values
 	if changed || now.Sub(p.lastWrite) >= writeEvery {
 		p.lastWrite = now
@@ -561,8 +569,57 @@ func (t *Tracker) end(ctx context.Context, p *live, reason string, at time.Time,
 	}
 	// The play is out of memory now, so its row must be finished even if
 	// the request that ended it goes away (a page closing, say).
-	if err := t.finish(context.WithoutCancel(ctx), &v, at, reason); err != nil {
-		t.log.Error("could not finish play", "play", p.id, "err", err)
+	t.finishOr(context.WithoutCancel(ctx), ending{play: p.id, v: v, at: at, reason: reason})
+}
+
+// ending is a play's last write.
+type ending struct {
+	play   string
+	v      values
+	at     time.Time
+	reason string
+	tries  int
+}
+
+const (
+	// A last write that fails is tried finishTries times in all, finishPause
+	// apart, for a database that is busy or a disk that is full for a while.
+	// After that the row stays open until the next start.
+	finishTries = 5
+	finishPause = 3 * time.Second
+	// flushWithin is how long the server, stopping, gives those writes.
+	flushWithin = 10 * time.Second
+)
+
+// finishOr finishes a play, or leaves it to be tried again. One that is gone
+// from the database, with its account, needs nothing more.
+func (t *Tracker) finishOr(ctx context.Context, e ending) {
+	err := t.finish(ctx, &e.v, e.at, e.reason)
+	if err == nil || errors.Is(err, sql.ErrNoRows) {
+		return
+	}
+	if e.tries++; e.tries >= finishTries {
+		t.log.Error("could not finish play", "play", e.play, "err", err)
+		return
+	}
+	t.log.Warn("could not finish play; trying again", "play", e.play, "err", err)
+	t.mu.Lock()
+	t.unfinished = append(t.unfinished, e)
+	t.mu.Unlock()
+	select {
+	case t.failed <- struct{}{}:
+	default:
+	}
+}
+
+// finishAgain tries the plays that could not be finished once more.
+func (t *Tracker) finishAgain(ctx context.Context) {
+	t.mu.Lock()
+	again := t.unfinished
+	t.unfinished = nil
+	t.mu.Unlock()
+	for _, e := range again {
+		t.finishOr(ctx, e)
 	}
 }
 
@@ -574,18 +631,52 @@ func (t *Tracker) Run(ctx context.Context) {
 		t.log.Error("could not close plays left open", "err", err)
 	}
 	t.trimLogged(ctx)
+	t.watch(ctx)
+}
+
+// watch is Run once history is in order.
+func (t *Tracker) watch(ctx context.Context) {
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
 	trim := time.NewTicker(6 * time.Hour)
 	defer trim.Stop()
+	var again <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
+			t.flush(context.WithoutCancel(ctx))
 			return
+		case <-t.failed:
+			again = time.After(t.pause)
+		case <-again:
+			t.finishAgain(ctx)
 		case <-tick.C:
 			t.reap(ctx)
 		case <-trim.C:
 			t.trimLogged(ctx)
+		}
+	}
+}
+
+// flush writes what only memory has as the server stops: the plays not
+// finished yet, and what happened in the running ones since their last
+// write, with how they have waited.
+func (t *Tracker) flush(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, flushWithin)
+	defer cancel()
+	t.finishAgain(ctx)
+	var running []values
+	t.mu.Lock()
+	for _, p := range t.plays {
+		if p.row != 0 {
+			p.along.end(p.lastSeen)
+			running = append(running, p.values())
+		}
+	}
+	t.mu.Unlock()
+	for _, v := range running {
+		if err := t.write(ctx, v, updateLast); err != nil {
+			t.log.Warn("could not save play", "row", v.row, "err", err)
 		}
 	}
 }

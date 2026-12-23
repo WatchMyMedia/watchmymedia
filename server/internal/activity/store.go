@@ -119,8 +119,8 @@ func (t *Tracker) insert(ctx context.Context, p *live) (row, device int64, err e
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO plays (public_id, user_id, user_name, device_id, history_item_id, media_file_id, library_id, item_type, show_id,
 			state, started_at, last_seen_at, start_position_ms, end_position_ms, max_position_ms, duration_ms,
-			mode, reasons, source, stream, encoder, quality, auto, ip, network, local_day, local_hour, local_weekday, waits, waited_ms)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
+			mode, reasons, source, stream, encoder, quality, auto, ip, network, local_day, local_hour, local_weekday)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		RETURNING id`,
 		p.id, p.userID, p.userName, deviceID, itemID, fileID, it.LibraryID, it.Type, it.ShowID,
 		p.state, now, now, p.startPos, p.pos, p.maxPos, p.durationMs,
@@ -136,7 +136,7 @@ func (t *Tracker) insert(ctx context.Context, p *live) (row, device int64, err e
 // lose them. What a write that fails had, the next one has again.
 func (t *Tracker) save(ctx context.Context, p *live, v values) {
 	if v.row != 0 && t.db != nil {
-		if err := t.write(context.WithoutCancel(ctx), v); err != nil {
+		if err := t.write(context.WithoutCancel(ctx), v, updateRow); err != nil {
 			t.log.Warn("could not save play", "row", v.row, "err", err)
 			return
 		}
@@ -146,13 +146,14 @@ func (t *Tracker) save(ctx context.Context, p *live, v values) {
 	t.mu.Unlock()
 }
 
-func (t *Tracker) write(ctx context.Context, v values) error {
+// write updates a running play's row, with updateRow or updateLast.
+func (t *Tracker) write(ctx context.Context, v values, update func(context.Context, execer, values) error) error {
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := updateRow(ctx, tx, v); err != nil {
+	if err := update(ctx, tx, v); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -193,17 +194,28 @@ func updateRow(ctx context.Context, x execer, v values) error {
 	_, err := x.ExecContext(ctx, `
 		UPDATE plays SET state = ?, last_seen_at = ?, played_ms = ?, paused_ms = ?, buffering_ms = ?,
 			start_position_ms = ?, end_position_ms = ?, max_position_ms = ?, duration_ms = ?, completed = ?,
-			mode = ?, reasons = ?, source = ?, stream = ?, encoder = ?, quality = ?, auto = ?, bytes_sent = ?,
-			waits = ?, waited_ms = ?, startup_ms = NULLIF(?, 0)
+			mode = ?, reasons = ?, source = ?, stream = ?, encoder = ?, quality = ?, auto = ?, bytes_sent = ?
 		WHERE id = ? AND stopped_at IS NULL`,
 		v.state, db.FormatTime(v.lastSeen), v.playedMs, v.pausedMs, v.bufferingMs,
 		v.startPos, v.pos, v.maxPos, v.durationMs, db.BoolInt(v.completed),
-		s.Mode, jsonText(s.Reasons), jsonText(s.Source), jsonText(s.Stream), s.Encoder, s.Quality, v.auto, v.bytes,
-		v.waits, v.waitedMs, v.startupMs, v.row)
+		s.Mode, jsonText(s.Reasons), jsonText(s.Source), jsonText(s.Stream), s.Encoder, s.Quality, v.auto, v.bytes, v.row)
 	if err != nil {
 		return err
 	}
 	return saveEvents(ctx, x, v.row, v.happened)
+}
+
+// updateLast is updateRow for a play's last write, with how it waited, which
+// nothing says before. A play closed after a crash, or whose end the database
+// never took, is then not known to have waited or not, rather than taken for
+// one that didn't.
+func updateLast(ctx context.Context, x execer, v values) error {
+	if err := updateRow(ctx, x, v); err != nil {
+		return err
+	}
+	_, err := x.ExecContext(ctx, `UPDATE plays SET waits = ?, waited_ms = ?, startup_ms = NULLIF(?, 0) WHERE id = ? AND stopped_at IS NULL`,
+		v.waits, v.waitedMs, v.startupMs, v.row)
+	return err
 }
 
 // lastStream reads how an earlier play streamed, for a play that continues it.
@@ -232,7 +244,7 @@ func (t *Tracker) lastStream(ctx context.Context, publicID string, userID int64)
 // finish ends a play row: dropped if it was too short to count, otherwise
 // stopped, grouped with the play it resumes, and added to the daily totals.
 // v carries the final in-memory state; nil finishes the row as stored (for
-// plays left open by a crash).
+// plays the last run left open).
 func (t *Tracker) finish(ctx context.Context, v *values, at time.Time, reason string) error {
 	return t.finishRow(ctx, v.row, v, at, reason)
 }
@@ -245,7 +257,7 @@ func (t *Tracker) finishRow(ctx context.Context, row int64, v *values, at time.T
 	}
 	defer func() { _ = tx.Rollback() }()
 	if v != nil {
-		if err := updateRow(ctx, tx, *v); err != nil {
+		if err := updateLast(ctx, tx, *v); err != nil {
 			return err
 		}
 	}

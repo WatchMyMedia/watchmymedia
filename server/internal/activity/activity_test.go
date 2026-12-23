@@ -386,7 +386,9 @@ func TestLateWriteLeavesFinishedPlay(t *testing.T) {
 		t.Fatalf("finished play %+v", done)
 	}
 	// The snapshot a heartbeat took before the play stopped.
-	tr.write(ctx, values{row: done.id, state: StatePlaying, lastSeen: c.now(), playedMs: 1})
+	if err := tr.write(ctx, values{row: done.id, state: StatePlaying, lastSeen: c.now(), playedMs: 1}, updateRow); err != nil {
+		t.Fatal(err)
+	}
 	if after, _ := readRow(t, conn, id); after != done {
 		t.Errorf("late write changed the finished play:\n%+v\n%+v", done, after)
 	}

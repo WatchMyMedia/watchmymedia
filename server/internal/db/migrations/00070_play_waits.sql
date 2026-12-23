@@ -7,8 +7,10 @@
 -- waits and waited_ms are the waits that count (internal/activity,
 -- play_events.go): not the start, nor for a change the viewer chose, nor a
 -- short one straight after a jump. The group columns are the group's totals,
--- on its newest play, as group_played_ms is. All are NULL for a play from
--- before they were kept, which is not known to have played well or badly.
+-- on its newest play, as group_played_ms is. They are written once, when the
+-- play ends. All are NULL for a play from before they were kept and for one
+-- whose end the server missed, as in a crash, which is not known to have
+-- played well or badly.
 ALTER TABLE plays ADD COLUMN waits INTEGER;
 ALTER TABLE plays ADD COLUMN waited_ms INTEGER;
 ALTER TABLE plays ADD COLUMN startup_ms INTEGER;
@@ -23,8 +25,9 @@ ALTER TABLE plays ADD COLUMN group_startup_ms INTEGER;
 CREATE INDEX plays_waited_idx ON plays (started_at, id, user_id, history_item_id, device_id, group_waits, group_waited_ms, group_played_ms)
     WHERE group_latest = 1 AND group_waits > 0;
 
--- A play's jumps, waits and changes of stream the viewer chose, up to a
--- limit the server keeps, numbered as they were kept: rows of their own,
+-- A play's jumps, waits and changes of stream the viewer chose, numbered in
+-- the order they happened, up to a limit the server keeps and one more, which
+-- says that there were others: rows of their own,
 -- because a play's log lines (which also tell of them) keep only its first
 -- and newest.
 CREATE TABLE play_events (

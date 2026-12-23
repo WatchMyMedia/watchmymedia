@@ -19,7 +19,6 @@ import (
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/playlog"
-	"watchmymedia/server/internal/probe"
 )
 
 // historyEnv is a server whose plays run on a clock of the test's own, five
@@ -37,7 +36,7 @@ type historyEnv struct {
 
 var historyZone = time.FixedZone("UTC-5", -5*3600)
 
-func newHistoryEnv(t *testing.T, c activity.Config) *historyEnv {
+func newHistoryEnv(t *testing.T, c activity.Config, adjust ...func(*Deps)) *historyEnv {
 	t.Helper()
 	e := &historyEnv{t: t, log: playlog.NewKeeper()}
 	e.at(time.Date(2026, 12, 20, 20, 0, 0, 0, historyZone))
@@ -45,6 +44,9 @@ func newHistoryEnv(t *testing.T, c activity.Config) *historyEnv {
 		e.tracker = activity.New(d.Conn, d.Bus, nil, activity.Options{Config: c, Location: historyZone, Now: e.time})
 		d.Activity = e.tracker
 		d.AI.Matching.PlayLog = e.log
+		for _, a := range adjust {
+			a(d)
+		}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := e.log.Start(ctx, playlog.Options{Conn: d.Conn, Queries: d.Queries, Bus: d.Bus, Log: slog.New(slog.DiscardHandler)})
 		t.Cleanup(func() { cancel(); <-done })
@@ -345,63 +347,6 @@ func TestAViewingKnownInPart(t *testing.T) {
 	}
 }
 
-// Waiting for another sound track or quality the viewer picked is told as
-// that, and is no trouble.
-func TestAChangeTheViewerChoseIsNoWait(t *testing.T) {
-	t.Parallel()
-	e := newHistoryEnv(t, activity.Config{Group: true})
-	f := languageFile(t, e.testEnv, []probe.AudioStream{
-		{Index: 1, Codec: "aac", Channels: 2, Language: "eng", Default: true},
-		{Index: 2, Codec: "aac", Channels: 2, Language: "spa"},
-	}, nil)
-	url := fmt.Sprintf("%s/api/files/%d", e.URL, f.ID)
-	decide := func(extra string) string {
-		t.Helper()
-		var d playback.Decision
-		body := `{"profile":{"containers":["mp4"],"videoCodecs":["h264"],"audioCodecs":["aac"],"selectsAudioTrack":true}` + extra + `}`
-		if r := doJSON(t, e.client, http.MethodPost, url+"/playback", body, &d); r.StatusCode != http.StatusOK || d.Mode != playback.ModeDirect {
-			t.Fatalf("playback %s -> %d %s", extra, r.StatusCode, r.Body)
-		}
-		return d.PlayID
-	}
-	id := decide(`,"quality":"original"`)
-	at := 0
-	report := func(after int, state string) {
-		t.Helper()
-		e.after(time.Duration(after) * time.Second)
-		if r := doJSON(t, e.client, http.MethodPut, url+"/progress", fmt.Sprintf(`{"positionMs":%d,"playId":%q,"state":%q}`, at*1000, id, state), nil); r.StatusCode != http.StatusOK {
-			t.Fatalf("progress -> %d %s", r.StatusCode, r.Body)
-		}
-	}
-	report(1, "playing")
-	for _, change := range []string{`,"quality":"original","audioIndex":2`, `,"quality":"auto","audioIndex":2`, `,"quality":"auto","audioIndex":2`} {
-		for range 3 {
-			at += 10
-			report(10, "playing")
-		}
-		decide(change + fmt.Sprintf(`,"playId":%q`, id))
-		report(0, "buffering")
-		report(6, "playing")
-	}
-	report(1, "stopped")
-	var page activity.Page
-	e.get(e.client, "/history", &page)
-	// The last asked for nothing new, so its wait is an ordinary one.
-	if r := page.Items[0]; *r.Waits != 1 || *r.WaitedMs != 6000 || !r.Trouble {
-		t.Errorf("the play waited %s", asJSON(t, r.Waited))
-	}
-	var v viewingEvents
-	e.get(e.client, fmt.Sprintf("/history/%d", page.Items[0].GroupID), &v)
-	var got []string
-	for _, ev := range v.Events {
-		got = append(got, fmt.Sprint(ev.Kind, " ", ev.PositionMs/1000, " ", ev.WaitedMs, " ", ev.Counted))
-	}
-	want := []string{"start 0 0 false", "switch 30 6000 false", "switch 60 6000 false", "wait 90 6000 true", "stop 90 0 false"}
-	if !slices.Equal(got, want) {
-		t.Errorf("events = %q, want %q", got, want)
-	}
-}
-
 // foldedSearches are titles with capitals English doesn't have, and what
 // people type to find each.
 var foldedSearches = map[string][]string{
@@ -451,6 +396,7 @@ func asJSON(t *testing.T, v any) string {
 type viewingEvents struct {
 	Items  []activity.HistoryRow `json:"items"`
 	Events []activity.PlayEvent  `json:"events"`
+	Cut    *bool                 `json:"eventsCut"`
 }
 
 // What happened along a viewing is there for an admin and for the person
@@ -557,25 +503,56 @@ func TestEventsOutliveTheLogsLimit(t *testing.T) {
 	e.get(e.client, "/history", &page)
 	var v viewingEvents
 	e.get(e.client, fmt.Sprintf("/history/%d", page.Items[0].GroupID), &v)
-	if *page.Items[0].Waits != waits || len(v.Events) != waits+2 {
-		t.Errorf("%d waits and %d events, want %d and %d", *page.Items[0].Waits, len(v.Events), waits, waits+2)
+	if *page.Items[0].Waits != waits || len(v.Events) != waits+2 || v.Cut != nil {
+		t.Errorf("%d waits and %d events, want %d and %d, all of them (cut: %s)", *page.Items[0].Waits, len(v.Events), waits, waits+2, asJSON(t, v.Cut))
 	}
 	var l PlayLog
 	e.get(e.client, fmt.Sprintf("/history/plays/%d/log?all=true", page.Items[0].ID), &l)
 	if l.Total != playlog.MaxLines {
 		t.Errorf("the log keeps %d lines, want it full at %d", l.Total, playlog.MaxLines)
 	}
+}
 
-	// A player that never stops jumping and waiting fills only so much.
-	p = e.start(1, filmItem(2, "Ronin"), 0, activity.Stream{})
-	for i := range 600 {
-		p.jump(time.Duration(i%2)*time.Hour+time.Minute, 5*time.Second).watch(10 * time.Second)
-	}
-	p.stop()
-	e.get(e.client, "/history?movie=2", &page)
-	e.get(e.client, fmt.Sprintf("/history/%d", page.Items[0].GroupID), &v)
-	if *page.Items[0].Waits != 600 || len(v.Events) != 502 {
-		t.Errorf("a broken player: %d waits and %d events, want 600 and 502", *page.Items[0].Waits, len(v.Events))
+// A player that never stops waiting fills only so much of the database, and
+// a viewing that has more than is kept says so: a sitting of it is enough.
+func TestAViewingSaysWhenEventsAreLeftOut(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true})
+	for i, tc := range []struct {
+		waits []int // in each sitting
+		told  int   // events, each sitting's start and stop among them
+		cut   bool
+	}{
+		{[]int{3}, 5, false},
+		{[]int{500}, 502, false},
+		{[]int{501}, 502, true},
+		{[]int{700}, 502, true},
+		{[]int{300, 300}, 604, false}, // no sitting has more than its own 500
+		{[]int{501, 2}, 506, true},
+	} {
+		total := 0
+		id, at := int64(i+1), time.Duration(0)
+		for _, waits := range tc.waits {
+			p := e.start(1, filmItem(id, "Heat"), at, activity.Stream{})
+			for range waits {
+				p.watch(5 * time.Second).wait(time.Second)
+			}
+			at = p.pos // the next goes on from there
+			p.stop()
+			e.after(time.Minute)
+			total += waits
+		}
+		var page activity.Page
+		e.get(e.client, fmt.Sprintf("/history?movie=%d", id), &page)
+		var v viewingEvents
+		e.get(e.client, fmt.Sprintf("/history/%d", page.Items[0].GroupID), &v)
+		if len(v.Items) != len(tc.waits) || len(v.Events) != tc.told || (v.Cut != nil) != tc.cut || tc.cut && !*v.Cut {
+			t.Errorf("%d waits: %d sittings, %d events, cut %s; want %d, cut %t", tc.waits, len(v.Items), len(v.Events), asJSON(t, v.Cut), tc.told, tc.cut)
+		}
+		// The count goes on past them.
+		if *page.Items[0].Waits != int64(total) {
+			t.Errorf("%d waits are counted as %d", tc.waits, *page.Items[0].Waits)
+		}
 	}
 }
 

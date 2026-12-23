@@ -233,7 +233,8 @@ names, for as long as Activity keeps the play; with AI on, an admin can ask why 
 where it waited for the server, how often and how long, and how long it took to start are kept
 with it too. A viewing counts as having had trouble once it waited five seconds in all, or three
 times; the start doesn't count, nor does waiting for other sound, subtitles or another quality you
-picked, nor a wait of under five seconds straight after a jump.
+picked, nor a wait of under five seconds straight after a jump. A wait after a change the app made by
+itself does count. A play cut off by a crash or a power cut isn't known to have waited or not.
 
 The reasons plays were converted count the plays whose sound or picture was converted, not those
 only repackaged, which play the file as it is. One converted only for Boost dialogue or Reduce

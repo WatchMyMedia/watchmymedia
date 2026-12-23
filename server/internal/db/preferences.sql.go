@@ -10,12 +10,13 @@ import (
 )
 
 const listUserPreferences = `-- name: ListUserPreferences :many
-SELECT key, value FROM user_preferences WHERE user_id = ?
+SELECT key, value, updated_at FROM user_preferences WHERE user_id = ?
 `
 
 type ListUserPreferencesRow struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Key       string `json:"key"`
+	Value     string `json:"value"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 func (q *Queries) ListUserPreferences(ctx context.Context, userID int64) ([]ListUserPreferencesRow, error) {
@@ -27,7 +28,7 @@ func (q *Queries) ListUserPreferences(ctx context.Context, userID int64) ([]List
 	items := []ListUserPreferencesRow{}
 	for rows.Next() {
 		var i ListUserPreferencesRow
-		if err := rows.Scan(&i.Key, &i.Value); err != nil {
+		if err := rows.Scan(&i.Key, &i.Value, &i.UpdatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
