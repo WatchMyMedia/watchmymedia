@@ -431,9 +431,9 @@ func TestOfflineRevokeAndRemove(t *testing.T) {
 	}
 }
 
-// A person's page sums up the downloads their devices hold: the ones the
-// list of everyone's has for them that are neither revoked nor removed. The
-// list tells two devices of one name apart.
+// A person's page sums up the downloads their devices hold, and counts the
+// ones still to come: of those the list of everyone's has for them, neither
+// revoked nor removed. The list tells two devices of one name apart.
 func TestAPersonsDownloadsInShort(t *testing.T) {
 	t.Parallel()
 	e := newOfflineEnv(t, func(d *Deps) {
@@ -451,14 +451,22 @@ func TestAPersonsDownloadsInShort(t *testing.T) {
 		var admins, own activity.UserDetail
 		doJSON(t, e.client, http.MethodGet, e.URL+page, "", &admins)
 		e.as(t, e.member, http.MethodGet, page, "", &own)
-		if admins.Downloads == nil || *admins.Downloads != want || own.Downloads == nil || *own.Downloads != want {
-			t.Errorf("%s: %+v to the admin, %+v to sam, want %+v", when, admins.Downloads, own.Downloads, want)
+		// With nothing at all the summary is left out.
+		for who, got := range map[string]*activity.HeldDownloads{"the admin": admins.Downloads, "sam": own.Downloads} {
+			if (got == nil) != (want == activity.HeldDownloads{}) || got != nil && *got != want {
+				t.Errorf("%s: %s has %+v, want %+v", when, who, got, want)
+			}
 		}
 		var all OfflineDownloadList
 		doJSON(t, e.client, http.MethodGet, e.URL+"/api/offline/downloads?all=true", "", &all)
 		listed, devices := activity.HeldDownloads{DeviceName: want.DeviceName}, map[string]bool{}
 		for _, d := range all.Items {
-			if d.User.ID == sam.ID && d.State != offlineRevoked && d.DeviceState != "removed" {
+			coming := d.DeviceState == "queued" || d.DeviceState == "downloading"
+			switch {
+			case d.User.ID != sam.ID, d.State == offlineRevoked, d.DeviceState == "removed":
+			case d.State == offlineRestart, d.State == offlineReady && coming:
+				listed.Waiting++
+			case !coming:
 				listed.Copies, listed.Bytes, devices[d.DeviceID] = listed.Copies+1, listed.Bytes+d.SizeBytes, true
 			}
 		}
@@ -474,6 +482,18 @@ func TestAPersonsDownloadsInShort(t *testing.T) {
 		t.Fatal("the download has no size")
 	}
 	e.download(t, e.admin, "admin-phone", "") // not sam's
+	set := func(id, state, device string) {
+		t.Helper()
+		if _, err := e.conn.ExecContext(ctx, `UPDATE offline_downloads SET state = ?, device_state = ? WHERE public_id = ?`, state, device, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held("one asked for", activity.HeldDownloads{Waiting: 1})
+	set(phone.ID, "ready", "downloading")
+	held("one on its way", activity.HeldDownloads{Waiting: 1})
+	set(phone.ID, "restart", "downloaded")
+	held("one to fetch again", activity.HeldDownloads{Waiting: 1})
+	set(phone.ID, "ready", "downloaded")
 	held("one on the phone", activity.HeldDownloads{Copies: 1, Bytes: size, Devices: 1, DeviceName: phone.DeviceName})
 
 	// Two more, on another device of the same name.
@@ -487,6 +507,18 @@ func TestAPersonsDownloadsInShort(t *testing.T) {
 	other("gone", 9999, "ready") // its file has left the server
 	other("revoked", e.movie, "revoked")
 	held("with one whose file is gone and one revoked", activity.HeldDownloads{Copies: 2, Bytes: size + 1000, Devices: 2})
+	// What was never fetched and can't be any more is neither, and a wait
+	// beside a copy says nothing of the copy's device.
+	other("late", 9999, "ready")
+	set("late", "ready", "queued")
+	other("changed", e.movie, "restart")
+	set("changed", "restart", "downloading")
+	other("coming", e.movie, "ready")
+	if _, err := e.conn.ExecContext(ctx, `UPDATE offline_downloads SET device_state = 'queued', (media_file_id, file_size, file_mtime) =
+		(SELECT media_file_id, file_size, file_mtime FROM offline_downloads WHERE public_id = ?) WHERE public_id = 'coming'`, phone.ID); err != nil {
+		t.Fatal(err)
+	}
+	held("with two that came too late and one on its way", activity.HeldDownloads{Copies: 2, Bytes: size + 1000, Devices: 2, Waiting: 1})
 	var all OfflineDownloadList
 	doJSON(t, e.client, http.MethodGet, e.URL+"/api/offline/downloads?all=true", "", &all)
 	ids := map[string]string{}
@@ -503,21 +535,17 @@ func TestAPersonsDownloadsInShort(t *testing.T) {
 		t.Errorf("sam's own list -> %d %s", r.StatusCode, r.Body)
 	}
 
-	if _, err := e.conn.ExecContext(ctx, `UPDATE offline_downloads SET device_state = 'removed' WHERE public_id = ?`, phone.ID); err != nil {
-		t.Fatal(err)
-	}
-	held("removed from the phone", activity.HeldDownloads{Copies: 1, Bytes: 1000, Devices: 1, DeviceName: phone.DeviceName})
+	set(phone.ID, "ready", "removed")
+	held("removed from the phone", activity.HeldDownloads{Copies: 1, Bytes: 1000, Devices: 1, DeviceName: phone.DeviceName, Waiting: 1})
 	// What their limits hide reads as revoked, though its record isn't yet.
 	// A film the library no longer has is hidden from anyone with limits.
 	limit := func(allow bool) {
 		t.Helper()
 		saveMemberLimits(t, e.testEnv, limitsWorld{memberID: sam.ID}, fmt.Sprintf(`{"allFolders":true,"titles":[{"type":"movie","tmdbId":329865,"allow":%t}]}`, allow))
-		if _, err := e.conn.ExecContext(ctx, `UPDATE offline_downloads SET device_state = 'downloaded', state = 'ready' WHERE public_id = ?`, phone.ID); err != nil {
-			t.Fatal(err)
-		}
+		set(phone.ID, "ready", "downloaded")
 	}
 	limit(true)
-	held("with the film allowed by name", activity.HeldDownloads{Copies: 1, Bytes: size, Devices: 1, DeviceName: phone.DeviceName})
+	held("with the film allowed by name", activity.HeldDownloads{Copies: 1, Bytes: size, Devices: 1, DeviceName: phone.DeviceName, Waiting: 1})
 	limit(false)
 	held("with the film hidden", activity.HeldDownloads{})
 	limit(true)

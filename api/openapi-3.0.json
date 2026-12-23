@@ -1126,11 +1126,12 @@
         "additionalProperties": false,
         "properties": {
           "bytes": {
+            "description": "The size of those copies.",
             "format": "int64",
             "type": "integer"
           },
           "copies": {
-            "description": "Downloads on their devices or on their way there, those whose file has left the server too. Not revoked ones, nor those the device has removed.",
+            "description": "Downloads on their devices, those whose file has left the server too. Not revoked ones, nor those the device has removed.",
             "format": "int64",
             "type": "integer"
           },
@@ -1140,6 +1141,11 @@
           },
           "devices": {
             "description": "How many devices they are on.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Downloads a device has still to fetch, or to fetch again; absent with none. Not one whose file has left the server or changed since.",
             "format": "int64",
             "type": "integer"
           }
@@ -2254,7 +2260,7 @@
           },
           "downloads": {
             "$ref": "#/components/schemas/ActivityHeldDownloads",
-            "description": "What the person has downloaded to watch offline."
+            "description": "What the person has downloaded to watch offline; absent with nothing."
           },
           "firstPlayAt": {
             "description": "When the person's first play in the history started; absent with none (API level 34).",

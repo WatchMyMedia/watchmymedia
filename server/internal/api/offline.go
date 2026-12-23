@@ -332,17 +332,17 @@ func offlineState(ctx context.Context, q *db.Queries, rec db.OfflineDownload, ma
 	return recordState{state: offlineGone}, nil
 }
 
-// heldDownloads sums up the downloads a person's devices hold: every one
-// that is neither revoked, as offlineState tells it, nor removed.
+// heldDownloads sums up the downloads a person's devices hold, and those
+// still to come: every one that is neither revoked, as offlineState tells it,
+// nor removed. It is nil with none.
 func heldDownloads(ctx context.Context, deps Deps, userID int64) (*activity.HeldDownloads, error) {
 	u, err := deps.Queries.GetUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	out := &activity.HeldDownloads{}
 	// Without the right to download, every one reads as revoked.
 	if !offline.Allowed(offline.Access(ctx, deps.Settings), u.IsAdmin == 1) {
-		return out, nil
+		return nil, nil
 	}
 	rows, err := deps.Queries.ListUserOfflineDownloads(ctx, userID)
 	if err != nil {
@@ -352,20 +352,31 @@ func heldDownloads(ctx context.Context, deps Deps, userID int64) (*activity.Held
 	if err != nil {
 		return nil, err
 	}
+	out := &activity.HeldDownloads{}
 	devices := map[string]bool{}
 	for _, r := range rows {
 		if r.State == offlineRevoked || r.DeviceState == "removed" {
 			continue
 		}
-		// Limits can take more away, and only then is each file looked up.
-		if v.Limited() {
+		coming := r.DeviceState == "queued" || r.DeviceState == "downloading"
+		// Limits can take more away, and only what is there can be fetched:
+		// a copy a device has needs no look at its file.
+		state := r.State
+		if v.Limited() || coming || state == offlineRestart {
 			st, err := offlineState(ctx, deps.Queries, r, true, v)
 			if err != nil {
 				return nil, err
 			}
-			if st.state == offlineRevoked {
-				continue
-			}
+			state = st.state
+		}
+		switch {
+		case state == offlineRevoked:
+			continue
+		case state == offlineRestart, state == offlineReady && coming:
+			out.Waiting++
+			continue
+		case coming: // its file left or changed before it was fetched
+			continue
 		}
 		out.Copies++
 		out.Bytes += r.SizeBytes
@@ -377,6 +388,9 @@ func heldDownloads(ctx context.Context, deps Deps, userID int64) (*activity.Held
 	}
 	if out.Devices > 1 {
 		out.DeviceName = ""
+	}
+	if out.Copies+out.Waiting == 0 {
+		return nil, nil
 	}
 	return out, nil
 }

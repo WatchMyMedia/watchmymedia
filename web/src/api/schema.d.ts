@@ -6293,11 +6293,14 @@ export interface components {
             values: (number[] | null)[];
         };
         ActivityHeldDownloads: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The size of those copies.
+             */
             bytes: number;
             /**
              * Format: int64
-             * @description Downloads on their devices or on their way there, those whose file has left the server too. Not revoked ones, nor those the device has removed.
+             * @description Downloads on their devices, those whose file has left the server too. Not revoked ones, nor those the device has removed.
              */
             copies: number;
             /** @description The device, when they are all on one. */
@@ -6307,6 +6310,11 @@ export interface components {
              * @description How many devices they are on.
              */
             devices: number;
+            /**
+             * Format: int64
+             * @description Downloads a device has still to fetch, or to fetch again; absent with none. Not one whose file has left the server or changed since.
+             */
+            waiting?: number;
         };
         ActivityHistoryRow: {
             completed: boolean;
@@ -6763,7 +6771,7 @@ export interface components {
             deviceList: components["schemas"]["ActivityDeviceSummary"][];
             /** Format: int64 */
             devices: number;
-            /** @description What the person has downloaded to watch offline. */
+            /** @description What the person has downloaded to watch offline; absent with nothing. */
             downloads?: components["schemas"]["ActivityHeldDownloads"];
             /**
              * Format: date-time
