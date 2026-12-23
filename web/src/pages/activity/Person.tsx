@@ -7,7 +7,7 @@ import { plexHistoryQuery } from '../../api/plex'
 import type { components } from '../../api/schema'
 import { useAuth } from '../../authContext'
 import { Trail } from '../../components/activity/ActivityHead'
-import { Failed, Figures, FoldLine, Heading, Nothing, PlainTable, Ranked, type Column } from '../../components/activity/Parts'
+import { Disclosure, Facts, Failed, Figures, FoldLine, Heading, Nothing, PlainTable, Ranked, type Column } from '../../components/activity/Parts'
 import { Avatar } from '../../components/activity/StreamDetail'
 import { EntryRow, OpenLink } from '../../components/activity/ViewingRow'
 import { rowsPanel } from '../../components/activity/styles'
@@ -212,21 +212,11 @@ function Devices({ devices, month, playingOn, now }: { devices: readonly Device[
         </div>
       )}
       {addresses.length > 0 && (
-        <details className="tech mt-3">
-          <summary>
-            Addresses<span className="hint max-md:hidden">Where each device last connected from</span>
-          </summary>
+        <Disclosure name="Addresses" hint={<span className="hint max-md:hidden">Where each device last connected from</span>}>
           <div className="tech-body">
-            <dl className="dl text-[13px]">
-              {addresses.map((d) => (
-                <div key={d.device.id} className="contents">
-                  <dt>{d.device.name}</dt>
-                  <dd className="font-mono text-xs">{d.lastIp}</dd>
-                </div>
-              ))}
-            </dl>
+            <Facts facts={addresses.map((d) => [d.device.name, d.lastIp, 'font-mono text-xs'])} />
           </div>
-        </details>
+        </Disclosure>
       )}
     </section>
   )

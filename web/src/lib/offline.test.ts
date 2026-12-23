@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, revokeWords, sizeLabel, standing, timeLeft, type OfflineDownload, type OfflineTransfer } from './offline'
+import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, downloadsPoll, revokeWords, sizeLabel, standing, timeLeft, type OfflineDownload, type OfflineTransfer } from './offline'
 
 const GB = 1024 ** 3
 
@@ -105,10 +105,10 @@ describe('Where a title stands', () => {
   it('is what the server decided, until the device hears it', () => {
     expect(says({ state: 'gone' })).toEqual({ text: 'Removed from the server', tone: 'warn' })
     expect(says({ state: 'replaced', replacedBy: 43 })).toEqual({ text: 'A new version is available', tone: 'accent' })
-    expect(says({ state: 'revoked', revokedBy: 'access' }).text).toBe('Can no longer download. It goes the next time the app there is opened')
+    expect(says({ state: 'revoked', revokedBy: 'access' }).text).toBe('No longer allowed to download')
     const revoked = { state: 'revoked', revokedBy: 'admin', revokedByName: 'Robin', revokedAt: ago(1) }
-    expect(says(revoked, 'Alex').text).toBe('Revoked by Robin, today. It goes the next time the app there is opened')
-    expect(says(revoked, 'Robin').text).toMatch(/^Revoked by you, today/)
+    expect(says(revoked, 'Alex').text).toBe('Revoked by Robin, today')
+    expect(says(revoked, 'Robin').text).toBe('Revoked by you, today')
     expect(canRevoke(download(revoked))).toBe(false)
     expect(canRevoke(download({ state: 'gone' }))).toBe(true)
   })
@@ -130,4 +130,8 @@ describe('Revoking and allowing', () => {
     expect(allowedWords('everyone', people)).toBe('All 3 people are allowed to download.')
     expect(allowedWords('none', people)).toBe('Nobody is allowed to download.')
   })
+})
+
+it('asks often only while something is being sent', () => {
+  expect(downloadsPoll(1)).toBeLessThan(downloadsPoll(0))
 })

@@ -5,7 +5,7 @@ import { episodeLink, historyQuery, itemLink, liveActivityQuery, useStopPlay, ty
 import { liveTVActivityQuery, liveTVCapabilitiesQuery, liveTVRecordingsQuery } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { useAuth } from '../../authContext'
-import { Heading, Meter } from '../../components/activity/Parts'
+import { Disclosure, Facts, Heading, Meter } from '../../components/activity/Parts'
 import { StopDialog } from '../../components/activity/StopDialog'
 import { StreamColumns } from '../../components/activity/StreamDetail'
 import { EntryRow, OpenLink, PersonLink } from '../../components/activity/ViewingRow'
@@ -134,6 +134,8 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
   const [stopping, setStopping] = useState(false)
   const stop = useStopPlay()
   const machine = p.transcode?.machine
+  // A repackaged play runs ffmpeg too, and converts nothing.
+  const converts = p.stream.mode === 'audio' || p.stream.mode === 'transcode'
   const speed = p.transcode?.speed ?? 0
   const ahead = (p.transcode?.positionMs ?? 0) - p.positionMs
   const items: MoreItem[] = [
@@ -170,7 +172,7 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
         decision={playDecision({ mode: p.stream.mode, reasons: p.stream.reasons, step: p.stream.step, quality: p.stream.quality, network: p.network, device: p.device.name, machine })}
         state={<span className={`pill ${p.state === 'playing' ? 'pill-gold' : ''}`}>{STATE_LABEL[p.state] ?? p.state}</span>}
         menu={{ label: `More for ${p.user.name}’s play`, items }}
-        hint={speed > 0 ? `converting at ${speedWords(speed)}` : undefined}
+        hint={converts && speed > 0 ? `converting at ${speedWords(speed)}` : undefined}
       >
         <StreamColumns
           source={p.stream.source}
@@ -182,8 +184,8 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
             ...autoRows(p.auto),
             ...connectionRows(p),
             ...(p.serverPaced ? [['Delivery', 'Paced by the away limit; this rate doesn’t show spare internet speed'] as [string, string]] : []),
-            ...(p.transcode ? [['Converted on', [machine ?? 'This server', speed > 0 ? speedWords(speed) : 'starting', ahead > 0 ? `${clockWords(ahead)} ahead of the picture` : 'catching up'].join(' · ')] as [string, string]] : []),
-            ['Encoder', p.stream.encoder || 'Not needed'],
+            ...(p.transcode && converts ? [['Converted on', [machine ?? 'This server', speed > 0 ? speedWords(speed) : 'starting', ahead > 0 ? `${clockWords(ahead)} ahead of the picture` : 'catching up'].join(' · ')] as [string, string]] : []),
+            ['Encoder', (converts && p.stream.encoder) || 'Not needed'],
             ...(machine && readsWords(p.transcode?.reads) ? [['Reads the file', readsWords(p.transcode?.reads)] as [string, string]] : []),
             ['Sent', `${formatBytes(p.bytesSent)} since ${timeWords(p.startedAt)}`],
             ...(p.ip ? [['Address', p.ip, 'font-mono text-xs'] as [string, string, string]] : []),
@@ -321,19 +323,11 @@ function Server({ data, tuners }: { data: LiveActivity; tuners?: Tuners }) {
           ))}
         </div>
       )}
-      <details className="tech mt-3">
-        <summary>More numbers</summary>
+      <Disclosure name="More numbers">
         <div className="tech-body">
-          <dl className="dl text-[13px]">
-            {moreNumbers(data).map(([k, v]) => (
-              <div key={k} className="contents">
-                <dt>{k}</dt>
-                <dd className="break-words">{v}</dd>
-              </div>
-            ))}
-          </dl>
+          <Facts facts={moreNumbers(data)} />
         </div>
-      </details>
+      </Disclosure>
     </aside>
   )
 }

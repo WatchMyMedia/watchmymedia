@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { MoreMenu, type MoreItem } from '../MoreMenu'
+import { Disclosure } from './Parts'
 import { cardTech } from './styles'
 
 /**
@@ -50,13 +51,9 @@ export function WatchingRow({ label, art, title, subtitle, person, place, how, d
           {menu.items.length > 0 && <MoreMenu look="row" align="right" label={menu.label} items={menu.items} />}
         </div>
       </div>
-      <details className={cardTech}>
-        <summary>
-          Stream details
-          {hint && <span className="hint @max-[640px]:hidden">{hint}</span>}
-        </summary>
+      <Disclosure name="Stream details" hint={hint && <span className="hint @max-[640px]:hidden">{hint}</span>} className={cardTech}>
         {children}
-      </details>
+      </Disclosure>
     </article>
   )
 }

@@ -6,7 +6,7 @@ import { explainPlay, playLogQuery, type PlayExplained } from '../../api/ai'
 import { useAuth } from '../../authContext'
 import { Trail } from '../../components/activity/ActivityHead'
 import { DeleteViewings } from '../../components/activity/DeleteViewings'
-import { Choice, Failed, Figures, Heading, Nothing, PlainTable, type Column } from '../../components/activity/Parts'
+import { Choice, Disclosure, Failed, Figures, Heading, Nothing, PlainTable, type Column } from '../../components/activity/Parts'
 import { StreamColumns, StreamHint } from '../../components/activity/StreamDetail'
 import { EntryRow, OpenLink, PersonLink, SubtitleLink, TitleLink } from '../../components/activity/ViewingRow'
 import { WatchedTrack } from '../../components/activity/WatchedTrack'
@@ -135,7 +135,7 @@ function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings
           </section>
 
           {streamed?.detail && <Streamed sitting={streamed} detail={streamed.detail} admin={admin} />}
-          {admin && <ServerLines sittings={sittings} reading={reading} onRead={setReading} open={playId !== undefined} now={now} />}
+          {admin && <ServerLines sittings={sittings} reading={reading} onRead={setReading} opened={playId !== undefined} now={now} />}
         </div>
 
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-[26px] max-md:flex-[1_1_100%]">
@@ -167,7 +167,7 @@ function Actions({ groupId, viewing: v, admin }: { groupId: number; viewing: Sit
   ]
   return (
     <div ref={box} className="flex flex-wrap items-center gap-2">
-      <span role="status" className="text-[13px] text-neutral-400">
+      <span role="status" className="text-[13px] text-neutral-400 empty:sr-only">
         {copied === 'yes' ? 'Link copied' : copied === 'no' ? 'Couldn’t copy the link' : ''}
       </span>
       {page && (
@@ -226,40 +226,32 @@ function sittingColumns(sittings: readonly Sitting[], now: Date, waits: boolean)
 }
 
 function Streamed({ sitting: s, detail, admin }: { sitting: Sitting; detail: NonNullable<Sitting['detail']>; admin: boolean }) {
-  const [open, setOpen] = useState(false)
   const { stream } = detail
   return (
-    <details className="tech mt-7" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        Stream details
-        <StreamHint source={stream.source} stream={stream.stream} />
-      </summary>
-      {open && (
-        <StreamColumns
-          source={stream.source}
-          stream={stream.stream}
-          reasons={stream.reasons}
-          facts={[
-            ['Quality asked for', streamQuality(stream.quality, detail.auto)],
-            ...autoRows(detail.auto),
-            ['Encoder', stream.encoder || 'Not needed'],
-            ['Sent', formatBytes(detail.bytesSent)],
-            ...(detail.bufferingMs > 2000 ? [['Waiting for the picture', watchedWords(detail.bufferingMs)] as [string, string]] : []),
-            ...(deviceWords(s.device) ? [['App', deviceWords(s.device)] as [string, string]] : []),
-            ['Network', NETWORK_WORDS[s.network] ?? s.network],
-            ...(admin || s.ip ? [['Address', s.ip, 'font-mono text-xs'] as [string, string, string]] : []),
-          ]}
-        />
-      )}
-    </details>
+    <Disclosure name="Stream details" hint={<StreamHint source={stream.source} stream={stream.stream} />} className="tech mt-7">
+      <StreamColumns
+        source={stream.source}
+        stream={stream.stream}
+        reasons={stream.reasons}
+        facts={[
+          ['Quality asked for', streamQuality(stream.quality, detail.auto)],
+          ...autoRows(detail.auto),
+          ['Encoder', (s.mode === 'transcode' && stream.encoder) || 'Not needed'],
+          ['Sent', formatBytes(detail.bytesSent)],
+          ...(detail.bufferingMs > 2000 ? [['Waiting for the picture', watchedWords(detail.bufferingMs)] as [string, string]] : []),
+          ...(deviceWords(s.device) ? [['App', deviceWords(s.device)] as [string, string]] : []),
+          ['Network', NETWORK_WORDS[s.network] ?? s.network],
+          ...(admin || s.ip ? [['Address', s.ip, 'font-mono text-xs'] as [string, string, string]] : []),
+        ]}
+      />
+    </Disclosure>
   )
 }
 
 // ---------------------------------------------------------------- the server's lines
 
 /** The lines the server wrote while serving a sitting, read when the panel opens. */
-function ServerLines({ sittings, reading, onRead, open: opened, now }: { sittings: readonly Sitting[]; reading: number; onRead: (id: number) => void; open: boolean; now: Date }) {
-  const [open, setOpen] = useState(opened)
+function ServerLines({ sittings, reading, onRead, opened, now }: { sittings: readonly Sitting[]; reading: number; onRead: (id: number) => void; opened: boolean; now: Date }) {
   const panel = useRef<HTMLDetailsElement>(null)
   // A link to a sitting's lines lands on them.
   useEffect(() => {
@@ -267,15 +259,12 @@ function ServerLines({ sittings, reading, onRead, open: opened, now }: { sitting
   }, [opened])
   const days = overDays(sittings)
   return (
-    <details ref={panel} className="tech mt-3 scroll-mt-20" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>The server’s log for this viewing</summary>
-      {open && (
-        <div className="tech-body flex flex-col gap-3">
-          {sittings.length > 1 && <Choice label="Sitting" options={sittings.map((s) => [String(s.id), days ? whenShort(s.startedAt, now) : timeWords(s.startedAt)] as const)} value={String(reading)} onPick={(id) => onRead(Number(id))} />}
-          <Lines key={reading} playId={reading} />
-        </div>
-      )}
-    </details>
+    <Disclosure ref={panel} name="The server’s log for this viewing" opened={opened} className="tech mt-3 scroll-mt-20">
+      <div className="tech-body flex flex-col gap-3">
+        {sittings.length > 1 && <Choice label="Sitting" options={sittings.map((s) => [String(s.id), days ? whenShort(s.startedAt, now) : timeWords(s.startedAt)] as const)} value={String(reading)} onPick={(id) => onRead(Number(id))} />}
+        <Lines key={reading} playId={reading} />
+      </div>
+    </Disclosure>
   )
 }
 

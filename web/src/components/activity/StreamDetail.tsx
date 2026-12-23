@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { MediaSide } from '../../api/activity'
 import { languageName, resolutionLabel } from '../../lib/format'
+import { Facts } from './Parts'
 
 const CHANNELS: Record<number, string> = { 1: 'Mono', 2: 'Stereo', 6: '5.1', 8: '7.1' }
 
@@ -72,26 +73,11 @@ export function StreamColumns({ source, stream, facts, reasons, children }: { so
         <StreamTable source={source} stream={stream} />
       </div>
       <div className="min-w-0 max-w-[520px] flex-[1_1_300px]">
-        <StreamFacts facts={facts} />
+        <Facts facts={facts} />
         <StreamReasons reasons={reasons} />
         {children}
       </div>
     </div>
-  )
-}
-
-/** Label and value pairs beside the stream's table: the rate, the encoder, the address. */
-export function StreamFacts({ facts }: { facts: [string, ReactNode, string?][] }) {
-  if (!facts.length) return null
-  return (
-    <dl className="dl text-[13px]">
-      {facts.map(([k, v, cls]) => (
-        <div key={k} className="contents">
-          <dt>{k}</dt>
-          <dd className={`break-words ${cls ?? ''}`}>{v}</dd>
-        </div>
-      ))}
-    </dl>
   )
 }
 

@@ -65,7 +65,7 @@ export function HistoryRow({ at, dated = false, person, poster, stacked = false,
         {pick}
         <span className={`whitespace-nowrap text-[13px] text-neutral-400 @max-[720px]:order-4 @max-[720px]:flex-none @max-[720px]:pl-[46px] ${dated ? 'flex-[0_0_118px]' : 'flex-[0_0_74px]'}`}>{at}</span>
         {person && (
-          <span className={`flex min-w-0 flex-[0_0_118px] items-center font-medium @max-[720px]:order-5 @max-[720px]:flex-none @max-[720px]:text-[13px] @max-[720px]:font-normal @max-[720px]:text-neutral-400 ${dot}`}>
+          <span className={`flex min-w-0 flex-[0_0_118px] items-center text-sm font-medium @max-[720px]:order-5 @max-[720px]:flex-none @max-[720px]:text-[13px] @max-[720px]:font-normal @max-[720px]:text-neutral-400 ${dot}`}>
             <PersonLink person={person} plain />
           </span>
         )}

@@ -6,7 +6,7 @@ import { stopLiveAsAdmin, type LiveSession } from '../../api/liveTV'
 import { clockWords, liveDecision } from '../../lib/activityWords'
 import { formatBytes } from '../../lib/format'
 import { episodeLine, nowAndNext, timeOfDay, timeRange } from '../../lib/liveGuide'
-import { StreamFacts } from '../activity/StreamDetail'
+import { Facts } from '../activity/Parts'
 import { StopDialog } from '../activity/StopDialog'
 import { PersonLink } from '../activity/ViewingRow'
 import { WatchingRow } from '../activity/WatchingRow'
@@ -71,7 +71,7 @@ export function LiveSessionRow({ session: s, canStop, people }: { session: LiveS
         }}
       >
         <div className="tech-body pt-3">
-          <StreamFacts
+          <Facts
             facts={[
               ['Quality', s.automatic ? `Automatic · ${s.actualQuality === 'original' ? 'Original' : s.actualQuality ? `${s.actualQuality}p` : 'starting'}` : `Up to ${s.quality}p`],
               ...(s.renditionHeight ? [['Sent', `${s.renditionHeight}p${s.renditionBitrate ? ` · ${(s.renditionBitrate / 1_000_000).toFixed(1)} Mb/s` : ''}`] as [string, string]] : []),

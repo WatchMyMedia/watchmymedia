@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode, type Ref } from 'react'
 import { Link, type LinkProps } from '@tanstack/react-router'
 import { Icon } from '../Icon'
 import { MoreMenu, type MoreItem } from '../MoreMenu'
@@ -103,6 +103,8 @@ export type RankedItem = { key: string; name: string; link?: Pick<LinkProps, 'to
 
 /** A ranked list: its place, a poster or an initial where it has one, the name, the amount and a bar of it. */
 export function Ranked({ items, pictures = false, places = true }: { items: readonly RankedItem[]; pictures?: boolean; places?: boolean }) {
+  // Titles keep to one line; what isn't ranked by place, such as a reason, is said whole.
+  const name = `min-w-0 text-sm font-medium ${places ? 'truncate' : ''}`
   return (
     <ol className="divide-y divide-line">
       {items.map((it, i) => (
@@ -116,11 +118,11 @@ export function Ranked({ items, pictures = false, places = true }: { items: read
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline justify-between gap-3">
               {it.link ? (
-                <Link {...it.link} className="min-w-0 truncate text-sm font-medium hover:text-accent">
+                <Link {...it.link} className={`${name} hover:text-accent`}>
                   {it.name}
                 </Link>
               ) : (
-                <span className="min-w-0 truncate text-sm font-medium">{it.name}</span>
+                <span className={name}>{it.name}</span>
               )}
               <span className="shrink-0 whitespace-nowrap text-[13px] tabular-nums text-neutral-400">{it.amount}</span>
             </span>
@@ -147,6 +149,38 @@ export function Bar({ share, className = '' }: { share: number; className?: stri
     <span aria-hidden="true" className={`meter h-1 ${className}`}>
       <i style={{ width: `${Math.max(0, Math.min(1, share)) * 100}%` }} />
     </span>
+  )
+}
+
+/**
+ * A panel closed behind its name, with a quieter word beside it where there is
+ * room. What it holds is drawn, and asks for what it needs, only once opened.
+ */
+export function Disclosure({ name, hint, opened = false, className = 'tech mt-3', ref, children }: { name: string; hint?: ReactNode; opened?: boolean; className?: string; ref?: Ref<HTMLDetailsElement>; children: ReactNode }) {
+  const [open, setOpen] = useState(opened)
+  return (
+    <details ref={ref} className={className} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        {name}
+        {hint}
+      </summary>
+      {open && children}
+    </details>
+  )
+}
+
+/** Labels and values, one to a line: a stream's numbers, the server's, a device's address. The third is a class for the value. */
+export function Facts({ facts }: { facts: readonly (readonly [string, ReactNode, string?])[] }) {
+  if (!facts.length) return null
+  return (
+    <dl className="dl text-[13px]">
+      {facts.map(([k, v, cls]) => (
+        <div key={k} className="contents">
+          <dt>{k}</dt>
+          <dd className={`break-words ${cls ?? ''}`}>{v}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 

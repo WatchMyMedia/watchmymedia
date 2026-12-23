@@ -78,9 +78,9 @@ function Device({ device: d, manage, ask }: { device: DeviceDownloads; manage: b
     ...(revocable.length > 1 ? [{ label: `Revoke all ${revocable.length} downloads…`, divider: true, onSelect: () => ask({ ids: revocable, device: d.name, person }) }] : []),
   ]
   const columns: Column<Row>[] = [
-    { head: 'Title', className: 'w-[38%] @max-[720px]:w-[46%]', cell: ({ download }) => <Title item={download.item} /> },
+    { head: 'Title', className: 'w-[38%] @max-[720px]:w-[42%]', cell: ({ download }) => <Title item={download.item} /> },
     { head: 'Quality', wide: true, className: 'w-[13%]', cell: ({ download }) => copyWords(download.quality) },
-    { head: 'Size', className: 'w-[13%] @max-[720px]:w-[18%]', cell: ({ download }) => sizeLabel(download.sizeBytes, download.sizeEstimated) },
+    { head: 'Size', className: 'w-[13%] @max-[720px]:w-[21%]', cell: ({ download }) => sizeLabel(download.sizeBytes, download.sizeEstimated) },
     { head: 'Downloaded', wide: true, className: 'w-[13%]', cell: ({ download, transfer }) => <span className="text-neutral-400">{transfer ? 'Now' : download.completedAt ? dayName(download.completedAt, now) : 'Not yet'}</span> },
     { head: 'Where it stands', cell: ({ download, transfer }) => <Stands {...standing(download, transfer, now, auth.user?.name)} /> },
     { head: 'More', said: true, className: 'w-[52px] text-right', cell: ({ download }) => <RowMenu row={download} onRevoke={manage && canRevoke(download) ? (what) => ask({ ids: [download.id], device: d.name, person, what }) : undefined} /> },

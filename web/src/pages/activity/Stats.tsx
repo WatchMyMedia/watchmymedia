@@ -229,9 +229,10 @@ function HowItPlayed({ cards, history, ...scope }: Scope & { cards: Cards | unde
   const most = Math.max(1, ...reasons.map((r) => r.count))
   const opens = reasons.some((r) => reasonSearch(r.key, history))
   if (!shares.length) return null
+  const total = shares.reduce((n, s) => n + s.count, 0)
   return (
     <section aria-labelledby="h-how" className="min-w-0">
-      <Heading id="h-how" title="How it played" note={viewingsWords(shares.reduce((n, s) => n + s.count, 0))} />
+      <Heading id="h-how" title="How it played" note={total === cards?.plays ? viewingsWords(total) : undefined} />
       <div className={`panel mt-3.5 p-[18px] transition-opacity ${dimmed ? 'opacity-50' : ''}`}>
         <div role="img" aria-label={shares.map((s) => `${s.label} ${s.share}%`).join(', ')} className="flex h-[30px] gap-0.5">
           {shares.map((s) => (

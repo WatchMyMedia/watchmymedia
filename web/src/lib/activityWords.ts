@@ -1,6 +1,6 @@
 import type { components } from '../api/schema'
 import { clock } from './clock'
-import { count, relativeTime } from './format'
+import { count, plural, relativeTime } from './format'
 import { hourRange, timeOfDay } from './timeOfDay'
 import { inWords, listed } from './wording'
 
@@ -432,11 +432,15 @@ export function lastEndedWords(stops: readonly string[], now: number): string {
 
 // ---------------------------------------------------------------- a person
 
+/** "March", or "March 2024" once the year has turned. */
+function monthWords(at: string, now: Date, locale?: string): string {
+  const day = new Date(at)
+  return day.toLocaleDateString(locale, { month: 'long', ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+}
+
 /** What the last of a person's figures covers: "Since March", "Since March 2024", "All time" where nobody knows. */
 export function sinceWords(first: string | undefined, now: Date, locale?: string): string {
-  if (!first) return 'All time'
-  const at = new Date(first)
-  return `Since ${at.toLocaleDateString(locale, { month: 'long', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })}`
+  return first ? `Since ${monthWords(first, now, locale)}` : 'All time'
 }
 
 /** A person's devices: those used in the last 30 days, and the rest, both newest first. */
@@ -447,10 +451,10 @@ export function splitDevices<T extends { lastSeenAt: string }>(devices: readonly
 }
 
 /** "2 devices not used since October", and which: "Sam’s old iPad and Firefox on Windows". */
-export function idleDevicesWords(idle: readonly { device: { name: string }; lastSeenAt: string }[], now: Date): { title: string; note: string } {
-  // The month one was last used in: none of them has been since.
-  const month = sinceWords(idle[0]?.lastSeenAt, now).toLowerCase().replace(/ (\p{L})/u, (_, c: string) => ` ${c.toUpperCase()}`)
-  return { title: `${idle.length === 1 ? '1 device' : `${idle.length} devices`} not used ${month}`, note: listed(idle.map((d) => d.device.name)) }
+export function idleDevicesWords(idle: readonly { device: { name: string }; lastSeenAt: string }[], now: Date, locale?: string): { title: string; note: string } {
+  // They come latest first: none of them has been used since that month.
+  const since = idle.length ? ` since ${monthWords(idle[0].lastSeenAt, now, locale)}` : ''
+  return { title: `${plural(idle.length, 'device')} not used${since}`, note: listed(idle.map((d) => d.device.name)) }
 }
 
 /** A drawing of each day's watching, for whoever can't see it: "Time watched each day for 30 days: something on 22 of them, 3 h 10 min at most". */

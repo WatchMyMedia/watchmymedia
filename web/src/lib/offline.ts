@@ -87,8 +87,9 @@ export type Standing = { text: string; tone: 'plain' | 'warn' | 'accent' | 'mute
 
 /**
  * Where a title stands on its device: being fetched, there, waiting, or what
- * the server has decided that the device learns the next time it is reached.
- * viewer is the signed-in admin's name, for "Revoked by you".
+ * the server has decided that the device learns the next time it is reached,
+ * which the page says once under its lists. viewer is the signed-in admin's
+ * name, for "Revoked by you".
  */
 export function standing(d: OfflineDownload, transfer: OfflineTransfer | undefined, now: Date, viewer?: string): Standing {
   if (transfer) {
@@ -105,10 +106,10 @@ export function standing(d: OfflineDownload, transfer: OfflineTransfer | undefin
     case 'restart':
       return { text: 'Starting over: the server made it again differently', tone: 'muted' }
   }
-  if (d.revokedBy === 'access') return { text: 'Can no longer download. It goes the next time the app there is opened', tone: 'muted' }
+  if (d.revokedBy === 'access') return { text: 'No longer allowed to download', tone: 'muted' }
   const by = d.revokedBy === 'admin' && d.revokedByName ? ` by ${d.revokedByName === viewer ? 'you' : d.revokedByName}` : ''
   const when = d.revokedAt ? `, ${dayName(d.revokedAt, now).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}` : ''
-  return { text: `Revoked${by}${when}. It goes the next time the app there is opened`, tone: 'muted' }
+  return { text: `Revoked${by}${when}`, tone: 'muted' }
 }
 
 /** Whether Revoke is offered: anything not revoked already. */

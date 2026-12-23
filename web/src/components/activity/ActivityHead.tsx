@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Link, type LinkProps } from '@tanstack/react-router'
 
 /** One of the section's tabs; `on` for the one shown, or for a page inside it. */
@@ -6,10 +6,17 @@ export type ActivityTab = { to: LinkProps['to']; label: string; on: boolean; cou
 
 /** The section's head: its name and its tabs on one line, and a quiet word at the end of it. */
 export function ActivityHead({ title, tabs, note }: { title: string; tabs: readonly ActivityTab[]; note?: string }) {
+  const row = useRef<HTMLElement>(null)
+  const current = tabs.find((t) => t.on)?.label
+  // On a phone the row is wider than the page: the tab shown is brought into it, without moving the page.
+  useLayoutEffect(() => {
+    const tab = row.current?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (row.current && tab) row.current.scrollLeft = tab.offsetLeft - row.current.offsetLeft - (row.current.clientWidth - tab.offsetWidth) / 2
+  }, [current])
   return (
     <header className="-mt-5 flex flex-wrap items-end gap-x-7 border-b border-line pt-[18px] max-md:pt-3">
       <h1 className="whitespace-nowrap pb-[11px] text-2xl font-bold tracking-[-.02em] max-md:basis-full max-md:pb-0.5 max-md:text-[22px]">{title}</h1>
-      <nav className="tabs min-w-0 flex-auto border-b-0" aria-label="Activity">
+      <nav ref={row} className="tabs min-w-0 flex-auto border-b-0" aria-label="Activity">
         {tabs.map((t) => (
           // The router marks a link to a parent path active on its children; the tab's own rule decides here.
           <Link key={t.label} to={t.to} activeProps={{}} activeOptions={{ exact: true }} aria-current={t.on ? 'page' : undefined} className="tab">
