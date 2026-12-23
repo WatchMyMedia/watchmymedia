@@ -99,7 +99,7 @@ ended, and which line it came to:
 |---|---|
 | `detailed-logging-ended` | Its time was up, or an admin turned it off. The key ended with it |
 | `key-ended` | An admin ended the key or made another, or the admin who made it is no longer one |
-| `signed-out` | The sign-in that was reading ended (an admin can follow the log without a key) |
+| `signed-out` | The sign-in that was reading ended (an admin can follow the log without a key), or admin settings away from home were turned off for a reader that is away |
 | `too-slow` | The reader fell too far behind |
 | `server-stopping` | The server is stopping or restarting |
 | `failed` | The log couldn't be read |

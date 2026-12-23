@@ -100,7 +100,7 @@ type LogEnd struct {
 var logEndings = map[serverlog.Ending]string{
 	serverlog.ModeEnded: "Detailed logging ended, and this key with it.",
 	serverlog.KeyEnded:  "This key was ended.",
-	serverlog.SignedOut: "This sign-in ended, or may no longer read the log.",
+	serverlog.SignedOut: "This sign-in ended, or the log may no longer be read from here.",
 	serverlog.TooSlow:   "This reader fell too far behind. Ask again with after set to last.",
 	serverlog.Stopping:  "The server is stopping. Ask again in a moment with after set to last.",
 	serverlog.Failed:    "The log could not be read. Ask again with after set to last.",
@@ -650,14 +650,19 @@ func follow(ctx context.Context, hctx huma.Context, deps Deps, reader *serverlog
 
 // keyMayFollow says why the log's key k no longer reads it, "" while it
 // does. A key reads during its own run of detailed logging alone, whether
-// or not its row went with the run.
+// or not its row went with the run. The key is looked at first: a run is
+// over before its key is deleted, so a key found gone because its run ended
+// is told so, and not that somebody ended it.
 func keyMayFollow(ctx context.Context, deps Deps, k auth.LogKey) serverlog.Ending {
+	stands, err := deps.Auth.LogKeyStands(ctx, k)
 	if m, on := deps.ServerLog.Mode(); !on || m.Run != k.Run {
 		return serverlog.ModeEnded
 	}
-	stands, err := deps.Auth.LogKeyStands(ctx, k)
-	if err == nil && !stands || !deps.Net.Allowed(ctx) {
+	if err == nil && !stands {
 		return serverlog.KeyEnded
+	}
+	if !deps.Net.Allowed(ctx) { // as when admin settings away from home are turned off
+		return serverlog.SignedOut
 	}
 	return ""
 }

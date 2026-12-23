@@ -27,6 +27,7 @@ import (
 	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
 	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/logline/linetest"
+	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/playlog"
 	"watchmymedia/server/internal/scanner"
@@ -42,8 +43,10 @@ type logEnv struct {
 	log  *slog.Logger
 	file *syncBuffer // the log itself
 	now  atomic.Int64
-	auth *auth.Service
-	acts *activity.Tracker
+	// onClock is done once, by whoever asks for the time next.
+	onClock atomic.Pointer[func()]
+	auth    *auth.Service
+	acts    *activity.Tracker
 }
 
 func newLogServer(t *testing.T) *logEnv {
@@ -69,7 +72,13 @@ func newLogServer(t *testing.T) *logEnv {
 	return e
 }
 
-func (e *logEnv) clock() time.Time     { return time.Unix(0, e.now.Load()).UTC() }
+func (e *logEnv) clock() time.Time {
+	if do := e.onClock.Swap(nil); do != nil {
+		(*do)()
+	}
+	return time.Unix(0, e.now.Load()).UTC()
+}
+
 func (e *logEnv) pass(d time.Duration) { e.now.Add(int64(d)) }
 
 // do makes an admin's request, from home unless header says otherwise.
@@ -339,6 +348,37 @@ func TestFollowLog(t *testing.T) {
 	}
 }
 
+// Detailed logging takes the key with it as it ends. A reader that is
+// checked just then is told that, and not that somebody ended the key.
+func TestKeyCheckedAsDetailedLoggingEnds(t *testing.T) {
+	t.Parallel()
+	e := newLogServer(t)
+	e.turnOn()
+	e.key()
+	k, ok, err := e.auth.LogKey(t.Context())
+	if err != nil || !ok {
+		t.Fatalf("no key: %v", err)
+	}
+	deps := Deps{ServerLog: e.kept, Auth: e.auth, Net: netguard.Default()}
+	// It ends while the check asks whether it is still on.
+	turnOff := func() {
+		if _, err := e.kept.TurnOff(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}
+	home := netguard.NewContext(t.Context(), netguard.Info{Trusted: true})
+	if why := keyMayFollow(home, deps, k); why != "" {
+		t.Fatalf("told %q while it is on", why)
+	}
+	e.onClock.Store(&turnOff)
+	if why := keyMayFollow(home, deps, k); why != "" && why != serverlog.ModeEnded {
+		t.Errorf("told %q as it ended", why)
+	}
+	if why := keyMayFollow(home, deps, k); why != serverlog.ModeEnded {
+		t.Errorf("then told %q", why)
+	}
+}
+
 // Everything but following the log is refused to the log's key: the whole
 // router, what it serves without a sign-in included.
 func TestLogKeyOpensOnlyTheLog(t *testing.T) {
@@ -471,8 +511,9 @@ func TestLogKeyAwayFromHome(t *testing.T) {
 	}
 	var made NewLogKey
 	e.do(201, "POST", "/key", `{"name":"x"}`, &made, remoteHTTPS...)
-	if r := e.follow(made.Key, "", remoteHTTPS...); r.res.StatusCode != 200 {
-		t.Errorf("over HTTPS: %d", r.res.StatusCode)
+	away := e.follow(made.Key, "", remoteHTTPS...)
+	if away.res.StatusCode != 200 {
+		t.Errorf("over HTTPS: %d", away.res.StatusCode)
 	}
 	if r := e.follow(made.Key, "", remoteHTTPS[:2]...); r.res.StatusCode != 403 {
 		b, _ := io.ReadAll(r.res.Body)
@@ -480,6 +521,19 @@ func TestLogKeyAwayFromHome(t *testing.T) {
 	}
 	if r := e.follow(made.Key, ""); r.res.StatusCode != 200 {
 		t.Errorf("over plain HTTP at home: %d", r.res.StatusCode)
+	}
+	// With admin settings away from home turned off, the reader that is away
+	// stops, and the key goes on at home.
+	if r := doJSON(t, e.client, "PUT", e.URL+"/api/settings", `{"remoteAdmin":false}`, nil); r.StatusCode != 200 {
+		t.Fatalf("turning it off: %d %s", r.StatusCode, r.Body)
+	}
+	e.kept.CheckReaders()
+	if end := away.end(); end.Ended != "signed-out" {
+		t.Errorf("a reader that is away: %+v", end)
+	}
+	var s LogState
+	if e.do(200, "GET", "/state", "", &s); s.Key == nil {
+		t.Error("the key went with it")
 	}
 }
 
