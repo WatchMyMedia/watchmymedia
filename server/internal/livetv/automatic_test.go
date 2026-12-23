@@ -7,7 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"watchmymedia/server/internal/livetv/hdhomerun"
+	"watchmymedia/server/internal/logline/linetest"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/serverlog"
 )
 
 func TestLiveProgressWriterBoundsAndClassifiesEncoderSpeed(t *testing.T) {
@@ -51,13 +54,23 @@ func TestLiveFamilyFallbackTimeoutEndsThePlay(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	m := &Sessions{items: map[string]*session{}}
+	log, logged := linetest.New()
+	m := &Sessions{items: map[string]*session{}, opts: SessionOptions{Log: log}}
 	family := &playback.AdaptiveStream{Renditions: []playback.AdaptiveRendition{{Height: 360}, {Height: 720}}}
 	s := &session{cancel: cancel, auto: &liveAuto{ladderDisabled: true, currentID: "family", pendingID: "replacement", pendingAt: time.Now().Add(-time.Minute), pendingTo: "720"}}
-	s.view = SessionView{State: "playing", Adaptive: family, Directive: &LiveDirective{Generation: 1, To: "720"}}
+	s.view = SessionView{ID: "play", Channel: Channel{Name: "KXYZ"}, State: "playing", Adaptive: family, Directive: &LiveDirective{Generation: 1, To: "720"}}
 	m.tickAutomatic(s, time.Now())
 	if s.view.State != "failed" || s.view.Reason != "output_failed" || ctx.Err() == nil {
 		t.Fatalf("stuck on a failed family: state %q reason %q", s.view.State, s.view.Reason)
+	}
+	m.fail(s, "stream_stalled") // it has failed already
+	if of := logged.Of("live session failed"); len(of) != 1 || of[0].Session != "play" || of[0].Channel != "KXYZ" || of[0].Attr("reason") != "output_failed" {
+		t.Fatalf("logged %q", logged.Texts())
+	}
+	taken := &session{cancel: cancel, view: SessionView{ID: "late", Channel: Channel{Name: "KABC"}, State: "starting"}}
+	m.fail(taken, string(hdhomerun.Busy))
+	if of := logged.Of(serverlog.EveryTunerBusy); len(of) != 1 || of[0].Session != "late" || of[0].Channel != "KABC" {
+		t.Fatalf("logged %q", logged.Texts())
 	}
 
 	// An ordinary step that times out keeps the output that still plays.

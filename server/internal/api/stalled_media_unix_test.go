@@ -62,11 +62,12 @@ func TestStalledSegmentConnectionIsReset(t *testing.T) {
 
 	// A player that stops reading a segment part way: its connection is
 	// reset, and the log says where and what the kernel saw.
-	segment := Prefix + "/playback/abc/seg00012.m4s"
+	const session = "0c1d2e3f40516273"
+	segment := Prefix + "/playback/" + session + "/seg00012.m4s"
 	conn := ask(segment)
 	select {
 	case m := <-logs:
-		if m["msg"] != "reset a stalled media connection" || m["path"] != segment || m["queued_bytes"] == uint64(0) {
+		if m["msg"] != "reset a stalled media connection" || m["session"] != session || m["path"] != segment || m["queued_bytes"] == uint64(0) {
 			t.Errorf("logged %v", m)
 		}
 	case <-time.After(20 * time.Second):

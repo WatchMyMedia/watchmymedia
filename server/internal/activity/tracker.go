@@ -385,6 +385,9 @@ func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID i
 		p.lastPublish = now
 	}
 	t.mu.Unlock()
+	if dir != nil && stepped { // not when it is sent again
+		t.log.Info("Automatic changes the quality", "play", playID, "to", dir.Quality, "why", dir.Message)
+	}
 	if retireSession != "" && t.sessions != nil {
 		t.sessions.Stop(retireSession)
 	}

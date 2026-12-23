@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 
@@ -94,7 +95,9 @@ func (l localMachine) Run(ctx context.Context, job Job) (Process, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	l.m.log.Debug("ffmpeg", "args", strings.Join(args, " "))
+	if l.m.log.Enabled(ctx, slog.LevelDebug) {
+		l.m.log.Debug("ffmpeg", "session", job.Session, "args", strings.Join(args, " "))
+	}
 	return cmd, nil
 }
 

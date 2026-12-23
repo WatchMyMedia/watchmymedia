@@ -130,7 +130,7 @@ func (t *StartTiming) total() time.Duration {
 func (t *StartTiming) Log(log *slog.Logger, slow time.Duration, kind, mode string, failed bool, attrs ...any) StartRecord {
 	total, steps := t.Finish()
 	rec := StartRecord{At: time.Now(), Kind: kind, Mode: mode, TotalMs: total.Milliseconds(), Steps: steps, Failed: failed}
-	if t == nil || log == nil {
+	if t == nil || log == nil || total < slow && !log.Enabled(context.Background(), slog.LevelDebug) {
 		return rec
 	}
 	group := make([]any, 0, 2*len(steps))

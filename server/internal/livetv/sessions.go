@@ -23,6 +23,7 @@ import (
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/serverlog"
 )
 
 const (
@@ -821,12 +822,21 @@ func (m *Sessions) Close() {
 
 func (m *Sessions) fail(s *session, reason string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if s.view.State != "stopping" && s.view.State != "failed" {
+	failed := s.view.State != "stopping" && s.view.State != "failed"
+	if failed {
 		s.view.State = "failed"
 		s.view.Reason = reason
 	}
+	session, channel := s.view.ID, s.view.Channel.Name
 	s.cancel()
+	m.mu.Unlock()
+	switch {
+	case !failed:
+	case reason == string(hdhomerun.Busy):
+		m.opts.Log.Warn(serverlog.EveryTunerBusy, "session", session, "channel", channel)
+	default:
+		m.opts.Log.Warn("live session failed", "session", session, "channel", channel, "reason", reason)
+	}
 }
 
 type streamReader struct {
