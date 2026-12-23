@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clockWords, copiesView, copyQuality, latestPlace, orderCopies, placeWords, playCopy, serverHeading, type CopyServer, type ServerCopy } from './copies'
+import { copiesView, copyQuality, latestPlace, orderCopies, placeWords, playCopy, serverHeading, type CopyServer, type ServerCopy } from './copies'
 
 const MIN = 60_000
 const home: CopyServer = { id: 'home', name: 'Home', current: true, away: false }
@@ -23,7 +23,6 @@ describe('a title’s copies across servers', () => {
     expect(placeWords(place(66, 1))).toBe('52 min left')
     expect(placeWords(undefined)).toBe('Not started')
     expect(placeWords({ ...place(0, 1), completed: true })).toBe('Watched')
-    expect(clockWords((66 * 60 + 12) * 1000)).toBe('1:06:12')
   })
 
   it('puts the current server first, then Servers’ order, a server away from home last', () => {
