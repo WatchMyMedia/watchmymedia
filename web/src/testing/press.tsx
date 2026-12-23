@@ -172,3 +172,33 @@ export async function key(el: Element, k: string) {
   await act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })) })
   await settle()
 }
+
+/** The items of the menu that is open, by their words; none when none is. */
+export const menuItems = () => [...document.querySelectorAll('[role^="menuitem"]')].map(said)
+
+/** Chooses an item of the open menu. */
+export async function choose(name: string | RegExp) {
+  const it = [...document.querySelectorAll('[role^="menuitem"]')].find((m) => matches(said(m), name))
+  if (!it) throw new Error(`No item "${String(name)}" among: ${menuItems().join(' | ')}`)
+  await press(it)
+}
+
+/** The open dialog, and the button of it whose words start so. */
+export const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+export async function answerDialog(name: RegExp) {
+  const b = [...(dialog()?.querySelectorAll('button') ?? [])].find((x) => name.test(said(x)))
+  if (!b) throw new Error(`No button "${String(name)}" in: ${dialog() ? said(dialog()!) : 'no dialog'}`)
+  await press(b)
+}
+
+/** A panel that opens in place, by the words on it: the first that has them, or a later one. */
+export const panel = (name: RegExp, nth = 0) => [...document.querySelectorAll('details')].filter((d) => name.test(said(d.querySelector('summary')!)))[nth] as HTMLDetailsElement | undefined
+export async function openPanel(name: RegExp, nth = 0) {
+  const d = panel(name, nth)
+  if (!d) throw new Error(`No panel "${String(name)}"`)
+  await act(async () => {
+    d.open = true
+    d.dispatchEvent(new Event('toggle'))
+  })
+  await settle()
+}

@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, type LinkProps } from '@tanstack/react-router'
+import { menuShift } from '../lib/menuShift'
 import { Icon, Tip, type IconName } from './Icon'
+import { thumb } from './thumb'
 
 export type MoreItem = {
   label: string
@@ -62,8 +64,10 @@ function blocks(items: MoreItem[]): Block[] {
  * under them. `button` draws the button some other way, as a filter's chip
  * is, and its own words are then its name. Opening moves focus to the first
  * item, or to the one ticked; the arrow keys move between items, Escape closes
- * it and gives focus back to the button, and Tab closes it and moves on. A menu
- * that would run off the window's right edge is moved back inside it.
+ * it and gives focus back to the button, and Tab closes it and moves on. A
+ * choice gives focus back too, before anything it opens, so a dialog that
+ * closes returns there. A menu that would run off either side of the window is
+ * moved back inside it.
  */
 export function MoreMenu({
   items,
@@ -100,13 +104,13 @@ export function MoreMenu({
   const [shift, setShift] = useState(0)
   const menuId = useId()
 
+  // With its items too: what is chosen in a menu that stays open can move its button.
   useLayoutEffect(() => {
-    if (!open) return
-    const { left = 0, right = 0 } = menu.current?.getBoundingClientRect() ?? {}
-    const over = right - (document.documentElement.clientWidth - 12)
-    setShift(over > 0 ? -Math.min(over, Math.max(0, left - 12)) : 0)
-    return () => setShift(0)
-  }, [open])
+    if (!menu.current || !box.current) return
+    // Where it opens, whatever it has been moved by: its offsets leave that out.
+    const left = box.current.getBoundingClientRect().left + menu.current.offsetLeft
+    setShift(menuShift({ left, right: left + menu.current.offsetWidth }, document.documentElement.clientWidth))
+  }, [open, items])
 
   useEffect(() => {
     if (!open) return
@@ -131,12 +135,14 @@ export function MoreMenu({
   }, [open])
 
   if (items.length === 0) return null
+  const close = () => {
+    // From an item that is about to go: focus returns to the button.
+    trigger.current?.focus()
+    setOpen(false)
+  }
   const onMenuKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Tab') {
-      // Tab then moves on from the button, in the page's own order, not from an item that is gone.
-      trigger.current?.focus()
-      setOpen(false)
-    }
+    // Tab then moves on from the button, in the page's own order.
+    if (e.key === 'Tab') close()
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
     const all = [...(box.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])]
@@ -148,7 +154,7 @@ export function MoreMenu({
   const button = face
     ? face.className
     : look === 'more'
-    ? 'btn btn-sm'
+    ? `btn btn-sm ${thumb}`
     : text !== undefined
     ? `inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md border px-3.5 text-sm text-neutral-100 ${open ? 'border-accent bg-surface-2' : 'border-line-2 hover:bg-surface-2'}`
     : look === 'hero'
@@ -156,7 +162,7 @@ export function MoreMenu({
     : look === 'small'
       ? `ib ib-sm ${open ? 'border-accent' : ''}`
     : look === 'row'
-      ? `ib ib-ghost ib-sm ${open ? 'bg-raise text-neutral-100' : ''}`
+      ? `ib ib-ghost ib-sm ${thumb} ${open ? 'bg-raise text-neutral-100' : ''}`
       : compact
     ? `grid h-9 w-9 place-items-center rounded-md text-neutral-400 hover:bg-surface-2 hover:text-neutral-100 ${open ? 'bg-surface-2 text-neutral-100' : ''}`
     : `grid ${tall ? 'h-[44px]' : 'h-[40px]'} w-[44px] place-items-center rounded-md border ${open ? 'border-accent bg-surface-2' : 'border-line-2 bg-surface hover:bg-surface-2'}`
@@ -185,11 +191,11 @@ export function MoreMenu({
           aria-label={heading ?? label}
           onKeyDown={onMenuKey}
           className={`menu absolute top-[calc(100%+6px)] ${width} ${align === 'right' ? 'right-0' : 'left-0'} ${items.length > 12 ? 'max-h-[min(420px,60vh)] overflow-y-auto' : ''}`}
-          style={shift ? { marginLeft: shift } : undefined}
+          style={shift ? { translate: `${shift}px` } : undefined}
         >
           {heading && <p aria-hidden="true" className="px-2.5 pb-1 pt-1.5 text-xs font-semibold [overflow-wrap:anywhere] text-neutral-400">{heading}</p>}
           {blocks(items).map((b, i, all) => {
-            const buttons = b.items.map((it) => <Item key={it.id ?? it.label} item={it} onDone={() => setOpen(false)} />)
+            const buttons = b.items.map((it) => <Item key={it.id ?? it.label} item={it} roomy={!!face || look === 'row' || look === 'more'} onDone={close} />)
             const line = i > 0 && (b.items[0].divider || b.group !== undefined || all[i - 1].group !== undefined)
             return (
               <Fragment key={`${b.group ?? ''}${b.items[0].id ?? b.items[0].label}`}>
@@ -219,8 +225,8 @@ export function MoreMenu({
   )
 }
 
-/** One item: a button, or a link when it opens a page. */
-function Item({ item: it, onDone }: { item: MoreItem; onDone: () => void }) {
+/** One item: a button, or a link when it opens a page. `roomy` gives it a thumb's height on a phone. */
+function Item({ item: it, roomy, onDone }: { item: MoreItem; roomy: boolean; onDone: () => void }) {
   const role = it.checked === undefined ? 'menuitem' : it.one ? 'menuitemradio' : 'menuitemcheckbox'
   const shared = {
     role,
@@ -229,7 +235,7 @@ function Item({ item: it, onDone }: { item: MoreItem; onDone: () => void }) {
       if (!it.stays) onDone()
       it.onSelect?.()
     },
-    className: `menu-item focus:bg-raise ${it.detail ? 'flex-col items-start gap-0.5 whitespace-normal py-2' : ''} ${it.checked === undefined ? '' : 'justify-between gap-4'}`,
+    className: `menu-item focus:bg-raise ${roomy ? 'max-md:min-h-11' : ''} ${it.detail ? 'flex-col items-start gap-0.5 whitespace-normal py-2' : ''} ${it.checked === undefined ? '' : 'justify-between gap-4'}`,
   }
   const body = (
     <>
