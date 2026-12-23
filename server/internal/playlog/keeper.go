@@ -52,6 +52,7 @@ type entry struct {
 	data    string
 	session string
 	play    string
+	code    string // for the kept log (logline.Line.Code)
 }
 
 // Options are what the keeper works with once the database is open.
@@ -182,7 +183,7 @@ func (k *Keeper) write(ctx context.Context) {
 	var batch []entry
 	flush := func() {
 		if n := k.dropped.Swap(0); n > 0 {
-			k.o.Log.Warn("lines of plays were lost: the server logged faster than they could be kept", "lines", n)
+			k.o.Log.Warn("lines of plays were lost: the server logged faster than they could be kept", logline.CodeKey, logline.CodeLinesLost, "lines", n)
 		}
 		if len(batch) == 0 {
 			return
@@ -346,7 +347,7 @@ func (k *Keeper) activity(ev events.Event) {
 	k.mu.Unlock()
 	switch ev.Type {
 	case "activity.started":
-		k.queue(entry{at: now, level: slog.LevelInfo, area: AreaPlay, line: "play started at " + position(e.PositionMs), play: e.PlayID})
+		k.queue(entry{at: now, level: slog.LevelInfo, area: AreaPlay, line: "play started at " + position(e.PositionMs), play: e.PlayID, code: logline.CodePlayStarted})
 		f = &follow{state: e.State, pos: e.PositionMs, at: now}
 		if e.State == activity.StateBuffering {
 			f.waitFrom, f.waitPos = now, e.PositionMs
@@ -398,7 +399,7 @@ func (k *Keeper) activity(ev events.Event) {
 			line += fmt.Sprintf(", after a jump to %s", position(to))
 		}
 		data, _ := json.Marshal(w)
-		k.queue(entry{at: now, level: slog.LevelWarn, area: AreaPlay, line: line, data: string(data), play: e.PlayID})
+		k.queue(entry{at: now, level: slog.LevelWarn, area: AreaPlay, line: line, data: string(data), play: e.PlayID, code: logline.CodeWaited})
 		f.waitFrom = time.Time{}
 	}
 	f.state, f.pos, f.at = e.State, e.PositionMs, now

@@ -44,8 +44,8 @@ func resetStalledMedia(log *slog.Logger, after time.Duration) func(http.Handler)
 				if liveMediaPath(r.URL.Path) {
 					part = logline.LiveTV
 				}
-				attrs := append([]any{"session", playSession(r.URL.Path), "path", r.URL.Path, "client", clientIP(r), "queued_bytes", s.Queued, "idle_s", s.Idle.Seconds()}, s.Detail...)
-				logline.In(log, logline.Scope{Part: part}).Warn("reset a stalled media connection", attrs...)
+				attrs := append([]any{logline.CodeKey, logline.CodeStalled, "session", playSession(r.URL.Path), "path", r.URL.Path, "client", clientIP(r), "queued_bytes", s.Queued, "idle_s", s.Idle.Seconds()}, s.Detail...)
+				logline.In(log, logline.Scope{Part: part}).WarnContext(r.Context(), "reset a stalled media connection", attrs...)
 			})
 			if watch == nil {
 				next.ServeHTTP(w, r)

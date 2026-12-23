@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"watchmymedia/server/internal/ffexec"
+	"watchmymedia/server/internal/logline"
 )
 
 // A Machine runs the ffmpeg of a VOD play's runs: this server, or another
@@ -203,7 +204,7 @@ func (v *vodState) moveLocked(must bool) error {
 		}
 	case err == nil && canHere && (must || play.Here()):
 	case must:
-		v.m.log.Warn("playback session ends: its machine is gone and no other can take its runs", "session", v.s.ID, "machine", v.on(from).Name(), "err", err)
+		v.m.log.Warn("playback session ends: its machine is gone and no other can take its runs", logline.CodeKey, logline.CodeWorkerLeft, "session", v.s.ID, "machine", v.on(from).Name(), "err", err)
 		v.m.Stop(v.s.ID)
 		return fmt.Errorf("%w: its machine is gone", ErrStopped)
 	default:
@@ -225,7 +226,7 @@ func (v *vodState) moveLocked(must bool) error {
 	v.m.mu.Unlock()
 	v.s.setMachine(v.machine)
 	old.end()
-	v.m.log.Info("playback session moved", "session", v.s.ID, "from", v.on(from).Name(), "to", v.on(v.machine).Name(), "encoder", v.spec.Video.Encoder)
+	v.m.log.Info("playback session moved", "session", v.s.ID, "last_machine", v.on(from).Name(), "machine", v.on(v.machine).Name(), "encoder", v.spec.Video.Encoder)
 	return nil
 }
 

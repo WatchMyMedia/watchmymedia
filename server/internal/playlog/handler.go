@@ -37,6 +37,6 @@ func (k *Keeper) queue(e entry) {
 	k.put(e)
 	if k.o.Also != nil {
 		k.o.Also(&logline.Line{At: e.at, Level: e.level, Part: logline.Playback, Area: e.area, Source: logline.SourceServer,
-			Play: e.play, Session: e.session, Text: e.line, Data: e.data})
+			Play: e.play, Session: e.session, Text: e.line, Data: e.data, Code: e.code})
 	}
 }

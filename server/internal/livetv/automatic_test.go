@@ -10,7 +10,6 @@ import (
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/logline/linetest"
 	"watchmymedia/server/internal/playback"
-	"watchmymedia/server/internal/serverlog"
 )
 
 func TestLiveProgressWriterBoundsAndClassifiesEncoderSpeed(t *testing.T) {
@@ -69,7 +68,7 @@ func TestLiveFamilyFallbackTimeoutEndsThePlay(t *testing.T) {
 	}
 	taken := &session{cancel: cancel, view: SessionView{ID: "late", Channel: Channel{Name: "KABC"}, State: "starting"}}
 	m.fail(taken, string(hdhomerun.Busy))
-	if of := logged.Of(serverlog.EveryTunerBusy); len(of) != 1 || of[0].Session != "late" || of[0].Channel != "KABC" {
+	if of := logged.Of(EveryTunerBusy); len(of) != 1 || of[0].Session != "late" || of[0].Channel != "KABC" {
 		t.Fatalf("logged %q", logged.Texts())
 	}
 

@@ -727,7 +727,7 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	// The code isn't logged: the admin types it from the machine's own
 	// screen or log, which proves it is the machine they mean.
-	s.log.Info("a machine asks to join as a worker: approve it in Settings › Transcoding with the code it shows", "worker", p.Name, "install", p.Install, "from", from)
+	s.outside.Info("a machine asks to join as a worker: approve it in Settings › Transcoding with the code it shows", "worker", p.Name, "install", p.Install, "from", from)
 	s.changed()
 	_ = writeJSON(w, askReply{ID: p.ID, Code: p.Code, Secret: p.secret, Name: p.Name, ExpiresAt: p.ExpiresAt, ExpiresIn: seconds(askFor), Server: s.info(key)})
 }
@@ -760,7 +760,7 @@ func (s *Server) addAsk(ctx context.Context, p *pending, now time.Time) (askRefu
 			// A machine showing another's code beside its own row could be
 			// approved for it: it goes by the fallback, without the text
 			// that held the code.
-			s.log.Warn("a machine asks to join with another machine's code in what it says of itself: it is named "+fallbackName, "from", p.Address)
+			s.outside.Warn("a machine asks to join with another machine's code in what it says of itself: it is named "+fallbackName, "from", p.Address)
 			p.Name, p.System.Model, p.System.GPU = fallbackName, "", ""
 			if p.statesCode(other.Code) {
 				p.System.OS, p.System.Arch = "", ""

@@ -19,6 +19,7 @@ import (
 
 	"watchmymedia/server/internal/artwork"
 	"watchmymedia/server/internal/httpx"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/memo"
 )
 
@@ -86,6 +87,7 @@ func (c *Cache) Handler() http.HandlerFunc {
 		case err != nil && r.Context().Err() != nil:
 			return // the client went away
 		case err != nil:
+			logline.BecauseOf(r.Context(), logline.CodeServiceFailed, "TMDB")
 			http.Error(w, "image unavailable: "+err.Error(), http.StatusBadGateway)
 			return
 		}

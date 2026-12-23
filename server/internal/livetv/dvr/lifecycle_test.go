@@ -16,9 +16,9 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 	"watchmymedia/server/internal/growing"
+	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/logline/linetest"
 	"watchmymedia/server/internal/parser"
-	"watchmymedia/server/internal/serverlog"
 )
 
 // streaming is a fixture whose tuner sends what the test puts on chunks.
@@ -341,7 +341,7 @@ func TestAClashNamesItsHoldersAndOneGivesWay(t *testing.T) {
 	if err := f.s.plan(ctx); err != nil { // nothing changed, so nothing is said again
 		t.Fatal(err)
 	}
-	if of := logged.Of(serverlog.EveryTunerBusy); len(of) != 1 || of[0].Recording != arts.Title || of[0].Level != slog.LevelWarn {
+	if of := logged.Of(livetv.EveryTunerBusy); len(of) != 1 || of[0].Recording != arts.Title || of[0].Level != slog.LevelWarn {
 		t.Fatalf("logged %q", logged.Texts())
 	}
 	marks, err := f.s.Marks(ctx, []string{"arts"}, f.actor)

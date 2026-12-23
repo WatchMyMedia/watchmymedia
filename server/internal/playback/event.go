@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"watchmymedia/server/internal/ffexec"
+	"watchmymedia/server/internal/logline"
 )
 
 // Event runs stop at a finite preparation window. A viewer fetching the end
@@ -362,7 +363,7 @@ func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, input io.Read
 	final, failed := e.final, e.s.err != nil
 	e.mu.Unlock()
 	if err != nil && runCtx.Err() == nil {
-		e.m.log.Error("playback run failed", "session", e.s.ID, "err", err)
+		e.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", e.s.ID, "err", err)
 	}
 	close(done)
 	cancel()
@@ -372,7 +373,7 @@ func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, input io.Read
 				e.mu.Lock()
 				e.s.err = finishErr
 				e.mu.Unlock()
-				e.m.log.Error("playback run failed", "session", e.s.ID, "err", finishErr)
+				e.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", e.s.ID, "err", finishErr)
 			}
 		}
 		e.closed.Do(func() { close(e.s.done) })
@@ -397,7 +398,7 @@ func (e *eventState) resumeRun() {
 		e.s.err = err
 		e.final = true
 		e.mu.Unlock()
-		e.m.log.Error("playback run failed", "session", e.s.ID, "err", err)
+		e.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", e.s.ID, "err", err)
 		e.closed.Do(func() { close(e.s.done) })
 	}
 }

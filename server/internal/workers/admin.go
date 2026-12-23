@@ -407,7 +407,7 @@ func (s *Server) Forget(ctx context.Context, name string) error {
 	for _, wk := range s.workers {
 		switch {
 		case slices.Contains(revoked, wk.key):
-			s.dropLocked(wk, "an admin removed it")
+			s.dropLocked(wk, leftRemoved)
 		case wk.Name() == name:
 			s.mu.Unlock()
 			return ErrWorkerJoined
@@ -464,7 +464,7 @@ func (s *Server) RevokeKey(ctx context.Context, id int64) error {
 	defer s.mu.Unlock()
 	for _, wk := range s.workers {
 		if wk.key == id {
-			s.dropLocked(wk, "its key was revoked")
+			s.dropLocked(wk, leftRevoked)
 		}
 	}
 	return nil

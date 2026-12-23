@@ -17,6 +17,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/integrations/arr"
 	"watchmymedia/server/internal/library"
+	"watchmymedia/server/internal/logline"
 )
 
 // WebhookPath is where an app's webhook calls, {id} the connection's.
@@ -45,6 +46,7 @@ func (s *Service) ServeWebhook(w http.ResponseWriter, r *http.Request, id int64)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	logline.Known(r.Context())
 	if !c.limit.Allow() {
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "too many events", http.StatusTooManyRequests)

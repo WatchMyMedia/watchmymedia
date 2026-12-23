@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+
+	"watchmymedia/server/internal/logline"
 )
 
 // VOD sessions serve the whole file as one VOD playlist, so native players
@@ -575,10 +577,10 @@ func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 		case err == nil || ctx.Err() != nil:
 		case errors.Is(err, ErrMachineGone):
 			r.exitErr = err
-			v.m.log.Warn("playback run's machine is gone; the play goes on elsewhere", "session", v.s.ID, "run", r.n, "err", err)
+			v.m.log.Warn("playback run's machine is gone; the play goes on elsewhere", logline.CodeKey, logline.CodeWorkerLeft, "session", v.s.ID, "run", r.n, "err", err)
 		default:
 			r.exitErr = err
-			v.m.log.Error("playback run failed", "session", v.s.ID, "run", r.n, "err", err)
+			v.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "run", r.n, "err", err)
 		}
 		if ctx.Err() != nil {
 			// A run stopped part way leaves the piece it was writing as a
@@ -1147,7 +1149,7 @@ func (v *vodState) refreshLocked() {
 			// requests waiting for it now rather than when they time out.
 			r.err = fmt.Errorf("unusable init segment: %w", err)
 			r.cancel()
-			v.m.log.Error("playback run failed", "session", v.s.ID, "run", r.n, "err", r.err)
+			v.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "run", r.n, "err", r.err)
 			return
 		}
 		if v.init != nil && r.machine != v.initOn && !bytes.Equal(v.init, in.Stripped) {
@@ -1157,7 +1159,7 @@ func (v *vodState) refreshLocked() {
 			// again as a new one.
 			r.err = fmt.Errorf("%w: the init segment %s made differs from the one %s made", ErrStopped, v.on(r.machine).Name(), v.on(v.initOn).Name())
 			r.cancel()
-			v.m.log.Error("playback run failed", "session", v.s.ID, "run", r.n, "err", r.err)
+			v.m.log.Warn("playback session ends: its new machine's pieces can't follow the last one's, and the play starts again", "session", v.s.ID, "run", r.n, "err", r.err)
 			v.m.Stop(v.s.ID)
 			return
 		}
@@ -1795,7 +1797,7 @@ func (v *vodState) warnNotReady(k int) {
 	pieces, reached := r.listed, r.reached
 	v.mu.Unlock()
 	speed, _ := v.s.Progress()
-	v.m.log.Warn("playback segment not ready", "session", v.s.ID, "segment", k, "run", r.n, "pieces", pieces, "reached_ms", reached/1000, "speed", speed, "stderr", r.proc.Tail())
+	v.m.log.Warn("playback segment not ready", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "segment", k, "run", r.n, "pieces", pieces, "reached_ms", reached/1000, "speed", speed, "stderr", r.proc.Tail())
 }
 
 // layoutPieces lays out the segment the pieces make, piece i as source i

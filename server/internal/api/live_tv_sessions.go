@@ -15,7 +15,7 @@ import (
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/dvr"
 	"watchmymedia/server/internal/livetv/hdhomerun"
-	"watchmymedia/server/internal/serverlog"
+	"watchmymedia/server/internal/logline"
 )
 
 type LiveTVStartInput struct {
@@ -169,7 +169,7 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		v, err := deps.LiveSessions.StartReplacing(ctx, owner, in.Body.Replaces, in.Body.RequestID, startOne)
 		if errors.Is(err, hdhomerun.Busy) {
 			channel, _ := deps.Queries.GetLiveChannel(ctx, in.Body.ChannelID)
-			deps.Log.WarnContext(ctx, serverlog.EveryTunerBusy, "channel", channel.Name, "user_id", owner.UserID)
+			deps.Log.WarnContext(ctx, livetv.EveryTunerBusy, logline.CodeKey, logline.CodeRefused, "channel", channel.Name, "user_id", owner.UserID)
 		}
 		u, _ := currentUser(ctx)
 		takeoverCanCancel(ctx, deps.Recordings, u, &v)

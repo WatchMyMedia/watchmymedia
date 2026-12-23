@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"watchmymedia/server/internal/logline"
 )
 
 // Converted sound for the packager (package.go). When a copied play's
@@ -241,7 +243,7 @@ func (v *vodState) indexSoundLocked(r *vodRun) {
 	fail := func(err error) {
 		r.err = err
 		r.cancel()
-		v.m.log.Error("playback sound run failed", "session", v.s.ID, "run", r.n, "err", err)
+		v.m.log.Error("playback sound run failed", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "run", r.n, "err", err)
 	}
 	if r.init == nil {
 		// The playlist appears after the first piece, so once it is there

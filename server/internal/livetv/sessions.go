@@ -22,8 +22,8 @@ import (
 
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/livetv/hdhomerun"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/playback"
-	"watchmymedia/server/internal/serverlog"
 )
 
 const (
@@ -820,6 +820,15 @@ func (m *Sessions) Close() {
 	m.wg.Wait()
 }
 
+// EveryTunerBusy is what the log says when a channel or a recording is
+// refused for want of a tuner.
+const EveryTunerBusy = "every tuner is in use"
+
+// couldNotMake are the reasons a session fails for that mean its picture
+// could not be made here. The encoder's own failure is logged where it is
+// seen, and the others are no fault of the server's.
+var couldNotMake = map[string]bool{"ladder_not_ready": true, "stream_stalled": true, "switch_failed": true, "output_failed": true, "storage_error": true, "storage_limit": true}
+
 func (m *Sessions) fail(s *session, reason string) {
 	m.mu.Lock()
 	failed := s.view.State != "stopping" && s.view.State != "failed"
@@ -833,7 +842,9 @@ func (m *Sessions) fail(s *session, reason string) {
 	switch {
 	case !failed:
 	case reason == string(hdhomerun.Busy):
-		m.opts.Log.Warn(serverlog.EveryTunerBusy, "session", session, "channel", channel)
+		m.opts.Log.Warn(EveryTunerBusy, logline.CodeKey, logline.CodeRefused, "session", session, "channel", channel)
+	case couldNotMake[reason]:
+		m.opts.Log.Warn("live session failed", logline.CodeKey, logline.CodePartFailed, "session", session, "channel", channel, "reason", reason)
 	default:
 		m.opts.Log.Warn("live session failed", "session", session, "channel", channel, "reason", reason)
 	}
@@ -1113,7 +1124,7 @@ func (m *Sessions) run(s *session) {
 	}
 	defer func() { _ = input.Close() }()
 	if err := cmd.Start(); err != nil {
-		m.opts.Log.Error("live encoder could not start", "session", s.view.ID, "encoder", encoder, "err", err)
+		m.opts.Log.Error("live encoder could not start", logline.CodeKey, logline.CodePartFailed, "session", s.view.ID, "encoder", encoder, "err", err)
 		m.fail(s, "encoder_failed")
 		return
 	}
@@ -1139,7 +1150,7 @@ func (m *Sessions) run(s *session) {
 		// Keep bounded ffmpeg diagnostics in server logs, never public reasons.
 		// The encoder sees pipe:0, not the tuner's address or credentials.
 		if err != nil && s.ctx.Err() == nil {
-			m.opts.Log.Error("live encoder failed", "session", s.view.ID, "encoder", encoder, "err", err)
+			m.opts.Log.Error("live encoder failed", logline.CodeKey, logline.CodePartFailed, "session", s.view.ID, "encoder", encoder, "err", err)
 		}
 		reason := "encoder_failed"
 		if reader.ended.Load() {

@@ -14,7 +14,7 @@ import (
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/hdhomerun"
-	"watchmymedia/server/internal/serverlog"
+	"watchmymedia/server/internal/logline"
 )
 
 type output struct {
@@ -763,7 +763,7 @@ func (s *Service) copy(p *pipeline) {
 		}
 		if !waiting && errors.Is(err, hdhomerun.Busy) {
 			waiting = true // it asks again every 30 seconds
-			s.opts.Log.Warn(serverlog.EveryTunerBusy, "recording", warning.Title, "recording_id", warning.ID)
+			s.opts.Log.Warn(livetv.EveryTunerBusy, logline.CodeKey, logline.CodeRefused, "recording", warning.Title, "recording_id", warning.ID)
 		}
 		lost("tuners_busy")
 		if !wait() {

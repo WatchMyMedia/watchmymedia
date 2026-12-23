@@ -19,7 +19,7 @@ import (
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/guide"
 	"watchmymedia/server/internal/livetv/guide/art"
-	"watchmymedia/server/internal/serverlog"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/settings"
 )
 
@@ -596,7 +596,7 @@ func (s *Service) plan(ctx context.Context) error {
 		return err
 	}
 	for _, r := range refused {
-		s.opts.Log.Warn(serverlog.EveryTunerBusy, "recording", r.Title, "recording_id", r.ID, "at", r.from())
+		s.opts.Log.Warn(livetv.EveryTunerBusy, logline.CodeKey, logline.CodeRefused, "recording", r.Title, "recording_id", r.ID, "at", r.from())
 	}
 	return nil
 }
