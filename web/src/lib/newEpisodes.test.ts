@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { components } from '../api/schema'
 import {
   bannerFor, bellWords, browserState, forgetPlace, lastLibraryChange, noteLibraryChange, noteSignedIn, signedInHere, canFollow, followFailLine, followFailure, followLine, stopFailLine, clearBanner, episodeNotices, forgetCursor, forgetOnSignOut, groupNotice, loadBanner, loadCursor, moreShowsNotice, noteFollowAsked,
-  notifySwitch, personKey, runCheck, saveBanner, saveCursor, setNotifySwitch, shouldCheck, shouldExplainFollow, deliveryFor,
+  listedCode, notifySwitch, personKey, runCheck, saveBanner, saveCursor, setNotifySwitch, shouldCheck, shouldExplainFollow, deliveryFor,
 } from './newEpisodes'
 
 type Group = components['schemas']['NewEpisodeGroup']
@@ -206,6 +206,10 @@ describe('Settings › Notifications’ list (settings-shows)', () => {
     expect(followFailLine('off', 'The Sleuth Files')).toBe('Couldn’t turn off notifications for The Sleuth Files. Check your connection and try again.')
     expect([followFailure(true, 409), followFailure(true, 500), followFailure(false, 409), followFailure(true, undefined)]).toEqual(['limit', 'on', 'off', 'on'])
   })
+})
+
+it('numbers an episode as a listing does: by season, or by its year', () => {
+  expect([listedCode(2, 4), listedCode(0, 1), listedCode(2026, 14)]).toEqual(['S2 E4', 'S0 E1', '2026 E14'])
 })
 
 describe('what goes with the switch and the sign-in (review fixes)', () => {

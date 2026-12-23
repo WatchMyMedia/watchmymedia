@@ -1,4 +1,5 @@
 import type { LiveChannel, LiveGuideChannel, LiveProgramme } from '../api/liveTV'
+import { listedCode } from './newEpisodes'
 import { plain, timeOfDay, timeRange } from './timeOfDay'
 
 export { timeOfDay, timeRange }
@@ -121,7 +122,7 @@ export function nowAndNext(channel: Pick<LiveChannel, 'now' | 'next'>, now: numb
 
 /** "S2 E4 · The Low Tide", "2026 E14", "Movie · 1958"; empty for news. A season numbered by year is shown as the year. */
 export function episodeLine(p: LiveProgramme): string {
-  const number = p.season != null && p.episode != null ? (p.season >= 1000 ? `${p.season} E${p.episode}` : `S${p.season} E${p.episode}`)
+  const number = p.season != null && p.episode != null ? listedCode(p.season, p.episode)
     : p.episodeLabel ? p.episodeLabel
       : p.kind === 'movie' && p.airDate ? `Movie · ${p.airDate.slice(0, 4)}` : ''
   return [number, p.episodeTitle].filter(Boolean).join(' · ')

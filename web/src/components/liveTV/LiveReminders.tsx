@@ -11,6 +11,7 @@ import {
 import {
   dueReminders, leadText, movedTo, nextReminderAt, noticeKey, reminderNotice, reminderWhen, remindState, type LiveReminder,
 } from '../../lib/liveReminders'
+import { listedCode } from '../../lib/newEpisodes'
 import { Icon, IconButton } from '../Icon'
 
 /** Remind me's bell; filled once a reminder is set. */
@@ -103,7 +104,7 @@ export function RemindersList({ items, lead, now, channels, onOpen, onClose, hea
 }
 
 function episodeOf(r: LiveReminder): string {
-  const number = r.season != null && r.episode != null ? (r.season >= 1000 ? `${r.season} E${r.episode}` : `S${r.season} E${r.episode}`) : ''
+  const number = r.season != null && r.episode != null ? listedCode(r.season, r.episode) : ''
   return [number, r.episodeTitle].filter(Boolean).join(' · ')
 }
 
