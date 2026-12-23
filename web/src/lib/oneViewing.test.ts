@@ -140,6 +140,19 @@ describe('one viewing', () => {
     expect(viewingFigures(stopped, half).map((f) => f.label)).toEqual(['Watched', 'Got to'])
   })
 
+  it('says so where more happened than was kept, and draws no stretch it can’t vouch for', () => {
+    const events = [jump(5, 20), wait(20, 6_000, 300), jump(30, 10)]
+    const whole = one(events, { positionMs: 40 * MIN, playedMs: 17 * MIN })
+    const cut: Told = { ...whole, eventsCut: true }
+    expect(notKeptWords(whole)).toBe('')
+    expect(notKeptWords(cut)).toBe('Only the first 3 events of this viewing were kept, so the last of its jumps, waits and changes aren’t here.')
+    expect(notKeptWords({ ...told, eventsCut: true })).toBe('Only the first 2 events of a sitting were kept, so the last of its jumps, waits and changes aren’t here.')
+    expect(notKeptWords({ ...told, items: [sittings[0], told.items[1]], eventsCut: true })).toMatch(/^One of its sittings is from before .* Only the first 2 events of a sitting were kept/)
+    // Two minutes were played after the last jump kept: not the half hour from there to where it stopped.
+    expect(watchedParts(cut)).toEqual([{ fromMs: 0, toMs: 5 * MIN }, { fromMs: 20 * MIN, toMs: 30 * MIN }])
+    expect(watchedParts({ ...told, eventsCut: true })).toEqual(watchedParts(told))
+  })
+
   it('says what trouble a sitting had, none, or that nobody knows', () => {
     expect(told.items.map(sittingTrouble)).toEqual([{ text: 'None', warn: false }, { text: 'Waited 14 s', warn: true }])
     expect(sittingTrouble({ waits: 1, waitedMs: 1_200 })).toEqual({ text: 'Waited 1.2 s', warn: false })

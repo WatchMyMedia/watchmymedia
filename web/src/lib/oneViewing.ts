@@ -13,7 +13,7 @@ import { inWords, inWordsFirst, timesWords } from './wording'
  * first, its waits across them, and what happened along them. Its waits are
  * absent where they weren't kept for every sitting.
  */
-export type Told = components['schemas']['GroupOutputBody']
+export type Told = components['schemas']['GroupOutputBody'] & { eventsCut?: true }
 type Event = components['schemas']['ActivityPlayEvent']
 
 /** What the words read of a viewing as a whole. */
@@ -107,8 +107,18 @@ export function viewingFigures(v: Whole, told: Told): Figure[] {
 /** Whether what happened along a sitting was kept: its waits are known, were it none, or something of it is there. */
 const kept = (s: Sitting, events: readonly Event[]) => s.waits !== undefined || events.some((e) => e.playId === s.id && e.kind !== 'start' && e.kind !== 'stop')
 
-/** What is missing from a viewing with a sitting from before its jumps and waits were kept: a start and a stop alone aren't a clean run. */
-export function notKeptWords({ items, events = [] }: Told): string {
+/** What is missing from what happened along a viewing, for under it: a sitting from before any of it was kept, and one in which too much happened to keep it all. */
+export const notKeptWords = (told: Told) => [fromBefore(told), cutShort(told)].filter(Boolean).join(' ')
+
+/** Of a sitting that went on past the most the server keeps, which is as many as came of it. */
+function cutShort({ items, events = [], eventsCut }: Told): string {
+  if (!eventsCut) return ''
+  const most = Math.max(...items.map((s) => events.filter((e) => e.playId === s.id).length))
+  return `Only the first ${count(most)} events of ${items.length > 1 ? 'a sitting' : 'this viewing'} were kept, so the last of its jumps, waits and changes aren’t here.`
+}
+
+/** A start and a stop alone aren't a clean run. */
+function fromBefore({ items, events = [] }: Told): string {
   const before = items.filter((s) => !kept(s, events)).length
   if (!before) return ''
   const only = `from before the server kept jumps and waits, so all it knows is where ${before === 1 ? 'it' : 'they'} started and stopped.`
@@ -135,13 +145,17 @@ function roughPart(s: Sitting): Part {
 }
 
 /** Where along the title it was watched: between the jumps of each sitting, with stretches that meet as one. */
-export function watchedParts({ items, events = [] }: Told): Part[] {
+export function watchedParts({ items, events = [], eventsCut }: Told): Part[] {
   const parts = items
     .flatMap((s) => {
       if (!kept(s, events)) return [roughPart(s)]
       const jumps = events.filter((e) => e.playId === s.id && e.kind === 'jump')
       const starts = [startOf(s), ...jumps.map((j) => j.toMs ?? j.positionMs)]
-      return starts.map((fromMs, i): Part => ({ fromMs, toMs: jumps[i]?.positionMs ?? s.positionMs }))
+      const stretches = starts.map((fromMs, i): Part => ({ fromMs, toMs: jumps[i]?.positionMs ?? s.positionMs }))
+      // Past the last jump kept there may have been more: its last stretch is drawn only where it played for that long.
+      const last = stretches[stretches.length - 1]
+      const left = stretches.slice(0, -1).reduce((ms, p) => ms - Math.max(0, p.toMs - p.fromMs), s.playedMs)
+      return eventsCut && jumpedOver(last.toMs - last.fromMs, left) ? stretches.slice(0, -1) : stretches
     })
     .filter((p) => p.toMs > p.fromMs)
   const out: Part[] = []

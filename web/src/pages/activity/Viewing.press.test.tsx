@@ -100,6 +100,16 @@ describe('A viewing', () => {
       expect(p.maybeButton(/^Show all/)).toBeUndefined()
     })
 
+    it('says under its lines when more happened than was kept, and nothing when it is all there', async () => {
+      const words = 'Only the first 2 events of a sitting were kept, so the last of its jumps, waits and changes aren’t here.'
+      answer(server, { '/api/history/{groupId}': { ...kept, waits: 600, eventsCut: true } })
+      const p = await draw(<Viewing groupId={9} />)
+      expect(p.words()).toContain('Waited600 times')
+      expect(p.words()).toContain(words)
+      answer(server, { '/api/history/{groupId}': kept })
+      expect((await draw(<Viewing groupId={9} />)).words()).not.toContain('events of')
+    })
+
     it('asks why it stalled only where it did, whatever its player buffered', async () => {
       const asks = async (over: object) => {
         answer(server, { '/api/history/{groupId}': { ...kept, ...over } })
