@@ -33,6 +33,31 @@ func TestClean(t *testing.T) {
 		"it sent " + aToken + " twice":                              "it sent … twice",
 		"asked https://tmdb.invalid/3/movie/7?api_key=" + aToken:    "asked 7",
 		"session 0c1d2e3f405162738495a6b7c8d9e0f1 began":            "session 0c1d2e3f405162738495a6b7c8d9e0f1 began",
+		// An address wherever in a word it is, with what belongs to it.
+		`Get "queue": read tcp 192.168.1.5:52345->192.168.1.9:8989: read: connection reset by peer`: `Get "queue": read tcp at home->at home: read: connection reset by peer`,
+		"dial tcp [2001:db8::7]:443: connect: refused":                                              "dial tcp away: connect: refused",
+		"[203.0.113.5/32 127.0.0.0/8]":                                                              "[away at home]",
+		"[2001:db8::/32 fe80::1%en0]":                                                               "[away at home]",
+		"1.2.3.4,5.6.7.8 1.2.3.4.5 v1.2.3.4":                                                        "away,away 1.2.3.4.5 v1.2.3.4",
+		"for=192.168.1.5;proto=http":                                                                "for=at home;proto=http",
+		"at 1:02:03 of 2:10:00":                                                                     "at 1:02:03 of 2:10:00",
+		// A computer's name where an error says one, with a port, or as
+		// names on the internet are made.
+		"dial tcp: lookup nas.films.example on 192.168.1.1:53: no such host":                 "dial tcp: lookup away on at home: no such host",
+		"dial tcp: lookup nas on 127.0.0.11:53: no such host":                                "dial tcp: lookup at home on at home: no such host",
+		"x509: certificate is valid for nas.films.example, notes.films.example, not nas":     "x509: certificate is valid for away, away, not at home",
+		"x509: certificate is not valid for any names, but wanted to match nas":              "x509: certificate is not valid for any names, but wanted to match at home",
+		"films.synology.me:5001 or nas.films.example at my-nas:445, frame:1280 in vod.go:83": "away or away at at home, frame:1280 in vod.go:83",
+		`\\nas or \\192.168.1.5 or //nas, nas.films.example:/volume1/films`:                  "at home or at home or at home, away:films",
+		// Whoever it is of.
+		"robin@films.example, <jo@films.example> and jo@nas": "someone, <someone> and someone",
+		"modernc.org/sqlite@v1.39.1 at 1080p@60":             "modernc.org/sqlite@v1.39.1 at 1080p@60",
+		// A secret by what it is called.
+		`X-Plex-Token: abc1, x-api-key:abc1 token: Abc1 a=1;token=abc1`: "X-Plex-Token: … token: … a=1;token=…",
+		`{"token":"abc1","n":3} {\"api_key\": \"abc1\"}`:                `{"token":"…","n":3} {"api_key":"…"}`,
+		"Authorization: Basic YWJjMTpk refused":                         "Authorization: Basic … refused",
+		"Cookie: a=abc1; b=c refused":                                   "Cookie: … refused",
+		"could not read the token: unexpected end":                      "could not read the token: unexpected end",
 		"": "",
 	} {
 		if got := Clean(in); got != want {
@@ -69,7 +94,7 @@ func TestCleanLeavesNothingSecret(t *testing.T) {
 					in = "GET /api/files/3/stream" + v + " " + in
 				}
 				l.Text = l.Msg + " " + Clean(in)
-				got := l.Nameless([]string{"Rosalind"})
+				got := l.Nameless(NamesOf([]string{"Rosalind"}))
 				for _, bad := range []string{"192.168.7.31", "203.0.113.77", "db8::77", "private-films/", `private-films\`, "private-query", aToken[:20], "Rosalind"} {
 					if strings.Contains(got, bad) {
 						t.Errorf("%s: %q is kept as %q", kind, in, got)
@@ -82,13 +107,16 @@ func TestCleanLeavesNothingSecret(t *testing.T) {
 
 func TestNameless(t *testing.T) {
 	t.Parallel()
-	names := []string{"Robin", "play", "Jo Ann", "Z"}
+	names := NamesOf([]string{"Robin", "play", "Jo", "Jo Ann", "Z", "some"})
 	for _, c := range []struct{ msg, rest, want string }{
 		{"play started", " by Robin", "play started by someone"},
 		{"could not read", " file=Robin's list.mkv", "could not read file=someone's list.mkv"},
 		{"could not read", " err=ROBIN said no", "could not read err=someone said no"},
 		{"could not read", " file=Robinson.mkv", "could not read file=Robinson.mkv"},
 		{"told", " who=jo ann, Z", "told who=someone, Z"},
+		// The longest name first, and what stands in for one is no name.
+		{"told", " who=Jo Ann and Jo, not Jo-Ann's or Joan", "told who=someone and someone, not someone-Ann's or Joan"},
+		{"told", " who=some", "told who=someone"},
 	} {
 		l := Line{Msg: c.msg, Text: c.msg + c.rest}
 		if got := l.Nameless(names); got != c.want {

@@ -27,6 +27,11 @@ type Scope struct {
 	// Detailed marks lines only detailed logging keeps, whatever their
 	// level, as an ordinary request's is.
 	Detailed bool
+	// Outside marks lines a stranger can cause, where no request says so
+	// (Line.Outside).
+	Outside bool
+	// Few marks lines of which a few say it all (Line.Few).
+	Few bool
 }
 
 // Sink takes the lines it wants. Both of its methods are called while a
@@ -107,7 +112,7 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 			continue
 		}
 		if l == nil {
-			l, output = h.lines(r)
+			l, output = h.lines(ctx, r)
 		}
 		s.Take(l)
 		for _, o := range output {
@@ -161,12 +166,15 @@ type builder struct {
 
 // lines is the record cleaned, and what its "stderr" says as lines of
 // their own.
-func (h *Handler) lines(r slog.Record) (*Line, []*Line) {
+func (h *Handler) lines(ctx context.Context, r slog.Record) (*Line, []*Line) {
+	asked := RequestOf(ctx)
+	outside := h.scope.Outside || asked != nil && !asked.Known()
 	b := builder{Line: &Line{
 		At: r.Time, Level: r.Level, Part: h.scope.Part, Source: SourceServer,
 		Detailed: h.scope.Detailed || r.Level < slog.LevelInfo,
-		Msg:      Clean(r.Message),
-		attrs:    make([]attr, 0, len(h.bound)+r.NumAttrs()),
+		Outside:  outside, Few: outside || h.scope.Few,
+		Msg:   Clean(r.Message),
+		attrs: make([]attr, 0, len(h.bound)+r.NumAttrs()),
 	}}
 	b.text.Grow(256)
 	b.text.WriteString(b.Msg)
@@ -209,7 +217,7 @@ func (h *Handler) lines(r slog.Record) (*Line, []*Line) {
 			continue
 		}
 		o := *l
-		o.Area, o.Msg, o.Text, o.Data, o.attrs = AreaFFmpeg, "", text, "", nil
+		o.Area, o.Msg, o.Text, o.Data, o.Code, o.attrs = AreaFFmpeg, "", text, "", "", nil
 		lines = append(lines, &o)
 	}
 	return l, lines
@@ -239,6 +247,9 @@ func (b *builder) add(a slog.Attr, prefix string) {
 	case "play":
 		b.Play = a.Value.String()
 		return
+	case CodeKey:
+		b.Code = a.Value.String()
+		return
 	case "stderr":
 		b.stderr = a.Value.String()
 		return
@@ -264,16 +275,28 @@ func (b *builder) add(a slog.Attr, prefix string) {
 	if dropped(key) {
 		return
 	}
-	v := value(a.Value)
+	var about *string
 	switch key {
 	case "channel":
-		b.Channel = v
+		about = &b.Channel
 	case "recording":
-		b.Recording = v
-	case "worker", "machine":
-		b.Machine = v
+		about = &b.Recording
+	case "worker", "machine", "last_machine", "new_worker":
+		about = &b.Machine
+	default:
+		is := aValue
+		if places[key] {
+			is = aHost
+		}
+		b.put(key, value(a.Value, is))
+		return
 	}
-	b.put(key, v)
+	// A name, which may be put as an address or a path is and is neither.
+	*about = Clip(withoutAddresses(a.Value.String()), maxValue)
+	if about == &b.Machine {
+		b.Machines = append(b.Machines, b.Machine)
+	}
+	b.put(key, *about)
 }
 
 func (b *builder) put(key, v string) {
@@ -288,7 +311,7 @@ func (b *builder) put(key, v string) {
 }
 
 // value is an attribute's value as a line keeps it.
-func value(v slog.Value) string {
+func value(v slog.Value, is saying) string {
 	switch v.Kind() {
 	case slog.KindInt64, slog.KindUint64, slog.KindFloat64, slog.KindBool, slog.KindDuration:
 		return v.String()
@@ -308,5 +331,5 @@ func value(v slog.Value) string {
 			s = s[:i]
 		}
 	}
-	return Clip(Clean(s), maxValue)
+	return Clip(clean(s, is), maxValue)
 }

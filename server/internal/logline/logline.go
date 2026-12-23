@@ -81,6 +81,15 @@ type Line struct {
 	// Detailed is set on a line only detailed logging keeps: one below
 	// Info, or an ordinary request's.
 	Detailed bool
+	// Outside is set on a line anybody who reaches the server can cause,
+	// without signing in: however many they are, they must not push the
+	// others out.
+	Outside bool
+	// Few is set on a line of which a few in a minute say it all, the rest
+	// being counted: a stranger's, and a request that failed.
+	Few bool
+	// Code says what the line is, for rules that read it; "" for most.
+	Code string
 
 	// What the line is about, "" or 0 for none: a play's public ID, a
 	// playback or Live TV session, a channel, a recording, another machine
@@ -88,6 +97,8 @@ type Line struct {
 	// never its name.
 	Play, Session, Channel, Recording, Machine string
 	User                                       int64
+	// Machines are every machine it names, as when one is renamed.
+	Machines []string
 
 	// Msg is the record's own message and Text the whole line as it is
 	// kept, which begins with it. What follows the message came from
