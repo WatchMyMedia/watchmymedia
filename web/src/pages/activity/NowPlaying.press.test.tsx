@@ -1,0 +1,124 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ago, answer, coast, converted, historyPage, holdClock, kites, leo, live, livePlay, MIN, noTuner, NOW, sam, viewing } from '../../testing/household'
+import { draw, fakeServer, person, press, settle } from '../../testing/press'
+import { NowPlaying } from './NowPlaying'
+
+const busy = live(
+  [
+    livePlay(),
+    livePlay({ id: 'live-2', user: leo, item: coast, device: { id: 30, name: 'Kitchen iPad' }, network: 'remote', state: 'paused', durationMs: 118 * MIN, positionMs: 60 * MIN, stream: converted, stalls: 1, stallMs: 4000, startupMs: 3100, ip: '198.51.100.4', transcode: { speed: 2.4, positionMs: 62 * MIN, reads: '' } as never }),
+  ],
+  { max: 1 },
+)
+const tuner = { enabled: true, allowed: true, recording: true }
+const news = { id: 's1', userId: 2, userName: 'Sam', clientName: 'Bedroom TV', startedAt: ago(12), state: 'playing', channel: { id: '7.1', number: '7.1', name: 'LKSD', now: { id: 'p', title: 'Evening News', start: ago(30), end: new Date(NOW.getTime() + 30 * MIN).toISOString() } } }
+const show = { id: 'r1', title: 'Harbor Row', episodeTitle: 'Low Water', season: 1, episode: 2, channelId: '7.1', channelName: 'LKSD', number: '7.1', state: 'scheduled', series: true, userName: 'Sam', start: new Date(NOW.getTime() + 60 * MIN).toISOString(), end: new Date(NOW.getTime() + 120 * MIN).toISOString(), padBefore: 0, padAfter: 0, bytes: 0, gaps: [], canCancel: true, sourceId: 'x' }
+
+let server: ReturnType<typeof fakeServer>
+beforeEach(() => {
+  holdClock()
+  server = fakeServer()
+  answer(server, { '/api/activity': busy, '/api/history': historyPage([viewing({ item: kites(4), startedAt: ago(200) })]), ...noTuner })
+})
+afterEach(() => vi.useRealTimers())
+
+const menu = () => [...document.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent)
+
+const open = async (which: number) => {
+  const details = document.querySelectorAll('details')[which]
+  details.open = true
+  details.dispatchEvent(new Event('toggle'))
+  await settle()
+}
+
+describe('Now playing', () => {
+  it('leads with who is watching, then each play in plain words with its numbers closed', async () => {
+    const p = await draw(<NowPlaying />)
+    expect(p.words()).toMatch(/^2 people are watching\./)
+    expect(p.words()).toContain('Watching now2 from the library')
+    expect(p.words()).toContain('Living Room TV plays this file as it is.')
+    expect(p.words()).toContain('Converting the video')
+    expect(p.words()).toContain('can’t play HEVC video')
+    expect(p.words()).toContain('Kitchen iPad · Away from home')
+    expect(p.words()).toContain('Paused')
+    expect(p.words()).not.toContain('In the file')
+    await open(1)
+    expect(p.words()).toContain('In the file')
+    expect(p.words()).toContain('Started in 3.1 s · 1 wait, 4 s')
+    expect(p.words()).toContain('198.51.100.4')
+  })
+
+  it('with a worker converting, the numbers say which and how it reads the file', async () => {
+    const worker = { name: 'node-a', state: 'ready', encoder: 'h264_qsv', hwaccel: 'qsv', limit: 3, used: 1 } as never
+    answer(server, { '/api/activity': live([livePlay({ stream: converted, transcode: { speed: 2.4, positionMs: 20 * MIN, machine: 'node-a', reads: 'server' } as never })], { sessions: 0, workers: [worker] }) })
+    const p = await draw(<NowPlaying />)
+    await open(0)
+    expect(p.words()).toContain('Converted onnode-a · 2.4× real time')
+    expect(p.words()).toContain('Reads the fileThrough this server')
+  })
+
+  it('beside them, what the server has in use, and what has run out', async () => {
+    const p = await draw(<NowPlaying />)
+    const aside = document.querySelector('aside')!
+    expect(aside.textContent).toContain('Converting video1 of 1 at once')
+    expect(aside.textContent).toContain('Transcoding settings')
+    // Nothing tells how many tuners there are, so none are drawn.
+    expect(p.words()).not.toMatch(/tuner/i)
+  })
+
+  it('a play’s menu opens its title and its person, and asks before it stops it', async () => {
+    const p = await draw(<NowPlaying />)
+    await press(document.querySelector('[aria-label="More for Leo’s play"]')!)
+    expect(menu()).toEqual(['Open the movie', 'Leo’s activity', 'Stop this play…'])
+    await press([...document.querySelectorAll('[role^="menuitem"]')].at(-1)!)
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('Stop Leo’s play?')
+    expect(server.sent.some((s) => s.method === 'POST')).toBe(false)
+    server.on('POST', '/api/activity/{playId}/stop', () => ({ status: 200, body: {} }))
+    await press([...dialog.querySelectorAll('button')].find((b) => /^Stop/.test(b.textContent!))!)
+    expect(server.to('POST', '/api/activity/live-2/stop')).toHaveLength(1)
+    expect(p.words()).not.toContain('Stop Leo’s play?')
+  })
+
+  it('a member sees their own, with no server beside it and nothing to stop', async () => {
+    answer(server, { '/api/activity': live([livePlay()]) })
+    const p = await draw(<NowPlaying />, { auth: person(false) })
+    expect(document.querySelector('aside')).toBeNull()
+    expect(p.words()).not.toContain('Transcoding settings')
+    await press(document.querySelector('[aria-label^="More for"]')!)
+    expect(menu()).toEqual(['Open the episode'])
+  })
+
+  it('quiet, it says when the last play ended and what was watched earlier today', async () => {
+    answer(server, { '/api/activity': live() })
+    const p = await draw(<NowPlaying />)
+    expect(p.words()).toMatch(/^Nobody is watching right now\./)
+    expect(p.words()).toContain('The last play ended')
+    expect(p.words()).toContain('Earlier today1 viewing · 44 min')
+    expect(p.words()).toContain('Paper KitesS1 E4 · Part 4')
+    expect(document.querySelector('a[href^="/activity/history/"]')).not.toBeNull()
+    expect(p.words()).not.toContain('Watching now')
+    // Today's viewings once, for the sentence and the list both.
+    expect(server.to('GET', '/api/history')).toHaveLength(1)
+    expect(server.sent.map((s) => s.path)).not.toContain('/api/live-tv/activity')
+  })
+
+  it('quiet with a tuner, it says what records next', async () => {
+    answer(server, { '/api/activity': live(), '/api/live-tv/capabilities': tuner, '/api/live-tv/activity': { items: [], recordings: [] }, '/api/live-tv/recordings': { items: [show] } })
+    const p = await draw(<NowPlaying />)
+    expect(p.words()).toContain('Harbor Row')
+    expect(p.words()).toContain('a series, set by Sam')
+    expect(server.to('GET', '/api/live-tv/recordings')).toHaveLength(1)
+  })
+
+  it('a channel is a row among the plays, and says it isn’t kept', async () => {
+    answer(server, { '/api/live-tv/capabilities': tuner, '/api/live-tv/activity': { items: [news], recordings: [] } })
+    const p = await draw(<NowPlaying />)
+    expect(p.words()).toContain('2 from the library · 1 on Live TV')
+    expect(p.words()).toContain('Evening News')
+    expect(p.words()).toContain('Live TV isn’t kept in History or Stats.')
+    expect(p.words()).toMatch(/^2 people are watching/) // Sam is at both.
+    expect(sam.name).toBe('Sam')
+  })
+})

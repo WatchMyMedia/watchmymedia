@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  soFarWords,
   beganAt,
   byDay,
   datesIn,
@@ -255,4 +256,9 @@ describe('what History is showing', () => {
     expect(plexSum(items, false, now, 'en-US')).toEqual({ count: '2 titles', brought: 'brought here on December 1' })
     expect(plexSum([...items, { importedAt: at(9) }], true, now, 'en-US')).toEqual({ count: 'More than 3 titles', brought: 'last brought here today' })
   })
+})
+
+it('says how far in somebody is', () => {
+  expect(soFarWords(18 * 60_000, 48 * 60_000)).toBe('18 of 48 min in')
+  expect(soFarWords(5_000, 48 * 60_000)).toBe('just started')
 })

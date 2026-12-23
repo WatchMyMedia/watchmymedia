@@ -16,7 +16,7 @@ import { AuthContext, type AuthContextValue } from '../authContext'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-export type Sent = { method: string; path: string; body: unknown; /** The Content-Type it was sent with, if any. */ type?: string | null; /** Sent to outlast the page, as one made while it closes is. */ keepalive?: boolean }
+export type Sent = { method: string; path: string; body: unknown; /** The Content-Type it was sent with, if any. */ type?: string | null; /** Sent to outlast the page, as one made while it closes is. */ keepalive?: boolean; /** What its address asked for, where it asked. */ query?: Record<string, string> }
 type Answer = Response | { status: number; body?: unknown } | undefined
 type Handler = (req: Sent & { params: Record<string, string> }) => Answer | Promise<Answer>
 
@@ -35,6 +35,7 @@ export function fakeServer() {
     const url = new URL(input.url)
     const text = input.method === 'GET' ? '' : await input.text()
     const req: Sent = { method: input.method, path: url.pathname, body: text ? JSON.parse(text) : undefined, type: input.headers.get('Content-Type'), keepalive: input.keepalive }
+    if (url.search) req.query = Object.fromEntries(url.searchParams)
     sent.push(req)
     const got = url.pathname.split('/')
     for (const r of routes) {

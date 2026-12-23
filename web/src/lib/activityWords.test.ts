@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  sinceWords,
+  sparkWords,
+  splitDevices,
   bandwidthLine,
   busiestWords,
   changeWords,
@@ -8,6 +11,7 @@ import {
   deviceWords,
   foldedPeople,
   historyOffWords,
+  idleDevicesWords,
   lastEndedWords,
   liveDecision,
   liveKind,
@@ -221,5 +225,33 @@ describe('People in words', () => {
     expect([neverWords(['Ari']), neverWords(['Ari', 'Bo'])]).toEqual(['Ari hasn’t watched anything yet', '2 people haven’t watched anything yet'])
     expect(historyOffWords(['Finn'])).toEqual({ title: 'History is off for Finn', note: 'nothing Finn watches is kept, so there is nothing to show here' })
     expect(historyOffWords(['Finn', 'Gus'])).toEqual({ title: 'History is off for Finn and Gus', note: 'nothing they watch is kept, so there is nothing to show here' })
+  })
+})
+
+describe('a person', () => {
+  const now = new Date(2026, 11, 23, 18, 0)
+  const seen = (name: string, year: number, month: number, day: number) => ({ device: { name }, lastSeenAt: new Date(year, month, day).toISOString() })
+
+  it('counts from the month they first played something', () => {
+    expect(sinceWords(new Date(2026, 2, 9).toISOString(), now, 'en-US')).toBe('Since March')
+    expect(sinceWords(new Date(2024, 2, 9).toISOString(), now, 'en-US')).toBe('Since March 2024')
+    expect(sinceWords(undefined, now)).toBe('All time')
+  })
+
+  it('sets aside devices not used in 30 days, the latest first', () => {
+    const tv = seen('Living Room TV', 2026, 11, 20)
+    const phone = seen('Phone', 2026, 11, 23)
+    const laptop = seen('Old laptop', 2026, 7, 2)
+    const box = seen('Den box', 2026, 9, 30)
+    const { used, idle } = splitDevices([tv, laptop, box, phone], now.getTime())
+    expect(used).toEqual([phone, tv])
+    expect(idle).toEqual([box, laptop])
+    expect(idleDevicesWords(idle, now, 'en-US')).toEqual({ title: '2 devices not used since October', note: 'Den box and Old laptop' })
+    expect(idleDevicesWords([seen('Old laptop', 2025, 7, 2)], now, 'en-US')).toEqual({ title: '1 device not used since August 2025', note: 'Old laptop' })
+  })
+
+  it('says a month of days for who can’t see its bars', () => {
+    expect(sparkWords([0, 3_600_000, 0, 5_400_000])).toBe('Time watched each day for 4 days: something on 2 of them, 1 h 30 min at most')
+    expect(sparkWords([0, 0])).toBe('Time watched each day for 2 days: nothing')
   })
 })
