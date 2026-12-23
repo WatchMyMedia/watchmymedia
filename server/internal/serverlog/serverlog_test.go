@@ -353,7 +353,9 @@ func TestLinesThatCannotBeWritten(t *testing.T) {
 	}
 	rename("gone", "log_lines")
 	e.log.Info("kept")
+	// The writer may have come round by itself before the last line did.
 	got := texts(e.all(Filter{}))
+	slices.Sort(got)
 	if len(got) != 2 || got[0] != "kept" || !strings.HasPrefix(got[1], LinesLost) || got[1] == LinesLost+" lines=0" {
 		t.Errorf("kept %q", got)
 	}
