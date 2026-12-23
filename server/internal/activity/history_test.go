@@ -163,13 +163,22 @@ func TestDaysWhereClocksChange(t *testing.T) {
 	}
 }
 
-// A search most of the history matches keeps to the other filters too.
-func TestHistorySearchOfMostPlays(t *testing.T) {
+// Searches of a history long enough for each way there is to run one.
+func TestHistorySearchWithFilters(t *testing.T) {
+	if raceDetector {
+		t.Skip("one goroutine reading, which the race detector only slows, tens of times")
+	}
 	t.Parallel()
 	conn := openDB(t)
 	end := time.Date(2026, 10, 29, 20, 0, 0, 0, time.UTC)
-	seedHistory(t, conn, 6000, end)
+	seedHistory(t, conn, 15_000, end)
 	tr := New(conn, nil, quiet(), Options{Location: time.UTC, Now: func() time.Time { return end }})
+	t.Run("matching most plays", func(t *testing.T) { searchMostPlays(t, tr) })
+	t.Run("with trouble or a reason", func(t *testing.T) { searchTroubleAndReasons(t, tr) })
+}
+
+// A search most of the history matches keeps to the other filters too.
+func searchMostPlays(t *testing.T, tr *Tracker) {
 	for _, f := range []Filter{{Q: "chrome"}, {Q: "chrome", Type: "episode"}, {Q: "chrome", Type: "episode", Trouble: true}, {Q: "chrome", Type: "movie", Mode: "transcode", DayTotals: true}} {
 		p, err := tr.History(t.Context(), f)
 		if err != nil {
@@ -189,12 +198,7 @@ func TestHistorySearchOfMostPlays(t *testing.T) {
 // A search among the plays that had trouble, or were converted for a reason,
 // finds the ones that are in both, whether it reads those plays or looks up
 // what it matches.
-func TestHistorySearchAmongTroubleAndReasons(t *testing.T) {
-	t.Parallel()
-	conn := openDB(t)
-	end := time.Date(2026, 10, 29, 20, 0, 0, 0, time.UTC)
-	seedHistory(t, conn, 15_000, end)
-	tr := New(conn, nil, quiet(), Options{Location: time.UTC, Now: func() time.Time { return end }})
+func searchTroubleAndReasons(t *testing.T, tr *Tracker) {
 	all := func(f Filter) (ids []int64) {
 		t.Helper()
 		if err := tr.Each(t.Context(), f, 20_000, func(r HistoryRow) error { ids = append(ids, r.ID); return nil }); err != nil {
@@ -202,27 +206,31 @@ func TestHistorySearchAmongTroubleAndReasons(t *testing.T) {
 		}
 		return ids
 	}
+	filters := []Filter{{Trouble: true}, {Reason: "audio-format"}, {Reason: "subtitles"}, {Trouble: true, Reason: "resolution"}}
 	for _, ungrouped := range []bool{false, true} {
+		kept := make([][]int64, len(filters))
+		for i, f := range filters {
+			f.Ungrouped = ungrouped
+			kept[i] = all(f)
+		}
 		for q, narrow := range map[string]bool{"chrome": true, "user03": false, "winter": false, "203.0.1": false, "ow": false} {
 			matched := map[int64]bool{}
 			for _, id := range all(Filter{Q: q, Ungrouped: ungrouped}) {
 				matched[id] = true
 			}
-			for _, f := range []Filter{{Trouble: true}, {Reason: "audio-format"}, {Reason: "subtitles"}, {Trouble: true, Reason: "resolution"}} {
-				f.Ungrouped = ungrouped
-				want := slices.DeleteFunc(all(f), func(id int64) bool { return !matched[id] })
-				f.Q = q
+			arms, err := tr.arms(t.Context(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, f := range filters {
+				f.Q, f.Ungrouped, f.DayTotals = q, ungrouped, true
+				want := slices.DeleteFunc(slices.Clone(kept[i]), func(id int64) bool { return !matched[id] })
 				if got := all(f); !slices.Equal(got, want) {
 					t.Errorf("%+v finds %d plays, want %d", f, len(got), len(want))
 				}
-				f.DayTotals = true
 				p, err := tr.History(t.Context(), f)
 				if err != nil || p.Total != int64(len(want)) || (len(p.Days) > 0) != (len(want) > 0) {
 					t.Errorf("%+v counts %d (%v), want %d", f, p.Total, err, len(want))
-				}
-				arms, err := tr.arms(t.Context(), q)
-				if err != nil {
-					t.Fatal(err)
 				}
 				if got, err := tr.narrow(t.Context(), f, arms); err != nil || got != (narrow || f.Trouble || ungrouped) {
 					t.Errorf("%+v reads the plays the filter keeps: %v, %v", f, got, err)

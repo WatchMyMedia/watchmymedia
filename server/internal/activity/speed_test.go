@@ -73,10 +73,20 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 	}
 	var items []item
 	id := int64(0)
+	add, err := tx.PrepareContext(ctx, `INSERT INTO history_items (id, item_type, item_id, movie_id, show_id, library_id, title, year, show_title, season_number, episode_number)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer func() { _ = add.Close() }()
+	title := func(args ...any) {
+		if _, err := add.ExecContext(ctx, args...); err != nil {
+			tb.Fatal(err)
+		}
+	}
 	for m := 1; m <= 2000; m++ {
 		id++
-		exec(`INSERT INTO history_items (id, item_type, item_id, movie_id, library_id, title, year) VALUES (?, 'movie', ?, ?, 1, ?, ?)`,
-			id, m, m, phrase(r, 1+r.IntN(3)), 1950+r.IntN(75))
+		title(id, "movie", m, m, nil, 1, phrase(r, 1+r.IntN(3)), 1950+r.IntN(75), "", nil, nil)
 		items = append(items, item{id: id, typ: "movie", duration: int64(85+r.IntN(70)) * 60_000, libraryID: 1})
 	}
 	ep := 0
@@ -85,8 +95,7 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 		for e := range 60 {
 			id++
 			ep++
-			exec(`INSERT INTO history_items (id, item_type, item_id, show_id, library_id, title, show_title, season_number, episode_number) VALUES (?, 'episode', ?, ?, 2, ?, ?, ?, ?)`,
-				id, ep, s, phrase(r, 1+r.IntN(4)), show, 1+e/10, 1+e%10)
+			title(id, "episode", ep, nil, s, 2, phrase(r, 1+r.IntN(4)), nil, show, 1+e/10, 1+e%10)
 			items = append(items, item{id: id, show: int64(s), typ: "episode", duration: int64(22+r.IntN(40)) * 60_000, libraryID: 2})
 		}
 	}
