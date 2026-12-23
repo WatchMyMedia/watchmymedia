@@ -291,6 +291,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	}
 	r := chi.NewMux()
 	r.Use(middleware.RequestID)
+	r.Use(logPanics(deps.Log))
 	r.Use(middleware.Recoverer)
 	r.Use(deps.Net.Middleware)
 	r.Use(resetStalledMedia(deps.Log, stalledMediaAfter))

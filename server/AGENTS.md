@@ -1556,6 +1556,11 @@ as no row, so a "no" found after the context ended counts as a failed read.
   say what each client got (direct, remux, audio, transcode); match them by
   client address and time. The menu bar app writes
   `~/Library/Logs/WatchMyMedia/server.log` on the machine it runs on.
+- A handler that panics logs `request panicked` as an error, with the
+  request and the stack (`logPanics`), and net/http's own complaints, such
+  as a panic in a workers' route, are errors too (`http.Server.ErrorLog`).
+  Up to 3.4.0 both had no level or said INFO: in an older log, look for lines
+  that don't start with `time=` (or `{`).
 - A play that was slow to start logs `slow playback start` with
   `steps_ms.<step>` for each step: the file lookup and path check, the
   subtitle files beside the video (`sidecars`: from the scanner's index,
