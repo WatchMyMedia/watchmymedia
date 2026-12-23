@@ -7,12 +7,14 @@ import { thumb } from '../thumb'
 import { Avatar } from './Avatar'
 import { smallButton } from './styles'
 
-/** A filter: its name, what is chosen, and its choices; filled in once it narrows anything. */
-export function FilterChip({ name, value, set = false, items }: { name: string; value?: string; set?: boolean; items: MoreItem[] }) {
+/** A filter: its name, what is chosen, and its choices; filled in once it narrows anything. `note` is said under its choices, and `onOpen` told as they are shown. */
+export function FilterChip({ name, value, set = false, items, note, onOpen }: { name: string; value?: string; set?: boolean; items: MoreItem[]; note?: string; onOpen?: () => void }) {
   return (
     <MoreMenu
       label={name}
       items={items}
+      note={note}
+      onOpen={onOpen}
       button={{
         className: `chip pl-3 pr-2.5 ${thumb} ${set ? 'border-line-3 bg-raise' : ''}`,
         children: value === undefined ? (
@@ -49,7 +51,7 @@ export function Figures({ items, className = '' }: { items: readonly { label: st
   return (
     <dl className={`flex flex-wrap ${className}`}>
       {items.map((f) => (
-        <div key={f.label} className={`flex min-w-0 flex-wrap items-end gap-x-6 gap-y-2 border-line px-[18px] py-4 max-md:basis-[45%] md:[&+div]:border-l ${f.beside ? 'flex-[3_1_380px] max-md:basis-full' : 'flex-[1_1_150px]'}`}>
+        <div key={f.label} className={`flex min-w-0 flex-wrap gap-x-6 gap-y-2 border-line px-[18px] py-4 max-md:basis-[45%] md:[&+div]:border-l ${f.beside ? 'flex-[3_1_380px] items-end max-md:basis-full' : 'flex-[1_1_150px] items-start'}`}>
           <div className="flex min-w-0 flex-col gap-0.5">
             <dt className="text-[13px] text-neutral-400">{f.label}</dt>
             <dd className={`font-semibold tracking-[-.02em] ${f.large ? 'text-[40px] leading-[1.05]' : 'text-2xl leading-[1.15]'}`}>{f.value}</dd>

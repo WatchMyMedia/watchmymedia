@@ -1,27 +1,29 @@
 import { useEffect, useState } from 'react'
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { plexHistoryPagesQuery, plexHistoryQuery, resetPlexHistoryPages, useClearPlexHistory, useDeletePlexHistory, type PlexHistoryItem } from '../../api/plex'
-import { usersQuery } from '../../api/queries'
+import { plexHistoryPagesQuery, plexHistoryQuery, resetPlexHistoryPages, useClearPlexHistory, useDeletePlexHistory, type PlexHistoryFilters, type PlexHistoryItem } from '../../api/plex'
+import { activityUsersQuery } from '../../api/activity'
 import { useAuth } from '../../authContext'
-import { DayList, HistoryFoot, HistorySource } from '../../components/activity/HistoryFrame'
-import { Failed, FilterChip } from '../../components/activity/Parts'
+import { WhatChip, WhenChip } from '../../components/activity/FilterChips'
+import { DayList, HistoryFoot, HistorySearchBox, HistorySource } from '../../components/activity/HistoryFrame'
+import { Failed, Nothing } from '../../components/activity/Parts'
+import { PersonChip } from '../../components/activity/PersonChip'
 import { HistoryRow } from '../../components/activity/ViewingRow'
-import { choices } from '../../components/activity/choices'
 import { quietLink, smallButton } from '../../components/activity/styles'
 import { OpensElsewhere } from '../../components/Icon'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { PlexConfirmation } from '../../components/PlexConfirmation'
+import { thumb } from '../../components/thumb'
 import { useNow } from '../../components/useNow'
 import { timeWords } from '../../lib/activityWords'
 import { authScope } from '../../lib/authScope'
-import { plural } from '../../lib/format'
+import { dayFrom, dayKey } from '../../lib/days'
 import { plexReason } from '../../lib/plex'
 import { plexHistoryCursor, plexHistoryRows, retainPlexHistoryHead } from '../../lib/plexHistory'
 import { itemSaid, itemWords, type Titled } from '../../lib/titles'
-import { byDay, plexSum } from '../../lib/viewings'
+import { byDay, datesIn, plexSum, showingWords, titlesWords } from '../../lib/viewings'
 import { useSettingsAccess } from '../settings/shared'
-import type { PersonSearch } from './shared'
+import type { PlexSearch } from './shared'
 
 const PLEX_GUIDE = 'https://github.com/WatchMyMedia/watchmymedia/blob/main/docs/integrations.md#watch-history-from-plex'
 
@@ -30,12 +32,12 @@ const PLEX_GUIDE = 'https://github.com/WatchMyMedia/watchmymedia/blob/main/docs/
  * person at a time. Plex gives a title and a date, so a line says Watched and
  * no more, and none of it is added to what was watched here.
  */
-export function PlexHistory({ search }: { search: PersonSearch }) {
+export function PlexHistory({ search }: { search: PlexSearch }) {
   const auth = useAuth()
   const { admin } = useSettingsAccess()
   // A role or network change must not leave another person's history showing.
   const userId = admin && search.user !== auth.user?.id ? search.user : undefined
-  return <Imported key={`${auth.user?.id}:${userId ?? 'me'}`} userId={userId} admin={admin} />
+  return <Imported key={`${auth.user?.id}:${userId ?? 'me'}`} userId={userId} admin={admin} search={search} />
 }
 
 /** Why the list couldn't be read, which the server says only for a person it doesn't have. */
@@ -44,13 +46,21 @@ const unread = (error: Error | null) => (error?.message === 'history_not_found' 
 /** What a line of Plex's is of: an episode by its show and number, a movie by its name. */
 const titled = (item: PlexHistoryItem): Titled => ({ type: item.show ? 'episode' : 'movie', title: item.title, showTitle: item.show, seasonNumber: item.season, episodeNumber: item.episode })
 
-function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
+function Imported({ userId, admin, search }: { userId?: number; admin: boolean; search: PlexSearch }) {
   const auth = useAuth()
   const navigate = useNavigate()
+  const set = (patch: Partial<PlexSearch>) => void navigate({ to: '.', search: { ...search, user: userId, ...patch }, replace: true })
   const scope = authScope()
-  const people = useQuery({ ...usersQuery, enabled: admin })
-  const history = useQuery(plexHistoryQuery(userId))
-  const retainedOptions = plexHistoryPagesQuery(userId, history.data)
+  const now = new Date(useNow(60_000))
+  const { q, type, days, from, to } = search
+  // Its list goes by first and last day alone.
+  const first = days ? dayFrom(1 - days, now) : from
+  const filters: PlexHistoryFilters = { q, type, from: first, to }
+  const filtered = Object.values(filters).some((v) => v !== undefined)
+  // Whose it is, which only a name needs.
+  const people = useQuery({ ...activityUsersQuery, enabled: !!userId, staleTime: 60_000 })
+  const history = useQuery({ ...plexHistoryQuery(userId, filters), placeholderData: keepPreviousData })
+  const retainedOptions = plexHistoryPagesQuery(userId, history.data, filters)
   const retained = useInfiniteQuery(retainedOptions)
   const qc = useQueryClient()
   const remove = useDeletePlexHistory(userId)
@@ -58,15 +68,15 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
   const [deleting, setDeleting] = useState<PlexHistoryItem | 'all' | null>(null)
   const [notice, setNotice] = useState('')
   useEffect(() => {
-    // A complete head is authoritative for the entire list, including a clear
+    // A complete head is authoritative for its whole list, including a clear
     // from another device. Do not let its old snapshots return on a later import.
     if (history.data && history.data.next === undefined && (retained.data?.pages.length || retained.isFetching)) {
-      void resetPlexHistoryPages(qc, userId, scope)
+      void resetPlexHistoryPages(qc, userId, scope, { q, type, from: first, to })
     }
-  }, [history.data, retained.data, retained.isFetching, qc, userId, scope])
-  const now = new Date(useNow(60_000))
+  }, [history.data, retained.data, retained.isFetching, qc, userId, scope, q, type, first, to])
   const rows = plexHistoryRows(history.data, retained.data)
-  const more = plexHistoryCursor(history.data, retained.data) !== undefined
+  // Until a search answers, what shows is the one before it, which has no more to ask for.
+  const more = !history.isPlaceholderData && plexHistoryCursor(history.data, retained.data) !== undefined
   const earlier = async () => {
     if (!retained.data?.pages.length && history.data) qc.setQueryData(retainedOptions.queryKey, retainPlexHistoryHead(history.data))
     await retained.fetchNextPage()
@@ -74,22 +84,21 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
   const refresh = () => void resetPlexHistoryPages(qc, userId, scope).then(() => history.refetch())
   const busy = history.isFetching || retained.isFetching
 
-  const other = userId ? (people.data?.items.find((u) => u.id === userId)?.name ?? 'this person') : undefined
+  const other = userId ? (people.data?.items.find((u) => u.user.id === userId)?.user.name ?? 'this person') : undefined
   const name = other ?? auth.user?.name ?? 'you'
-  const sum = rows.length ? plexSum(rows, more, now) : undefined
-  const options: [number | undefined, string][] = [[undefined, auth.user?.name ?? 'You'], ...(people.data?.items ?? []).filter((u) => u.id !== auth.user?.id).map((u): [number, string] => [u.id, u.name])]
+  const sum = history.data && plexSum(history.data, now)
   const items: MoreItem[] = [
     ...(admin ? [{ label: 'Plex import settings', link: { to: '/settings/plex' as const } }] : []),
-    // Nothing brought, nothing to delete.
-    ...(rows.length ? [{ label: admin ? 'Delete what came from Plex…' : 'Delete what you brought from Plex…', divider: admin, onSelect: () => setDeleting('all') }] : []),
+    // Nothing brought, nothing to delete; what a search leaves out is brought all the same.
+    ...(rows.length || filtered ? [{ label: admin ? 'Delete what came from Plex…' : 'Delete what you brought from Plex…', divider: admin, onSelect: () => setDeleting('all') }] : []),
   ]
 
   return (
     <div>
       <HistorySource plex user={userId}>
-        {sum ? (
+        {sum?.total ? (
           <>
-            <b>{sum.count}</b> {other ?? 'you'} watched in Plex, {sum.brought}
+            <b>{sum.count}</b> {[`${other ?? 'you'} watched in Plex${filtered ? '' : ','}`, filtered ? datesIn(search, now) : sum.brought].filter(Boolean).join(' ')}
           </>
         ) : history.isPending ? (
           'Loading…'
@@ -104,12 +113,21 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
       </p>
 
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
-        {admin && <FilterChip name="Person" value={options.find(([id]) => id === userId)?.[1] ?? 'One person'} set={!!userId} items={choices(options, userId, (user) => void navigate({ to: '.', search: { user }, replace: true }))} />}
-        <span className="flex-1" />
-        <button type="button" disabled={busy} onClick={refresh} className={smallButton}>
-          Refresh viewings
-        </button>
-        <MoreMenu label="More" look="more" align="right" items={items} />
+        <HistorySearchBox value={q} says="Search titles" onSearch={(q) => set({ q })} />
+        {admin && <PersonChip user={userId} none={auth.user?.name} without={auth.user?.id} onPick={(user) => set({ user })} />}
+        <WhenChip search={search} now={now} onPick={set} />
+        <WhatChip type={type} onPick={(type) => set({ type })} />
+        {filtered && (
+          <button type="button" onClick={() => void navigate({ to: '.', search: { user: userId }, replace: true })} className={`${quietLink} px-1 text-[13px] ${thumb}`}>
+            Clear filters
+          </button>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          <button type="button" disabled={busy} onClick={refresh} className={smallButton}>
+            Refresh viewings
+          </button>
+          <MoreMenu label="More" look="more" align="right" items={items} />
+        </div>
       </div>
 
       {notice && (
@@ -118,7 +136,8 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
         </p>
       )}
       <Failed of={history} message={unread(history.error)} />
-      {history.isSuccess && !rows.length && (
+      {history.isSuccess && !rows.length && filtered && <Nothing>Nothing matches.</Nothing>}
+      {history.isSuccess && !rows.length && !filtered && (
         <div className="panel mt-5 p-5">
           <h2 className="font-medium">No imported viewings yet</h2>
           <p className="mt-1 text-sm text-neutral-400">
@@ -129,7 +148,7 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
         </div>
       )}
 
-      <DayList days={byDay(rows, (r) => r.viewedAt, now)} total={(d, last) => (last && more ? undefined : plural(d.rows.length, 'title'))}>
+      <DayList days={byDay(rows, (r) => dayKey(new Date(r.viewedAt)), now)} dim={history.isPlaceholderData} total={(d, last) => (last && more ? undefined : titlesWords(d.rows.length))}>
         {(d) =>
           d.rows.map((item) => {
             const { title, subtitle } = itemWords(titled(item))
@@ -155,7 +174,7 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
           })
         }
       </DayList>
-      {more && <HistoryFoot words={`Showing ${rows.length.toLocaleString('en-US')} titles`} of={retained} more onMore={earlier} />}
+      {sum && rows.length > 0 && <HistoryFoot words={showingWords(rows.length, sum.total, sum.capped, titlesWords)} of={retained} more={more} onMore={earlier} />}
 
       {deleting && (
         <PlexConfirmation

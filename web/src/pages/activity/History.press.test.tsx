@@ -38,8 +38,64 @@ describe('History', () => {
     expect(p.words()).toContain('The Glass Coast2024 · Movie')
     expect(p.words()).toContain('Stopped at 1 h 24 min of 1 h 58 min')
     expect(p.words()).toContain('Kitchen iPad · Away')
-    // No request beyond the page of history and, for the person filter, the people.
-    expect(server.sent.map((s) => s.path).sort()).toEqual(['/api/activity/users', '/api/history'])
+    // No request beyond the page of history, which brings the days' totals: the people wait for their chip.
+    expect(server.sent.map((s) => s.path)).toEqual(['/api/history'])
+    expect(asked()).toEqual({ dayTotals: 'true', grouped: 'true', limit: '50' })
+  })
+
+  it('goes by the server’s days and its totals, whole on a day split across pages', async () => {
+    const [last, ...rest] = [...run].reverse()
+    const day = '2026-12-24'
+    server.on('GET', '/api/history', (req) => {
+      const second = !!req.query?.cursor
+      return { status: 200, body: historyPage((second ? [last] : rest).map((r) => ({ ...r, day })), { today: day, days: [{ day, plays: 3, playedMs: 100 * MIN }], ...(second ? {} : { nextCursor: 'c1' }) }) }
+    })
+    const p = await at({})
+    // Its day began at the server's midnight, which this browser's clock hasn't reached.
+    const heading = () => document.querySelector('h2')!
+    expect(heading().textContent).toBe('Today')
+    expect(heading().parentElement!.textContent).toBe('Today3 viewings · 1 h 40 min')
+    await press(p.button('Show earlier days'))
+    expect(document.querySelectorAll('h2')).toHaveLength(1)
+    expect(heading().parentElement!.textContent).toBe('Today3 viewings · 1 h 40 min')
+  })
+
+  it('gives a day no total where the server sends none', async () => {
+    await at({})
+    expect(document.querySelector('h2')!.parentElement!.textContent).toBe('Today')
+  })
+
+  it('marks a viewing that had trouble, and says nothing of waits it doesn’t know', async () => {
+    answer(server, { '/api/history': historyPage([viewing({ item: coast, waits: 4, waitedMs: 9_000, trouble: true, startedAt: ago(100) }), viewing({ item: kites(4), waits: 1, waitedMs: 1_200, startedAt: ago(200) }), viewing({ item: { ...kites(5), showId: 70 }, startedAt: ago(300) })]) })
+    await at({})
+    const [troubled, fine, before] = [...document.querySelectorAll('li')].map((li) => li.textContent)
+    expect(troubled).toContain('Waited 4 times')
+    expect(fine).not.toMatch(/Waited|trouble/i)
+    expect(before).not.toMatch(/Waited|trouble/i)
+  })
+
+  it('keeps to viewings that had trouble from More, and to a reason from Stats, each cleared alone', async () => {
+    const p = await at({ reason: 'sound-settings', days: 7 })
+    expect(asked()).toMatchObject({ reason: 'sound-settings', days: '7' })
+    expect(p.words()).toContain('Boost dialogue or Reduce loud sounds')
+    await press(p.button(/^Filter/))
+    await choose('Had trouble')
+    expect(p.router.state.location.search).toMatchObject({ trouble: true, reason: 'sound-settings' })
+    await press(document.querySelector('[aria-label="Stop showing only Boost dialogue or Reduce loud sounds"]')!)
+    expect(p.router.state.location.search).not.toHaveProperty('reason')
+    const troubled = await at({ trouble: true })
+    expect(asked()).toMatchObject({ trouble: 'true' })
+    await press(document.querySelector('[aria-label="Stop showing only Had trouble"]')!)
+    expect(troubled.router.state.location.search).not.toHaveProperty('trouble')
+  })
+
+  it('tells an opened viewing’s waits as its own page does', async () => {
+    const told = [viewing({ ...movie, id: 9, groupCount: 1, waits: 1, waitedMs: 14_000, detail: streamed() })]
+    answer(server, { '/api/history/{groupId}': { items: told, waits: 1, waitedMs: 14_000, trouble: true, events: [{ playId: 9, kind: 'jump', at: ago(1500), positionMs: 5 * MIN, toMs: 20 * MIN }, { playId: 9, kind: 'wait', at: ago(1500), positionMs: 20 * MIN, waitedMs: 14_000, afterJumpMs: 300, counted: true }] } })
+    const p = await at({})
+    await press(document.querySelector('[aria-expanded="false"][aria-label*="Glass Coast"]')!)
+    expect(p.words()).toContain('Waited once, for 14 s, right after a jump ahead.')
+    expect(document.querySelector('[role="img"][aria-label^="Watched from"]')!.getAttribute('aria-label')).toBe('Watched from the start to 5:00, then from 20:00 to 1:24:00. One wait at 20:00.')
   })
 
   it('unfolds a run in place, and folds it again', async () => {
@@ -142,11 +198,11 @@ describe('History', () => {
     expect(says()).toBe('Search titles or devices')
   })
 
-  it('turns a number of days into its first day, and never asks to fold', async () => {
-    await at({ days: 7, fold: false })
-    expect(asked()).toMatchObject({ from: '2026-12-17' })
-    expect(asked()).not.toHaveProperty('fold')
-    expect(asked()).not.toHaveProperty('days')
+  it('leaves a number of days to the server, and never asks it to fold', async () => {
+    const p = await at({ days: 7, fold: false })
+    expect(asked()).toEqual({ days: '7', dayTotals: 'true', grouped: 'true', limit: '50' })
+    await press(p.button(/^More/))
+    expect(new URL(p.button('Export as CSV').getAttribute('href')!, 'http://x').search).toBe('?days=7&grouped=true')
   })
 
   it('searches titles once typing stops', async () => {

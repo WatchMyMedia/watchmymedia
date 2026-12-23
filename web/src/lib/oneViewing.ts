@@ -2,43 +2,50 @@ import type { components } from '../api/schema'
 import { clockWords, playKind, reachedWords, sentWords, waitWords, watchedWords, type SentAs } from './activityWords'
 import { clock } from './clock'
 import { count } from './format'
-import { reachedPercent, type Viewing } from './viewings'
-import { inWords, timesWords } from './wording'
+import { reachedPercent, troubleWords, type Viewing } from './viewings'
+import { inWords, inWordsFirst, timesWords } from './wording'
 
 // One viewing in words, for its own page and its opened row: how it went, its
 // figures, where along the title it was watched, and what happened in it.
 
-type Row = components['schemas']['ActivityHistoryRow']
+/**
+ * A viewing as its page and its opened row read it: its sittings, oldest
+ * first, its waits across them, and what happened along them. Its waits are
+ * absent where they weren't kept for every sitting.
+ */
+export type Told = components['schemas']['GroupOutputBody']
+type Event = components['schemas']['ActivityPlayEvent']
 
-/** The sittings of a viewing, oldest first, as the server lists them. */
-type Sitting = Pick<Viewing, 'id' | 'startedAt' | 'stoppedAt' | 'positionMs' | 'durationMs' | 'playedMs' | 'completed' | 'endReason' | 'mode' | 'network' | 'detail' | 'waits' | 'waitedMs' | 'startupMs'>
+/** What the words read of a viewing as a whole. */
+type Whole = Pick<Viewing, 'item' | 'completed' | 'percent' | 'positionMs' | 'durationMs' | 'playedMs'>
+type Sitting = Viewing
 
 const startOf = (s: Pick<Sitting, 'detail'>) => s.detail?.startPositionMs ?? 0
 
 /** A start this near the beginning is the beginning. */
 const atStart = (ms: number) => ms < 5_000
 
-/** "in 2 sittings"; nothing for one. */
-const inSittings = (n: number) => (n > 1 ? ` in ${n} sittings` : '')
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 
-/** The waits of a viewing in a sentence: "waited once, for 14 s, right after a jump ahead". Nothing where none is known of. */
-function waitedWords(sittings: readonly Pick<Viewing, 'waits' | 'waitedMs'>[], after = ''): string {
-  const waits = sittings.reduce((n, s) => n + (s.waits ?? 0), 0)
-  if (!waits) return ''
-  const waitedMs = sittings.reduce((n, s) => n + (s.waitedMs ?? 0), 0)
-  return `waited ${timesWords(waits)}, for ${waitWords(waitedMs)}${waits > 1 ? ' in all' : ''}${after ? `, ${after}` : ''}`
+// ---------------------------------------------------------------- how it went
+
+/** The jump a wait came straight after, which is the last one before it. */
+const jumpBefore = (events: readonly Event[], wait: Event) => events.slice(0, events.indexOf(wait)).reverse().find((e) => e.kind === 'jump')
+
+/** What the waits that count came after, where a jump brought on each of them: "right after a jump ahead". */
+function afterWords({ waits, events = [] }: Pick<Told, 'waits' | 'events'>): string {
+  const counted = events.filter((e) => e.kind === 'wait' && e.counted)
+  if (!counted.length || counted.length !== waits || counted.some((e) => e.afterJumpMs === undefined)) return ''
+  if (counted.length > 1) return 'each right after a jump'
+  const jump = jumpBefore(events, counted[0])
+  return `right after a jump${jump?.toMs === undefined ? '' : jump.toMs < jump.positionMs ? ' back' : ' ahead'}`
 }
 
-/** An opened row's sentence: "Got to 12 of 44 min in 2 sittings, 11 min watched." */
-export function openedWords(v: Pick<Row, 'completed' | 'positionMs' | 'durationMs' | 'playedMs'>, sittings: readonly Pick<Viewing, 'waits' | 'waitedMs'>[], after?: string): string {
-  const at = reachedWords(v.positionMs, v.durationMs)
-  const got = v.completed ? 'Finished' : at ? `Got to ${at}` : 'Stopped in the first minute'
-  const waited = waitedWords(sittings, after)
-  return `${got}${inSittings(sittings.length)}, ${watchedWords(v.playedMs)} watched.${waited ? ` W${waited.slice(1)}.` : ''}`
-}
+/** "14 s", "14 s in all": how long the waits of a viewing were together. */
+const waitedFor = ({ waits = 0, waitedMs }: Pick<Told, 'waits' | 'waitedMs'>) => (waitedMs ? `${waitWords(waitedMs)}${waits > 1 ? ' in all' : ''}` : '')
 
 /** What a sitting was sent as, with the names the sentence uses. */
-function sentAs(s: Pick<Row, 'mode' | 'network' | 'detail' | 'device'>): SentAs {
+function sentAs(s: Pick<Viewing, 'mode' | 'network' | 'detail' | 'device'>): SentAs {
   const stream = s.detail?.stream
   return { mode: s.mode, reasons: stream?.reasons ?? [], step: stream?.step, quality: stream?.quality, network: s.network, device: s.device?.name }
 }
@@ -50,46 +57,63 @@ const COST = { original: 0, repackaged: 1, sound: 2, video: 3 }
  * one that cost the server most, the newest of those that cost the same, of
  * the ones whose stream was kept.
  */
-export function toldBy<T extends Pick<Row, 'mode' | 'detail'>>(sittings: readonly T[]): T {
+export function toldBy<T extends Pick<Viewing, 'mode' | 'detail'>>(sittings: readonly T[]): T {
   const kept = sittings.filter((s) => s.detail)
   return (kept.length ? kept : sittings).reduce((a, b) => (COST[playKind(b.mode)] >= COST[playKind(a.mode)] ? b : a))
 }
 
 /**
- * How it went, in a few sentences: "Leo got to 12 of 44 min in 2 sittings and
- * stopped there. The video was converted to 720p to fit the limit for watching
- * away from home."
+ * How a viewing went, in a few sentences. Under its row, where who and on what
+ * are already said: "Got to 12 of 44 min in 2 sittings, 11 min watched. Waited
+ * once, for 14 s, right after a jump ahead." With `who`, on its own page: "Leo
+ * got to 12 of 44 min in 2 sittings and stopped there. The video was converted
+ * to 720p to fit the limit for watching away from home. It waited once, for
+ * 14 s, right after a jump ahead." Of waits that aren't known it says nothing.
  */
-export function viewingSentence(v: Pick<Row, 'completed' | 'positionMs' | 'durationMs'>, sittings: readonly (Sitting & Pick<Row, 'device'>)[], who: string, after?: string): string {
+export function wentWords(v: Pick<Whole, 'completed' | 'positionMs' | 'durationMs' | 'playedMs'>, told: Told, who?: string): string {
+  const { items, waits } = told
   const at = reachedWords(v.positionMs, v.durationMs)
-  const what = v.completed
-    ? `${who} watched it to the end${inSittings(sittings.length)}.`
-    : at
-      ? `${who} got to ${at}${inSittings(sittings.length)} and stopped there.`
-      : `${who} stopped in the first minute.`
-  const waited = waitedWords(sittings, after)
-  return [what, sittings.length ? sentWords(sentAs(toldBy(sittings))) : '', waited ? `It ${waited}.` : ''].filter(Boolean).join(' ')
+  const over = items.length > 1 ? ` in ${items.length} sittings` : ''
+  const waited = waits ? [`waited ${timesWords(waits)}`, waitedFor(told) && `for ${waitedFor(told)}`, afterWords(told)].filter(Boolean).join(', ') : ''
+  const sentences = who
+    ? [
+        v.completed ? `${who} watched it to the end${over}.` : at ? `${who} got to ${at}${over} and stopped there.` : `${who} stopped in the first minute.`,
+        items.length ? sentWords(sentAs(toldBy(items))) : '',
+        waited && `It ${waited}.`,
+      ]
+    : [`${v.completed ? 'Finished' : at ? `Got to ${at}` : 'Stopped in the first minute'}${over}, ${watchedWords(v.playedMs)} watched.`, waited && `${capital(waited)}.`]
+  return sentences.filter(Boolean).join(' ')
 }
 
 type Figure = { label: string; value: string; note?: string }
 
-/** The four figures of a viewing. The last two are there only when its player told them. */
-export function viewingFigures(v: Pick<Row, 'item' | 'completed' | 'percent' | 'positionMs' | 'durationMs' | 'playedMs'>, sittings: readonly Pick<Viewing, 'waits' | 'waitedMs' | 'startupMs'>[], after?: string): Figure[] {
+/** The four figures of a viewing. The last two are there only where they are known. */
+export function viewingFigures(v: Whole, told: Told): Figure[] {
+  const { items, waits, events = [] } = told
   const out: Figure[] = [
     { label: 'Watched', value: watchedWords(v.playedMs), note: v.durationMs > 0 ? `of ${watchedWords(v.durationMs)}` : undefined },
     { label: 'Got to', value: v.completed ? 'The end' : clockWords(v.positionMs), note: v.durationMs > 0 && !v.completed ? `${reachedPercent(v)}% of the ${v.item.type}` : undefined },
   ]
-  const started = sittings.find((s) => s.startupMs !== undefined)?.startupMs
+  // The first picture is the first sitting's; the server's own sum is of them all.
+  const started = items[0]?.startupMs
   if (started !== undefined) out.push({ label: 'Started in', value: waitWords(started), note: 'to the first picture' })
-  const known = sittings.filter((s) => s.waits !== undefined)
-  if (known.length) {
-    const waits = known.reduce((n, s) => n + (s.waits ?? 0), 0)
-    const words = timesWords(waits)
-    out.push(waits
-      ? { label: 'Waited', value: words.charAt(0).toUpperCase() + words.slice(1), note: [waitWords(known.reduce((n, s) => n + (s.waitedMs ?? 0), 0)), after].filter(Boolean).join(', ') }
-      : { label: 'Waited', value: 'Never', note: 'it played without stopping' })
-  }
+  if (waits) out.push({ label: 'Waited', value: capital(timesWords(waits)), note: [waitedFor(told), afterWords(told)].filter(Boolean).join(', ') || undefined })
+  else if (waits === 0) out.push({ label: 'Waited', value: 'Never', note: events.some((e) => e.waitedMs) ? 'apart from jumps and changes' : 'it played without stopping' })
   return out
+}
+
+// ---------------------------------------------------------------- along the title
+
+/** Whether what happened along a sitting was kept: its waits are known, were it none, or something of it is there. */
+const kept = (s: Sitting, events: readonly Event[]) => s.waits !== undefined || events.some((e) => e.playId === s.id && e.kind !== 'start' && e.kind !== 'stop')
+
+/** What is missing from a viewing with a sitting from before its jumps and waits were kept: a start and a stop alone aren't a clean run. */
+export function notKeptWords({ items, events = [] }: Told): string {
+  const before = items.filter((s) => !kept(s, events)).length
+  if (!before) return ''
+  const only = `from before the server kept jumps and waits, so all it knows is where ${before === 1 ? 'it' : 'they'} started and stopped.`
+  if (before === items.length) return `This viewing is ${only.replace('they', 'it')}`
+  return `${inWordsFirst(before)} of its sittings ${before === 1 ? 'is' : 'are'} ${only}`
 }
 
 /**
@@ -100,24 +124,40 @@ export function viewingFigures(v: Pick<Row, 'item' | 'completed' | 'percent' | '
 export type Part = { fromMs: number; toMs: number; playedMs?: number }
 
 /** Time played this far short of a stretch, by a minute and by a tenth of it, says some of it was jumped over. */
-const jumped = (spanMs: number, playedMs: number) => spanMs - playedMs > Math.max(60_000, spanMs / 10)
+const jumpedOver = (spanMs: number, playedMs: number) => spanMs - playedMs > Math.max(60_000, spanMs / 10)
 
-/**
- * Where along the title it was watched, a part a sitting, from where each
- * started and stopped and how long it played: all there is for a viewing whose
- * jumps weren't kept. One that went back past its start is drawn from what it
- * played.
- */
-export function watchedParts(sittings: readonly Pick<Sitting, 'positionMs' | 'playedMs' | 'detail'>[]): Part[] {
-  return sittings
-    .map((s): Part => {
-      const toMs = s.positionMs
-      const from = s.detail?.startPositionMs ?? toMs
-      const fromMs = from < toMs ? from : Math.max(0, toMs - s.playedMs)
-      return { fromMs, toMs, ...(jumped(toMs - fromMs, s.playedMs) ? { playedMs: s.playedMs } : {}) }
+/** A sitting whose jumps weren't kept: from where it started to where it stopped, or as much before that as it played where it went back past its start. */
+function roughPart(s: Sitting): Part {
+  const toMs = s.positionMs
+  const from = s.detail?.startPositionMs ?? toMs
+  const fromMs = from < toMs ? from : Math.max(0, toMs - s.playedMs)
+  return { fromMs, toMs, ...(jumpedOver(toMs - fromMs, s.playedMs) ? { playedMs: s.playedMs } : {}) }
+}
+
+/** Where along the title it was watched: between the jumps of each sitting, with stretches that meet as one. */
+export function watchedParts({ items, events = [] }: Told): Part[] {
+  const parts = items
+    .flatMap((s) => {
+      if (!kept(s, events)) return [roughPart(s)]
+      const jumps = events.filter((e) => e.playId === s.id && e.kind === 'jump')
+      const starts = [startOf(s), ...jumps.map((j) => j.toMs ?? j.positionMs)]
+      return starts.map((fromMs, i): Part => ({ fromMs, toMs: jumps[i]?.positionMs ?? s.positionMs }))
     })
     .filter((p) => p.toMs > p.fromMs)
+  const out: Part[] = []
+  for (const p of parts.filter((p) => p.playedMs === undefined).sort((a, b) => a.fromMs - b.fromMs)) {
+    const last = out[out.length - 1]
+    if (last && p.fromMs <= last.toMs + 1_000) last.toMs = Math.max(last.toMs, p.toMs)
+    else out.push({ ...p })
+  }
+  return [...out, ...parts.filter((p) => p.playedMs !== undefined)]
 }
+
+/** Where along the title the waits that count were. */
+export const waitedAt = ({ events = [] }: Pick<Told, 'events'>): number[] => events.filter((e) => e.kind === 'wait' && e.counted).map((e) => e.positionMs)
+
+/** As many places as are said one by one; more are counted. */
+const FEW = 5
 
 /**
  * The track said aloud: "Watched from the start to 7:40, then from 9:10 to
@@ -125,10 +165,17 @@ export function watchedParts(sittings: readonly Pick<Sitting, 'positionMs' | 'pl
  * 44:00, with 3 min watched." where it was jumped through.
  */
 export function trackWords(parts: readonly Part[], waitsAtMs: readonly number[] = []): string {
-  const watched = parts.filter((p) => p.playedMs === undefined).map((p) => `from ${atStart(p.fromMs) ? 'the start' : clock(p.fromMs)} to ${clock(p.toMs)}`)
+  const whole = parts.filter((p) => p.playedMs === undefined)
+  const from = (ms: number) => (atStart(ms) ? 'the start' : clock(ms))
+  const watched = !whole.length
+    ? ''
+    : whole.length > FEW
+      ? `Watched in ${whole.length} parts, between ${from(whole[0].fromMs)} and ${clock(whole[whole.length - 1].toMs)}.`
+      : `Watched ${whole.map((p) => `from ${from(p.fromMs)} to ${clock(p.toMs)}`).join(', then ')}.`
   const through = parts.flatMap((p) => (p.playedMs === undefined ? [] : [`Started ${atStart(p.fromMs) ? 'from the beginning' : `at ${clock(p.fromMs)}`} and stopped at ${clock(p.toMs)}, with ${watchedWords(p.playedMs)} watched.`]))
-  const waits = waitsAtMs.length ? `${waitsAtMs.length === 1 ? 'One wait' : `${count(waitsAtMs.length)} waits`} at ${waitsAtMs.map(clock).join(', ')}.` : ''
-  return [watched.length ? `Watched ${watched.join(', then ')}.` : parts.length ? '' : 'Nothing watched.', ...through, waits].filter(Boolean).join(' ')
+  const n = waitsAtMs.length
+  const waits = n ? `${n === 1 ? 'One wait' : `${count(n)} waits`}${n > FEW ? '' : ` at ${waitsAtMs.map(clock).join(', ')}`}.` : ''
+  return [watched || (parts.length ? '' : 'Nothing watched.'), ...through, waits].filter(Boolean).join(' ')
 }
 
 /** Five times along a title, for under its track. */
@@ -146,27 +193,55 @@ const ENDED_NOTES: Record<string, string> = {
   terminated: 'an admin stopped it',
 }
 
+/** How soon the picture was back after something the viewer did. */
+const backIn = (ms: number | undefined) => (ms ? `the picture was back in ${waitWords(ms)}` : undefined)
+
+/** A sitting's jumps, waits and changes as lines. A short wait after a jump is the jump's own, and said with it. */
+function along(events: readonly Event[]): Happening[] {
+  return events.flatMap((e): Happening[] => {
+    switch (e.kind) {
+      case 'jump': {
+        const to = e.toMs ?? e.positionMs
+        const wait = events.find((w) => w.kind === 'wait' && !w.counted && jumpBefore(events, w) === e)
+        return [{ at: e.at, what: `Jumped ${to < e.positionMs ? 'back' : 'ahead'} to ${clock(to)}`, note: backIn(wait?.waitedMs) }]
+      }
+      case 'wait':
+        return e.counted ? [{ at: e.at, what: `Waited ${waitWords(e.waitedMs ?? 0)}`, note: e.afterJumpMs === undefined ? `at ${clock(e.positionMs)}` : 'right after the jump', waited: true }] : []
+      case 'switch':
+        return [{ at: e.at, what: 'Changed the sound, subtitles or quality', note: backIn(e.waitedMs) }]
+      default:
+        return []
+    }
+  })
+}
+
 /**
  * A viewing as a list of what happened, oldest first: each sitting's start and
- * end, from the sittings themselves, among any jumps and waits its players
- * told the server of.
+ * end, from the sittings themselves, with its jumps, waits and changes between.
  */
-export function happenings(sittings: readonly Sitting[], told: readonly Happening[] = []): Happening[] {
-  const out: Happening[] = []
-  sittings.forEach((s, i) => {
+export function happenings({ items, events = [] }: Told): Happening[] {
+  return items.flatMap((s, i) => {
     const from = startOf(s)
-    const before = i > 0 ? sittings[i - 1].positionMs : undefined
+    const before = i > 0 ? items[i - 1].positionMs : undefined
     const picture = s.startupMs !== undefined ? `the picture came up in ${waitWords(s.startupMs)}` : undefined
-    if (before === undefined) out.push({ at: s.startedAt, what: atStart(from) ? 'Started from the beginning' : `Started from ${clock(from)}`, note: picture })
-    else if (atStart(from)) out.push({ at: s.startedAt, what: 'Started again from the beginning', note: picture })
+    let start: Happening
+    if (before === undefined) start = { at: s.startedAt, what: atStart(from) ? 'Started from the beginning' : `Started from ${clock(from)}`, note: picture }
+    else if (atStart(from)) start = { at: s.startedAt, what: 'Started again from the beginning', note: picture }
     else {
       const gap = before - from
-      const where = Math.abs(gap) < 1_000 ? 'where it stopped' : `${gap > 0 ? waitWords(gap) : waitWords(-gap)} ${gap > 0 ? 'before' : 'after'} where it stopped`
-      out.push({ at: s.startedAt, what: `Came back at ${clock(from)}`, note: where })
+      const where = Math.abs(gap) < 1_000 ? 'where it stopped' : `${waitWords(Math.abs(gap))} ${gap > 0 ? 'before' : 'after'} where it stopped`
+      start = { at: s.startedAt, what: `Came back at ${clock(from)}`, note: where }
     }
-    out.push(s.completed ? { at: s.stoppedAt, what: 'Finished' } : { at: s.stoppedAt, what: `Stopped at ${clock(s.positionMs)}`, note: ENDED_NOTES[s.endReason] })
+    const end: Happening = s.completed ? { at: s.stoppedAt, what: 'Finished' } : { at: s.stoppedAt, what: `Stopped at ${clock(s.positionMs)}`, note: ENDED_NOTES[s.endReason] }
+    return [start, ...along(events.filter((e) => e.playId === s.id)), end]
   })
-  return told.length ? [...out, ...told].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)) : out
+}
+
+/** What a sitting says under Trouble: its mark, the little it waited, None, or that nobody knows. */
+export function sittingTrouble(s: Pick<Sitting, 'trouble' | 'waits' | 'waitedMs'>): { text: string; warn: boolean } {
+  const trouble = troubleWords(s)
+  if (trouble) return { text: trouble, warn: true }
+  return { text: s.waits === undefined ? 'Not kept' : s.waitedMs ? `Waited ${waitWords(s.waitedMs)}` : 'None', warn: false }
 }
 
 /** Beside Sittings: "2, six minutes apart"; how many alone past two, and nothing for one. */

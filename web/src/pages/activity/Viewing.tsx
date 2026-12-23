@@ -27,17 +27,9 @@ import { dayKey, spanWords, whenShort } from '../../lib/days'
 import { formatBytes } from '../../lib/format'
 import { autoRows, encoderWords, streamQuality } from '../../lib/streamWords'
 import { episodeLink, itemLink, itemShort } from '../../lib/titles'
-import { happenings, sittingsNote, toldBy, viewingFigures, viewingSentence, watchedParts, type Happening, type Part } from '../../lib/oneViewing'
-import { beganAt, troubleWords, type Viewing as Sitting } from '../../lib/viewings'
+import { happenings, notKeptWords, sittingsNote, sittingTrouble, toldBy, viewingFigures, waitedAt, watchedParts, wentWords, type Told } from '../../lib/oneViewing'
+import { beganAt, type Viewing as Sitting } from '../../lib/viewings'
 import { useActivityAdmin, useActivityManage } from './shared'
-
-/**
- * What the players of a viewing told the server of its middle: its jumps and
- * waits among what happened, where along the title it waited, the parts really
- * watched, and what the waits came after. A viewing from before that was kept
- * has none, and is drawn from its sittings alone.
- */
-export type Told = { happened: readonly Happening[]; waitsAtMs: readonly number[]; parts?: readonly Part[]; after?: string }
 
 /**
  * One viewing: how it went, where along the title it was watched, its
@@ -62,21 +54,22 @@ const GONE = 'This viewing isn’t in History. It may have been deleted.'
 
 function Found({ groupId, playId }: { groupId: number; playId?: number }) {
   const group = useQuery(historyGroupQuery(groupId))
-  const sittings = group.data?.items
+  const told = group.data
   return (
     <>
-      <Up here={sittings?.length ? itemShort(sittings[0].item) : 'A viewing'} />
+      <Up here={told?.items.length ? itemShort(told.items[0].item) : 'A viewing'} />
       {group.isPending && <p className="mt-6 text-neutral-400">Loading…</p>}
       <Failed of={group} gone={GONE} />
-      {sittings && (sittings.length ? <Loaded groupId={groupId} sittings={sittings} playId={playId} /> : <Nothing>{GONE}</Nothing>)}
+      {told && (told.items.length ? <Loaded groupId={groupId} told={told} playId={playId} /> : <Nothing>{GONE}</Nothing>)}
     </>
   )
 }
 
-function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings: Sitting[]; playId?: number; told?: Told }) {
+function Loaded({ groupId, told, playId }: { groupId: number; told: Told; playId?: number }) {
   const admin = useActivityAdmin()
   const auth = useAuth()
   const now = new Date(useNow(60_000))
+  const sittings = told.items
   const [first] = sittings
   const newest = sittings[sittings.length - 1]
   const { item, user } = newest
@@ -86,8 +79,9 @@ function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings
   const played = { ...newest, playedMs: sittings.reduce((n, s) => n + s.playedMs, 0) }
   // The sentence speaks of the same one.
   const streamed = toldBy(sittings)
-  const waits = sittings.some((s) => s.waits !== undefined)
-  const parts = told?.parts ?? watchedParts(sittings)
+  const parts = watchedParts(told)
+  const waitsAtMs = waitedAt(told)
+  const notKept = notKeptWords(told)
   const asks = admin && hasFeature(auth.user?.ai, 'explain')
 
   return (
@@ -119,9 +113,9 @@ function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings
               <h2 id="h-went" className="text-[17px] font-[650] tracking-[-.01em]">
                 How it went
               </h2>
-              <p className="mt-2 max-w-[680px] text-[15px] leading-[1.55]">{viewingSentence(newest, sittings, you ? 'You' : user.name, told?.after)}</p>
+              <p className="mt-2 max-w-[680px] text-[15px] leading-[1.55]">{wentWords(played, told, you ? 'You' : user.name)}</p>
             </div>
-            <Figures items={viewingFigures(played, sittings, told?.after)} className="border-t border-line" />
+            <Figures items={viewingFigures(played, told)} className="border-t border-line" />
           </section>
 
           {newest.durationMs > 0 && (
@@ -133,13 +127,14 @@ function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings
                   <span className="inline-flex flex-wrap items-center gap-x-3.5 gap-y-1">
                     {parts.some((p) => p.playedMs === undefined) && <TrackKey mark="h-2 w-3.5 rounded-sm bg-accent">Watched</TrackKey>}
                     {parts.some((p) => p.playedMs !== undefined) && <TrackKey mark="h-2 w-3.5 rounded-sm border-x-2 border-accent bg-accent/20">Watched in part</TrackKey>}
-                    {!!told?.waitsAtMs.length && <TrackKey mark="h-3.5 w-[3px] rounded-sm bg-warn">Waited</TrackKey>}
+                    {waitsAtMs.length > 0 && <TrackKey mark="h-3.5 w-[3px] rounded-sm bg-warn">Waited</TrackKey>}
                   </span>
                 }
               />
               <div className="panel mt-3.5 px-[18px] pb-4 pt-[22px]">
-                <WatchedTrack parts={parts} waitsAtMs={told?.waitsAtMs} durationMs={newest.durationMs} tall />
-                <Happened sittings={sittings} told={told} now={now} />
+                <WatchedTrack parts={parts} waitsAtMs={waitsAtMs} durationMs={newest.durationMs} tall />
+                <Happened told={told} now={now} />
+                {notKept && <p className="border-t border-line pt-2.5 text-[13px] text-neutral-400">{notKept}</p>}
               </div>
             </section>
           )}
@@ -147,7 +142,7 @@ function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings
           <section aria-labelledby="h-sittings" className="mt-7">
             <Heading id="h-sittings" title="Sittings" note={sittingsNote(sittings)} />
             <div className="panel @container mt-3.5">
-              <PlainTable label="Sittings" columns={sittingColumns(sittings, now, waits)} rows={sittings} rowKey={(s) => s.id} />
+              <PlainTable label="Sittings" columns={sittingColumns(sittings, now)} rows={sittings} rowKey={(s) => s.id} />
             </div>
           </section>
 
@@ -210,27 +205,41 @@ function TrackKey({ mark, children }: { mark: string; children: string }) {
 /** Whether a viewing ran past one day, so its times name their day. */
 const overDays = (sittings: readonly Sitting[]) => dayKey(new Date(sittings[0].startedAt)) !== dayKey(new Date(sittings[sittings.length - 1].stoppedAt))
 
+/** As much of what happened as is listed before the rest is asked for. */
+const FIRST = 12
+
 /** What happened, in order: each line its time, what it was and a quieter word on it. */
-function Happened({ sittings, told, now }: { sittings: readonly Sitting[]; told?: Told; now: Date }) {
-  const days = overDays(sittings)
+function Happened({ told, now }: { told: Told; now: Date }) {
+  const [all, setAll] = useState(false)
+  const days = overDays(told.items)
+  const list = happenings(told)
+  const shown = all ? list : list.slice(0, FIRST)
   return (
-    <ol className="mt-[18px] divide-y divide-line border-t border-line text-[13.5px] text-neutral-300">
-      {happenings(sittings, told?.happened).map((h, i) => (
-        <li key={i} className="flex gap-3.5 py-2">
-          <span className={`shrink-0 whitespace-nowrap text-neutral-400 ${days ? 'w-32' : 'w-16'}`}>{days ? whenShort(h.at, now) : timeWords(h.at)}</span>
-          <span>
-            <b className={`font-medium ${h.waited ? 'text-warn' : 'text-neutral-100'}`}>{h.what}</b>
-            {h.note && <span className="text-neutral-400"> · {h.note}</span>}
-          </span>
-        </li>
-      ))}
-    </ol>
+    <>
+      <ol className="mt-[18px] divide-y divide-line border-t border-line text-[13.5px] text-neutral-300">
+        {shown.map((h, i) => (
+          <li key={i} className="flex gap-3.5 py-2">
+            <span className={`shrink-0 whitespace-nowrap text-neutral-400 ${days ? 'w-32' : 'w-16'}`}>{days ? whenShort(h.at, now) : timeWords(h.at)}</span>
+            <span>
+              <b className={`font-medium ${h.waited ? 'text-warn' : 'text-neutral-100'}`}>{h.what}</b>
+              {h.note && <span className="text-neutral-400"> · {h.note}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {shown.length < list.length && (
+        <button type="button" onClick={() => setAll(true)} className={`${smallButton} mb-2.5`}>
+          Show all {list.length}
+        </button>
+      )}
+    </>
   )
 }
 
-/** A viewing's sittings as a table; Trouble is a column once a player told of its waits. */
-function sittingColumns(sittings: readonly Sitting[], now: Date, waits: boolean): Column<Sitting>[] {
+/** A viewing's sittings as a table; Trouble is a column once the waits of one are known. */
+function sittingColumns(sittings: readonly Sitting[], now: Date): Column<Sitting>[] {
   const days = overDays(sittings)
+  const waits = sittings.some((s) => s.waits !== undefined)
   return [
     { head: 'Started', cell: (s) => (days ? whenShort(s.startedAt, now) : timeWords(s.startedAt)) },
     { head: 'Watched', cell: (s) => watchedWords(s.playedMs) },
@@ -238,9 +247,11 @@ function sittingColumns(sittings: readonly Sitting[], now: Date, waits: boolean)
     { head: 'Paused', wide: true, cell: (s) => (s.pausedMs >= 60_000 ? watchedWords(s.pausedMs) : 'No') },
     { head: 'How it played', cell: (s) => sentShort({ mode: s.mode, step: s.detail?.stream.step }) },
     { head: 'How it ended', wide: waits, cell: (s) => ENDED_WORDS[s.endReason] ?? s.endReason },
-    ...(waits ? [{ head: 'Trouble', cell: (s: Sitting) => (troubleWords(s) ? <span className="pill pill-warn">{troubleWords(s)}</span> : <span className="text-neutral-400">None</span>) }] : []),
+    ...(waits ? [{ head: 'Trouble', className: '@max-[720px]:w-[36%]', cell: (s: Sitting) => <SittingTrouble {...sittingTrouble(s)} /> }] : []),
   ]
 }
+
+const SittingTrouble = ({ text, warn }: { text: string; warn: boolean }) => <span className={warn ? 'pill pill-warn @max-[720px]:whitespace-normal' : 'text-neutral-400'}>{text}</span>
 
 /** Waiting for the picture for longer than this is worth a line, and a question. */
 const WAITED = 2000
@@ -343,7 +354,7 @@ function Ask({ sitting: { id: playId, user, detail, waits } }: { sitting: Sittin
   const [outcome, setOutcome] = useState<PlayExplained | { error: string } | null>(null)
   const explanation = read?.explanation ?? (outcome && 'explanation' in outcome ? outcome.explanation : undefined)
   const problem = outcome && 'error' in outcome ? outcome.error : outcome?.failure ? `${failureCause(outcome.failure, 'explain')} Nothing was kept.` : ''
-  const offer = explainOffer(read, auth.user?.ai, user.name, !!waits || (detail?.bufferingMs ?? 0) > WAITED)
+  const offer = explainOffer(read, auth.user?.ai, user.name, waits === undefined ? (detail?.bufferingMs ?? 0) > WAITED : waits > 0)
   const ask = async () => {
     setAsking(true)
     setOutcome(null)

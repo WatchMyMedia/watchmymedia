@@ -9,22 +9,13 @@ import { timesWords } from './wording'
 // Viewings as rows, in words: what came of each, the day it was in, and a run
 // of episodes folded into one row. What an opened one says is in oneViewing.
 
-type Row = components['schemas']['ActivityHistoryRow']
-
 /**
- * A row of history with what a player says of its waits and its start. None
- * is there for a viewing from before the server kept them, or for one a
- * player said nothing of, and nothing is said of them then: missing isn't
+ * A row of history. Its waits and its start are absent for a viewing from
+ * before the server kept them, and nothing is said of them then: missing isn't
  * "it never waited".
  */
-export type Viewing = Row & {
-  /** How many times the picture stopped to wait. */
-  waits?: number
-  /** How long it waited in all. */
-  waitedMs?: number
-  /** From pressing play to the first picture. */
-  startupMs?: number
-}
+export type Viewing = components['schemas']['ActivityHistoryRow']
+type Row = Viewing
 
 // ---------------------------------------------------------------- what came of it
 
@@ -40,14 +31,10 @@ export function reachedPercent(v: Pick<Row, 'completed' | 'percent'>): number {
   return v.completed ? 100 : Math.max(0, Math.min(100, Math.round(v.percent)))
 }
 
-/** Waiting worth a mark in a list: five seconds in all, or three times. */
-const TROUBLE = { waitedMs: 5_000, waits: 3 }
-
-/** The mark after a viewing's result: "Waited 14 s", "Waited 3 times"; nothing for one that played well or says nothing. */
-export function troubleWords(v: Pick<Viewing, 'waits' | 'waitedMs'>): string | undefined {
-  const { waits = 0, waitedMs = 0 } = v
-  if (waits >= TROUBLE.waits) return `Waited ${timesWords(waits)}`
-  return waitedMs >= TROUBLE.waitedMs ? `Waited ${waitWords(waitedMs)}` : undefined
+/** The mark after the result of a viewing that had trouble, which is the server's to say: "Waited 14 s", "Waited 3 times". */
+export function troubleWords({ trouble, waits = 0, waitedMs = 0 }: Pick<Viewing, 'trouble' | 'waits' | 'waitedMs'>): string | undefined {
+  if (!trouble) return undefined
+  return waits > 1 ? `Waited ${timesWords(waits)}` : waitedMs ? `Waited ${waitWords(waitedMs)}` : 'Had trouble'
 }
 
 /** What came of something played, for its line: its words, the time it took, how far it got and its trouble. */
@@ -69,17 +56,18 @@ export function whose(user: Row['user'], you: boolean): string {
 
 // ---------------------------------------------------------------- days and runs
 
-/** What a day or a period holds. */
-export type Total = { viewings: number; playedMs: number }
-
-/** "6 viewings · 5 h 23 min". */
-export function totalWords(t: Total): string {
-  return [viewingsWords(t.viewings), t.playedMs > 0 ? watchedWords(t.playedMs) : ''].filter(Boolean).join(' · ')
+/** What a day or a period holds, in words: "6 viewings · 5 h 23 min". */
+export function totalWords(t: { plays: number; playedMs: number }): string {
+  return [viewingsWords(t.plays), t.playedMs > 0 ? watchedWords(t.playedMs) : ''].filter(Boolean).join(' · ')
 }
 
-export function totalOf(rows: readonly Pick<Row, 'playedMs'>[]): Total {
-  return { viewings: rows.length, playedMs: rows.reduce((n, r) => n + r.playedMs, 0) }
+/** What each day holds, by the day, from the pages read so far: all of it, whichever page its rows are on. */
+export function dayTotals(pages: readonly Pick<components['schemas']['ActivityPage'], 'days'>[]): Map<string, string> {
+  return new Map(pages.flatMap((p) => p.days ?? []).map((d) => [d.day, totalWords(d)]))
 }
+
+/** The day a viewing is listed under, which the server gives: its own days begin at its own midnight. */
+export const dayOf = (v: Pick<Row, 'day' | 'startedAt'>): string => v.day ?? dayKey(new Date(v.startedAt))
 
 /** When a viewing began on the day it is listed under: its first sitting, unless that was on another day. */
 export function beganAt(v: Pick<Row, 'startedAt' | 'groupStartedAt'>): string {
@@ -95,14 +83,14 @@ export type Entry = { key: string; rows: Viewing[] }
 
 export type Day<T> = { key: string; name: string; rows: T[] }
 
-/** Rows under the day each is in, as they come. */
-export function byDay<T>(rows: readonly T[], at: (row: T) => string, now: Date, locale?: string): Day<T>[] {
+/** Rows under the day each is in ("2026-12-01"), as they come. */
+export function byDay<T>(rows: readonly T[], day: (row: T) => string, now: Date, locale?: string): Day<T>[] {
   const days: Day<T>[] = []
   for (const row of rows) {
-    const key = dayKey(new Date(at(row)))
+    const key = day(row)
     const last = days[days.length - 1]
     if (last?.key === key) last.rows.push(row)
-    else days.push({ key, name: dayHeading(at(row), now, locale), rows: [row] })
+    else days.push({ key, name: dayHeading(noonOn(key), now, locale), rows: [row] })
   }
   return days
 }
@@ -168,8 +156,7 @@ export function openLabel(entry: Entry, you: boolean, open = false): string {
 export function entryLink({ rows }: Entry, admin: boolean) {
   const [first] = rows
   if (rows.length === 1) return { to: '/activity/history/$groupId' as const, params: { groupId: String(first.groupId) } }
-  const day = (r: Viewing) => dayKey(new Date(r.startedAt))
-  return { to: '/activity/history' as const, search: { ...(admin ? { user: first.user.id } : {}), show: first.item.showId, from: day(first), to: day(rows[rows.length - 1]), fold: false as const } }
+  return { to: '/activity/history' as const, search: { ...(admin ? { user: first.user.id } : {}), show: first.item.showId, from: dayOf(first), to: dayOf(rows[rows.length - 1]), fold: false as const } }
 }
 
 /** What came of a run: "Finished all 3", "Finished both", "Finished 2 of 3". */
@@ -177,7 +164,7 @@ export function runResult(rows: readonly Pick<Row, 'completed' | 'playedMs'>[]):
   const finished = rows.filter((r) => r.completed).length
   const done = finished === rows.length
   const text = done ? (finished === 2 ? 'Finished both' : `Finished all ${finished}`) : finished ? `Finished ${finished} of ${rows.length}` : 'Finished none of them'
-  return { done, text, time: watchedWords(totalOf(rows).playedMs) }
+  return { done, text, time: watchedWords(rows.reduce((n, r) => n + r.playedMs, 0)) }
 }
 
 /** The devices a run was watched on: the one, or "2 devices". */
@@ -186,10 +173,10 @@ export function runWhere(rows: readonly Pick<Row, 'device' | 'network'>[]): stri
   return places.length === 1 ? places[0] : `${places.length} places`
 }
 
-/** The wait marks of a run as one: the waits and the time of them all. */
-export function runTrouble(rows: readonly Pick<Viewing, 'waits' | 'waitedMs'>[]): string | undefined {
-  if (!rows.some(troubleWords)) return undefined
-  return troubleWords({ waits: rows.reduce((n, r) => n + (r.waits ?? 0), 0), waitedMs: rows.reduce((n, r) => n + (r.waitedMs ?? 0), 0) })
+/** The marks of a run's episodes as one: the waits and the time of those that had trouble. */
+export function runTrouble(rows: readonly Pick<Viewing, 'trouble' | 'waits' | 'waitedMs'>[]): string | undefined {
+  const had = rows.filter((r) => r.trouble)
+  return troubleWords({ trouble: had.length > 0, waits: had.reduce((n, r) => n + (r.waits ?? 0), 0), waitedMs: had.reduce((n, r) => n + (r.waitedMs ?? 0), 0) })
 }
 
 // ---------------------------------------------------------------- what History is showing
@@ -215,19 +202,23 @@ export function datesIn(dates: Dates, now: Date, locale?: string): string {
   return !from || !to ? inside : from !== to ? `from ${inside}` : /^[a-z]/.test(inside) ? inside : `on ${inside}`
 }
 
-/** A day's total: the server's where it gives one, else counted from the day's rows once they are all here. */
-export function dayTotal(rows: readonly Pick<Row, 'playedMs'>[], complete: boolean, told?: Total): Total | undefined {
-  return told ?? (complete ? totalOf(rows) : undefined)
+/** The foot of a list: "Showing 14 of 128 viewings". `words` says how many of what there are. */
+export function showingWords(shown: number, total: number, capped = false, words: (n: number, capped: boolean) => string = viewingsWords): string {
+  return shown >= total && !capped ? `${total > 1 ? 'All ' : ''}${words(total, false)}` : `Showing ${count(shown)} of ${words(total, capped)}`
 }
 
-/** The foot of a list: "Showing 14 of 128 viewings". */
-export function showingWords(shown: number, total: number, capped = false): string {
-  return shown >= total && !capped ? `${total > 1 ? 'All ' : ''}${viewingsWords(total)}` : `Showing ${count(shown)} of ${viewingsWords(total, capped)}`
+/** "389 titles", or "more than 10,000 titles" where the server stops counting. */
+export function titlesWords(n: number, more = false): string {
+  return `${more ? 'more than ' : ''}${count(n)} ${n === 1 ? 'title' : 'titles'}`
 }
 
-/** Titles brought from Plex: how many, and when. "389 titles", "brought here on November 21". */
-export function plexSum(items: readonly { importedAt: string }[], more: boolean, now: Date, locale?: string): { count: string; brought: string } {
-  const newest = items.reduce((a, b) => (Date.parse(b.importedAt) > Date.parse(a) ? b.importedAt : a), items[0].importedAt)
+type PlexPage = components['schemas']['PlexHistoryList']
+
+/** What came from Plex, from its newest page: how many titles, or that there are more than it holds where they weren't counted, and when they came: "brought here on November 21". */
+export function plexSum({ items, next, total, totalCapped = false }: PlexPage, now: Date, locale?: string): { total: number; capped: boolean; count: string; brought: string } {
+  const [n, capped] = total === undefined ? [items.length, next !== undefined] : [total, totalCapped]
+  const newest = items.reduce((at, it) => (Date.parse(it.importedAt) > Date.parse(at) ? it.importedAt : at), items[0]?.importedAt ?? '')
   const oneGo = items.every((it) => dayKey(new Date(it.importedAt)) === dayKey(new Date(newest)))
-  return { count: `${more ? 'More than ' : ''}${plural(items.length, 'title')}`, brought: `${oneGo ? '' : 'last '}brought here ${onDay(newest, now, locale)}` }
+  const words = titlesWords(n, capped)
+  return { total: n, capped, count: words.charAt(0).toUpperCase() + words.slice(1), brought: newest && `${oneGo ? '' : 'last '}brought here ${onDay(newest, now, locale)}` }
 }

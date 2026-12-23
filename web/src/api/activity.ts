@@ -1,11 +1,10 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from './client'
-import type { components } from './schema'
+import type { components, operations } from './schema'
 
 export type LivePlay = components['schemas']['ActivityLivePlay']
 export type LiveActivity = components['schemas']['LiveActivity']
 export type HistoryRow = components['schemas']['ActivityHistoryRow']
-export type PlayItem = components['schemas']['ActivityItem']
 export type MediaSide = components['schemas']['ActivityMediaInfo']
 export type UserSummary = components['schemas']['ActivityUserSummary']
 export type PlayAuto = components['schemas']['ActivityPlayAuto']
@@ -19,6 +18,11 @@ export const liveActivityQuery = queryOptions({
   refetchInterval: 15_000,
 })
 
+type HistoryQuery = NonNullable<operations['listHistory']['parameters']['query']>
+
+/** Why a viewing was converted, as Stats counts them and History is narrowed by one. */
+export type Reason = Exclude<NonNullable<HistoryQuery['reason']>, ''>
+
 /** History filters, as they appear in the URL. */
 export type HistoryFilters = {
   q?: string
@@ -27,13 +31,20 @@ export type HistoryFilters = {
   type?: 'movie' | 'episode' | 'file'
   mode?: 'direct' | 'remux' | 'audio' | 'transcode'
   network?: 'local' | 'tailnet' | 'remote'
+  /** Today and the days before it, so many in all, by the server's calendar; as Stats counts the same number. */
+  days?: number
   from?: string
   to?: string
   completed?: 'true' | 'false'
+  /** Only those that had trouble. */
+  trouble?: true
+  reason?: Reason
   movie?: number
   show?: number
   episode?: number
   grouped?: boolean
+  /** Has each day a page touches say all it holds. */
+  dayTotals?: true
 }
 
 export const historyQuery = (f: HistoryFilters, limit = 50) =>

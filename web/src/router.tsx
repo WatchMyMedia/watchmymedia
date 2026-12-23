@@ -7,7 +7,7 @@ import { LibraryBrowse } from './pages/LibraryBrowse'
 import { Movie } from './pages/Movie'
 import { Search } from './pages/Search'
 import { ShowPage } from './pages/ShowPage'
-import { positive, validateHistorySearch, validatePersonSearch, validateStatsSearch } from './pages/activity/shared'
+import { positive, validateHistorySearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './pages/activity/shared'
 import { episodeRedirect, validateBrowseSearch, validateEditSearch, validateGuideSearch, validateListSearch, validateNewListSearch, validatePlaySearch, validateSeasonSearch, type BrowseSearch } from './lib/routeSearch'
 import { validateSetupSearch } from './lib/setupRules'
 import { settingsRedirect } from './lib/settingsRoutes'
@@ -397,7 +397,7 @@ const historyRoute = createRoute({
 const plexHistoryRoute = createRoute({
   getParentRoute: () => activityRoute,
   path: '/plex-history',
-  validateSearch: validatePersonSearch,
+  validateSearch: validatePlexSearch,
   component: rendering(function PlexHistoryRoute() {
     return <PlexHistory search={plexHistoryRoute.useSearch()} />
   }, PlexHistory),

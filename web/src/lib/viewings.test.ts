@@ -6,7 +6,8 @@ import {
   datesIn,
   datesWords,
   dayEntries,
-  dayTotal,
+  dayOf,
+  dayTotals,
   entryLink,
   openLabel,
   outcomeOf,
@@ -18,7 +19,7 @@ import {
   runWhere,
   runWords,
   showingWords,
-  totalOf,
+  titlesWords,
   totalWords,
   troubleWords,
   whereWords,
@@ -35,13 +36,14 @@ describe('what came of a viewing', () => {
     expect([reachedPercent(stopped), reachedPercent(viewing({ percent: 91 })), reachedPercent({ completed: false, percent: 140 })]).toEqual([27, 100, 100])
   })
 
-  it('marks waits worth knowing of, and says nothing where none were told', () => {
-    expect(troubleWords({ waits: 1, waitedMs: 14_000 })).toBe('Waited 14 s')
-    expect(troubleWords({ waits: 3, waitedMs: 3_000 })).toBe('Waited 3 times')
-    expect(troubleWords({ waits: 2, waitedMs: 4_900 })).toBeUndefined()
-    expect(troubleWords({ waits: 0, waitedMs: 0 })).toBeUndefined()
+  it('marks the viewings the server says had trouble, and no other whatever it waited', () => {
+    expect(troubleWords({ trouble: true, waits: 1, waitedMs: 14_000 })).toBe('Waited 14 s')
+    expect(troubleWords({ trouble: true, waits: 3, waitedMs: 3_000 })).toBe('Waited 3 times')
+    expect(troubleWords({ trouble: true })).toBe('Had trouble')
+    expect(troubleWords({ trouble: false, waits: 9, waitedMs: 90_000 })).toBeUndefined()
+    expect(troubleWords({ waits: 1, waitedMs: 2_000 })).toBeUndefined()
     expect(troubleWords({})).toBeUndefined()
-    expect(outcomeOf({ ...stopped, waits: 1, waitedMs: 14_000 })).toEqual({ done: false, text: 'Stopped at 12 of 44 min', time: '', percent: 27, trouble: 'Waited 14 s' })
+    expect(outcomeOf({ ...stopped, trouble: true, waits: 1, waitedMs: 14_000 })).toEqual({ done: false, text: 'Stopped at 12 of 44 min', time: '', percent: 27, trouble: 'Waited 14 s' })
   })
 
   it('says where, and whose', () => {
@@ -51,16 +53,24 @@ describe('what came of a viewing', () => {
 })
 
 describe('days and runs', () => {
-  it('totals a day', () => {
-    expect(totalWords(totalOf([viewing(), viewing()]))).toBe('2 viewings · 1 h 34 min')
-    expect(totalWords({ viewings: 1, playedMs: 0 })).toBe('1 viewing')
+  it('totals a day as the server does, whichever page its rows are on', () => {
+    const pages = [{ days: [{ day: '2026-12-23', plays: 6, playedMs: 323 * MIN }, { day: '2026-12-22', plays: 1, playedMs: 0 }] }, { days: [{ day: '2026-12-22', plays: 1, playedMs: 0 }] }, {}]
+    expect([...dayTotals(pages)]).toEqual([['2026-12-23', '6 viewings · 5 h 23 min'], ['2026-12-22', '1 viewing']])
+    expect(dayTotals([{}]).get('2026-12-23')).toBeUndefined()
+    expect(totalWords({ plays: 2, playedMs: 94 * MIN })).toBe('2 viewings · 1 h 34 min')
+  })
+
+  it('lists a viewing under the server’s day, or this browser’s where it gives none', () => {
+    const late = viewing({ startedAt: at(23, 30, 22), day: '2026-12-23' })
+    expect([dayOf(late), dayOf({ ...late, day: undefined })]).toEqual(['2026-12-23', '2026-12-22'])
+    expect(byDay([late], dayOf, now, 'en-US').map((d) => [d.key, d.name])).toEqual([['2026-12-23', 'Today']])
   })
 
   it('puts a viewing under the day it is listed on, by its first sitting that day', () => {
     expect(beganAt(stopped)).toBe(at(16, 48))
     const overnight = viewing({ startedAt: at(9), groupStartedAt: at(22, 0, 21) })
     expect(beganAt(overnight)).toBe(at(9))
-    expect(byDay([stopped, overnight, viewing({ startedAt: at(20, 0, 21) })], beganAt, now, 'en-US').map((d) => [d.name, d.rows.length])).toEqual([['Today', 2], ['Monday, December 21', 1]])
+    expect(byDay([stopped, overnight, viewing({ startedAt: at(20, 0, 21) })], dayOf, now, 'en-US').map((d) => [d.name, d.rows.length])).toEqual([['Today', 2], ['Monday, December 21', 1]])
   })
 
   const run = [
@@ -128,7 +138,9 @@ describe('days and runs', () => {
     expect([runWhere(three), runWhere([three[0], stopped])]).toEqual(['Living Room TV', '2 places'])
     expect([openLabel(dayEntries(run, true)[1], false), openLabel(dayEntries(run, true)[0], true, true)]).toEqual(['Open Sam’s episodes of Harbour Lights', 'Close your viewing of Harbour Lights'])
     expect(runTrouble(three)).toBeUndefined()
-    expect(runTrouble([{ waits: 1, waitedMs: 14_000 }, {}])).toBe('Waited 14 s')
+    // What an episode without trouble waited isn't part of the run's.
+    expect(runTrouble([{ trouble: true, waits: 1, waitedMs: 14_000 }, { waits: 1, waitedMs: 700 }, {}])).toBe('Waited 14 s')
+    expect(runTrouble([{ trouble: true, waits: 3, waitedMs: 4_000 }, { trouble: true, waits: 1, waitedMs: 9_000 }])).toBe('Waited 4 times')
   })
 })
 
@@ -146,16 +158,18 @@ describe('what History is showing', () => {
     expect(words({ to: '2026-12-01' })).toEqual(['Until December 1', 'until December 1'])
   })
 
-  it('totals a day once it is all here, or as the server says', () => {
-    expect(dayTotal([{ playedMs: 5 }, { playedMs: 6 }], true)).toEqual({ viewings: 2, playedMs: 11 })
-    expect(dayTotal([{ playedMs: 5 }], false)).toBeUndefined()
-    expect(dayTotal([{ playedMs: 5 }], false, { viewings: 9, playedMs: 99 })).toEqual({ viewings: 9, playedMs: 99 })
+  it('says how much of what there is shows', () => {
+    expect([showingWords(50, 2_416, false, titlesWords), showingWords(100, 10_000, true, titlesWords)]).toEqual(['Showing 50 of 2,416 titles', 'Showing 100 of more than 10,000 titles'])
     expect([showingWords(14, 128), showingWords(3, 3), showingWords(1, 1), showingWords(50, 10_000, true)]).toEqual(['Showing 14 of 128 viewings', 'All 3 viewings', '1 viewing', 'Showing 50 of 10,000+ viewings'])
   })
 
   it('says what came from Plex and when', () => {
     const items = [{ importedAt: at(9, 0, 1) }, { importedAt: at(11, 0, 1) }]
-    expect(plexSum(items, false, now, 'en-US')).toEqual({ count: '2 titles', brought: 'brought here on December 1' })
-    expect(plexSum([...items, { importedAt: at(9) }], true, now, 'en-US')).toEqual({ count: 'More than 3 titles', brought: 'last brought here today' })
+    const page = (p: object) => p as Parameters<typeof plexSum>[0]
+    expect(plexSum(page({ items, total: 389 }), now, 'en-US')).toEqual({ total: 389, capped: false, count: '389 titles', brought: 'brought here on December 1' })
+    expect(plexSum(page({ items, next: 5, total: 10_000, totalCapped: true }), now, 'en-US')).toMatchObject({ capped: true, count: 'More than 10,000 titles' })
+    // Not counted: what is here, and that there is more.
+    expect(plexSum(page({ items: [...items, { importedAt: at(9) }], next: 5 }), now, 'en-US')).toEqual({ total: 3, capped: true, count: 'More than 3 titles', brought: 'last brought here today' })
+    expect(plexSum(page({ items: [], total: 0 }), now, 'en-US')).toMatchObject({ total: 0, count: '0 titles', brought: '' })
   })
 })

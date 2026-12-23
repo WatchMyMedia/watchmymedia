@@ -67,7 +67,7 @@ function blocks(items: MoreItem[]): Block[] {
  * it and gives focus back to the button, and Tab closes it and moves on. A
  * choice gives focus back too, before anything it opens, so a dialog that
  * closes returns there. A menu that would run off either side of the window is
- * moved back inside it.
+ * moved back inside it. `onOpen` is told as it opens, for items read only then.
  */
 export function MoreMenu({
   items,
@@ -80,6 +80,7 @@ export function MoreMenu({
   align = 'left',
   look,
   button: face,
+  onOpen,
 }: {
   items: MoreItem[]
   label?: string
@@ -96,6 +97,7 @@ export function MoreMenu({
    */
   look?: 'hero' | 'small' | 'row' | 'more'
   button?: { className: string; children: ReactNode }
+  onOpen?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -140,6 +142,10 @@ export function MoreMenu({
     trigger.current?.focus()
     setOpen(false)
   }
+  const toggle = () => {
+    if (!open) onOpen?.()
+    setOpen(!open)
+  }
   const onMenuKey = (e: React.KeyboardEvent) => {
     // Tab then moves on from the button, in the page's own order.
     if (e.key === 'Tab') close()
@@ -170,7 +176,7 @@ export function MoreMenu({
   const width = face || look === 'more' ? 'w-max max-w-[calc(100vw-1.5rem)]' : items.some((it) => it.detail) ? 'w-80 max-w-[calc(100vw-4rem)]' : items.some((it) => it.group !== undefined) ? 'w-64' : 'w-60'
   return (
     <div ref={box} className="relative">
-      <button ref={trigger} type="button" aria-label={named ? label : undefined} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)} className={`${named && text === undefined ? 'tip-host ' : ''}${button}`}>
+      <button ref={trigger} type="button" aria-label={named ? label : undefined} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={toggle} className={`${named && text === undefined ? 'tip-host ' : ''}${button}`}>
         {face?.children ?? text ?? (look === 'more' ? (
           <>
             More

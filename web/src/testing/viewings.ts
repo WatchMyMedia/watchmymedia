@@ -1,6 +1,7 @@
 // Viewings of made-up shows for the tests of the words around them. Nothing in
 // the app imports this.
 
+import type { Told } from '../lib/oneViewing'
 import type { Viewing } from '../lib/viewings'
 
 export const MIN = 60_000
@@ -46,3 +47,32 @@ export const sittings = [
 ]
 /** Those two as History lists them: one viewing. */
 export const stopped = viewing({ ...kites, startedAt: at(17, 2), groupStartedAt: at(16, 48), stoppedAt: at(17, 6), positionMs: 12 * MIN + 5_000, playedMs: 11 * MIN, percent: 27.4, groupCount: 2 })
+
+/** The two from before the server kept their middles: a start and a stop each, and no word on waits. */
+export const before: Told = { items: sittings }
+
+type Event = NonNullable<Told['events']>[number]
+/** What the second sitting did, where the server kept it: a jump ahead, which it waited 14 s after. */
+const jumped: Event[] = [
+  { playId: sittings[1].id, kind: 'jump', at: at(17, 3), positionMs: 8 * MIN, toMs: 550_000 },
+  { playId: sittings[1].id, kind: 'wait', at: at(17, 3), positionMs: 550_000, waitedMs: 14_000, afterJumpMs: 400, counted: true },
+]
+/** The same two with everything kept. */
+export const told: Told = {
+  items: [
+    { ...sittings[0], waits: 0, waitedMs: 0, startupMs: 3_100 },
+    { ...sittings[1], waits: 1, waitedMs: 14_000, startupMs: 1_200, trouble: true },
+  ],
+  waits: 1,
+  waitedMs: 14_000,
+  startupMs: 4_300,
+  trouble: true,
+  events: jumped,
+}
+/** One sitting with things that happened in it, in the order given; its waits are counted from them. */
+export function one(events: Omit<Event, 'playId' | 'at'>[], over: Parameters<typeof viewing>[0] = {}): Told {
+  const counted = events.filter((e) => e.kind === 'wait' && e.counted)
+  const sum = { waits: counted.length, waitedMs: counted.reduce((n, e) => n + (e.waitedMs ?? 0), 0) }
+  const sitting = viewing({ detail: stream(0), ...sum, ...over })
+  return { items: [sitting], ...sum, events: events.map((e, i) => ({ playId: sitting.id, at: at(15, 41 + i), ...e })) }
+}

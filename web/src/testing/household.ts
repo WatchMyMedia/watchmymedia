@@ -69,6 +69,12 @@ export function live(plays: Schemas['ActivityLivePlay'][] = [], transcoder: Part
   } as Schemas['LiveActivity']
 }
 
+/** One of what Stats ranks: a title, a person or a device. */
+export const stat = (title: string, over: Partial<Schemas['ActivityStatItem']> = {}): Schemas['ActivityStatItem'] => ({ title, plays: 9, playedMs: 400 * MIN, users: 1, lastAt: ago(60), ...over })
+
+/** What someone did in their last 30 days, as People lists it. */
+export const lately = (plays: number, minutes: number): Schemas['ActivityUserSummary']['last30Days'] => ({ label: 'Last 30 days', days: 30, plays, playedMs: minutes * MIN })
+
 export function summary(user: { id: number; name: string }, over: Partial<Schemas['ActivityUserSummary']> = {}): Schemas['ActivityUserSummary'] {
   return { user, isAdmin: false, recordHistory: true, devices: 1, playing: 0, plays: 0, playedMs: 0, ...over }
 }

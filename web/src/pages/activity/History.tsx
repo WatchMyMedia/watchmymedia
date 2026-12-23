@@ -1,13 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { activityUsersQuery, historyCSV, historyGroupQuery, historyQuery } from '../../api/activity'
+import { historyCSV, historyGroupQuery, historyQuery } from '../../api/activity'
 import { DeleteViewings } from '../../components/activity/DeleteViewings'
+import { WhatChip, WhenChip } from '../../components/activity/FilterChips'
 import { DayList, HistoryFoot, HistorySearchBox, HistorySource } from '../../components/activity/HistoryFrame'
 import { Failed, FilterChip, Nothing } from '../../components/activity/Parts'
+import { PersonChip } from '../../components/activity/PersonChip'
 import { EntryRow, OutcomeWords, RowToggle } from '../../components/activity/ViewingRow'
 import { WatchedTrack } from '../../components/activity/WatchedTrack'
-import { choices } from '../../components/activity/choices'
 import { SubtitleLink } from '../../components/activity/links'
 import { quietLink, smallButton } from '../../components/activity/styles'
 import { Icon } from '../../components/Icon'
@@ -15,11 +16,11 @@ import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { thumb } from '../../components/thumb'
 import { useNow } from '../../components/useNow'
 import { placeWords, sentShort, timeWords, viewingsWords, watchedWords } from '../../lib/activityWords'
-import { dayFrom, dayKey, noonOn } from '../../lib/days'
-import { openedWords, sittingWords, watchedParts } from '../../lib/oneViewing'
+import { dayKey, noonOn } from '../../lib/days'
+import { sittingWords, waitedAt, watchedParts, wentWords } from '../../lib/oneViewing'
+import { REASONS } from '../../lib/reasons'
 import { itemSaid, itemWords } from '../../lib/titles'
-import { beganAt, byDay, datesIn, datesWords, dayEntries, dayTotal, openLabel, outcomeOf, showingWords, troubleWords, type Entry, type Viewing } from '../../lib/viewings'
-import { toFilters } from './filters'
+import { beganAt, byDay, datesIn, dayEntries, dayOf, dayTotals, openLabel, outcomeOf, showingWords, troubleWords, type Entry, type Viewing } from '../../lib/viewings'
 import { useActivityAdmin, useActivityManage, type HistorySearch } from './shared'
 
 type Patch = (patch: Partial<HistorySearch>) => void
@@ -36,24 +37,26 @@ export function History({ search: asked }: { search: HistorySearch }) {
   // A member's is their own whoever the address names, so a person narrows nothing for them.
   const search = admin ? asked : { ...asked, user: undefined }
   const set: Patch = (patch) => void navigate({ to: '.', search: { ...search, ...patch }, replace: true })
-  const history = useInfiniteQuery(historyQuery(toFilters(search)))
+  // How the page folds it is nothing to the server.
+  const { fold, ...filters } = search
+  const folds = fold !== false
+  const history = useInfiniteQuery(historyQuery({ ...filters, dayTotals: true }))
   // By viewing, not by line: a run that grows as earlier days load stays open, and picked.
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set())
   // The viewings chosen to delete, while they are being chosen.
   const [picked, setPicked] = useState<ReadonlySet<number> | null>(null)
   const [asking, setAsking] = useState(false)
-  const minute = useNow(60_000)
-  const now = new Date(minute)
-  // The same words all day, so the days aren't made again each minute.
-  const today = dayKey(new Date(minute))
+  const here = dayKey(new Date(useNow(60_000)))
 
-  const { fold, ...narrowed } = search
-  const folds = search.fold !== false
-  const filtered = Object.values(narrowed).some((v) => v !== undefined)
+  const filtered = Object.values(filters).some((v) => v !== undefined)
   const pages = history.data?.pages
-  const rows = useMemo<Viewing[]>(() => pages?.flatMap((p) => p.items) ?? [], [pages])
-  const days = useMemo(() => linesByDay(rows, today, folds), [rows, today, folds])
   const first = pages?.[0]
+  // The server's day, which its rows are listed under; this browser's until it has answered.
+  const today = first?.today ?? here
+  const now = new Date(noonOn(today))
+  const rows = useMemo(() => pages?.flatMap((p) => p.items) ?? [], [pages])
+  const days = useMemo(() => linesByDay(rows, today, folds), [rows, today, folds])
+  const totals = useMemo(() => dayTotals(pages ?? []), [pages])
 
   // What isn't in the list any more isn't chosen: Delete takes what can be seen.
   if (picked?.size) {
@@ -63,7 +66,7 @@ export function History({ search: asked }: { search: HistorySearch }) {
 
   const more: MoreItem[] = [
     { label: 'Fold a run of episodes into one row', checked: folds, onSelect: () => set({ fold: folds ? false : undefined }) },
-    { label: 'Export as CSV', href: historyCSV(toFilters(search)) },
+    { label: 'Export as CSV', href: historyCSV(filters) },
     ...(manage ? [{ label: 'Delete viewings…', divider: true, onSelect: () => setPicked(new Set()) }] : []),
   ]
 
@@ -88,8 +91,9 @@ export function History({ search: asked }: { search: HistorySearch }) {
             Clear filters
           </button>
         )}
-        <span className="flex-1" />
-        <MoreMenu label="More" look="more" align="right" items={more} />
+        <div className="ml-auto">
+          <MoreMenu label="More" look="more" align="right" items={more} />
+        </div>
       </div>
 
       {picked && (
@@ -107,7 +111,7 @@ export function History({ search: asked }: { search: HistorySearch }) {
       {!history.isFetchNextPageError && <Failed of={history} />}
       {history.isSuccess && !rows.length && <Nothing>{filtered ? 'Nothing matches.' : 'Nothing played yet. A play shows here once it lasts two minutes or reaches the credits.'}</Nothing>}
 
-      <DayList days={days} dim={history.isPlaceholderData} total={(d, last) => dayTotal(d.rows, !last || !history.hasNextPage)}>
+      <DayList days={days} dim={history.isPlaceholderData} total={(d) => totals.get(d.key)}>
         {(d) =>
           d.entries.map((entry) => {
             const groups = entry.rows.map((r) => r.groupId)
@@ -144,7 +148,7 @@ export function History({ search: asked }: { search: HistorySearch }) {
 }
 
 /** The days of a list, each with its viewings as lines. */
-const linesByDay = (rows: readonly Viewing[], today: string, folds: boolean) => byDay(rows, (r) => r.startedAt, new Date(noonOn(today))).map((d) => ({ ...d, entries: dayEntries(d.rows, folds) }))
+const linesByDay = (rows: readonly Viewing[], today: string, folds: boolean) => byDay(rows, dayOf, new Date(noonOn(today))).map((d) => ({ ...d, entries: dayEntries(d.rows, folds) }))
 
 /** The set with these in it, or without any of them. */
 function withThese<T>(was: ReadonlySet<T>, these: readonly T[], on: boolean): ReadonlySet<T> {
@@ -178,36 +182,16 @@ function Pick({ entry, picked, onPick }: { entry: Entry; picked: number; onPick:
 
 // ---------------------------------------------------------------- the filters
 
-/** The periods counted back from today; one an address brings that isn't here is offered beside them. */
-const WHEN: readonly [number | undefined, string][] = [
-  [undefined, 'All time'],
-  [1, 'Today'],
-  [7, 'Last 7 days'],
-  [30, 'Last 30 days'],
-  [90, 'Last 90 days'],
-  [365, 'Last 12 months'],
-]
-
-const WHAT = [
-  [undefined, 'Movies and shows'],
-  ['movie', 'Movies'],
-  ['episode', 'Shows'],
-] as const
-
 /** What + Filter holds: each group's choices, one of them at a time. */
 const MORE = [
   { key: 'mode', name: 'How it played', picks: [['direct', 'As it is'], ['remux', 'Repackaged'], ['audio', 'Sound converted'], ['transcode', 'Video converted']] },
   { key: 'network', name: 'Where', picks: [['local', 'At home'], ['tailnet', 'Away, on the tailnet'], ['remote', 'Away, over the internet']] },
   { key: 'completed', name: 'Finished or not', picks: [['true', 'Finished'], ['false', 'Stopped early']] },
+  { key: 'trouble', name: 'How it went', picks: [[true, 'Had trouble']] },
   { key: 'type', name: 'Files', picks: [['file', 'Files that aren’t matched']] },
 ] as const
 
 function Filters({ search, set, admin, now, rows }: { search: HistorySearch; set: Patch; admin: boolean; now: Date; rows: readonly Viewing[] }) {
-  // The activity list of people, which admins read from any network.
-  const people = useQuery({ ...activityUsersQuery, enabled: admin, staleTime: 60_000 })
-  const custom = !!(search.from || search.to)
-  const when = search.days && !WHEN.some(([days]) => days === search.days) ? [...WHEN, [search.days, datesWords(search, now)] as const] : WHEN
-  const everyone: [number | undefined, string][] = [[undefined, 'Everyone'], ...(people.data?.items ?? []).map(({ user }): [number, string] => [user.id, user.name])]
   const items: MoreItem[] = MORE.flatMap(({ key, name, picks }) =>
     picks.map(([value, label]) => {
       const checked = search[key] === value
@@ -219,6 +203,7 @@ function Filters({ search, set, admin, now, rows }: { search: HistorySearch; set
     const label = picks.find(([value]) => value === search[key])?.[1]
     return label ? [{ key, name, label }] : []
   })
+  if (search.reason) applied.push({ key: 'reason', name: 'Converted', label: REASONS[search.reason] })
   const [row] = rows
   if (search.device) applied.push({ key: 'device', name: 'Device', label: row?.device?.name ?? 'One device' })
   if (search.movie || search.show || search.episode) {
@@ -227,37 +212,18 @@ function Filters({ search, set, admin, now, rows }: { search: HistorySearch; set
   }
   return (
     <>
-      {admin && <FilterChip name="Person" value={everyone.find(([id]) => id === search.user)?.[1] ?? 'One person'} set={!!search.user} items={choices(everyone, search.user, (user) => set({ user }))} />}
-      <FilterChip
-        name="When"
-        value={datesWords(search, now)}
-        set={!!search.days || custom}
-        items={[
-          ...choices(when, custom ? null : search.days, (days) => set({ days: days ?? undefined, from: undefined, to: undefined })),
-          { label: 'Dates…', one: true, checked: custom, onSelect: () => set({ days: undefined, from: search.from ?? dayFrom(-6), to: search.to ?? dayFrom(0) }) },
-        ]}
-      />
-      {custom && (
-        <span className="flex items-center gap-1.5 text-[13px] text-neutral-400">
-          <DateBox label="From" value={search.from} onChange={(from) => set({ from })} />
-          to
-          <DateBox label="To" value={search.to} onChange={(to) => set({ to })} />
-        </span>
-      )}
-      <FilterChip name="What" value={WHAT.find(([type]) => type === search.type)?.[1] ?? 'Files'} set={!!search.type} items={choices(WHAT, search.type, (type) => set({ type }))} />
+      {admin && <PersonChip user={search.user} onPick={(user) => set({ user })} />}
+      <WhenChip search={search} now={now} onPick={set} />
+      <WhatChip type={search.type} other="Files" onPick={(type) => set({ type })} />
       {applied.map((f) => (
-        <button key={f.key} type="button" aria-label={`Stop showing only ${f.label}`} onClick={() => set({ [f.key]: undefined })} className={`chip border-line-3 bg-raise pl-3 pr-2.5 ${thumb}`}>
-          {f.name} <b className="max-w-[200px] truncate font-semibold text-neutral-100">{f.label}</b>
+        <button key={f.key} type="button" aria-label={`Stop showing only ${f.label}`} onClick={() => set({ [f.key]: undefined })} className={`chip max-w-full border-line-3 bg-raise pl-3 pr-2.5 ${thumb}`}>
+          {f.name} <b className="min-w-0 max-w-[280px] truncate font-semibold text-neutral-100">{f.label}</b>
           <Icon name="close" size={13} />
         </button>
       ))}
       <FilterChip name="Filter" items={items} />
     </>
   )
-}
-
-function DateBox({ label, value, onChange }: { label: string; value: string | undefined; onChange: (value: string | undefined) => void }) {
-  return <input type="date" aria-label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value || undefined)} className="min-h-[34px] rounded-lg border border-line-2 bg-surface px-2.5 text-[13px] text-neutral-200 max-md:min-h-11" />
 }
 
 // ---------------------------------------------------------------- an opened row
@@ -267,15 +233,15 @@ function OpenedViewing({ viewing: v }: { viewing: Viewing }) {
   const group = useQuery(historyGroupQuery(v.groupId))
   if (group.isPending) return <p className="text-sm text-neutral-400">Loading…</p>
   if (group.isError) return <Failed of={group} className="" />
-  const sittings: Viewing[] = group.data.items
+  const told = group.data
   return (
     <div className="max-w-[720px]">
-      <p className="text-sm">{openedWords(v, sittings)}</p>
+      <p className="text-sm">{wentWords(v, told)}</p>
       <div className="mt-3.5">
-        <WatchedTrack parts={watchedParts(sittings)} durationMs={v.durationMs} />
+        <WatchedTrack parts={watchedParts(told)} waitsAtMs={waitedAt(told)} durationMs={v.durationMs} />
       </div>
       <OpenedLines>
-        {sittings.map((s) => (
+        {told.items.map((s) => (
           <li key={s.id} className={openedLine}>
             <When at={s.startedAt} />
             <span>{sittingWords(s)}</span>

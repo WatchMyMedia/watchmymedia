@@ -44,6 +44,72 @@ describe('A viewing', () => {
     expect(p.words()).not.toMatch(/waited|Trouble/i)
   })
 
+  it('says what a viewing from before is missing, not that nothing happened', async () => {
+    const p = await draw(<Viewing groupId={9} />)
+    expect(p.words()).toContain('This viewing is from before the server kept jumps and waits, so all it knows is where it started and stopped.')
+    expect(p.words()).not.toContain('Never')
+  })
+
+  describe('where its middle was kept', () => {
+    const wait = { playId: 9, kind: 'wait', at: ago(170), positionMs: 60 * MIN, waitedMs: 14_000, afterJumpMs: 300, counted: true }
+    const events = [
+      { playId: 8, kind: 'switch', at: ago(300), positionMs: 20 * MIN, waitedMs: 2_400 },
+      { playId: 9, kind: 'jump', at: ago(170), positionMs: 55 * MIN, toMs: 60 * MIN },
+      wait,
+    ]
+    const kept = { items: [{ ...sittings[0], waits: 0, waitedMs: 0, startupMs: 3_100 }, { ...sittings[1], waits: 1, waitedMs: 14_000, startupMs: 900, trouble: true }], waits: 1, waitedMs: 14_000, startupMs: 4_000, trouble: true, events }
+
+    it('tells how it went in its sentence, its figures, its track, its lines and its sittings', async () => {
+      answer(server, { '/api/history/{groupId}': kept })
+      const p = await draw(<Viewing groupId={9} />, { auth: person(false) })
+      expect(p.words()).toContain('It waited once, for 14 s, right after a jump ahead.')
+      expect(p.words()).toContain('Started in3.1 sto the first picture')
+      expect(p.words()).toContain('WaitedOnce14 s, right after a jump ahead')
+      expect(document.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Watched from the start to 55:00, then from 1:00:00 to 1:24:00. One wait at 1:00:00.')
+      const lines = [...document.querySelectorAll('ol li')].map((li) => li.textContent)
+      expect(lines.map((l) => l!.replace(/^\d+:\d+ [AP]M/, ''))).toEqual([
+        'Started from the beginning · the picture came up in 3.1 s',
+        'Changed the sound, subtitles or quality · the picture was back in 2.4 s',
+        'Stopped at 50:00',
+        'Came back at 50:00 · where it stopped',
+        'Jumped ahead to 1:00:00',
+        'Waited 14 s · right after the jump',
+        'Stopped at 1:24:00',
+      ])
+      const column = [...document.querySelectorAll('thead th')].findIndex((h) => h.textContent === 'Trouble')
+      expect([...document.querySelectorAll('tbody tr')].map((r) => r.children[column].textContent)).toEqual(['None', 'Waited 14 s'])
+      expect(p.words()).not.toContain('from before the server kept')
+    })
+
+    it('says which sitting is from before, and nothing of the viewing’s waits as a whole', async () => {
+      answer(server, { '/api/history/{groupId}': { items: [sittings[0], kept.items[1]], events: events.slice(1) } })
+      const p = await draw(<Viewing groupId={9} />)
+      expect(p.words()).toContain('One of its sittings is from before the server kept jumps and waits')
+      expect(p.words()).toContain('Not kept')
+      expect(p.words()).toContain('Waited 14 s')
+      expect(p.words()).not.toMatch(/It waited|Never/)
+    })
+
+    it('lists the first of many, and all of them when asked', async () => {
+      const many = Array.from({ length: 20 }, (_, i) => ({ playId: 8, kind: 'jump', at: ago(320 - i), positionMs: i * MIN, toMs: (i + 1) * MIN }))
+      answer(server, { '/api/history/{groupId}': { ...kept, events: many } })
+      const p = await draw(<Viewing groupId={9} />)
+      expect(document.querySelectorAll('ol li')).toHaveLength(12)
+      await press(p.button('Show all 24'))
+      expect(document.querySelectorAll('ol li')).toHaveLength(24)
+      expect(p.maybeButton(/^Show all/)).toBeUndefined()
+    })
+
+    it('asks why it stalled only where it did, whatever its player buffered', async () => {
+      const asks = async (over: object) => {
+        answer(server, { '/api/history/{groupId}': { ...kept, ...over } })
+        return !!(await draw(<Viewing groupId={9} />, { auth: withAI() })).maybeButton('Why did it stall?')
+      }
+      expect(await asks({})).toBe(true)
+      expect(await asks({ items: [{ ...sittings[1], waits: 0, waitedMs: 0, detail: { ...streamed(), bufferingMs: 9_000 } }], waits: 0, waitedMs: 0, trouble: undefined, events: [] })).toBe(false)
+    })
+  })
+
   it('keeps the numbers and the server’s lines a press away, and asks for lines only then', async () => {
     const p = await draw(<Viewing groupId={9} />)
     expect(p.words()).not.toContain('In the file')
