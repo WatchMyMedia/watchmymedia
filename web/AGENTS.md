@@ -57,6 +57,15 @@ the user asks in this conversation; see Authority in the root file.
   queries stay fresh as long as the app's (`src/api/queryDefaults.ts`),
   so a read that must reach the server, though the last is fresh, says
   `staleTime: 0`, and a test sees it when it doesn't.
+- **Activity's pages** are made from the shared parts in
+  `src/components/activity/`: one row for a viewing (`ViewingRow.tsx`), one
+  table, one strip of figures, one closed panel and one filter chip
+  (`Parts.tsx`), whose menu is `MoreMenu`. Their words are in
+  `src/lib/activityWords.ts`, `viewings.ts` and `days.ts`. Their tests draw
+  the made-up household in `src/testing/household.ts`. A new tab is an entry
+  in `TABS` in `src/pages/activity/ActivityLayout.tsx`, and
+  `src/pages/activity/shared.ts`, which the router loads for every page,
+  imports no component.
 - **Logic in `src/lib`**, tested with Vitest; components render. A rule that
   decides something (which quality, which episode, whether a sign-in may
   continue) belongs in a tested function, not inline in JSX.
@@ -354,9 +363,9 @@ the user asks in this conversation; see Authority in the root file.
   `transcoding/workers/add/<step>` (`AddWorker.tsx`), a worker's page at
   `transcoding/workers/<name>` (`Worker.tsx`) and the approval page at
   `transcoding/approve?request=<id>` (`Approve.tsx`), the last three loaded only
-  when opened; their words and rules are `src/lib/workers.ts`, and Activity's
-  machines card and "Converting on" come from what `/api/activity` already
-  sends. From API level 48 a machine of its own (a Mac, a PC, Linux, Docker)
+  when opened; their words and rules are `src/lib/workers.ts`, and each
+  machine's share and "Converted on" in Activity › Now playing come from
+  what `/api/activity` already sends. From API level 48 a machine of its own (a Mac, a PC, Linux, Docker)
   joins by asking: it shows a four-character code, the hub lists the
   requests with Approve… and Turn away, and approving makes it a key of its
   own (`ownKey`), so Remove revokes it, only such a worker can be renamed,

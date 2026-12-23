@@ -132,8 +132,8 @@ Automatic when the server advertises it; the native apps do not yet. The Cast
 receiver also requires its transfer
 measurement capability before it opts in.
 
-Live TV appears separately in **Activity → Now playing**. It does not create
-watch history or resume progress. The iPhone, iPad and Apple TV apps are
+A channel someone watches is a row in **Activity › Now playing**, beside the plays
+from the library. Live TV does not create watch history or resume progress. The iPhone, iPad and Apple TV apps are
 told a channel's sound language and whether it carries closed captions
 ([playback.md](playback.md)), and the iPhone and iPad player's Subtitles button
 and the Apple TV player's Subtitles tab offer them. Broadcast captions on the
