@@ -439,12 +439,12 @@ func TestHistoryDayTotals(t *testing.T) {
 		return p, out
 	}
 	newest, _ := read(e.client, "")
-	e.at(day(13, 0)) // for days=1, which goes back a day from now
+	e.at(day(13, 0)) // for days=2, which is that day and the one before
 	for query, want := range map[string][]total{
 		fmt.Sprintf("&device=%d", newest.Items[0].Device.ID): {{"2026-12-12", 2, 8}, {"2026-12-10", 2, 3}},
 		"&library=1":                     {{"2026-12-12", 1, 4}},
 		"&episode=5":                     {{"2026-12-10", 1, 2}},
-		"&days=1":                        {{"2026-12-12", 3, 12}},
+		"&days=2":                        {{"2026-12-12", 3, 12}},
 		"&from=2026-12-10&to=2026-12-11": {{"2026-12-10", 2, 3}},
 		"":                               {{"2026-12-12", 3, 12}, {"2026-12-10", 2, 3}},
 		"&limit=1":                       {{"2026-12-12", 3, 12}},
@@ -565,14 +565,148 @@ func TestStatsAgainstThePeriodBefore(t *testing.T) {
 	if mine.Totals != totals(1, 20, 1, 0, 0) || *mine.Previous != totals(1, 50, 1, 1, 50) || mine.People != 0 {
 		t.Errorf("a member's: %s", asJSON(t, mine))
 	}
-	// Where plays are kept for 45 days, those 30 to 60 days ago are not all
-	// there to compare with.
-	e.tracker.SetConfig(activity.Config{RetentionDays: 45})
+	// Where plays are kept for less than twice the period, those of the one
+	// before are not all there to compare with.
+	e.tracker.SetConfig(activity.Config{RetentionDays: 59}) // from the first of 60 days, today among them
+	var month activity.Cards
+	if e.get(e.client, "/stats/cards?days=30&compare=true", &month); month.Previous == nil {
+		t.Error("the 30 days before are kept, and missing")
+	}
+	e.tracker.SetConfig(activity.Config{RetentionDays: 58})
 	none("a period before the kept one", "days=30&compare=true", e.client)
 	var week activity.Cards
 	e.get(e.client, "/stats/cards?days=7&compare=true", &week)
 	if week.Previous == nil {
 		t.Error("the week before is kept, and missing")
+	}
+}
+
+// A number of days is today and the ones before it on the server's calendar,
+// from midnight, wherever it is asked for: so a period's total is the sum of
+// its days, and the period before ends where it begins.
+func TestDaysAreTheSameEverywhere(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{})
+	now := e.time() // 20 December, 8 in the evening
+	midnight := func(daysAgo int) time.Time {
+		return time.Date(2026, 12, 20-daysAgo, 0, 0, 0, 0, historyZone)
+	}
+	type watched struct {
+		at      time.Time
+		user    int64
+		minutes int64
+	}
+	var plays []watched
+	play := func(at time.Time) {
+		w := watched{at, []int64{1, e.memberID}[len(plays)%2], int64(1 + len(plays)%7)}
+		plays = append(plays, w)
+		e.at(at)
+		e.start(w.user, filmItem(int64(len(plays)), "A film"), 0, activity.Stream{Mode: "transcode"}).watch(time.Duration(w.minutes) * time.Minute).stop()
+	}
+	periods := []int{1, 7, 30, 90, 365}
+	// The first minute of each period and of the one before it, and the last
+	// minute before each.
+	for _, days := range periods {
+		for _, first := range []time.Time{midnight(days - 1), midnight(2*days - 1)} {
+			play(first)
+			play(first.Add(-time.Minute))
+		}
+	}
+	play(now.Add(-time.Hour))
+	play(now.Add(-24 * time.Hour))
+	// One still running is in none of them until it ends.
+	e.at(now.Add(-10 * time.Minute))
+	running := e.start(1, filmItem(99, "Now"), 0, activity.Stream{}).watch(5 * time.Minute)
+	e.at(now)
+
+	// count totals the plays from one moment until another.
+	count := func(user int64, from, before time.Time) (n, ms int64) {
+		for _, w := range plays {
+			if !w.at.Before(from) && w.at.Before(before) && (user == 0 || user == w.user) {
+				n, ms = n+1, ms+w.minutes*60_000
+			}
+		}
+		return n, ms
+	}
+	sum := func(rows ...[]int64) (n int64) {
+		for _, r := range rows {
+			for _, v := range r {
+				n += v
+			}
+		}
+		return n
+	}
+	for _, days := range periods {
+		n, ms := count(0, midnight(days-1), now)
+		before, beforeMs := count(0, midnight(2*days-1), midnight(days-1))
+		var c activity.Cards
+		e.get(e.client, fmt.Sprintf("/stats/cards?days=%d&compare=true&conversions=true", days), &c)
+		if c.Plays != n || c.PlayedMs != ms || c.Previous == nil || c.Previous.Plays != before || c.Previous.PlayedMs != beforeMs {
+			t.Errorf("%d days: %d plays, %d ms against %s; want %d, %d against %d, %d", days, c.Plays, c.PlayedMs, asJSON(t, c.Previous), n, ms, before, beforeMs)
+		}
+		var by, on int64
+		for _, u := range c.TopUsers {
+			by += u.Plays
+		}
+		for _, d := range c.TopDevices {
+			on += d.Plays
+		}
+		if c.Conversions.Plays != n || by != n || on != n {
+			t.Errorf("%d days: %d converted, %d by the people and %d on the devices, want %d", days, c.Conversions.Plays, by, on, n)
+		}
+		var both activity.Cards
+		if e.get(e.client, fmt.Sprintf("/stats/cards?days=%d", 2*days), &both); both.Plays != n+before || both.PlayedMs != ms+beforeMs {
+			t.Errorf("%d days and those before come to %d plays, %d ms, want %d, %d", days, both.Plays, both.PlayedMs, n+before, ms+beforeMs)
+		}
+		for by, want := range map[string]int64{"plays": n, "time": ms} {
+			for _, bucket := range []string{"day", "month"} {
+				var s activity.Series
+				e.get(e.client, fmt.Sprintf("/stats/series?days=%d&by=%s&bucket=%s", days, by, bucket), &s)
+				var got int64
+				for _, l := range s.Lines {
+					got += sum(l.Values)
+				}
+				if got != want || bucket == "day" && (len(s.Buckets) != days || s.Buckets[0] != midnight(days-1).Format(time.DateOnly)) {
+					t.Errorf("%d days of %s by %s: %d over %d from %s, want %d", days, by, bucket, got, len(s.Buckets), s.Buckets[0], want)
+				}
+			}
+			var h activity.Heatmap
+			if e.get(e.client, fmt.Sprintf("/stats/heatmap?days=%d&by=%s", days, by), &h); sum(h.Values...) != want {
+				t.Errorf("%d days of %s by the hour: %d, want %d", days, by, sum(h.Values...), want)
+			}
+		}
+		var page activity.Page
+		if e.get(e.client, fmt.Sprintf("/history?days=%d&limit=500", days), &page); int64(page.Total) != n || page.PlayedMs != ms {
+			t.Errorf("the history of %d days: %d, %d ms, want %d, %d", days, page.Total, page.PlayedMs, n, ms)
+		}
+	}
+
+	var list struct{ Items []activity.UserSummary }
+	e.get(e.client, "/activity/users", &list)
+	for _, u := range list.Items {
+		var d activity.UserDetail
+		e.get(e.client, fmt.Sprintf("/activity/users/%d", u.User.ID), &d)
+		for i, from := range []time.Time{now.Add(-24 * time.Hour), midnight(6), midnight(29), {}} { // the last day in hours
+			n, ms := count(u.User.ID, from, now)
+			if w := d.Windows[i]; w.Plays != n || w.PlayedMs != ms {
+				t.Errorf("%s, %s: %d plays, %d ms, want %d, %d", u.User.Name, w.Label, w.Plays, w.PlayedMs, n, ms)
+			}
+		}
+		if *u.Last30Days != d.Windows[2] {
+			t.Errorf("%s in the list: %+v, want %+v", u.User.Name, *u.Last30Days, d.Windows[2])
+		}
+	}
+
+	// It counts once it ends, and at midnight the periods move on with nobody
+	// watching anything.
+	running.stop()
+	today, _ := count(0, midnight(0), now)
+	for when, want := range map[time.Time]int64{now: today + 1, midnight(-1).Add(-time.Second): today + 1, midnight(-1): 0} {
+		e.at(when)
+		var c activity.Cards
+		if e.get(e.client, "/stats/cards?days=1", &c); c.Plays != want {
+			t.Errorf("at %s, today has %d plays, want %d", when, c.Plays, want)
+		}
 	}
 }
 

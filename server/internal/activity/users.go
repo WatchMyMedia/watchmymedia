@@ -114,7 +114,7 @@ func (t *Tracker) habits(ctx context.Context) (map[int64]Habits, error) {
 	rows, err := t.db.QueryContext(ctx, `
 		SELECT p.user_id, p.show_id, CASE WHEN p.show_id IS NULL AND p.item_type = 'movie' THEN p.history_item_id END, p.device_id,
 			p.group_latest, p.played_ms, p.started_at
-		FROM plays p INDEXED BY plays_stats_idx WHERE p.user_id IS NOT NULL`)
+		FROM plays p INDEXED BY plays_stats_idx WHERE p.user_id IS NOT NULL AND `+finished)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +274,7 @@ func (t *Tracker) UserFor(ctx context.Context, id int64, vis *Visible) (UserDeta
 		only, onlyArgs = " AND "+c, a
 		// The monthly totals don't say what was played: count the plays.
 		if err := t.db.QueryRowContext(ctx, `
-			SELECT COALESCE(SUM(p.group_latest), 0), COALESCE(SUM(p.played_ms), 0) FROM plays p WHERE p.user_id = ? AND p.stopped_at IS NOT NULL`+only,
+			SELECT COALESCE(SUM(p.group_latest), 0), COALESCE(SUM(p.played_ms), 0) FROM plays p WHERE p.user_id = ? AND `+finished+only,
 			append([]any{id}, onlyArgs...)...).Scan(&d.Plays, &d.PlayedMs); err != nil {
 			return d, err
 		}
@@ -288,9 +288,13 @@ func (t *Tracker) UserFor(ctx context.Context, id int64, vis *Visible) (UserDeta
 		}
 	}
 	for _, win := range []Window{{Label: "Last 24 hours", Days: 1}, {Label: "Last 7 days", Days: 7}, thirtyDays} {
+		since := t.since(win.Days)
+		if win.Days == 1 { // which says hours, not a day
+			since = db.FormatTime(t.now().Add(-24 * time.Hour))
+		}
 		if err := t.db.QueryRowContext(ctx, `
-			SELECT COALESCE(SUM(p.group_latest), 0), COALESCE(SUM(p.played_ms), 0) FROM plays p WHERE p.user_id = ? AND p.started_at >= ?`+only,
-			append([]any{id, t.since(win.Days)}, onlyArgs...)...).Scan(&win.Plays, &win.PlayedMs); err != nil {
+			SELECT COALESCE(SUM(p.group_latest), 0), COALESCE(SUM(p.played_ms), 0) FROM plays p WHERE p.user_id = ? AND p.started_at >= ? AND `+finished+only,
+			append([]any{id, since}, onlyArgs...)...).Scan(&win.Plays, &win.PlayedMs); err != nil {
 			return d, err
 		}
 		d.Windows = append(d.Windows, win)

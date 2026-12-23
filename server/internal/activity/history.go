@@ -33,8 +33,8 @@ type Filter struct {
 	Network   string
 	// From and To are days in the server's time zone (YYYY-MM-DD), inclusive.
 	From, To string
-	// Days keeps what started in the last so many days, to the minute, as
-	// the statistics of that many days count.
+	// Days keeps what started in the last so many days (firstDay), as the
+	// statistics of that many days count.
 	Days      int
 	Completed *bool
 	MovieID   int64
@@ -158,7 +158,7 @@ func (t *Tracker) where(f Filter) (string, []any) {
 		args = append(args, a...)
 	}
 	if f.Ungrouped {
-		add("p.stopped_at IS NOT NULL")
+		add(finished)
 	} else {
 		add("p.group_latest = 1")
 	}
@@ -368,16 +368,25 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
-// dayStart is the UTC instant a local day starts, plus offset days.
+// dayStart is the UTC instant a local day starts, plus offset days. Clocks
+// that change at midnight skip it or have it twice: the day then starts at
+// one o'clock, or at the first of the two.
 func (t *Tracker) dayStart(day string, offset int) (string, bool) {
 	if day == "" {
 		return "", false
 	}
-	d, err := time.ParseInLocation(time.DateOnly, day, t.loc)
+	d, err := time.Parse(time.DateOnly, day)
 	if err != nil {
 		return "", false
 	}
-	return db.FormatTime(d.AddDate(0, 0, offset)), true
+	d = d.AddDate(0, 0, offset)
+	start := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, t.loc)
+	if start.Day() != d.Day() {
+		start = start.Add(time.Hour)
+	} else if earlier := start.Add(-time.Hour); earlier.Day() == d.Day() {
+		start = earlier
+	}
+	return db.FormatTime(start), true
 }
 
 // DayRange is the stored times a history's from and to days lie between:

@@ -78,7 +78,7 @@ type Cards struct {
 	// People and Previous compare the totals: with everyone there is, and
 	// with the period before.
 	People        int64        `json:"people,omitempty" required:"false" doc:"How many people have an account, for watchers out of them; absent for one person's cards."`
-	Previous      *Totals      `json:"previous,omitempty" required:"false" doc:"With compare=true: the same totals for as many days before the period. Absent for all time, and when plays that old aren't kept."`
+	Previous      *Totals      `json:"previous,omitempty" required:"false" doc:"With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, and when plays that old aren't kept."`
 	TopShows      []StatItem   `json:"topShows" nullable:"false"`
 	TopMovies     []StatItem   `json:"topMovies" nullable:"false"`
 	PopularShows  []StatItem   `json:"popularShows" nullable:"false"`
@@ -110,19 +110,19 @@ const topN = 5
 type statsCache struct {
 	mu      sync.Mutex
 	version int64
-	hour    int64
+	today   string
 	m       map[string]any
 }
 
 // cached returns the value stored under key while history has not changed,
-// else computes it. It is kept within the hour at most: a period of days
-// moves on with nobody watching too.
+// else computes it. It is kept for the day at most: a period of days moves
+// on with nobody watching too.
 func cached[T any](t *Tracker, key string, fn func() (T, error)) (T, error) {
-	v, hour := t.version.Load(), t.now().Unix()/3600
+	v, today := t.version.Load(), t.firstDay(1)
 	c := &t.cache
 	c.mu.Lock()
-	if c.version != v || c.hour != hour || c.m == nil || len(c.m) > 500 {
-		c.version, c.hour, c.m = v, hour, map[string]any{}
+	if c.version != v || c.today != today || c.m == nil || len(c.m) > 500 {
+		c.version, c.today, c.m = v, today, map[string]any{}
 	}
 	if x, ok := c.m[key]; ok {
 		c.mu.Unlock()
@@ -134,21 +134,34 @@ func cached[T any](t *Tracker, key string, fn func() (T, error)) (T, error) {
 		return x, err
 	}
 	c.mu.Lock()
-	if c.version == v && c.hour == hour {
+	if c.version == v && c.today == today {
 		c.m[key] = x
 	}
 	c.mu.Unlock()
 	return x, nil
 }
 
-// since is the earliest start in the last so many days of 24 hours, as a
-// stored timestamp.
-func (t *Tracker) since(days int) string {
+// firstDay is the first of the last so many days: today and the ones before
+// it, on the server's calendar. It is what a number of days means wherever
+// history is counted or listed by one, so a period's total is the sum of its
+// days. "" is all time.
+func (t *Tracker) firstDay(days int) string {
 	if days <= 0 {
 		return ""
 	}
-	return db.FormatTime(t.now().UTC().AddDate(0, 0, -days))
+	y, m, d := t.now().In(t.loc).Date()
+	return time.Date(y, m, d-(days-1), 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
 }
+
+// since is when that day started, as a stored timestamp.
+func (t *Tracker) since(days int) string {
+	at, _ := t.dayStart(t.firstDay(days), 0)
+	return at
+}
+
+// finished leaves out a play (p) still running: it joins the totals, the
+// daily ones among them, when it ends.
+const finished = "p.stopped_at IS NOT NULL"
 
 // scope is the shared WHERE clause for a user, a library and a period: all
 // that started from one time on, and before another unless that is "".
@@ -220,7 +233,7 @@ func (t *Tracker) cards(ctx context.Context, q StatsQuery) (Cards, error) {
 			return c, err
 		}
 	}
-	if kept := t.Config().RetentionDays; q.Compare && q.Days > 0 && (kept <= 0 || kept >= 2*q.Days) {
+	if kept := t.Config().RetentionDays; q.Compare && q.Days > 0 && (kept <= 0 || t.trimCutoff(kept) <= t.firstDay(2*q.Days)) {
 		prev, err := t.totals(ctx, q, t.since(2*q.Days), since)
 		if err != nil {
 			return c, err
@@ -250,7 +263,7 @@ func (t *Tracker) totals(ctx context.Context, q StatsQuery, from, before string)
 	err := t.db.QueryRowContext(ctx, `
 		SELECT COALESCE(SUM(p.group_latest), 0), COALESCE(SUM(p.played_ms), 0), COUNT(DISTINCT p.user_id),
 			COALESCE(SUM(p.group_latest) FILTER (WHERE `+original+`), 0), COALESCE(SUM(p.played_ms) FILTER (WHERE `+original+`), 0)
-		FROM plays p INDEXED BY plays_stats_idx WHERE `+where, args...).
+		FROM plays p INDEXED BY plays_stats_idx WHERE `+where+` AND `+finished, args...).
 		Scan(&out.Plays, &out.PlayedMs, &out.Watchers, &out.OriginalPlays, &out.OriginalMs)
 	return out, err
 }
@@ -313,7 +326,7 @@ func (t *Tracker) scan(ctx context.Context, where string, args []any, c *Cards) 
 	rows, err := t.db.QueryContext(ctx, `
 		SELECT p.user_id, p.history_item_id, p.show_id, p.device_id, p.item_type = 'movie',
 			`+howPlayed+`, p.played_ms, p.group_latest, p.started_at, p.stopped_at
-		FROM plays p INDEXED BY plays_stats_idx WHERE `+where, args...)
+		FROM plays p INDEXED BY plays_stats_idx WHERE `+where+` AND `+finished, args...)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -607,17 +620,21 @@ func (t *Tracker) series(ctx context.Context, q SeriesQuery) (Series, error) {
 	}
 	month := q.Bucket == "month"
 	table, bucket := "activity_daily", "local_day"
-	today, _, _ := t.localTime(t.now())
-	from := ""
-	if q.Days > 0 {
-		from, _, _ = t.localTime(t.now().AddDate(0, 0, -(q.Days - 1)))
-	} else if err := t.db.QueryRowContext(ctx, `SELECT COALESCE(MIN(local_day), ?) FROM activity_daily`, today).Scan(&from); err != nil {
-		return out, err
+	if month {
+		// Its days rather than its total, as the period may start within it.
+		bucket = "substr(local_day, 1, 7)"
 	}
 	where := "local_day >= ?"
+	today, from := t.firstDay(1), t.firstDay(q.Days)
 	args := []any{from}
-	if month {
-		table, bucket, where, args = "activity_monthly", "local_month", "local_month >= ?", []any{from[:7]}
+	if from == "" {
+		if err := t.db.QueryRowContext(ctx, `SELECT COALESCE(MIN(local_day), ?) FROM activity_daily`, today).Scan(&from); err != nil {
+			return out, err
+		}
+		args = []any{from}
+		if month {
+			table, bucket, where, args = "activity_monthly", "local_month", "local_month >= ?", []any{from[:7]}
+		}
 	}
 	if q.UserID != 0 {
 		where += " AND user_id = ?"
@@ -630,9 +647,9 @@ func (t *Tracker) series(ctx context.Context, q SeriesQuery) (Series, error) {
 	query := `SELECT ` + bucket + `, CAST(` + col + ` AS TEXT), ` + value + ` FROM ` + table + ` WHERE ` + where + ` GROUP BY 1, 2`
 	if q.Visible != nil {
 		// The plays the totals are made of, as rebuildDays counts them.
-		bucket, start := "p.local_day", from
+		bucket := "p.local_day"
 		if month {
-			bucket, start = "substr(p.local_day, 1, 7)", from[:7]+"-01"
+			bucket = "substr(p.local_day, 1, 7)"
 		}
 		if col == "user_id" {
 			col = "COALESCE(p.user_id, 0)"
@@ -642,7 +659,7 @@ func (t *Tracker) series(ctx context.Context, q SeriesQuery) (Series, error) {
 			value = "SUM(p.played_ms)"
 		}
 		cond, vargs := q.Visible.cond()
-		where, args = "p.local_day >= ? AND p.stopped_at IS NOT NULL AND "+cond, append([]any{start}, vargs...)
+		where, args = "p.local_day >= ? AND "+finished+" AND "+cond, append([]any{from}, vargs...)
 		if q.UserID != 0 {
 			where += " AND p.user_id = ?"
 			args = append(args, q.UserID)
@@ -670,13 +687,13 @@ func (t *Tracker) series(ctx context.Context, q SeriesQuery) (Series, error) {
 		return out, err
 	}
 	// Continuous buckets, so gaps show as zero.
-	start, err := time.ParseInLocation(time.DateOnly, from, t.loc)
+	start, err := time.Parse(time.DateOnly, from)
 	if err != nil {
 		return out, err
 	}
-	end, _ := time.ParseInLocation(time.DateOnly, today, t.loc)
+	end, _ := time.Parse(time.DateOnly, today)
 	if month {
-		for d := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, t.loc); !d.After(end); d = d.AddDate(0, 1, 0) {
+		for d := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC); !d.After(end); d = d.AddDate(0, 1, 0) {
 			out.Buckets = append(out.Buckets, d.Format("2006-01"))
 		}
 	} else {
@@ -758,7 +775,7 @@ func (t *Tracker) heatmap(ctx context.Context, days int, byTime bool, userID int
 	if byTime {
 		value = "SUM(p.played_ms)"
 	}
-	where := "p.started_at >= ? AND p.stopped_at IS NOT NULL"
+	where := "p.started_at >= ? AND " + finished
 	args := []any{t.since(days)}
 	if userID != 0 {
 		where += " AND p.user_id = ?"

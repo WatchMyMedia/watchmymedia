@@ -923,7 +923,7 @@
           },
           "previous": {
             "$ref": "#/components/schemas/ActivityTotals",
-            "description": "With compare=true: the same totals for as many days before the period. Absent for all time, and when plays that old aren't kept."
+            "description": "With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, and when plays that old aren't kept."
           },
           "recent": {
             "items": {
@@ -27726,12 +27726,12 @@
             }
           },
           {
-            "description": "Only what started in the last so many days, as the statistics of that many days count them; 0 is all time.",
+            "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
             "explode": false,
             "in": "query",
             "name": "days",
             "schema": {
-              "description": "Only what started in the last so many days, as the statistics of that many days count them; 0 is all time.",
+              "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
               "format": "int64",
               "maximum": 36500,
               "minimum": 0,
@@ -27991,12 +27991,12 @@
             }
           },
           {
-            "description": "Only what started in the last so many days, as the statistics of that many days count them; 0 is all time.",
+            "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
             "explode": false,
             "in": "query",
             "name": "days",
             "schema": {
-              "description": "Only what started in the last so many days, as the statistics of that many days count them; 0 is all time.",
+              "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
               "format": "int64",
               "maximum": 36500,
               "minimum": 0,
@@ -41091,13 +41091,13 @@
         "operationId": "getStatsCards",
         "parameters": [
           {
-            "description": "0 is all time.",
+            "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
             "explode": false,
             "in": "query",
             "name": "days",
             "schema": {
               "default": 30,
-              "description": "0 is all time.",
+              "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
               "format": "int64",
               "maximum": 36500,
               "minimum": 0,
@@ -41148,12 +41148,12 @@
             }
           },
           {
-            "description": "Also total as many days before the period (previous).",
+            "description": "Also total the same number of days straight before the period (previous).",
             "explode": false,
             "in": "query",
             "name": "compare",
             "schema": {
-              "description": "Also total as many days before the period (previous).",
+              "description": "Also total the same number of days straight before the period (previous).",
               "type": "boolean"
             }
           }
@@ -41191,13 +41191,13 @@
         "operationId": "getStatsHeatmap",
         "parameters": [
           {
-            "description": "0 is all time.",
+            "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
             "explode": false,
             "in": "query",
             "name": "days",
             "schema": {
               "default": 90,
-              "description": "0 is all time.",
+              "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
               "format": "int64",
               "maximum": 36500,
               "minimum": 0,
@@ -41262,13 +41262,13 @@
         "operationId": "getStatsSeries",
         "parameters": [
           {
-            "description": "0 is all time.",
+            "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
             "explode": false,
             "in": "query",
             "name": "days",
             "schema": {
               "default": 30,
-              "description": "0 is all time.",
+              "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
               "format": "int64",
               "maximum": 36500,
               "minimum": 0,

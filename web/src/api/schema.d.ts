@@ -6212,7 +6212,7 @@ export interface components {
             plays: number;
             popularMovies: components["schemas"]["ActivityStatItem"][];
             popularShows: components["schemas"]["ActivityStatItem"][];
-            /** @description With compare=true: the same totals for as many days before the period. Absent for all time, and when plays that old aren't kept. */
+            /** @description With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, and when plays that old aren't kept. */
             previous?: components["schemas"]["ActivityTotals"];
             recent: components["schemas"]["ActivityHistoryRow"][];
             topDevices: components["schemas"]["ActivityStatItem"][];
@@ -17924,7 +17924,7 @@ export interface operations {
                 library?: number;
                 mode?: "" | "direct" | "remux" | "audio" | "transcode";
                 network?: "" | "local" | "tailnet" | "remote";
-                /** @description Only what started in the last so many days, as the statistics of that many days count them; 0 is all time. */
+                /** @description Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. */
                 days?: number;
                 completed?: "" | "true" | "false";
                 movie?: number;
@@ -18016,7 +18016,7 @@ export interface operations {
                 library?: number;
                 mode?: "" | "direct" | "remux" | "audio" | "transcode";
                 network?: "" | "local" | "tailnet" | "remote";
-                /** @description Only what started in the last so many days, as the statistics of that many days count them; 0 is all time. */
+                /** @description Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. */
                 days?: number;
                 completed?: "" | "true" | "false";
                 movie?: number;
@@ -27207,7 +27207,7 @@ export interface operations {
     getStatsCards: {
         parameters: {
             query?: {
-                /** @description 0 is all time. */
+                /** @description Today and the days before it, so many in all, in the server's time zone; 0 is all time. */
                 days?: number;
                 by?: "plays" | "time";
                 /** @description Admins only; others always see their own. */
@@ -27215,7 +27215,7 @@ export interface operations {
                 library?: number;
                 /** @description Also count why the period's plays were converted (conversions). From API level 34. */
                 conversions?: boolean;
-                /** @description Also total as many days before the period (previous). */
+                /** @description Also total the same number of days straight before the period (previous). */
                 compare?: boolean;
             };
             header?: never;
@@ -27247,7 +27247,7 @@ export interface operations {
     getStatsHeatmap: {
         parameters: {
             query?: {
-                /** @description 0 is all time. */
+                /** @description Today and the days before it, so many in all, in the server's time zone; 0 is all time. */
                 days?: number;
                 by?: "plays" | "time";
                 /** @description Admins only; others always see their own. */
@@ -27282,7 +27282,7 @@ export interface operations {
     getStatsSeries: {
         parameters: {
             query?: {
-                /** @description 0 is all time. */
+                /** @description Today and the days before it, so many in all, in the server's time zone; 0 is all time. */
                 days?: number;
                 by?: "plays" | "time";
                 split?: "type" | "mode" | "user" | "network";

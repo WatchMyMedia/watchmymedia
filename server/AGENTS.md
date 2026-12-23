@@ -473,8 +473,17 @@ server converted and why. A reason's kind comes from its words
 connection. Only the server's own connections have it: keep it out of
 indexes, views and triggers, or `sqlite3` can't open the database's tables.
 A play's jumps and waits come from `follow`, once: they go to `play_events`
-and, on the event bus, to the play's log. `local_day`, set when the play
-starts, is the day a play belongs to.
+and, on the event bus, to the play's log.
+
+**Days in history and statistics.** `local_day`, set when the play starts,
+is the day a play belongs to. A number of days (`days`) is today and the
+ones before it on the server's calendar, everywhere: `firstDay` is the
+first of them and `since` the moment it started (`stats.go`). Don't count
+back in hours, or a period's total stops being the sum of its days; only a
+person's "Last 24 hours" does. A play still running is in no total
+(`finished`): the daily ones take it in when it ends. Statistics can
+outlive trimmed plays, so past the retention the series has days that the
+cards, which read plays, no longer count.
 
 **Episodes named after files.** A numbered file whose show is known but
 whose season or episode TMDB does not list is linked to an episode of that

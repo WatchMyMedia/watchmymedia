@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -85,6 +86,79 @@ func TestHistorySearch(t *testing.T) {
 		p, err := tr.History(ctx, tc.f)
 		if err != nil || len(p.Items) != tc.want {
 			t.Errorf("%s: %d rows (%v), want %d", name, len(p.Items), err, tc.want)
+		}
+	}
+}
+
+// Days stay whole where clocks change: one of 23 hours or 25, one whose
+// midnight doesn't happen, and one that has it twice.
+func TestDaysWhereClocksChange(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ zone, today, hour string }{
+		{"America/New_York", "2026-03-10", "00:30"}, // on from 2 to 3 on the 8th
+		{"America/New_York", "2026-11-02", "00:30"}, // back from 2 to 1 on the 1st
+		{"America/Santiago", "2026-09-07", "12:00"}, // on from midnight to 1 on the 6th
+		{"Asia/Amman", "2021-10-30", "23:30"},       // back from 1 to midnight on the 29th
+	} {
+		loc, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, err := time.ParseInLocation("2006-01-02 15:04", tc.today+" "+tc.hour, loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &clock{t: now.UTC()}
+		tr := New(openDB(t), nil, quiet(), Options{Now: c.now, Location: loc})
+		tr.SetConfig(noMin())
+		today, _ := time.Parse(time.DateOnly, tc.today)
+		var starts []time.Time
+		for days := 1; days <= 4; days++ {
+			want := today.AddDate(0, 0, 1-days).Format(time.DateOnly)
+			at := db.ParseTime(tr.since(days)).In(loc)
+			if tr.firstDay(days) != want || at.Format(time.DateOnly) != want {
+				t.Errorf("%s: %d days start %s, want on %s", tc.zone, days, at, want)
+			}
+			if last := at.Add(-time.Millisecond); last.Format(time.DateOnly) == want {
+				t.Errorf("%s: %s starts at %s, after %s", tc.zone, want, at, last)
+			}
+			starts = append(starts, at)
+		}
+		// Each day's first minute, and the last before it.
+		for i, at := range starts {
+			for j, when := range []time.Time{at, at.Add(-time.Minute)} {
+				c.t = when.UTC()
+				play(t, tr, c, playOpts{user: 1, item: movie(int64(1+2*i+j), "Heat"), length: 30 * time.Second})
+			}
+		}
+		c.t = now.UTC()
+		for days := 1; days <= 4; days++ {
+			cards, err := tr.Cards(t.Context(), StatsQuery{Days: days, Compare: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := tr.Series(t.Context(), SeriesQuery{Days: days})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var sum int64
+			for _, l := range s.Lines {
+				for _, v := range l.Values {
+					sum += v
+				}
+			}
+			// Two a day, but today's first alone, and the last of the day
+			// before them all.
+			total := func(days int) int64 { return int64(min(2*days-1, 8)) }
+			if want := total(days); cards.Plays != want || sum != want {
+				t.Errorf("%s: %d days have %d plays, %d by the day, want %d", tc.zone, days, cards.Plays, sum, want)
+			}
+			if want := total(2*days) - total(days); cards.Previous.Plays != want {
+				t.Errorf("%s: the %d days before have %d plays, want %d", tc.zone, days, cards.Previous.Plays, want)
+			}
+			if len(slices.Compact(s.Buckets)) != days || !slices.IsSorted(s.Buckets) || s.Buckets[days-1] != tc.today {
+				t.Errorf("%s: %d days are %q", tc.zone, days, s.Buckets)
+			}
 		}
 	}
 }

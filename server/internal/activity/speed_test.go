@@ -278,6 +278,10 @@ func TestHistorySpeed(t *testing.T) {
 			return err
 		})},
 		{"series by day, 90 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Series(ctx, SeriesQuery{Days: 90, Split: "type"}); return err })},
+		{"series by month, 365 days", 50 * time.Millisecond, fresh(func() error {
+			_, err := tr.Series(ctx, SeriesQuery{Days: 365, Split: "type", Bucket: "month"})
+			return err
+		})},
 		{"series by month, all time", 50 * time.Millisecond, fresh(func() error {
 			_, err := tr.Series(ctx, SeriesQuery{Split: "mode", Bucket: "month"})
 			return err

@@ -400,7 +400,7 @@ type HistoryInput struct {
 	Library   int64  `query:"library"`
 	Mode      string `query:"mode" enum:",direct,remux,audio,transcode"`
 	Network   string `query:"network" enum:",local,tailnet,remote"`
-	Days      int    `query:"days" minimum:"0" maximum:"36500" doc:"Only what started in the last so many days, as the statistics of that many days count them; 0 is all time."`
+	Days      int    `query:"days" minimum:"0" maximum:"36500" doc:"Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time."`
 	Completed string `query:"completed" enum:",true,false"`
 	Movie     int64  `query:"movie"`
 	Show      int64  `query:"show"`
@@ -454,7 +454,7 @@ type DeleteHistoryOutput struct {
 }
 
 type StatsInput struct {
-	Days    int    `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"0 is all time."`
+	Days    int    `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"Today and the days before it, so many in all, in the server's time zone; 0 is all time."`
 	By      string `query:"by" enum:"plays,time" default:"plays"`
 	User    int64  `query:"user" doc:"Admins only; others always see their own."`
 	Library int64  `query:"library"`
@@ -466,11 +466,11 @@ type CardsOutput struct{ Body activity.Cards }
 type StatsCardsInput struct {
 	StatsInput
 	Conversions bool `query:"conversions" required:"false" doc:"Also count why the period's plays were converted (conversions). From API level 34."`
-	Compare     bool `query:"compare" required:"false" doc:"Also total as many days before the period (previous)."`
+	Compare     bool `query:"compare" required:"false" doc:"Also total the same number of days straight before the period (previous)."`
 }
 
 type SeriesInput struct {
-	Days   int    `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"0 is all time."`
+	Days   int    `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"Today and the days before it, so many in all, in the server's time zone; 0 is all time."`
 	By     string `query:"by" enum:"plays,time" default:"plays"`
 	Split  string `query:"split" enum:"type,mode,user,network" default:"type"`
 	Bucket string `query:"bucket" enum:"day,month" default:"day"`
@@ -480,7 +480,7 @@ type SeriesInput struct {
 type SeriesOutput struct{ Body activity.Series }
 
 type HeatmapInput struct {
-	Days int    `query:"days" minimum:"0" maximum:"36500" default:"90" doc:"0 is all time."`
+	Days int    `query:"days" minimum:"0" maximum:"36500" default:"90" doc:"Today and the days before it, so many in all, in the server's time zone; 0 is all time."`
 	By   string `query:"by" enum:"plays,time" default:"plays"`
 	User int64  `query:"user" doc:"Admins only; others always see their own."`
 }

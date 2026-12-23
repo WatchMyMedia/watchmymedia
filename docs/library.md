@@ -219,7 +219,8 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   Rows expand to each play's stream detail; admins can delete rows and export CSV.
 - **Stats**: plays or time per day or month by type and by stream, a weekday-by-hour
   heatmap, most watched and most popular shows and movies, top people and devices, and the
-  most streams at once.
+  most streams at once. The last 30 days are today and the 29 before it, from midnight in the
+  server's time zone, and a play counts once it has ended.
 - **People**: a card for each person, opening their last play, watch time, devices and
   addresses.
 - **Downloads**: what is downloading to phones and tablets now, and every download kept, with
