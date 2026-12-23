@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ago, answer, coast, historyPage, holdClock, MIN, sam, streamed, viewing } from '../../testing/household'
-import { draw, fakeServer, person, press, settle } from '../../testing/press'
+import { features, playLog, status } from '../../lib/ai/standIns'
+import { ago, answer, coast, converted, historyPage, holdClock, kites, MIN, sam, streamed, viewing } from '../../testing/household'
+import { choose, dialog, draw, fakeServer, menuItems, openPanel, panel, person, press } from '../../testing/press'
 import { Viewing } from './Viewing'
 
 const movie = { groupId: 9, item: coast, user: sam, durationMs: 118 * MIN, groupCount: 2 }
@@ -23,14 +24,9 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-const panel = (name: RegExp) => [...document.querySelectorAll('details')].find((d) => name.test(d.querySelector('summary')!.textContent!))
-const open = async (name: RegExp) => {
-  const d = panel(name)!
-  d.open = true
-  d.dispatchEvent(new Event('toggle'))
-  await settle()
-}
-const menu = () => [...document.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent)
+/** An admin on a server with AI on. */
+const withAI = () => person(true, { user: { id: 1, name: 'Robin', isAdmin: true, ai: status('server', { features: features({}, true) }) } } as never)
+const logs = () => server.sent.filter((s) => s.path.endsWith('/log'))
 
 describe('A viewing', () => {
   it('says how it went, where it was watched and in what sittings', async () => {
@@ -51,11 +47,11 @@ describe('A viewing', () => {
   it('keeps the numbers and the server’s lines a press away, and asks for lines only then', async () => {
     const p = await draw(<Viewing groupId={9} />)
     expect(p.words()).not.toContain('In the file')
-    expect(server.sent.some((s) => s.path.endsWith('/log'))).toBe(false)
-    await open(/^Stream details/)
+    expect(logs()).toEqual([])
+    await openPanel(/^Stream details/)
     expect(p.words()).toContain('In the file')
     expect(p.words()).toContain('192.0.2.7')
-    await open(/log for this viewing/)
+    await openPanel(/log for this viewing/)
     expect(server.to('GET', '/api/history/plays/9/log')).toHaveLength(1)
     expect(p.words()).toContain('start of 9')
     // The other sitting has lines of its own.
@@ -74,9 +70,9 @@ describe('A viewing', () => {
     const p = await draw(<Viewing groupId={9} />)
     expect(p.button('Open the movie').getAttribute('href')).toBe('/movies/51')
     await press(p.button(/^More/))
-    expect(menu()).toEqual(['Sam’s activity', 'Every viewing of this movie', 'Copy a link to this viewing', 'Delete this viewing…'])
-    await press([...document.querySelectorAll('[role^="menuitem"]')].at(-1)!)
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(menuItems()).toEqual(['Sam’s activity', 'Every viewing of this movie', 'Copy a link to this viewing', 'Delete this viewing…'])
+    await choose('Delete this viewing…')
+    expect(dialog()).not.toBeNull()
     expect(server.to('DELETE', '/api/history')).toHaveLength(0)
   })
 
@@ -87,9 +83,90 @@ describe('A viewing', () => {
     expect(panel(/log for this viewing/)).toBeUndefined()
     expect(p.words()).not.toContain('Ask about this viewing')
     await press(p.button(/^More/))
-    expect(menu()).toEqual(['Every viewing of this movie', 'Copy a link to this viewing'])
-    expect(server.sent.some((s) => s.path.endsWith('/log'))).toBe(false)
+    expect(menuItems()).toEqual(['Every viewing of this movie', 'Copy a link to this viewing'])
+    expect(logs()).toEqual([])
     expect(server.to('GET', '/api/history')[0].query).not.toHaveProperty('user')
+  })
+
+  it('tells of one sitting in its sentence and in Stream details, and says which', async () => {
+    // Converted in the first sitting, and sent as it is in the second.
+    const asIs = { ...converted, mode: 'direct', reasons: [], stream: { ...converted.source, videoDecision: 'copy', audioDecision: 'copy' } }
+    answer(server, { '/api/history/{groupId}': { items: [sittings[0], { ...sittings[1], mode: 'direct', detail: streamed(asIs as never, 50 * MIN) }] } })
+    const p = await draw(<Viewing groupId={9} />)
+    expect(p.words()).toContain('The video was converted: Living Room TV can’t play HEVC video.')
+    expect(panel(/^Stream details/)!.querySelector('summary')!.textContent).toContain('the sitting at 12:30 PM')
+    await openPanel(/^Stream details/)
+    expect(p.words()).toContain('Encoderh264_videotoolbox')
+    // One sitting needs no telling apart.
+    answer(server, { '/api/history/{groupId}': { items: [sittings[1]] } })
+    await draw(<Viewing groupId={9} />)
+    expect(panel(/^Stream details/)!.querySelector('summary')!.textContent).not.toContain('sitting')
+  })
+
+  it('names no encoder where only the sound was converted', async () => {
+    answer(server, { '/api/history/{groupId}': { items: [{ ...sittings[1], mode: 'audio', detail: streamed({ ...converted, mode: 'audio', encoder: 'copy' }) }] } })
+    const p = await draw(<Viewing groupId={9} />)
+    await openPanel(/^Stream details/)
+    expect(p.words()).toContain('EncoderNot needed')
+  })
+
+  it('draws what was jumped over apart from what was watched', async () => {
+    answer(server, { '/api/history/{groupId}': { items: [viewing({ ...movie, id: 9, groupCount: 1, positionMs: 100 * MIN, playedMs: 3 * MIN, detail: streamed() })] } })
+    const p = await draw(<Viewing groupId={9} />)
+    expect(document.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Started from the beginning and stopped at 1:40:00, with 3 min watched.')
+    expect(p.words()).toContain('Watched in part')
+  })
+
+  describe('asking about it, where AI is on', () => {
+    it('offers it without reading its lines, and reads them once it is pressed', async () => {
+      const p = await draw(<Viewing groupId={9} />, { auth: withAI() })
+      expect(p.words()).toContain('Ask about this viewing')
+      expect(p.words()).toContain('Asking sends this play’s record, the file’s format, the kind of device and its log lines to Anthropic. It never sends addresses, folder paths or the person’s name.')
+      expect(logs()).toEqual([])
+      const told = playLog('lines', { playId: 9 })
+      answer(server, { '/api/history/plays/{id}/log': told })
+      const { explanation } = playLog('explained')
+      server.on('POST', '/api/history/plays/{id}/explain', () => ({ status: 200, body: { explanation } }))
+      await press(p.button('Why did it play like this?'))
+      expect(logs()[0].path).toBe('/api/history/plays/9/log')
+      expect(server.to('POST', '/api/history/plays/9/explain')).toHaveLength(1)
+      expect(p.words()).toContain(explanation!.summary)
+    })
+
+    it('shows an answer already kept, and doesn’t ask for another', async () => {
+      const kept = playLog('explained', { playId: 9 })
+      answer(server, { '/api/history/plays/{id}/log': kept })
+      const p = await draw(<Viewing groupId={9} />, { auth: withAI() })
+      await press(p.button('Why did it play like this?'))
+      expect(p.words()).toContain(kept.explanation!.summary)
+      expect(server.sent.filter((s) => s.method === 'POST')).toEqual([])
+    })
+
+    it('sends nothing where no lines were kept, and says so', async () => {
+      answer(server, { '/api/history/plays/{id}/log': { ...lines(9), total: 0, lines: [] } })
+      const p = await draw(<Viewing groupId={9} />, { auth: withAI() })
+      await press(p.button('Why did it play like this?'))
+      expect(p.words()).toContain('there is nothing to answer from. Nothing was sent.')
+      expect(server.sent.filter((s) => s.method === 'POST')).toEqual([])
+    })
+
+    it('asks why it stalled where it is known to have', async () => {
+      answer(server, { '/api/history/{groupId}': { items: [{ ...sittings[1], detail: { ...streamed(), bufferingMs: 9_000 } }] } })
+      expect((await draw(<Viewing groupId={9} />, { auth: withAI() })).maybeButton('Why did it stall?')).toBeDefined()
+    })
+  })
+
+  it('leads their other viewings of it with when and how they went, not with its title again', async () => {
+    const day = 60 * 24
+    const one = viewing({ item: kites(4), id: 9, groupId: 9 })
+    answer(server, {
+      '/api/history/{groupId}': { items: [one] },
+      '/api/history': historyPage([one, viewing({ item: kites(3), id: 3, startedAt: ago(20 * day) })]),
+    })
+    await draw(<Viewing groupId={9} />)
+    const row = document.querySelector('aside li')!
+    expect(row.textContent).toMatch(/^Dec 3, 6:00 PMFinished.*S1 E3 · Part 3 · Living Room TV/)
+    expect(row.textContent).not.toContain('Paper Kites')
   })
 
   it('lists their other viewings of it, and not this one', async () => {
@@ -99,7 +176,14 @@ describe('A viewing', () => {
   })
 
   it('says when it isn’t there', async () => {
-    server.on('GET', '/api/history/{groupId}', () => ({ status: 404, body: { title: 'Not Found', status: 404, detail: 'no such history row' } }))
-    expect((await draw(<Viewing groupId={77} />)).words()).toContain('This viewing isn’t in History. It may have been deleted.')
+    // By the status, whatever the server's words for it are.
+    server.on('GET', '/api/history/{groupId}', () => ({ status: 404, body: { title: 'Not Found', status: 404, detail: 'some other words' } }))
+    const p = await draw(<Viewing groupId={77} />)
+    expect(p.words()).toContain('This viewing isn’t in History. It may have been deleted.')
+    expect(p.maybeButton('Try again')).toBeUndefined()
+    // An address that names none asks for none.
+    server.sent.length = 0
+    expect((await draw(<Viewing groupId={undefined} />)).words()).toContain('This viewing isn’t in History.')
+    expect(server.sent).toEqual([])
   })
 })

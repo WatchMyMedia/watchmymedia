@@ -1,33 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import {
-  sinceWords,
-  sparkWords,
-  splitDevices,
   bandwidthLine,
-  busiestWords,
-  changeWords,
   clockWords,
-  conversionReasons,
   deviceWords,
-  foldedPeople,
-  historyOffWords,
-  idleDevicesWords,
   lastEndedWords,
   liveDecision,
   liveKind,
-  neverWords,
   nowSentence,
-  peopleLead, peopleSince,
   periodWords,
+  personName,
   placeWords,
   playDecision,
   playKind,
-  playShares,
   rateWords,
-  reasonsNote,
   reasonWords,
   sentShort,
   sentWords,
+  soFarWords,
+  speedWords,
+  viewingsWords,
+  waitWords,
   watchedWords,
 } from './activityWords'
 
@@ -50,6 +42,11 @@ describe('Now playing in words', () => {
     expect(nowSentence({ plays: [play(1)], live: [], you: 1 }).headline).toBe('You are watching. The server is keeping up.')
     expect(nowSentence({ plays: [play(1, { state: 'buffering' })], live: [], you: 1 }).headline).toBe('You are watching. Your player is waiting for the picture.')
     expect(nowSentence({ plays: [play(2)], live: [], you: 1 }).headline).toBe('1 person is watching. The server is keeping up.')
+  })
+
+  it('has no slot in use where no machine takes plays', () => {
+    const none = { sessions: 0, max: 0, serverTakesPlays: false, workers: [] }
+    expect(nowSentence({ plays: [play(1)], live: [], transcoder: none as never })).toEqual({ headline: '1 person is watching. The server is keeping up.', warn: false })
   })
 
   it('says the bandwidth home and away', () => {
@@ -125,6 +122,15 @@ describe('decisions in words', () => {
 })
 
 describe('History in words', () => {
+  it('words a wait, a speed, how far in somebody is, and what a period is called', () => {
+    expect([waitWords(3_100), waitWords(400), waitWords(14_200), waitWords(80_000), waitWords(120_000)]).toEqual(['3.1 s', '0.4 s', '14 s', '1 min 20 s', '2 min'])
+    expect([speedWords(1.42), speedWords(12.4)]).toEqual(['1.4× real time', '12× real time'])
+    expect([soFarWords(18 * 60_000, 48 * 60_000), soFarWords(5_000, 48 * 60_000)]).toEqual(['18 of 48 min in', 'just started'])
+    expect([periodWords(1), periodWords(30), periodWords(365), periodWords(0)]).toEqual(['today', 'in the last 30 days', 'in the last 12 months', ''])
+    expect([viewingsWords(128), viewingsWords(1), viewingsWords(10_000, true)]).toEqual(['128 viewings', '1 viewing', '10,000+ viewings'])
+    expect([personName({ id: 0, name: 'Old' }), personName({ id: 5, name: 'Leo' })]).toEqual(['Old (deleted)', 'Leo'])
+  })
+
   it('words lengths and positions', () => {
     expect(clockWords(3_730_000)).toBe('1:02:10')
     expect(clockWords(1_264_000)).toBe('21:04')
@@ -142,121 +148,5 @@ describe('History in words', () => {
     expect(deviceWords({ platform: 'web', product: '', version: '' })).toBe('web')
     expect(deviceWords(undefined)).toBe('')
     expect([placeWords('local'), placeWords('tailnet'), placeWords('remote')]).toEqual(['At home', 'Away from home', 'Away from home'])
-  })
-})
-
-describe('Stats in words', () => {
-  it('splits the period by how it played, in shares that add up to 100', () => {
-    const shares = playShares([
-      { key: 'direct', values: [50, 10] },
-      { key: 'remux', values: [11, 0] },
-      { key: 'audio', values: [9, 0] },
-      { key: 'transcode', values: [20, 0] },
-    ])
-    expect(shares.map((s) => [s.label, s.count, s.share])).toEqual([['Original quality', 71, 71], ['Sound converted', 9, 9], ['Video converted', 20, 20]])
-    expect(playShares([{ key: 'direct', values: [1] }, { key: 'transcode', values: [2] }]).reduce((n, s) => n + s.share, 0)).toBe(100)
-    expect(playShares([])).toEqual([])
-  })
-
-  it('says a figure beside the one for the period before', () => {
-    const h = 3_600_000
-    expect(changeWords(96 * h, 84 * h, 30, 'time')).toBe('12 h more than the 30 days before')
-    expect(changeWords(2 * h, 2.5 * h, 7, 'time')).toBe('30 min less than the 7 days before')
-    expect(changeWords(128, 137, 30, 'viewings')).toBe('9 fewer than the 30 days before')
-    expect(changeWords(8, 6, 30, 'people')).toBe('two more than the 30 days before')
-    expect(changeWords(8, 8, 365, 'people')).toBe('the same as the 12 months before')
-    expect(changeWords(71, 63, 30, 'share')).toBe('63% in the 30 days before')
-    // All time has none, nor has a server that doesn't say.
-    expect([changeWords(8, 6, 0, 'people'), changeWords(8, undefined, 30, 'people')]).toEqual(['', ''])
-    expect([periodWords(1), periodWords(30), periodWords(365), periodWords(0)]).toEqual(['today', 'in the last 30 days', 'in the last 12 months', ''])
-  })
-
-  it('says when a household watches', () => {
-    const grid = Array.from({ length: 7 }, () => new Array<number>(24).fill(0))
-    expect(busiestWords(grid)).toBe('')
-    grid[5][20] = 50; grid[5][21] = 60; grid[6][20] = 55; grid[6][21] = 40; grid[1][20] = 20
-    expect(busiestWords(grid, 'en-US')).toBe('Busiest on Friday and Saturday, 8 to 10 PM')
-    for (let d = 0; d < 7; d++) grid[d][20] = 300
-    expect(busiestWords(grid, 'en-US')).toBe('Busiest from 8 to 10 PM')
-    const late = Array.from({ length: 7 }, () => new Array<number>(24).fill(0))
-    late[5][23] = 50; late[6][0] = 50
-    expect(busiestWords(late, 'en-US')).toBe('Busiest on Friday, 11 PM to 1 AM')
-  })
-})
-
-describe('why plays were converted', () => {
-  it('gives each reason its viewings, most first', () => {
-    const reasons = conversionReasons({ plays: 18, reasons: [{ reason: 'video-format', plays: 6 }, { reason: 'smaller', plays: 12 }, { reason: 'subtitles', plays: 2 }] })
-    expect(reasons).toEqual([
-      { key: 'smaller', label: 'Sent smaller, chosen or for the connection', count: 12 },
-      { key: 'video-format', label: 'The device can’t play the video’s format', count: 6 },
-      { key: 'subtitles', label: 'Subtitles drawn into the picture', count: 2 },
-    ])
-    expect(reasonsNote(reasons, 18)).toBe('A viewing can have more than one reason, so these add up to more than the 18 converted or repackaged.')
-    expect(reasonsNote(reasons, 20)).toBe('')
-  })
-
-  it('folds reasons it doesn’t know into another reason, last whatever its size', () => {
-    expect(conversionReasons({ plays: 4, reasons: [{ reason: 'teleport', plays: 2 }, { reason: 'other', plays: 1 }, { reason: 'bitrate', plays: 2 }] })).toEqual([
-      { key: 'bitrate', label: 'More data than the device takes', count: 2 },
-      { key: 'other', label: 'Another reason', count: 3 },
-    ])
-  })
-
-  it('is empty with nothing converted', () => {
-    expect(conversionReasons({ plays: 0, reasons: [] })).toEqual([])
-    expect(conversionReasons(undefined)).toEqual([])
-  })
-})
-
-describe('People in words', () => {
-  const now = Date.parse('2026-12-23T18:00:00Z')
-  const person = (name: string, last?: string, recordHistory = true) => ({ user: { id: name.length, name }, recordHistory, lastPlayed: last ? { stoppedAt: last } : undefined }) as never as { user: { name: string }; recordHistory: boolean; lastPlayed?: { stoppedAt: string } }
-
-  it('says how many watched lately and now', () => {
-    const items = [person('Sam', '2026-12-23T10:00:00Z'), person('Leo', '2026-12-01T10:00:00Z'), person('Dana', '2026-10-01T10:00:00Z'), person('Ari')] as never[]
-    expect(peopleLead(items, 1, now)).toBe('2 of 4 people watched in the last 30 days. 1 is watching now.')
-    expect(peopleLead(items, 3, now)).toBe('3 of 4 people watched in the last 30 days. 3 are watching now.')
-    expect(peopleLead(items.slice(0, 2), 0, now)).toBe('All 2 people watched in the last 30 days.')
-    expect(peopleSince(items, 30, now)).toBe(2)
-    expect(peopleSince(items, 0, now)).toBe(3)
-  })
-
-  it('folds those with nothing to show, apart from those whose history is off', () => {
-    const items = [person('Sam', '2026-12-23T10:00:00Z'), person('Ari'), person('Finn', undefined, false), person('Gus', '2026-12-01T10:00:00Z', false), person('Bo')] as never[]
-    const names = (list: unknown[]) => list.map((u) => (u as { user: { name: string } }).user.name)
-    const folded = foldedPeople(items, (u) => (u as { user: { name: string } }).user.name === 'Bo')
-    expect([names(folded.shown), names(folded.never), names(folded.off)]).toEqual([['Sam', 'Gus', 'Bo'], ['Ari'], ['Finn']])
-    expect([neverWords(['Ari']), neverWords(['Ari', 'Bo'])]).toEqual(['Ari hasn’t watched anything yet', '2 people haven’t watched anything yet'])
-    expect(historyOffWords(['Finn'])).toEqual({ title: 'History is off for Finn', note: 'nothing Finn watches is kept, so there is nothing to show here' })
-    expect(historyOffWords(['Finn', 'Gus'])).toEqual({ title: 'History is off for Finn and Gus', note: 'nothing they watch is kept, so there is nothing to show here' })
-  })
-})
-
-describe('a person', () => {
-  const now = new Date(2026, 11, 23, 18, 0)
-  const seen = (name: string, year: number, month: number, day: number) => ({ device: { name }, lastSeenAt: new Date(year, month, day).toISOString() })
-
-  it('counts from the month they first played something', () => {
-    expect(sinceWords(new Date(2026, 2, 9).toISOString(), now, 'en-US')).toBe('Since March')
-    expect(sinceWords(new Date(2024, 2, 9).toISOString(), now, 'en-US')).toBe('Since March 2024')
-    expect(sinceWords(undefined, now)).toBe('All time')
-  })
-
-  it('sets aside devices not used in 30 days, the latest first', () => {
-    const tv = seen('Living Room TV', 2026, 11, 20)
-    const phone = seen('Phone', 2026, 11, 23)
-    const laptop = seen('Old laptop', 2026, 7, 2)
-    const box = seen('Den box', 2026, 9, 30)
-    const { used, idle } = splitDevices([tv, laptop, box, phone], now.getTime())
-    expect(used).toEqual([phone, tv])
-    expect(idle).toEqual([box, laptop])
-    expect(idleDevicesWords(idle, now, 'en-US')).toEqual({ title: '2 devices not used since October', note: 'Den box and Old laptop' })
-    expect(idleDevicesWords([seen('Old laptop', 2025, 7, 2)], now, 'en-US')).toEqual({ title: '1 device not used since August 2025', note: 'Old laptop' })
-  })
-
-  it('says a month of days for who can’t see its bars', () => {
-    expect(sparkWords([0, 3_600_000, 0, 5_400_000])).toBe('Time watched each day for 4 days: something on 2 of them, 1 h 30 min at most')
-    expect(sparkWords([0, 0])).toBe('Time watched each day for 2 days: nothing')
   })
 })

@@ -31,8 +31,11 @@ describe('What the server has room for', () => {
   })
   it('says why a machine takes nothing, and counts it out', () => {
     const c = cell(data({ transcoder: { serverTakesPlays: false, workers: [worker({ state: 'paused', used: 0 })] } }), 'Converting video')
-    expect(c?.value).toBe('0 of 0 at once')
-    expect(c?.parts?.map((p) => [p.note, p.value])).toEqual([['leaves converting to workers', '0 of 9'], ['VideoToolbox', 'Paused']])
+    // With no whole to measure against, nothing is drawn as used up.
+    expect(c?.value).toBe('No machine takes plays')
+    expect([c?.share, c?.full]).toEqual([undefined, undefined])
+    expect(c?.parts?.map((p) => [p.note, p.value, p.why])).toEqual([['leaves converting to workers', '0 of 9', undefined], ['VideoToolbox', 'Paused', 'Takes no plays until you turn it back on']])
+    expect(cell(data({ transcoder: { sessions: 1, serverTakesPlays: false, workers: [worker({ state: 'paused', used: 0 })] } }), 'Converting video')?.value).toBe('1 now, and no machine takes more')
   })
   it('names the encoder where the server is on its own', () => {
     expect(cell(data({ transcoder: { sessions: 9 } }), 'Converting video')).toMatchObject({ value: '9 of 9 at once', full: true, note: 'VideoToolbox' })

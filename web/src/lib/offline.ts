@@ -1,5 +1,6 @@
 import type { components } from '../api/schema'
-import { dayName } from './days'
+import { NETWORK_WORDS, rateWords, speedWords, timeWords } from './activityWords'
+import { dayName, midSentence, onDay } from './days'
 import { formatBytes, plural, relativeTime } from './format'
 import { inWordsFirst } from './wording'
 
@@ -8,7 +9,10 @@ import { inWordsFirst } from './wording'
  * where each title stands. A download is not a play, so these never touch
  * History's wording.
  */
-export type OfflineDownload = components['schemas']['OfflineDownload']
+export type OfflineDownload = components['schemas']['OfflineDownload'] & {
+  /** Which device it is on, where the server says: two of a person's can go by one name. */
+  deviceId?: string | number
+}
 export type OfflineTransfer = components['schemas']['OfflineTransfer']
 
 /** A copy's quality: "Original", "720p". */
@@ -31,13 +35,22 @@ export function timeLeft(t: Pick<OfflineTransfer, 'progress' | 'sizeBytes' | 'ba
   return `about ${Math.round(min / 60)} h left`
 }
 
-/** One device and what it holds: a person's, by the name it gives itself. */
+/**
+ * Whether a copy counts among what a device holds. One whose file has left the
+ * server does, as it still plays there; one that was revoked, or that the
+ * device says it deleted, doesn't, though it is still listed with where it stands.
+ */
+const isHeld = (d: Pick<OfflineDownload, 'state' | 'deviceState'>) => d.state !== 'revoked' && d.deviceState !== 'removed'
+
+/** One device and what it holds. */
 export type DeviceDownloads = {
   key: string
   name: string
   user?: { id: number; name: string }
   /** Those being fetched first, then the newest. */
   rows: { download: OfflineDownload; transfer?: OfflineTransfer }[]
+  /** How many of them are held there, and the space those take. */
+  held: number
   bytes: number
   /** When the app there last reached the server; none before it has. */
   seen?: string
@@ -48,12 +61,15 @@ export function byDevice(items: readonly OfflineDownload[], transfers: readonly 
   const running = new Map(transfers.map((t) => [t.downloadId, t]))
   const devices = new Map<string, DeviceDownloads>()
   for (const download of items) {
-    const key = `${download.user?.id ?? 0}/${download.deviceName ?? ''}`
-    const d = devices.get(key) ?? { key, name: download.deviceName || 'A device', user: download.user, rows: [], bytes: 0 }
+    const key = `${download.user?.id ?? 0}/${download.deviceId ?? download.deviceName ?? ''}`
+    const d = devices.get(key) ?? { key, name: download.deviceName || 'A device', user: download.user, rows: [], held: 0, bytes: 0 }
     // A finished one isn't being fetched, whatever the last report of it said.
     const transfer = download.deviceState === 'downloaded' ? undefined : running.get(download.id)
     d.rows.push({ download, transfer })
-    d.bytes += download.sizeBytes
+    if (isHeld(download)) {
+      d.held++
+      d.bytes += download.sizeBytes
+    }
     if (download.syncedAt && (!d.seen || download.syncedAt > d.seen)) d.seen = download.syncedAt
     devices.set(key, d)
   }
@@ -62,25 +78,41 @@ export function byDevice(items: readonly OfflineDownload[], transfers: readonly 
   return [...devices.values()].sort((a, b) => busy(b) - busy(a) || (b.seen ?? '').localeCompare(a.seen ?? ''))
 }
 
+/** What these devices hold between them. */
+export type Held = { downloads: number; bytes: number; devices: number; /** The device's name, when they are all on one. */ on?: string }
+
+export function heldOn(devices: readonly DeviceDownloads[]): Held {
+  const holding = devices.filter((d) => d.held)
+  return { downloads: holding.reduce((n, d) => n + d.held, 0), bytes: holding.reduce((n, d) => n + d.bytes, 0), devices: holding.length, on: holding.length === 1 ? holding[0].name : undefined }
+}
+
 /** "3 devices hold 11 downloads, 18.6 GB in all. One is being made now." */
 export function downloadsLead(devices: readonly DeviceDownloads[]): string {
-  const rows = devices.flatMap((d) => d.rows)
-  const running = rows.filter((r) => r.transfer)
+  const held = heldOn(devices)
+  const running = devices.flatMap((d) => d.rows).filter((r) => r.transfer)
   const made = running.every((r) => r.transfer?.mode === 'transcode')
   const now = running.length ? ` ${inWordsFirst(running.length)} ${running.length === 1 ? 'is' : 'are'} ${made ? 'being made' : 'downloading'} now.` : ''
-  return `${plural(devices.length, 'device')} ${devices.length === 1 ? 'holds' : 'hold'} ${plural(rows.length, 'download')}, ${formatBytes(devices.reduce((n, d) => n + d.bytes, 0))} in all.${now}`
+  return `${held.devices ? `${plural(held.devices, 'device')} ${held.devices === 1 ? 'holds' : 'hold'} ${plural(held.downloads, 'download')}, ${formatBytes(held.bytes)} in all.` : 'No device holds a download any more.'}${now}`
 }
 
 /** "5 titles · 6.4 GB · last seen 40 min ago". */
-export function deviceLine(d: Pick<DeviceDownloads, 'rows' | 'bytes' | 'seen'>, now: Date): string {
-  return [plural(d.rows.length, 'title'), formatBytes(d.bytes), d.seen ? `last seen ${seenWords(d.seen, now)}` : 'not seen yet'].join(' · ')
+export function deviceLine(d: Pick<DeviceDownloads, 'held' | 'bytes' | 'seen'>, now: Date): string {
+  return [...(d.held ? [plural(d.held, 'title'), formatBytes(d.bytes)] : ['nothing left on it']), d.seen ? `last seen ${seenWords(d.seen, now)}` : 'not seen yet'].join(' · ')
 }
 
 /** "40 min ago" within the day, "yesterday", "on Sunday", "on December 2". */
 function seenWords(iso: string, now: Date): string {
-  if (now.getTime() - Date.parse(iso) < 12 * 3_600_000) return relativeTime(iso, now.getTime())
-  const day = dayName(iso, now)
-  return /^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : `on ${day}`
+  return now.getTime() - Date.parse(iso) < 12 * 3_600_000 ? relativeTime(iso, now.getTime()) : onDay(iso, now)
+}
+
+/** A transfer's own numbers, one press away: how fast it goes, what makes it, over which network and since when. */
+export function transferFacts(t: OfflineTransfer): [string, string][] {
+  return [
+    ['Sending at', rateWords(t.bandwidth)],
+    ...(t.encoder ? [['Encoder', [t.encoder, t.speed ? speedWords(t.speed) : ''].filter(Boolean).join(' · ')] as [string, string]] : []),
+    ['Network', NETWORK_WORDS[t.network] ?? t.network],
+    ['Started', timeWords(t.startedAt)],
+  ]
 }
 
 export type Standing = { text: string; tone: 'plain' | 'warn' | 'accent' | 'muted'; share?: number; note?: string }
@@ -108,7 +140,7 @@ export function standing(d: OfflineDownload, transfer: OfflineTransfer | undefin
   }
   if (d.revokedBy === 'access') return { text: 'No longer allowed to download', tone: 'muted' }
   const by = d.revokedBy === 'admin' && d.revokedByName ? ` by ${d.revokedByName === viewer ? 'you' : d.revokedByName}` : ''
-  const when = d.revokedAt ? `, ${dayName(d.revokedAt, now).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}` : ''
+  const when = d.revokedAt ? `, ${midSentence(dayName(d.revokedAt, now))}` : ''
   return { text: `Revoked${by}${when}`, tone: 'muted' }
 }
 
@@ -125,6 +157,11 @@ export function revokeWords(count: number, device: string, person?: string): { t
   }
 }
 
+/** When revoking several stopped part way: "2 of 5 were revoked. Can’t reach the server"; one that failed has only why. */
+export function partlyRevoked(done: number, of: number, why: string): string {
+  return done ? `${done} of ${of} ${done === 1 ? 'was' : 'were'} revoked. ${why}` : why
+}
+
 /** Who may download, of everyone: "8 of 15 people are allowed to download." */
 export function allowedWords(access: 'none' | 'admins' | 'everyone', people: readonly { isAdmin: boolean }[]): string {
   const n = access === 'none' ? 0 : access === 'admins' ? people.filter((p) => p.isAdmin).length : people.length
@@ -132,6 +169,3 @@ export function allowedWords(access: 'none' | 'admins' | 'everyone', people: rea
   if (n === people.length) return n === 1 ? 'You are allowed to download.' : `All ${n} people are allowed to download.`
   return `${n} of ${people.length} people ${n === 1 ? 'is' : 'are'} allowed to download.`
 }
-
-/** How often the downloads list refetches: often while something downloads. */
-export const downloadsPoll = (transfers: number) => (transfers > 0 ? 3_000 : 30_000)

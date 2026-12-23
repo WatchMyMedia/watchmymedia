@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { totalWords, type Day, type Total } from '../../lib/viewings'
 import { Icon } from '../Icon'
-import { rowsPanel } from './styles'
+import { Failed, type Asked } from './Parts'
+import { rowsPanel, smallButton } from './styles'
 
 // History is one page over two sources, what was watched here and what Plex
 // brought across: this is what both are drawn with.
@@ -12,7 +13,7 @@ export function HistorySource({ plex, user, children }: { plex: boolean; user?: 
   const search = user ? { user } : {}
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 pt-5">
-      <nav className="seg" aria-label="Which history">
+      <nav className="seg max-md:[&>*]:min-h-11" aria-label="Which history">
         <Link to="/activity/history" search={search} aria-current={plex ? undefined : 'page'} className={plex ? '' : 'on'}>
           Watched here
         </Link>
@@ -28,12 +29,12 @@ export function HistorySource({ plex, user, children }: { plex: boolean; user?: 
 }
 
 /**
- * The search box: what is typed goes to `onSearch` once typing stops for
+ * The search box, which says what a search looks through: what is typed goes to `onSearch` once typing stops for
  * 150 ms, and a newer search drops the one under way. A search changed
  * elsewhere, as Clear does, shows in the box; its own never overwrites what has
  * been typed since.
  */
-export function HistorySearchBox({ value, onSearch }: { value: string | undefined; onSearch: (q: string | undefined) => void }) {
+export function HistorySearchBox({ value, says, onSearch }: { value: string | undefined; says: string; onSearch: (q: string | undefined) => void }) {
   const [text, setText] = useState(value ?? '')
   const [seen, setSeen] = useState(value)
   const [asked, setAsked] = useState(value)
@@ -56,14 +57,14 @@ export function HistorySearchBox({ value, onSearch }: { value: string | undefine
     return () => window.clearTimeout(t)
   }, [text, asked])
   return (
-    <label className="flex min-h-9 max-w-[340px] flex-[1_1_240px] items-center gap-2 rounded-[10px] border border-line-2 bg-surface pl-3 pr-2.5 text-neutral-400 focus-within:border-line-3 max-md:min-h-[42px] max-md:max-w-none max-md:basis-full">
+    <label className="flex min-h-9 max-w-[340px] flex-[1_1_240px] items-center gap-2 rounded-[10px] border border-line-2 bg-surface pl-3 pr-2.5 text-neutral-400 focus-within:border-line-3 max-md:min-h-11 max-md:max-w-none max-md:basis-full">
       <Icon name="search" size={16} />
       <span className="sr-only">Search this history</span>
       <input
         type="search"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="Search titles"
+        placeholder={says}
         className="min-w-0 flex-1 border-0 bg-transparent text-sm text-neutral-100 outline-none placeholder:text-neutral-400"
       />
     </label>
@@ -71,7 +72,7 @@ export function HistorySearchBox({ value, onSearch }: { value: string | undefine
 }
 
 /** Rows under the day each is in, with what the day adds up to once that is known. */
-export function DayList<T>({ days, total, dim = false, children }: { days: readonly Day<T>[]; total: (day: Day<T>, last: boolean) => string | Total | undefined; dim?: boolean; children: (row: Day<T>) => ReactNode }) {
+export function DayList<D extends Day<unknown>>({ days, total, dim = false, children }: { days: readonly D[]; total: (day: D, last: boolean) => string | Total | undefined; dim?: boolean; children: (day: D) => ReactNode }) {
   return (
     <div className={dim ? 'opacity-60' : ''}>
       {days.map((d, i) => {
@@ -90,14 +91,18 @@ export function DayList<T>({ days, total, dim = false, children }: { days: reado
   )
 }
 
-/** How much of it is shown, and the way to the rest. */
-export function HistoryFoot({ words, more, loading, onMore }: { words: string; more: boolean; loading: boolean; onMore: () => void }) {
+/** What a list read a page at a time tells of its next one. */
+type Pages = Pick<Asked, 'error'> & { hasNextPage: boolean; isFetchingNextPage: boolean; isFetchNextPageError: boolean; fetchNextPage: () => unknown }
+
+/** How much of it is shown, and the way to the rest: a page that couldn't be read says so here, and only it is asked for again. */
+export function HistoryFoot({ words, of, more = of.hasNextPage, onMore = of.fetchNextPage }: { words: string; of: Pages; more?: boolean; onMore?: () => unknown }) {
+  if (of.isFetchNextPageError) return <Failed of={{ isError: true, error: of.error, refetch: onMore }} message="Couldn’t read earlier days. Check your connection and try again." className="mt-[26px] justify-center" />
   return (
     <div className="mt-[26px] flex flex-wrap items-center justify-center gap-x-4 gap-y-2.5 text-[13px] text-neutral-400">
       <span>{words}</span>
       {more && (
-        <button type="button" disabled={loading} onClick={onMore} className="btn btn-sm">
-          {loading ? 'Loading…' : 'Show earlier days'}
+        <button type="button" disabled={of.isFetchingNextPage} onClick={() => void onMore()} className={smallButton}>
+          {of.isFetchingNextPage ? 'Loading…' : 'Show earlier days'}
         </button>
       )}
     </div>

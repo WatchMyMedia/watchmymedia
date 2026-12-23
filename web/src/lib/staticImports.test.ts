@@ -68,4 +68,32 @@ describe('what loads with what', () => {
     expect(transcoding.has('/src/lib/lookAlike.ts')).toBe(false)
     expect(transcoding.has('/src/lib/confusables.ts')).toBe(false)
   })
+
+  it('keeps Activity’s rows and words out of pages that only show a little of it', () => {
+    const activity = (entry: string) => [...loadsWith(entry)].filter((f) => f.startsWith('/src/components/activity/') || f.startsWith('/src/pages/activity/') || f === '/src/lib/viewings.ts')
+    // Live TV shows who has the tuners only once every one is busy, and a worker's page names what it converts.
+    for (const page of ['/src/pages/LiveTVLayout.tsx', '/src/pages/settings/transcoding/Worker.tsx', '/src/pages/settings/Users.tsx']) {
+      expect(page in sources, page).toBe(true)
+      expect(activity(page), page).toEqual([])
+    }
+  })
+
+  it('keeps the rows of history out of the pages that have none', () => {
+    for (const page of ['People', 'Downloads', 'Stats', 'ActivityLayout']) {
+      const file = `/src/pages/activity/${page}.tsx`
+      expect(file in sources, page).toBe(true)
+      expect([...loadsWith(file)].filter((f) => /\/(ViewingRow\.tsx|viewings\.ts|oneViewing\.ts)$/.test(f)), page).toEqual([])
+    }
+  })
+
+  it('keeps the workers’ rules out of Now playing, which only says how each one stands', () => {
+    const page = loadsWith('/src/pages/activity/NowPlaying.tsx')
+    expect(page.has('/src/lib/workerWords.ts')).toBe(true)
+    expect(page.has('/src/lib/workers.ts')).toBe(false)
+  })
+
+  it('gives the router only what reads Activity’s addresses', () => {
+    const shared = loadsWith('/src/pages/activity/shared.ts')
+    expect([...shared].filter((f) => f.endsWith('.tsx'))).toEqual([])
+  })
 })

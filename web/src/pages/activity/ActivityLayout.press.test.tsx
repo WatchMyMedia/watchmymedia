@@ -45,6 +45,9 @@ describe('The section’s head', () => {
       await draw(<ActivityLayout />, { path })
       expect(document.querySelector('h1, nav')).toBeNull()
     }
+    // A person's page is an admin's; a member who follows its address keeps their own tabs around the words that say so.
+    await draw(<ActivityLayout />, { path: '/activity/users/2', auth: person(false) })
+    expect(tabs()).toEqual(['Now playing1', 'History', 'Stats'])
     await draw(<Trail up={{ to: '/activity/users', label: 'People' }} here="Sam" />)
     const trail = document.querySelector('nav')!
     expect([...trail.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Activity', '/activity'], ['People', '/activity/users']])

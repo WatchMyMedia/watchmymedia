@@ -6,11 +6,12 @@ import { explainPlay, playLogQuery, type PlayExplained } from '../../api/ai'
 import { useAuth } from '../../authContext'
 import { Trail } from '../../components/activity/ActivityHead'
 import { DeleteViewings } from '../../components/activity/DeleteViewings'
-import { Choice, Disclosure, Failed, Figures, Heading, Nothing, PlainTable, type Column } from '../../components/activity/Parts'
+import { Choice, Disclosure, Failed, Figures, Heading, Nothing, PlainTable, type Column, type Fact } from '../../components/activity/Parts'
 import { StreamColumns, StreamHint } from '../../components/activity/StreamDetail'
-import { EntryRow, OpenLink, PersonLink, SubtitleLink, TitleLink } from '../../components/activity/ViewingRow'
+import { OtherViewing } from '../../components/activity/ViewingRow'
 import { WatchedTrack } from '../../components/activity/WatchedTrack'
-import { quietLink, rowsPanel } from '../../components/activity/styles'
+import { PersonLink, SubtitleLink, TitleLink } from '../../components/activity/links'
+import { quietLink, rowsPanel, smallButton } from '../../components/activity/styles'
 import { AISpark, MadeByAI } from '../../components/ai/MadeBy'
 import { Waiting } from '../../components/ai/Waiting'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
@@ -24,8 +25,10 @@ import { clock } from '../../lib/clock'
 import { copyText } from '../../lib/copyText'
 import { dayKey, spanWords, whenShort } from '../../lib/days'
 import { formatBytes } from '../../lib/format'
-import { autoRows, streamQuality } from '../../lib/streamWords'
-import { beganAt, episodeLink, happenings, itemLink, itemShort, sittingsNote, troubleWords, viewingFigures, viewingSentence, watchedParts, type Happening, type Part, type Viewing as Sitting } from '../../lib/viewings'
+import { autoRows, encoderWords, streamQuality } from '../../lib/streamWords'
+import { episodeLink, itemLink, itemShort } from '../../lib/titles'
+import { happenings, sittingsNote, toldBy, viewingFigures, viewingSentence, watchedParts, type Happening, type Part } from '../../lib/oneViewing'
+import { beganAt, troubleWords, type Viewing as Sitting } from '../../lib/viewings'
 import { useActivityAdmin, useActivityManage } from './shared'
 
 /**
@@ -42,21 +45,32 @@ export type Told = { happened: readonly Happening[]; waitsAtMs: readonly number[
  * lines. The person whose viewing it is sees all but those lines. `playId`, a
  * sitting, opens its lines.
  */
-export function Viewing({ groupId, playId }: { groupId: number; playId?: number }) {
-  const group = useQuery(historyGroupQuery(groupId))
-  const sittings = group.data?.items
-  return (
+export function Viewing({ groupId, playId }: { groupId: number | undefined; playId?: number }) {
+  return groupId ? (
+    <Found groupId={groupId} playId={playId} />
+  ) : (
     <>
-      <Trail up={{ to: '/activity/history', label: 'History' }} here={sittings?.length ? itemShort(sittings[0].item) : 'A viewing'} />
-      {group.isPending && <p className="mt-6 text-neutral-400">Loading…</p>}
-      {group.isError && (group.error.message === 'no such history row' ? <Gone /> : <Failed message={group.error.message} onRetry={() => void group.refetch()} />)}
-      {sittings && (sittings.length ? <Loaded groupId={groupId} sittings={sittings} playId={playId} /> : <Gone />)}
+      <Up here="A viewing" />
+      <Nothing>{GONE}</Nothing>
     </>
   )
 }
 
-function Gone() {
-  return <Nothing>This viewing isn’t in History. It may have been deleted.</Nothing>
+const Up = ({ here }: { here: string }) => <Trail up={{ to: '/activity/history', label: 'History' }} here={here} />
+
+const GONE = 'This viewing isn’t in History. It may have been deleted.'
+
+function Found({ groupId, playId }: { groupId: number; playId?: number }) {
+  const group = useQuery(historyGroupQuery(groupId))
+  const sittings = group.data?.items
+  return (
+    <>
+      <Up here={sittings?.length ? itemShort(sittings[0].item) : 'A viewing'} />
+      {group.isPending && <p className="mt-6 text-neutral-400">Loading…</p>}
+      <Failed of={group} gone={GONE} />
+      {sittings && (sittings.length ? <Loaded groupId={groupId} sittings={sittings} playId={playId} /> : <Nothing>{GONE}</Nothing>)}
+    </>
+  )
 }
 
 function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings: Sitting[]; playId?: number; told?: Told }) {
@@ -70,8 +84,10 @@ function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings
   // The sitting whose lines are read: the one asked for, else the newest.
   const [reading, setReading] = useState(() => sittings.find((s) => s.id === playId)?.id ?? newest.id)
   const played = { ...newest, playedMs: sittings.reduce((n, s) => n + s.playedMs, 0) }
-  const streamed = [...sittings].reverse().find((s) => s.detail)
+  // The sentence speaks of the same one.
+  const streamed = toldBy(sittings)
   const waits = sittings.some((s) => s.waits !== undefined)
+  const parts = told?.parts ?? watchedParts(sittings)
   const asks = admin && hasFeature(auth.user?.ai, 'explain')
 
   return (
@@ -82,10 +98,10 @@ function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings
         </div>
         <div className="min-w-0 flex-[1_1_320px] max-md:flex-[1_1_200px]">
           <h1 className="text-[26px] font-bold leading-[1.15] tracking-[-.02em]">
-            <TitleLink viewing={newest} />
+            <TitleLink item={item} />
           </h1>
           <p className="mt-[3px] text-[14.5px] text-neutral-300">
-            <SubtitleLink viewing={newest} />
+            <SubtitleLink item={item} />
             {newest.durationMs > 0 && ` · ${watchedWords(newest.durationMs)}`}
           </p>
           <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]">
@@ -115,13 +131,14 @@ function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings
                 title={`Along the ${item.type}`}
                 note={
                   <span className="inline-flex flex-wrap items-center gap-x-3.5 gap-y-1">
-                    <TrackKey mark="h-2 w-3.5 rounded-sm bg-accent">Watched</TrackKey>
+                    {parts.some((p) => p.playedMs === undefined) && <TrackKey mark="h-2 w-3.5 rounded-sm bg-accent">Watched</TrackKey>}
+                    {parts.some((p) => p.playedMs !== undefined) && <TrackKey mark="h-2 w-3.5 rounded-sm border-x-2 border-accent bg-accent/20">Watched in part</TrackKey>}
                     {!!told?.waitsAtMs.length && <TrackKey mark="h-3.5 w-[3px] rounded-sm bg-warn">Waited</TrackKey>}
                   </span>
                 }
               />
               <div className="panel mt-3.5 px-[18px] pb-4 pt-[22px]">
-                <WatchedTrack parts={told?.parts ?? watchedParts(sittings)} waitsAtMs={told?.waitsAtMs} durationMs={newest.durationMs} tall />
+                <WatchedTrack parts={parts} waitsAtMs={told?.waitsAtMs} durationMs={newest.durationMs} tall />
                 <Happened sittings={sittings} told={told} now={now} />
               </div>
             </section>
@@ -134,12 +151,12 @@ function Loaded({ groupId, sittings, playId, told }: { groupId: number; sittings
             </div>
           </section>
 
-          {streamed?.detail && <Streamed sitting={streamed} detail={streamed.detail} admin={admin} />}
+          {streamed.detail && <Streamed sitting={streamed} detail={streamed.detail} which={sittings.length > 1 ? `the sitting at ${overDays(sittings) ? whenShort(streamed.startedAt, now) : timeWords(streamed.startedAt)}` : undefined} admin={admin} />}
           {admin && <ServerLines sittings={sittings} reading={reading} onRead={setReading} opened={playId !== undefined} now={now} />}
         </div>
 
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-[26px] max-md:flex-[1_1_100%]">
-          {asks && <Ask key={reading} playId={reading} name={user.name} />}
+          {asks && <Ask key={reading} sitting={sittings.find((s) => s.id === reading) ?? newest} />}
           <Lately viewing={newest} admin={admin} you={you} now={now} />
         </aside>
       </div>
@@ -171,7 +188,7 @@ function Actions({ groupId, viewing: v, admin }: { groupId: number; viewing: Sit
         {copied === 'yes' ? 'Link copied' : copied === 'no' ? 'Couldn’t copy the link' : ''}
       </span>
       {page && (
-        <Link {...page} className="btn btn-sm">
+        <Link {...page} className={smallButton}>
           Open the {item.type}
         </Link>
       )}
@@ -225,25 +242,25 @@ function sittingColumns(sittings: readonly Sitting[], now: Date, waits: boolean)
   ]
 }
 
-function Streamed({ sitting: s, detail, admin }: { sitting: Sitting; detail: NonNullable<Sitting['detail']>; admin: boolean }) {
+/** Waiting for the picture for longer than this is worth a line, and a question. */
+const WAITED = 2000
+
+/** How it was sent, in numbers; `which` says of which sitting, where there were several. */
+function Streamed({ sitting: s, detail, which, admin }: { sitting: Sitting; detail: NonNullable<Sitting['detail']>; which?: string; admin: boolean }) {
   const { stream } = detail
+  const facts: Fact[] = [
+    ['Quality asked for', streamQuality(stream.quality, detail.auto)],
+    ...autoRows(detail.auto),
+    ['Encoder', encoderWords(s.mode, stream.encoder)],
+    ['Sent', formatBytes(detail.bytesSent)],
+    ...(detail.bufferingMs > WAITED ? [['Waiting for the picture', watchedWords(detail.bufferingMs)] as const] : []),
+    ...(deviceWords(s.device) ? [['App', deviceWords(s.device)] as const] : []),
+    ['Network', NETWORK_WORDS[s.network] ?? s.network],
+    ...(admin || s.ip ? [['Address', s.ip, 'font-mono text-xs'] as const] : []),
+  ]
   return (
-    <Disclosure name="Stream details" hint={<StreamHint source={stream.source} stream={stream.stream} />} className="tech mt-7">
-      <StreamColumns
-        source={stream.source}
-        stream={stream.stream}
-        reasons={stream.reasons}
-        facts={[
-          ['Quality asked for', streamQuality(stream.quality, detail.auto)],
-          ...autoRows(detail.auto),
-          ['Encoder', (s.mode === 'transcode' && stream.encoder) || 'Not needed'],
-          ['Sent', formatBytes(detail.bytesSent)],
-          ...(detail.bufferingMs > 2000 ? [['Waiting for the picture', watchedWords(detail.bufferingMs)] as [string, string]] : []),
-          ...(deviceWords(s.device) ? [['App', deviceWords(s.device)] as [string, string]] : []),
-          ['Network', NETWORK_WORDS[s.network] ?? s.network],
-          ...(admin || s.ip ? [['Address', s.ip, 'font-mono text-xs'] as [string, string, string]] : []),
-        ]}
-      />
+    <Disclosure name="Stream details" hint={<StreamHint source={stream.source} stream={stream.stream} sitting={which} />} className="tech mt-7">
+      <StreamColumns source={stream.source} stream={stream.stream} reasons={stream.reasons} facts={facts} />
     </Disclosure>
   )
 }
@@ -273,7 +290,7 @@ function Lines({ playId }: { playId: number }) {
   const [all, setAll] = useState(false)
   const log = useQuery(playLogQuery(playId, all))
   if (log.isPending) return <p className="text-sm text-neutral-400">Loading…</p>
-  if (log.isError) return <Failed message={errorText(log.error, 'Couldn’t read this viewing’s log.')} onRetry={() => void log.refetch()} />
+  if (log.isError) return <Failed of={log} message={errorText(log.error, 'Couldn’t read this viewing’s log.')} className="" />
   const { lines, total, explanation } = log.data
   if (!total) return <p className="text-sm text-neutral-400">This viewing is from before the server kept log lines.</p>
   const download = async () => {
@@ -290,11 +307,11 @@ function Lines({ playId }: { playId: number }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-neutral-400">
         <span className="mr-auto">{linesNote(lines.length, total)}</span>
         {!all && lines.length < total && (
-          <button type="button" onClick={() => setAll(true)} className="btn btn-sm">
+          <button type="button" onClick={() => setAll(true)} className={smallButton}>
             Show all
           </button>
         )}
-        <button type="button" onClick={() => void download()} className="btn btn-sm">
+        <button type="button" onClick={() => void download()} className={smallButton}>
           Download
         </button>
       </div>
@@ -312,23 +329,28 @@ function Lines({ playId }: { playId: number }) {
 
 // ---------------------------------------------------------------- beside it
 
-/** Asks a model why it played as it did, from the sitting's lines; the answer is kept with it. */
-function Ask({ playId, name }: { playId: number; name: string }) {
+/**
+ * Asks a model why it played as it did, from the sitting's lines. They are read
+ * only once it is asked, and the answer is kept with them: one already there is
+ * shown, not asked for again.
+ */
+function Ask({ sitting: { id: playId, user, detail, waits } }: { sitting: Sitting }) {
   const auth = useAuth()
   const qc = useQueryClient()
-  const log = useQuery(playLogQuery(playId, false))
+  // What is already here of the lines, as once the server's log is opened.
+  const { data: read } = useQuery({ ...playLogQuery(playId, false), enabled: false })
   const [asking, setAsking] = useState(false)
   const [outcome, setOutcome] = useState<PlayExplained | { error: string } | null>(null)
-  // One with no lines has nothing to answer from.
-  if (!log.data || (!log.data.total && !log.data.explanation)) return null
-  const l = log.data
-  const explanation = l.explanation ?? (outcome && 'explanation' in outcome ? outcome.explanation : undefined)
+  const explanation = read?.explanation ?? (outcome && 'explanation' in outcome ? outcome.explanation : undefined)
   const problem = outcome && 'error' in outcome ? outcome.error : outcome?.failure ? `${failureCause(outcome.failure, 'explain')} Nothing was kept.` : ''
-  const offer = explainOffer(l, auth.user?.ai, name)
+  const offer = explainOffer(read, auth.user?.ai, user.name, !!waits || (detail?.bufferingMs ?? 0) > WAITED)
   const ask = async () => {
     setAsking(true)
     setOutcome(null)
     try {
+      const lines = await qc.fetchQuery(playLogQuery(playId, false))
+      if (lines.explanation) return
+      if (!lines.total) return setOutcome({ error: 'This viewing is from before the server kept log lines, so there is nothing to answer from. Nothing was sent.' })
       const r = await explainPlay(playId)
       setOutcome(r)
       // The answer is kept with the play: its log now carries it and marks its lines.
@@ -364,7 +386,7 @@ function Ask({ playId, name }: { playId: number; name: string }) {
           {asking ? (
             <Waiting line="Reading this viewing’s record and its log lines." lines={[100, 94, 70]} className="mt-3" />
           ) : (
-            <button type="button" onClick={() => void ask()} className="btn btn-sm mt-3">
+            <button type="button" onClick={() => void ask()} className={`${smallButton} mt-3`}>
               <AISpark size={14} />
               {offer.title}
             </button>
@@ -406,7 +428,7 @@ function Lately({ viewing: v, admin, you, now }: { viewing: Sitting; admin: bool
       </Heading>
       <ul className={`mt-3 ${rowsPanel}`}>
         {others.map((r) => (
-          <EntryRow key={r.groupId} entry={{ key: String(r.groupId), rows: [r] }} people={false} dated at={whenShort(beganAt(r), now)} end={<OpenLink entry={{ key: String(r.groupId), rows: [r] }} you={you} />} />
+          <OtherViewing key={r.groupId} viewing={r} at={whenShort(beganAt(r), now)} you={you} admin={admin} />
         ))}
       </ul>
     </section>

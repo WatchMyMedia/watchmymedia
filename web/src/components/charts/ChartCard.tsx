@@ -1,21 +1,31 @@
 import { useState, type ReactNode } from 'react'
-import { Heading } from '../activity/Parts'
+import { Failed, Heading, type Asked } from '../activity/Parts'
+import { thumb } from '../thumb'
 
 /**
  * A chart under its heading, with a note or a key beside it, and one press to
- * the same numbers as a table: every value, without hovering.
+ * the same numbers as a table: every value, without hovering. Asking again
+ * keeps the last drawing, dimmed, so nothing jumps; a request that failed says
+ * so in the chart's place, with Try again.
  */
-export function ChartSection({ id, title, note, chart, table, dimmed = false, className = '' }: { id: string; title: string; note?: ReactNode; chart: ReactNode; table: ReactNode; dimmed?: boolean; className?: string }) {
+export function ChartSection({ id, title, note, of, chart, table, className = '' }: { id: string; title: string; note?: ReactNode; of: Asked & { data: unknown; isPlaceholderData: boolean }; chart: ReactNode; table: ReactNode; className?: string }) {
   const [asTable, setAsTable] = useState(false)
+  const drawn = of.data !== undefined
   return (
     <section aria-labelledby={id} className={`min-w-0 ${className}`}>
       <Heading id={id} title={title} note={note}>
-        <button type="button" onClick={() => setAsTable((t) => !t)} aria-pressed={asTable} className="more underline decoration-line-3 underline-offset-[3px]">
-          {asTable ? 'See the chart' : 'See these as a table'}
-        </button>
+        {drawn && (
+          // Its words say what a press shows, so it isn't also said to be pressed.
+          <button type="button" onClick={() => setAsTable((t) => !t)} className={`more underline decoration-line-3 underline-offset-[3px] ${thumb}`}>
+            {asTable ? 'See the chart' : 'See these as a table'}
+          </button>
+        )}
       </Heading>
-      {/* Asking again keeps the last drawing, dimmed, so nothing jumps. */}
-      <div className={`panel mt-3.5 p-[18px] transition-opacity ${dimmed ? 'opacity-50' : ''}`}>{asTable ? <div className="max-h-80 overflow-auto">{table}</div> : chart}</div>
+      {drawn || !of.isError ? (
+        <div className={`panel mt-3.5 p-[18px] transition-opacity ${of.isPlaceholderData ? 'opacity-50' : ''}`}>{drawn && (asTable ? <div className="max-h-80 overflow-auto">{table}</div> : chart)}</div>
+      ) : (
+        <Failed of={of} />
+      )}
     </section>
   )
 }

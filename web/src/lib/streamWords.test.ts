@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoRows, connectionRows, streamQuality } from './streamWords'
+import { autoRows, connectionRows, encoderWords, streamQuality } from './streamWords'
 
 type Auto = NonNullable<Parameters<typeof autoRows>[0]>
 
@@ -12,6 +12,10 @@ describe('A stream’s numbers', () => {
     expect(status('applied')).toBe('Raised')
     expect(status('failed')).toBe('Failed')
     expect(autoRows()).toEqual([])
+  })
+
+  it('names an encoder only where the picture was converted', () => {
+    expect([encoderWords('transcode', 'h264_qsv'), encoderWords('audio', 'copy'), encoderWords('direct', undefined), encoderWords('transcode', undefined)]).toEqual(['h264_qsv', 'Not needed', 'Not needed', 'Not needed'])
   })
 
   it('names the quality, fixed or Automatic’s', () => {

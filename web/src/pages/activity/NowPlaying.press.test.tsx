@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ago, answer, coast, converted, historyPage, holdClock, kites, leo, live, livePlay, MIN, noTuner, NOW, sam, viewing } from '../../testing/household'
-import { draw, fakeServer, person, press, settle } from '../../testing/press'
+import { ago, answer, coast, converted, historyPage, holdClock, kites, leo, live, livePlay, MIN, noTuner, NOW, robin, sam, viewing } from '../../testing/household'
+import { answerDialog, choose, dialog, draw, fakeServer, menuItems, openPanel, person, press } from '../../testing/press'
+import { ActivityLayout } from './ActivityLayout'
 import { NowPlaying } from './NowPlaying'
 
 const busy = live(
@@ -23,15 +24,6 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-const menu = () => [...document.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent)
-
-const open = async (which: number) => {
-  const details = document.querySelectorAll('details')[which]
-  details.open = true
-  details.dispatchEvent(new Event('toggle'))
-  await settle()
-}
-
 describe('Now playing', () => {
   it('leads with who is watching, then each play in plain words with its numbers closed', async () => {
     const p = await draw(<NowPlaying />)
@@ -43,7 +35,7 @@ describe('Now playing', () => {
     expect(p.words()).toContain('Kitchen iPad · Away from home')
     expect(p.words()).toContain('Paused')
     expect(p.words()).not.toContain('In the file')
-    await open(1)
+    await openPanel(/^Stream details/, 1)
     expect(p.words()).toContain('In the file')
     expect(p.words()).toContain('Started in 3.1 s · 1 wait, 4 s')
     expect(p.words()).toContain('198.51.100.4')
@@ -53,7 +45,7 @@ describe('Now playing', () => {
     const worker = { name: 'node-a', state: 'ready', encoder: 'h264_qsv', hwaccel: 'qsv', limit: 3, used: 1 } as never
     answer(server, { '/api/activity': live([livePlay({ stream: converted, transcode: { speed: 2.4, positionMs: 20 * MIN, machine: 'node-a', reads: 'server' } as never })], { sessions: 0, workers: [worker] }) })
     const p = await draw(<NowPlaying />)
-    await open(0)
+    await openPanel(/^Stream details/)
     expect(p.words()).toContain('Converted onnode-a · 2.4× real time')
     expect(p.words()).toContain('Reads the fileThrough this server')
   })
@@ -70,13 +62,12 @@ describe('Now playing', () => {
   it('a play’s menu opens its title and its person, and asks before it stops it', async () => {
     const p = await draw(<NowPlaying />)
     await press(document.querySelector('[aria-label="More for Leo’s play"]')!)
-    expect(menu()).toEqual(['Open the movie', 'Leo’s activity', 'Stop this play…'])
-    await press([...document.querySelectorAll('[role^="menuitem"]')].at(-1)!)
-    const dialog = document.querySelector('[role="dialog"]')!
-    expect(dialog.textContent).toContain('Stop Leo’s play?')
+    expect(menuItems()).toEqual(['Open the movie', 'Leo’s activity', 'Stop this play…'])
+    await choose('Stop this play…')
+    expect(dialog()?.textContent).toContain('Stop Leo’s play?')
     expect(server.sent.some((s) => s.method === 'POST')).toBe(false)
     server.on('POST', '/api/activity/{playId}/stop', () => ({ status: 200, body: {} }))
-    await press([...dialog.querySelectorAll('button')].find((b) => /^Stop/.test(b.textContent!))!)
+    await answerDialog(/^Stop/)
     expect(server.to('POST', '/api/activity/live-2/stop')).toHaveLength(1)
     expect(p.words()).not.toContain('Stop Leo’s play?')
   })
@@ -89,8 +80,57 @@ describe('Now playing', () => {
     // Nobody needs telling who they are.
     expect(p.words()).not.toContain('SSam')
     expect(p.words()).not.toContain('Transcoding settings')
-    await press(document.querySelector('[aria-label^="More for"]')!)
-    expect(menu()).toEqual(['Open the episode'])
+    await press(document.querySelector('[aria-label="More for your play"]')!)
+    expect(menuItems()).toEqual(['Open the episode'])
+  })
+
+  it('an admin’s own play is called theirs, and stops without a message to themselves', async () => {
+    answer(server, { '/api/activity': live([livePlay({ user: robin })]) })
+    const p = await draw(<NowPlaying />)
+    await press(document.querySelector('[aria-label="More for your play"]')!)
+    await choose('Stop this play…')
+    expect(dialog()?.textContent).toContain('Stop your play?')
+    expect(dialog()?.querySelector('textarea, input')).toBeNull()
+    await press(p.button('Cancel'))
+    // Focus goes back to the menu it was opened from.
+    expect(document.activeElement).toBe(document.querySelector('[aria-label="More for your play"]'))
+  })
+
+  it('says why a machine takes no plays, and draws nothing as used up when none does', async () => {
+    const worker = { name: 'node-a', state: 'paused', encoder: 'h264_qsv', hwaccel: 'qsv', limit: 3, used: 0 } as never
+    answer(server, { '/api/activity': live([livePlay()], { serverTakesPlays: false, workers: [worker] }) })
+    await draw(<NowPlaying />)
+    const aside = document.querySelector('aside')!.textContent
+    expect(aside).toContain('Converting videoNo machine takes plays')
+    expect(aside).toContain('Takes no plays until you turn it back on')
+  })
+
+  it('an admin’s own episodes from earlier open in History as theirs, not the household’s', async () => {
+    answer(server, { '/api/activity': live(), '/api/history': historyPage([4, 3].map((e, i) => viewing({ item: kites(e), user: robin, startedAt: ago(100 + i * 46) }))) })
+    await draw(<NowPlaying />)
+    const link = [...document.querySelectorAll('a[data-over]')].find((a) => a.getAttribute('href')!.startsWith('/activity/history?'))!
+    expect(link.getAttribute('aria-label') ?? link.textContent).toMatch(/^Open your episodes of Paper Kites/)
+    expect(Object.fromEntries(new URL(link.getAttribute('href')!, 'http://x').searchParams)).toMatchObject({ user: '1', show: '61' })
+  })
+
+  it('numbers an episode of a show counted by years as its guide does', async () => {
+    const recording = { ...show, state: 'recording', start: ago(20), season: 2026, episode: 12 }
+    answer(server, { '/api/live-tv/capabilities': tuner, '/api/live-tv/activity': { items: [], recordings: [recording] } })
+    const p = await draw(<NowPlaying />)
+    expect(p.words()).toContain('2026 E12')
+    expect(p.words()).not.toContain('S2026')
+  })
+
+  it('asks for who is watching once, whoever else on the page wants to know', async () => {
+    await draw(
+      <>
+        <ActivityLayout />
+        <NowPlaying />
+      </>,
+      { path: '/activity' },
+    )
+    expect(server.to('GET', '/api/activity')).toHaveLength(1)
+    expect(server.to('GET', '/api/live-tv/capabilities')).toHaveLength(1)
   })
 
   it('a member shown the whole household’s plays is told whose they are, with no way into anyone’s page', async () => {
@@ -98,7 +138,7 @@ describe('Now playing', () => {
     expect(p.words()).toContain('Leo')
     expect(document.querySelector('a[href^="/activity/users/"]')).toBeNull()
     await press(document.querySelector('[aria-label="More for Leo’s play"]')!)
-    expect(menu()).toEqual(['Open the movie'])
+    expect(menuItems()).toEqual(['Open the movie'])
   })
 
   it('quiet, it says when the last play ended and what was watched earlier today', async () => {

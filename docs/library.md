@@ -212,7 +212,7 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   viewer sees. Under the plays are the recordings running, what was watched earlier today, and
   what records next while nothing does. Beside them, admins see what the server has in use:
   conversions, sending away from home and space for converted files, and with
-  [transcoding workers](workers.md) each machine's share.
+  [transcoding workers](workers.md) each machine's share, or why it is taking no plays.
 - **History**: every viewing by day, newest first, each saying whether it was finished or where
   it stopped. A viewing is one watch of one title, in as many sittings as it took. Episodes of a
   show watched one after another fold into a line that opens in place; More has a switch for
@@ -232,8 +232,10 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   whoever's history is off, folded into a line under it. A person's page has how much they
   watch, what they watched lately and watch most, and their devices.
 - **Downloads**: what each phone and tablet holds to watch without a connection, whose it is,
-  how much space it takes and what is on its way, with Revoke for one title or for everything on
-  a device (see [Offline downloads](apps.md#offline-downloads)).
+  how much space it takes and what is on its way, for everyone or one person, with Revoke for
+  one title or for everything on a device (see [Offline downloads](apps.md#offline-downloads)).
+  Transfer details, under a device that is fetching, has how fast each file is being sent and
+  made, by which encoder, and since when.
 
 Each play keeps its own lines from the server's log, cleaned of addresses, paths and names, for
 as long as Activity keeps the play; with AI on, an admin can ask why it played as it did
@@ -242,8 +244,8 @@ as long as Activity keeps the play; with AI on, an admin can ask why it played a
 The Activity API also reports complete server-prepared ranges and lead for HLS
 plays, even when a short ffmpeg run ends before its first progress update.
 These ranges describe media ready on the server, not the viewer's player buffer.
-More numbers, under Now playing's server column, has the free-space headroom, the remote
-upload reservations and recent delivery.
+More numbers, under Now playing's server column, has the encoders by name, how much was sent
+lately and how many downloads are being made smaller.
 
 Everyone gets "My history" in the account menu; for people who aren't admins it opens their
 own Now playing, History and Stats only.

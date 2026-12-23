@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ago, answer, coast, historyPage, holdClock, kites, live, livePlay, MIN, sam, summary, viewing } from '../../testing/household'
-import { draw, fakeServer, settle } from '../../testing/press'
+import { ago, answer, coast, historyPage, holdClock, kites, leo, live, livePlay, MIN, robin, sam, summary, viewing } from '../../testing/household'
+import { draw, fakeServer, openPanel, person, settle } from '../../testing/press'
 import { Person } from './Person'
 
 const DAY = 24 * 60
@@ -48,10 +48,7 @@ describe('A person', () => {
     expect(p.words()).toContain('1 device not used since August · Old laptop')
     expect(document.querySelector('table')!.textContent).not.toContain('Old laptop')
     expect(p.words()).not.toContain('192.0.2.7')
-    const addresses = document.querySelector('details')!
-    addresses.open = true
-    addresses.dispatchEvent(new Event('toggle'))
-    await settle()
+    await openPanel(/^Addresses/)
     expect(p.words()).toContain('192.0.2.7')
   })
 
@@ -61,8 +58,86 @@ describe('A person', () => {
     expect(p.words()).toContain('18 of 44 min in')
   })
 
-  it('says so when there is nobody by that address', async () => {
-    server.on('GET', '/api/activity/users/{id}', () => ({ status: 404, body: { title: 'Not Found', status: 404, detail: 'no such user' } }))
-    expect((await draw(<Person userId={77} />)).words()).toMatch(/isn’t|couldn’t|no such/i)
+  it('says so when there is nobody by that address, and asks for nobody where it names none', async () => {
+    server.on('GET', '/api/activity/users/{id}', () => ({ status: 404, body: { title: 'Not Found', status: 404, detail: 'some other words' } }))
+    const p = await draw(<Person userId={77} />)
+    expect(p.words()).toContain('This person isn’t on this server.')
+    expect(p.maybeButton('Try again')).toBeUndefined()
+    server.sent.length = 0
+    expect((await draw(<Person userId={undefined} />)).words()).toContain('This person isn’t on this server.')
+    expect(server.sent).toEqual([])
+  })
+
+  it('is for admins: a member asks for nobody, themselves included', async () => {
+    for (const id of [2, 3]) {
+      const p = await draw(<Person userId={id} />, { auth: person(false) })
+      expect(p.words()).toBe('Only the server’s admins see everyone’s activity.')
+    }
+    expect(server.sent).toEqual([])
+  })
+
+  it('asks for all of it at once, without waiting to hear who they are', async () => {
+    let tell = () => {}
+    server.on('GET', '/api/activity/users/{id}', () => new Promise((done) => { tell = () => done({ status: 500 }) }))
+    await draw(<Person userId={2} />)
+    expect(server.sent.map((s) => s.path).sort()).toEqual(['/api/activity', '/api/activity/users/2', '/api/history', '/api/live-tv/capabilities', '/api/offline/downloads', '/api/plex-history', '/api/stats/cards', '/api/stats/series'])
+    tell()
+  })
+
+  it('asks for what came from Plex only where it may be read', async () => {
+    const away = person(true, { adminAllowed: false })
+    await draw(<Person userId={2} />, { auth: away })
+    expect(server.to('GET', '/api/plex-history')).toEqual([])
+    // An admin's own is theirs anywhere.
+    await draw(<Person userId={1} />, { auth: away })
+    expect(server.to('GET', '/api/plex-history')[0].query ?? {}).not.toHaveProperty('userId')
+  })
+
+  it('says how much of theirs is on their devices, and opens it', async () => {
+    const copy = (id: string, user: typeof sam, over = {}) => ({ id, fileId: 1, state: 'ready', mode: 'direct', protocol: 'file', url: '', sizeBytes: 2 ** 30, sizeEstimated: false, quality: 'original', createdAt: ago(60), item: coast, deviceState: 'downloaded', deviceName: 'Sam’s iPhone', user, ...over })
+    answer(server, { '/api/offline/downloads': { items: [copy('a', sam), copy('b', sam, { state: 'revoked' }), copy('c', leo)], transfers: [] } })
+    const p = await draw(<Person userId={2} />)
+    expect(p.button(/^1 download/).textContent).toContain('1.0 GB on Sam’s iPhone')
+    expect(p.button(/^1 download/).getAttribute('href')).toBe('/activity/downloads?user=2')
+  })
+
+  it('draws no days until they are read', async () => {
+    let tell = () => {}
+    server.on('GET', '/api/stats/series', () => new Promise((done) => { tell = () => done({ status: 200, body: { buckets: ['2026-12-23'], lines: [{ key: 'episode', label: '', values: [88 * MIN] }] } }) }))
+    await draw(<Person userId={2} />)
+    const spark = () => document.querySelector('[role="img"][aria-label^="Time watched each day"]')
+    expect(spark()).toBeNull()
+    tell()
+    await settle()
+    expect(spark()?.getAttribute('aria-label')).toBe('Time watched each day for 1 day: something on 1 of them, 1 h 28 min at most')
+  })
+
+  it('keeps the addresses of two devices with one name apart', async () => {
+    const errors = vi.spyOn(console, 'error')
+    answer(server, { '/api/activity/users/{id}': { ...summary(sam), windows: [], topShows: [], topMovies: [], deviceList: [device(21, 'iPhone', 0, 1, { lastIp: '192.0.2.7' }), device(22, 'iPhone', 1, 1, { lastIp: '192.0.2.8' })] } })
+    const p = await draw(<Person userId={2} />)
+    await openPanel(/^Addresses/)
+    expect(p.words()).toMatch(/192\.0\.2\.7.*192\.0\.2\.8/)
+    expect(errors.mock.calls.filter(([m]) => /same key/.test(String(m)))).toEqual([])
+    errors.mockRestore()
+  })
+
+  it('opens a run of theirs in History as theirs, an admin’s own among them', async () => {
+    const both = (user: typeof sam) => historyPage([3, 2].map((e, i) => viewing({ item: kites(e), user, startedAt: ago(100 + i * 46) })))
+    for (const [id, user] of [[2, sam], [1, robin]] as const) {
+      answer(server, { '/api/history': both(user) })
+      await draw(<Person userId={id} />)
+      const link = document.querySelector('[aria-labelledby="h-lately"] a[data-over]')!
+      expect(Object.fromEntries(new URL(link.getAttribute('href')!, 'http://x').searchParams)).toMatchObject({ user: String(id), show: '61', from: '2026-12-23', to: '2026-12-23' })
+    }
+  })
+
+  it('says which part of it couldn’t be read, with the rest still here', async () => {
+    server.on('GET', '/api/history', () => ({ status: 500, body: { title: 'Error', status: 500, detail: 'broken' } }))
+    server.on('GET', '/api/stats/cards', () => ({ status: 500, body: { title: 'Error', status: 500, detail: 'broken' } }))
+    const p = await draw(<Person userId={2} />)
+    expect(document.querySelector('h1')?.textContent).toBe('Sam')
+    expect([...document.querySelectorAll('section')].filter((s) => /Try again/.test(s.textContent!)).map((s) => s.querySelector('h2')?.textContent)).toEqual(['Lately', 'Watches most'])
+    expect(p.words()).toContain('Living Room TV')
   })
 })

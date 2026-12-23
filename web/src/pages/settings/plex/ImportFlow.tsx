@@ -37,7 +37,7 @@ import {
   startMessage,
   type PlexMessage,
 } from '../../../lib/plexSettings'
-import { when } from '../../activity/shared'
+import { whenShort } from '../../../lib/days'
 import { FlowWaiting, ListCard, Metrics, PlexNote, Working } from './parts'
 import { importKey, NO_IMPORT, plexCrumbs, plexHref, setAsideCheck, useClock, useLinkedNames, usePlexConnection, useStored, type ImportKept } from './state'
 import { DoneTick } from '../../../components/Icon'
@@ -428,7 +428,7 @@ function Importing({ crumbs, connection, run, planned, onCheckAgain }: { crumbs:
       >
         <div className="space-y-4">
           <Working title={run.status === 'queued' ? 'Waiting to start' : `${marked.toLocaleString()}${of} marked`} value={planned ? marked / planned : undefined}>
-            Started {ago(run.startedAt, now) ?? when(run.startedAt)}. Cancel import keeps what’s already done.
+            Started {ago(run.startedAt, now) ?? whenShort(run.startedAt)}. Cancel import keeps what’s already done.
           </Working>
           <PlexNote message={cancelRunMessage(cancel.error)} focus on={{ 'try-again': () => cancel.mutate(run.id) }} />
         </div>
@@ -486,7 +486,7 @@ function Imported({ crumbs, connection, run }: { crumbs: Crumbs; connection: Ple
     c.ambiguous && `${c.ambiguous.toLocaleString()} need a closer match`,
     c.unavailable && `${c.unavailable.toLocaleString()} gone`,
   ].filter(Boolean)
-  const finished = run.finishedAt ? (ago(run.finishedAt, now) ?? when(run.finishedAt)) : 'a moment ago'
+  const finished = run.finishedAt ? (ago(run.finishedAt, now) ?? whenShort(run.finishedAt)) : 'a moment ago'
   return (
     <FlowFrame
       tab="plex"

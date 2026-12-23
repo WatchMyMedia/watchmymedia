@@ -7,7 +7,7 @@ import { LibraryBrowse } from './pages/LibraryBrowse'
 import { Movie } from './pages/Movie'
 import { Search } from './pages/Search'
 import { ShowPage } from './pages/ShowPage'
-import { validateHistorySearch, validatePlexHistorySearch, validateStatsSearch } from './pages/activity/shared'
+import { positive, validateHistorySearch, validatePersonSearch, validateStatsSearch } from './pages/activity/shared'
 import { episodeRedirect, validateBrowseSearch, validateEditSearch, validateGuideSearch, validateListSearch, validateNewListSearch, validatePlaySearch, validateSeasonSearch, type BrowseSearch } from './lib/routeSearch'
 import { validateSetupSearch } from './lib/setupRules'
 import { settingsRedirect } from './lib/settingsRoutes'
@@ -397,7 +397,7 @@ const historyRoute = createRoute({
 const plexHistoryRoute = createRoute({
   getParentRoute: () => activityRoute,
   path: '/plex-history',
-  validateSearch: validatePlexHistorySearch,
+  validateSearch: validatePersonSearch,
   component: rendering(function PlexHistoryRoute() {
     return <PlexHistory search={plexHistoryRoute.useSearch()} />
   }, PlexHistory),
@@ -411,14 +411,21 @@ const statsRoute = createRoute({
   }, Stats),
 })
 const activityUsersRoute = createRoute({ getParentRoute: () => activityRoute, path: '/users', component: People })
-const activityDownloadsRoute = createRoute({ getParentRoute: () => activityRoute, path: '/downloads', component: Downloads })
+const activityDownloadsRoute = createRoute({
+  getParentRoute: () => activityRoute,
+  path: '/downloads',
+  validateSearch: validatePersonSearch,
+  component: rendering(function ActivityDownloadsRoute() {
+    return <Downloads search={activityDownloadsRoute.useSearch()} />
+  }, Downloads),
+})
 // One viewing, a page inside History; with one of its sittings after it, that sitting's log lines are open.
 const viewingRoute = createRoute({
   getParentRoute: () => activityRoute,
   path: '/history/$groupId',
   component: rendering(function ViewingRoute() {
     const { groupId } = viewingRoute.useParams()
-    return <Viewing key={groupId} groupId={Number(groupId)} />
+    return <Viewing key={groupId} groupId={positive(groupId)} />
   }, Viewing),
 })
 const viewingLogRoute = createRoute({
@@ -426,7 +433,7 @@ const viewingLogRoute = createRoute({
   path: '/history/$groupId/$playId',
   component: rendering(function ViewingLogRoute() {
     const { groupId, playId } = viewingLogRoute.useParams()
-    return <Viewing key={`${groupId}/${playId}`} groupId={Number(groupId)} playId={Number(playId)} />
+    return <Viewing key={`${groupId}/${playId}`} groupId={positive(groupId)} playId={positive(playId)} />
   }, Viewing),
 })
 const activityUserRoute = createRoute({
@@ -434,7 +441,7 @@ const activityUserRoute = createRoute({
   path: '/users/$userId',
   component: rendering(function ActivityUserRoute() {
     const { userId } = activityUserRoute.useParams()
-    return <Person key={userId} userId={Number(userId)} />
+    return <Person key={userId} userId={positive(userId)} />
   }, Person),
 })
 

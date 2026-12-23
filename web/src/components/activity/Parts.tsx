@@ -3,7 +3,9 @@ import { Link, type LinkProps } from '@tanstack/react-router'
 import { Icon } from '../Icon'
 import { MoreMenu, type MoreItem } from '../MoreMenu'
 import { Poster } from '../Poster'
-import { Avatar } from './StreamDetail'
+import { thumb } from '../thumb'
+import { Avatar } from './Avatar'
+import { smallButton } from './styles'
 
 /** A filter: its name, what is chosen, and its choices; filled in once it narrows anything. */
 export function FilterChip({ name, value, set = false, items }: { name: string; value?: string; set?: boolean; items: MoreItem[] }) {
@@ -12,7 +14,7 @@ export function FilterChip({ name, value, set = false, items }: { name: string; 
       label={name}
       items={items}
       button={{
-        className: `chip pl-3 pr-2.5 ${set ? 'border-line-3 bg-raise' : ''}`,
+        className: `chip pl-3 pr-2.5 ${thumb} ${set ? 'border-line-3 bg-raise' : ''}`,
         children: value === undefined ? (
           <>
             <Icon name="plus" size={14} />
@@ -32,7 +34,7 @@ export function FilterChip({ name, value, set = false, items }: { name: string; 
 /** Two or three ways to see one page, one of them chosen. */
 export function Choice<T extends string>({ label, options, value, onPick }: { label: string; options: readonly (readonly [T, string])[]; value: T; onPick: (value: T) => void }) {
   return (
-    <div className="seg max-w-full overflow-x-auto" role="group" aria-label={label}>
+    <div className="seg max-w-full overflow-x-auto max-md:[&>*]:min-h-11" role="group" aria-label={label}>
       {options.map(([v, text]) => (
         <button key={v} type="button" aria-pressed={v === value} onClick={() => onPick(v)}>
           {text}
@@ -71,7 +73,7 @@ export type Column<T> = {
 }
 
 /** A plain table. When it is narrow it keeps to its width, wraps its words, and drops the columns marked `wide`. */
-export function PlainTable<T>({ label, columns, rows, rowKey }: { label: string; columns: readonly Column<T>[]; rows: readonly T[]; rowKey: (row: T) => string | number }) {
+export function PlainTable<T>({ label, columns, rows, rowKey }: { label: string; columns: readonly Column<T>[]; rows: readonly T[]; rowKey: (row: T, index: number) => string | number }) {
   const at = (c: Column<T>) => `${c.wide ? '@max-[720px]:hidden' : ''} ${c.className ?? ''}`
   return (
     <table aria-label={label} className="tbl @max-[720px]:table-fixed @max-[720px]:text-[13px] [&_tbody>tr:last-child>td]:border-b-0">
@@ -85,8 +87,8 @@ export function PlainTable<T>({ label, columns, rows, rowKey }: { label: string;
         </tr>
       </thead>
       <tbody>
-        {rows.map((row) => (
-          <tr key={rowKey(row)}>
+        {rows.map((row, i) => (
+          <tr key={rowKey(row, i)}>
             {columns.map((c) => (
               <td key={c.head} className={`px-3.5 py-[11px] @max-[720px]:px-2.5 ${at(c)}`}>
                 {c.cell(row)}
@@ -99,7 +101,7 @@ export function PlainTable<T>({ label, columns, rows, rowKey }: { label: string;
   )
 }
 
-export type RankedItem = { key: string; name: string; link?: Pick<LinkProps, 'to' | 'params' | 'search'>; amount: string; share: number; poster?: string; person?: boolean }
+export type RankedItem = { key: string; name: string; /** A second line under the name, telling one from another like it. */ detail?: string; link?: Pick<LinkProps, 'to' | 'params' | 'search'>; amount: string; share: number; poster?: string; person?: boolean }
 
 /** A ranked list: its place, a poster or an initial where it has one, the name, the amount and a bar of it. */
 export function Ranked({ items, pictures = false, places = true }: { items: readonly RankedItem[]; pictures?: boolean; places?: boolean }) {
@@ -126,6 +128,7 @@ export function Ranked({ items, pictures = false, places = true }: { items: read
               )}
               <span className="shrink-0 whitespace-nowrap text-[13px] tabular-nums text-neutral-400">{it.amount}</span>
             </span>
+            {it.detail && <span className="block truncate text-[12.5px] text-neutral-400">{it.detail}</span>}
             <Bar share={it.share} className="mt-1.5" />
           </span>
         </li>
@@ -169,13 +172,16 @@ export function Disclosure({ name, hint, opened = false, className = 'tech mt-3'
   )
 }
 
-/** Labels and values, one to a line: a stream's numbers, the server's, a device's address. The third is a class for the value. */
-export function Facts({ facts }: { facts: readonly (readonly [string, ReactNode, string?])[] }) {
+/** A label and its value, with a class for the value and an id where two can have the same label. */
+export type Fact = readonly [label: string, value: ReactNode, className?: string, id?: string | number]
+
+/** Labels and values, one to a line: a stream's numbers, the server's, a device's address. */
+export function Facts({ facts }: { facts: readonly Fact[] }) {
   if (!facts.length) return null
   return (
     <dl className="dl text-[13px]">
-      {facts.map(([k, v, cls]) => (
-        <div key={k} className="contents">
+      {facts.map(([k, v, cls, id], i) => (
+        <div key={id ?? i} className="contents">
           <dt>{k}</dt>
           <dd className={`break-words ${cls ?? ''}`}>{v}</dd>
         </div>
@@ -215,12 +221,21 @@ export function Nothing({ children }: { children: ReactNode }) {
   return <div className="mt-5 rounded-xl border border-dashed border-line-2 px-6 py-12 text-center text-neutral-400">{children}</div>
 }
 
-/** A request that failed: what was said, and Try again. */
-export function Failed({ message, onRetry }: { message: string; onRetry: () => void }) {
+/** What a request that can fail tells of itself. */
+export type Asked = { isError: boolean; error: { message: string; status?: number } | null; refetch: () => unknown }
+
+/**
+ * A request that failed: what was said, or `message` in its place, and Try
+ * again; nothing while it hasn't. `gone` is said instead of something that
+ * isn't there, which asking again won't bring back.
+ */
+export function Failed({ of, message, gone, className = 'mt-4' }: { of: Asked; message?: string; gone?: string; className?: string }) {
+  if (!of.isError) return null
+  if (gone && of.error?.status === 404) return <Nothing>{gone}</Nothing>
   return (
-    <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm text-red-400">
-      <p>{message}</p>
-      <button type="button" onClick={onRetry} className="btn btn-sm">
+    <div role="alert" className={`flex flex-wrap items-center gap-3 text-sm text-red-400 ${className}`}>
+      <p>{message ?? of.error?.message}</p>
+      <button type="button" onClick={() => void of.refetch()} className={smallButton}>
         Try again
       </button>
     </div>

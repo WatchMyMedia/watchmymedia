@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ago, answer, coast, holdClock, kites, leo, live, livePlay, MIN, noTuner, robin, sam, summary, viewing } from '../../testing/household'
-import { draw, fakeServer, press } from '../../testing/press'
+import { draw, fakeServer, person, press } from '../../testing/press'
 import { People } from './People'
 
 const nia = { id: 4, name: 'Nia' }
@@ -40,6 +40,17 @@ describe('People', () => {
     expect(p.words()).toMatch(/^3 of 5 people watched in the last 30 days\. 1 is watching now\./)
     // The household in one request, whatever its size, beside what the section's head asks for too.
     expect(server.sent.map((s) => s.path).sort()).toEqual(['/api/activity', '/api/activity/users', '/api/live-tv/capabilities'])
+  })
+
+  it('is for admins: a member asks for nobody', async () => {
+    const p = await draw(<People />, { auth: person(false) })
+    expect(p.words()).toBe('Only the server’s admins see everyone’s activity.')
+    expect(server.sent).toEqual([])
+  })
+
+  it('counts somebody back after months while they watch', async () => {
+    answer(server, { '/api/activity/users': { items: [summary(sam, { plays: 40, lastPlayed: viewing({ startedAt: ago(90 * DAY) }) }), summary(leo, { plays: 3, lastPlayed: viewing({ user: leo, startedAt: ago(DAY) }) }), summary(robin)] } })
+    expect((await draw(<People />)).words()).toMatch(/^2 of 3 people watched in the last 30 days\. 1 is watching now\./)
   })
 
   it('folds away who hasn’t watched and whose history is off, each in a line', async () => {

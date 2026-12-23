@@ -3,12 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { liveTVActivityQuery } from '../../api/queries'
 import { stopLiveAsAdmin, type LiveSession } from '../../api/liveTV'
+import { useAuth } from '../../authContext'
 import { clockWords, liveDecision } from '../../lib/activityWords'
 import { formatBytes } from '../../lib/format'
 import { episodeLine, nowAndNext, timeOfDay, timeRange } from '../../lib/liveGuide'
 import { Facts } from '../activity/Parts'
 import { StopDialog } from '../activity/StopDialog'
-import { PersonLink } from '../activity/ViewingRow'
+import { PersonLink } from '../activity/links'
 import { WatchingRow } from '../activity/WatchingRow'
 import { LiveMark } from '../Marks'
 import { useNow } from '../useNow'
@@ -33,6 +34,7 @@ export function LiveActivity({ canStop }: { canStop: boolean }) {
  */
 export function LiveSessionRow({ session: s, canStop, people }: { session: LiveSession; canStop: boolean; people: boolean }) {
   const queryClient = useQueryClient()
+  const you = useAuth().user?.id === s.userId
   // The minute is enough for what is on; a paused channel counts down by the second.
   const now = useNow(s.paused ? 1000 : 30_000)
   const [stopping, setStopping] = useState(false)
@@ -63,7 +65,7 @@ export function LiveSessionRow({ session: s, canStop, people }: { session: LiveS
         decision={liveDecision(s, false)}
         state={<LiveMark />}
         menu={{
-          label: `More for ${s.userName}’s channel`,
+          label: `More for ${you ? 'your' : `${s.userName}’s`} channel`,
           items: [
             ...(people && s.userId ? [{ label: `${s.userName}’s activity`, link: { to: '/activity/users/$userId' as const, params: { userId: String(s.userId) } } }] : []),
             ...(canStop ? [{ label: 'Stop this play…', divider: true, onSelect: () => setStopping(true) }] : []),
@@ -82,7 +84,7 @@ export function LiveSessionRow({ session: s, canStop, people }: { session: LiveS
       </WatchingRow>
       {stopping && (
         <StopDialog
-          title={`Stop ${s.userName}’s channel?`}
+          title={`Stop ${you ? 'your' : `${s.userName}’s`} channel?`}
           body="Stop this play and free its tuner?"
           stop={() => stopLiveAsAdmin(s.id).then(() => queryClient.invalidateQueries({ queryKey: liveTVActivityQuery.queryKey }))}
           onClose={() => setStopping(false)}

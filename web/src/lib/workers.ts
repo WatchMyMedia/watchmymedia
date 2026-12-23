@@ -4,11 +4,12 @@ import { resolveStep, type FlowStep } from './flowSteps'
 import { APP_RETURN, joinCode } from './joinCode'
 import { plural, relativeTime, resolutionLabel, sentence } from './format'
 import { timeOfDay } from './timeOfDay'
-import { encoderLabel } from './transcodingSettings'
 import { inWords, listed } from './wording'
 import { appMachine, isApp, machineAtStart, machineKind, theMachine, type Named } from './approvalWords'
+import { convertsWith, dayWords, encoderLabel, notSeenSince, waitingToJoin, type Tone } from './workerWords'
 
 export { approvedWords, isApp, machineKind, notApprovedWords, requestGoneWords, turnedAwayWords, type MachineKind } from './approvalWords'
+export { encoderNameWords, notSeenSince, waitingToJoin, workerPill } from './workerWords'
 
 // Transcoding workers in words: how the Transcoding page says where video is
 // converted, each machine's state, the keys and what revoking one does, the
@@ -20,15 +21,6 @@ export const WORKERS_GUIDE = 'https://github.com/WatchMyMedia/watchmymedia/blob/
 
 type Capabilities = components['schemas']['Capabilities']
 type MediaSide = components['schemas']['ActivityMediaInfo']
-type Tone = 'ok' | 'warn' | 'err' | 'now' | 'off'
-
-/** "12 December", with the year when it isn't this one. */
-export function dayWords(iso: string | undefined, now = new Date()): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
-}
 
 // ---------------------------------------------------------------- the machines
 
@@ -105,49 +97,6 @@ export function hubStatus(hub: Pick<WorkersHub, 'server' | 'workers' | 'placemen
     title: `${who} can convert ${plural(c.limit, 'play')} at once`,
     body: [now, ...leaves, ...others].join(' '),
   }
-}
-
-/**
- * Approved and never joined: a machine of its own that hasn't tested yet. It
- * joins by itself once it runs, so it isn't a fault.
- */
-export function waitingToJoin(w: { state: WorkerState } & Partial<Pick<Worker, 'ownKey' | 'capabilities'>>): boolean {
-  return w.state === 'not_answering' && !!w.ownKey && !w.capabilities
-}
-
-const DAY = 86_400_000
-
-/**
- * The day a worker with a key of its own was last seen, once that is more
- * than a day ago, else ''. Such a worker never leaves the list by itself,
- * since its key is its own: it stays, not seen since then, until removed.
- */
-export function notSeenSince(w: { state: WorkerState } & Partial<Pick<Worker, 'ownKey' | 'capabilities' | 'lastSeen'>>, now = Date.now()): string {
-  if (w.state !== 'not_answering' || !w.ownKey || waitingToJoin(w) || !w.lastSeen) return ''
-  const seen = Date.parse(w.lastSeen)
-  return Number.isNaN(seen) || now - seen < DAY ? '' : dayWords(w.lastSeen, new Date(now))
-}
-
-/** A machine's state as a pill. */
-export function workerPill(w: { state: WorkerState; safeToStop?: boolean } & Partial<Pick<Worker, 'ownKey' | 'capabilities' | 'lastSeen'>>, now = Date.now()): { tone: Tone; label: string; busy?: boolean } {
-  if (waitingToJoin(w)) return { tone: 'off', label: 'Not joined yet' }
-  if (notSeenSince(w, now)) return { tone: 'off', label: 'Not seen' }
-  switch (w.state) {
-    case 'ready': return { tone: 'ok', label: 'Ready' }
-    case 'testing': return { tone: 'off', label: 'Testing', busy: true }
-    case 'needs_update': return { tone: 'warn', label: 'Needs update' }
-    case 'no_gpu': return { tone: 'warn', label: 'Not used yet' }
-    case 'paused': return w.safeToStop ? { tone: 'off', label: 'Paused · safe to stop' } : { tone: 'off', label: 'Paused' }
-    case 'draining': return w.safeToStop ? { tone: 'ok', label: 'Safe to stop' } : { tone: 'off', label: 'Stopping' }
-    case 'not_answering': return { tone: 'warn', label: 'Not answering' }
-  }
-  return { tone: 'off', label: w.state }
-}
-
-/** What a machine converts with: "Quick Sync", "Software encoder". */
-export function convertsWith(caps: Pick<Capabilities, 'hwaccel'> | undefined | null): string {
-  if (!caps) return ''
-  return caps.hwaccel === 'software' ? 'Software encoder' : encoderLabel(caps.hwaccel)
 }
 
 /** What it makes, in short: "4K, HEVC, HDR". */
@@ -649,11 +598,6 @@ export function speedWords(speed: number): string {
   return speed > 0 ? `${speed < 10 ? speed.toFixed(1) : Math.round(speed)} times the speed it plays` : 'starting'
 }
 
-/** How a worker reads a play's file, for Activity. */
-export function readsWords(reads: string | undefined): string {
-  return reads === 'direct' ? 'Itself, from the library folder' : reads === 'server' ? 'Through this server' : ''
-}
-
 /**
  * How often a worker's page reads the worker again: every few seconds only
  * while something is about to change by itself (its test, or the last plays
@@ -717,14 +661,6 @@ export function canDoRows(caps: Capabilities): [string, string][] {
     ['Subtitles', caps.libass ? 'Burns them in when a device needs that' : 'Can’t burn them in'],
     ['Speed', caps.speed4k ? `4K at ${Math.round(caps.speed4k)} frames a second, about ${filmSpeed(caps.speed4k)} times the speed a film plays` : 'Not tested in 4K'],
   ]
-}
-
-/** An ffmpeg encoder's name as the page calls it: h264_qsv is "Quick Sync", libx264 the "Software encoder". */
-export function encoderNameWords(encoder: string | undefined): string {
-  if (!encoder) return ''
-  const m = /_(qsv|nvenc|vaapi|videotoolbox|amf|rkmpp)$/.exec(encoder)
-  if (m) return encoderLabel(m[1])
-  return /^lib(x26[45]|svtav1|aom|vpx)/.test(encoder) ? 'Software encoder' : encoder
 }
 
 // ---------------------------------------------------------------- joining by approval

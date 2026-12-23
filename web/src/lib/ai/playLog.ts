@@ -17,15 +17,22 @@ function stalls(waits: readonly Wait[]): Wait[] {
   return waits.filter((w) => w.waitedMs >= 500)
 }
 
-/** What asking about a play offers: its question, and what it sends. */
-export function explainOffer(log: Pick<PlayLog, 'sends' | 'notSent' | 'waits'>, status: Pick<AIStatus, 'key'> | undefined, viewer: string | undefined): { title: string; body: string } {
+/** What asking sends, said before a play's lines are read; with them the server says the same itself, and how many lines. */
+const SENDS = { sends: 'this play’s record, the file’s format, the kind of device and its log lines', notSent: 'addresses, folder paths or the person’s name' }
+
+/**
+ * What asking about a play offers: its question, and what it sends. Before its
+ * lines are read, `stalled` is what else is known of its waits.
+ */
+export function explainOffer(read: Pick<PlayLog, 'sends' | 'notSent' | 'waits'> | undefined, status: Pick<AIStatus, 'key'> | undefined, viewer: string | undefined, stalled = false): { title: string; body: string } {
+  const log = read ?? SENDS
   const p = providerWords(status?.key?.providerName)
   const name = viewer ? `${viewer}’s name` : 'the person’s name'
   const sends = splitSends(log.sends)
   // What is never sent comes in notSent; a server from before it put that sentence after sends.
   const never = log.notSent ? `It never sends ${log.notSent}.` : sends.more ?? `Addresses, tokens, folder paths and ${name} are taken out first.`
   return {
-    title: stalls(log.waits).length ? 'Why did it stall?' : 'Why did it play like this?',
+    title: (read ? stalls(read.waits).length > 0 : stalled) ? 'Why did it stall?' : 'Why did it play like this?',
     body: `Asking sends ${sends.what} to ${p}. ${never}`,
   }
 }

@@ -1,8 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
 import { Outlet, useRouterState } from '@tanstack/react-router'
-import { liveActivityQuery } from '../../api/activity'
-import { liveTVActivityQuery, liveTVCapabilitiesQuery } from '../../api/queries'
 import { ActivityHead, type ActivityTab } from '../../components/activity/ActivityHead'
+import { useLiveNow } from '../../components/activity/useLiveNow'
 import { adminAwayWording } from '../../lib/adminAway'
 import { useSettingsAccess } from '../settings/shared'
 import { useActivityAdmin, useActivityManage } from './shared'
@@ -17,28 +15,26 @@ const TABS: readonly { to: ActivityTab['to']; label: string; under?: readonly st
   { to: '/activity/downloads', label: 'Downloads', under: ['/activity/downloads'], admins: true },
 ]
 
-/** One viewing and one person are pages inside a tab, with a trail of their own in place of the tabs. */
-const INSIDE = /^\/activity\/(history|users)\/[^/]/
+/** One viewing and one person are pages inside a tab, with a trail of their own in place of the tabs; a person's is only an admin's to open. */
+const inside = (path: string, admin: boolean) => (admin ? /^\/activity\/(history|users)\/[^/]/ : /^\/activity\/history\/[^/]/).test(path)
 
 /** Activity: Now playing, History, Stats, and for admins People and Downloads, each its own route under one head. */
 export function ActivityLayout() {
   const path = useRouterState({ select: (s) => s.location.pathname })
+  const admin = useActivityAdmin()
   return (
     <>
-      {!INSIDE.test(path) && <SectionHead path={path} />}
+      {!inside(path, admin) && <SectionHead path={path} admin={admin} />}
       <Outlet />
     </>
   )
 }
 
-function SectionHead({ path }: { path: string }) {
-  const admin = useActivityAdmin()
+function SectionHead({ path, admin }: { path: string; admin: boolean }) {
   const manage = useActivityManage()
   const { adminLimit } = useSettingsAccess()
-  const live = useQuery(liveActivityQuery)
-  const caps = useQuery(liveTVCapabilitiesQuery)
-  const liveTV = useQuery({ ...liveTVActivityQuery, enabled: !!caps.data?.enabled && !!caps.data.allowed })
-  const watching = (live.data?.plays.length ?? 0) + (liveTV.data?.items.length ?? 0)
+  const { plays, sessions } = useLiveNow()
+  const watching = plays.length + sessions.length
   const tabs = TABS.filter((t) => admin || !t.admins).map((t) => ({
     to: t.to,
     label: t.label,

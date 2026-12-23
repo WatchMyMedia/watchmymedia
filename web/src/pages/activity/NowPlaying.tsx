@@ -1,33 +1,38 @@
 import { useState } from 'react'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { historyQuery, liveActivityQuery, useStopPlay, type LiveActivity, type LivePlay } from '../../api/activity'
-import { liveTVActivityQuery, liveTVCapabilitiesQuery, liveTVRecordingsQuery } from '../../api/queries'
+import { historyQuery, useStopPlay, type LiveActivity, type LivePlay } from '../../api/activity'
+import { liveTVRecordingsQuery } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { useAuth } from '../../authContext'
-import { Disclosure, Facts, Failed, Heading, Meter } from '../../components/activity/Parts'
+import { Disclosure, Facts, Failed, Heading, Meter, type Fact } from '../../components/activity/Parts'
 import { StopDialog } from '../../components/activity/StopDialog'
 import { StreamColumns } from '../../components/activity/StreamDetail'
-import { EntryRow, OpenLink, PersonLink } from '../../components/activity/ViewingRow'
+import { EntryRow, OpenLink } from '../../components/activity/ViewingRow'
+import { PersonLink, SubtitleLink, TitleLink } from '../../components/activity/links'
 import { WatchingRow } from '../../components/activity/WatchingRow'
-import { rowsPanel } from '../../components/activity/styles'
+import { rowsPanel, smallButton } from '../../components/activity/styles'
+import { useLiveNow } from '../../components/activity/useLiveNow'
 import { Icon, PageChevron } from '../../components/Icon'
 import { LiveSessionRow } from '../../components/liveTV/LiveActivity'
 import { RecordingMark } from '../../components/Marks'
 import type { MoreItem } from '../../components/MoreMenu'
 import { Poster } from '../../components/Poster'
 import { useNow } from '../../components/useNow'
-import { bandwidthLine, clockWords, lastEndedWords, nowSentence, placeWords, playDecision, rateWords, timeWords, watchedWords } from '../../lib/activityWords'
+import { bandwidthLine, clockWords, lastEndedWords, nowSentence, placeWords, playDecision, rateWords, speedWords, timeWords, watchedWords } from '../../lib/activityWords'
+import { dayFrom } from '../../lib/days'
 import { endsAt } from '../../lib/endTime'
 import { formatBytes } from '../../lib/format'
 import { recordingProgress } from '../../lib/liveRecordings'
+import { listedCode } from '../../lib/newEpisodes'
 import { nextRecording, setByWords } from '../../lib/nextRecording'
 import { capacities, moreNumbers, ranOut, type Capacity, type Tuners } from '../../lib/serverLoad'
-import { autoRows, connectionRows, streamQuality } from '../../lib/streamWords'
+import { autoRows, connectionRows, encoderWords, streamQuality } from '../../lib/streamWords'
 import { timeOfDay } from '../../lib/timeOfDay'
-import { dayEntries, episodeLink, itemLink, itemWords, totalWords } from '../../lib/viewings'
-import { readsWords } from '../../lib/workers'
-import { day, useActivityAdmin, useActivityManage } from './shared'
+import { episodeLink, itemLink, itemSaid } from '../../lib/titles'
+import { dayEntries, totalWords } from '../../lib/viewings'
+import { readsWords } from '../../lib/workerWords'
+import { useActivityAdmin, useActivityManage } from './shared'
 
 type Recording = components['schemas']['LiveTVRecording']
 
@@ -44,15 +49,9 @@ export function NowPlaying() {
   const admin = useActivityAdmin()
   const manage = useActivityManage()
   const auth = useAuth()
-  const live = useQuery(liveActivityQuery)
-  const caps = useQuery(liveTVCapabilitiesQuery)
-  const tv = !!caps.data?.enabled && !!caps.data.allowed
-  const liveTV = useQuery({ ...liveTVActivityQuery, enabled: tv })
+  const { live, plays, sessions, recordings, records } = useLiveNow()
   if (live.isPending) return <p className="mt-6 text-neutral-400">Loading…</p>
-  if (live.isError) return <Failed message={live.error.message} onRetry={() => void live.refetch()} />
-  const plays = live.data.plays
-  const sessions = liveTV.data?.items ?? []
-  const recordings = (liveTV.data?.recordings ?? []).filter((r) => r.state === 'recording')
+  if (live.isError) return <Failed of={live} />
   const count = plays.length + sessions.length
   const sentence = nowSentence({ plays, live: sessions, transcoder: admin ? live.data.transcoder : undefined, you: admin ? undefined : auth.user?.id })
   const tuners = tunersOf()
@@ -91,7 +90,7 @@ export function NowPlaying() {
               </div>
             </section>
           )}
-          {count === 0 && !recordings.length && tv && caps.data?.recording && <NextRecording />}
+          {count === 0 && !recordings.length && records && <NextRecording />}
           <EarlierToday admin={admin} />
         </div>
         {admin && <Server data={live.data} tuners={tuners} />}
@@ -128,11 +127,10 @@ function Lead({ sentence, bandwidth, quiet, warnings }: { sentence: { headline: 
 const STATE_LABEL: Record<string, string> = { playing: 'Playing', paused: 'Paused', buffering: 'Waiting' }
 
 function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: boolean; manage: boolean; asOf: number }) {
-  const { title, subtitle } = itemWords(p.item)
-  const link = itemLink(p.item)
-  const episode = episodeLink(p.item)
-  const page = episode ?? link
+  const said = itemSaid(p.item)
+  const page = episodeLink(p.item) ?? itemLink(p.item)
   const auth = useAuth()
+  const you = p.user.id === auth.user?.id
   const [stopping, setStopping] = useState(false)
   const stop = useStopPlay()
   const machine = p.transcode?.machine
@@ -140,65 +138,46 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
   const converts = p.stream.mode === 'audio' || p.stream.mode === 'transcode'
   const speed = p.transcode?.speed ?? 0
   const ahead = (p.transcode?.positionMs ?? 0) - p.positionMs
+  const reads = machine ? readsWords(p.transcode?.reads) : ''
   const items: MoreItem[] = [
     ...(page ? [{ label: `Open the ${p.item.type}`, link: page }] : []),
     ...(admin ? [{ label: `${p.user.name}’s activity`, link: { to: '/activity/users/$userId' as const, params: { userId: String(p.user.id) } } }] : []),
     ...(manage ? [{ label: 'Stop this play…', divider: true, onSelect: () => setStopping(true) }] : []),
   ]
+  const facts: Fact[] = [
+    ['Bitrate', `${rateWords(p.bandwidth)} now`],
+    ['Quality', streamQuality(p.stream.quality, p.auto)],
+    ...autoRows(p.auto),
+    ...connectionRows(p),
+    ...(p.serverPaced ? [['Delivery', 'Paced by the away limit; this rate doesn’t show spare internet speed'] as const] : []),
+    ...(p.transcode && converts ? [['Converted on', [machine ?? 'This server', speed > 0 ? speedWords(speed) : 'starting', ahead > 0 ? `${clockWords(ahead)} ahead of the picture` : 'catching up'].join(' · ')] as const] : []),
+    ['Encoder', encoderWords(p.stream.mode, p.stream.encoder)],
+    ...(reads ? [['Reads the file', reads] as const] : []),
+    ['Sent', `${formatBytes(p.bytesSent)} since ${timeWords(p.startedAt)}`],
+    ...(p.ip ? [['Address', p.ip, 'font-mono text-xs'] as const] : []),
+  ]
   return (
     <>
       <WatchingRow
-        label={`${p.user.name} is watching ${title}${subtitle ? `, ${subtitle}` : ''}`}
+        label={`${p.user.name} is watching ${said}`}
         art={<Poster path={p.item.posterPath} size="w185" alt="" />}
-        title={
-          link ? (
-            <Link {...link} className="hover:text-accent">
-              {title}
-            </Link>
-          ) : (
-            title
-          )
-        }
-        subtitle={
-          episode ? (
-            <Link {...episode} className="hover:text-accent">
-              {subtitle}
-            </Link>
-          ) : (
-            subtitle
-          )
-        }
-        person={(admin || p.user.id !== auth.user?.id) && <PersonLink person={p.user} linked={admin} className="font-semibold" />}
+        title={<TitleLink item={p.item} />}
+        subtitle={<SubtitleLink item={p.item} />}
+        person={(admin || !you) && <PersonLink person={p.user} linked={admin} className="font-semibold" />}
         place={[p.device.name, placeWords(p.network)].filter(Boolean).join(' · ')}
         how={<HowFar play={p} asOf={asOf} />}
         decision={playDecision({ mode: p.stream.mode, reasons: p.stream.reasons, step: p.stream.step, quality: p.stream.quality, network: p.network, device: p.device.name, machine })}
         state={<span className={`pill ${p.state === 'playing' ? 'pill-gold' : ''}`}>{STATE_LABEL[p.state] ?? p.state}</span>}
-        menu={{ label: `More for ${p.user.name}’s play`, items }}
+        menu={{ label: `More for ${you ? 'your' : `${p.user.name}’s`} play`, items }}
         hint={converts && speed > 0 ? `converting at ${speedWords(speed)}` : undefined}
       >
-        <StreamColumns
-          source={p.stream.source}
-          stream={p.stream.stream}
-          reasons={p.stream.reasons}
-          facts={[
-            ['Bitrate', `${rateWords(p.bandwidth)} now`],
-            ['Quality', streamQuality(p.stream.quality, p.auto)],
-            ...autoRows(p.auto),
-            ...connectionRows(p),
-            ...(p.serverPaced ? [['Delivery', 'Paced by the away limit; this rate doesn’t show spare internet speed'] as [string, string]] : []),
-            ...(p.transcode && converts ? [['Converted on', [machine ?? 'This server', speed > 0 ? speedWords(speed) : 'starting', ahead > 0 ? `${clockWords(ahead)} ahead of the picture` : 'catching up'].join(' · ')] as [string, string]] : []),
-            ['Encoder', (converts && p.stream.encoder) || 'Not needed'],
-            ...(machine && readsWords(p.transcode?.reads) ? [['Reads the file', readsWords(p.transcode?.reads)] as [string, string]] : []),
-            ['Sent', `${formatBytes(p.bytesSent)} since ${timeWords(p.startedAt)}`],
-            ...(p.ip ? [['Address', p.ip, 'font-mono text-xs'] as [string, string, string]] : []),
-          ]}
-        />
+        <StreamColumns source={p.stream.source} stream={p.stream.stream} reasons={p.stream.reasons} facts={facts} />
       </WatchingRow>
       {stopping && (
         <StopDialog
-          title={`Stop ${p.user.name}’s play?`}
-          body={`${title}${subtitle ? `, ${subtitle}` : ''}, stops on ${p.device.name || 'their device'}. Where they are is kept, so they can pick it up again.`}
-          messageFor={p.user.name}
+          title={`Stop ${you ? 'your' : `${p.user.name}’s`} play?`}
+          body={`${said}, stops on ${p.device.name || 'their device'}. Where ${you ? 'you' : 'they'} are is kept, so ${you ? 'you' : 'they'} can pick it up again.`}
+          messageFor={you ? undefined : p.user.name}
           stop={(message) => stop.mutateAsync({ playId: p.id, message })}
           onClose={() => setStopping(false)}
         />
@@ -206,9 +185,6 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
     </>
   )
 }
-
-/** ffmpeg's speed: "3.4× real time". */
-const speedWords = (x: number) => `${x < 10 ? x.toFixed(1) : Math.round(x)}× real time`
 
 /** How far in it is and when it ends, moving on by the second from when the server answered. */
 function HowFar({ play: p, asOf }: { play: LivePlay; asOf: number }) {
@@ -232,7 +208,7 @@ function RecordingNowRow({ recording: r }: { recording: Recording }) {
   const end = Date.parse(r.end)
   const minutes = Math.max(0, Math.round((Math.min(now, end) - start) / 60_000))
   const total = Math.max(1, Math.round((end - start) / 60_000))
-  const episode = r.season != null && r.episode != null ? `S${r.season} E${r.episode}` : r.episodeTitle
+  const episode = r.season != null && r.episode != null ? listedCode(r.season, r.episode) : r.episodeTitle
   return (
     <article className="panel flex flex-wrap items-center gap-x-4 gap-y-3.5 px-3.5 py-3">
       <span aria-hidden="true" className="relative block aspect-video w-28 shrink-0 overflow-hidden rounded-lg bg-surface-2 ring-1 ring-inset ring-white/[.07]">
@@ -249,7 +225,7 @@ function RecordingNowRow({ recording: r }: { recording: Recording }) {
         <Meter share={recordingProgress(r.startedAt ?? r.start, r.end, now) / 100} label={`${minutes} of ${total} minutes recorded`} />
         <p className="text-[13px] text-neutral-300">{[`${watchedWords(minutes * 60_000)} so far`, `ends ${timeOfDay(end)}`, setByWords(r)].filter(Boolean).join(' · ')}</p>
       </div>
-      <Link to="/live-tv/recordings/$recordingId/watch" params={{ recordingId: r.id }} search={{ title: r.title, back: '/activity' }} className="btn btn-sm">
+      <Link to="/live-tv/recordings/$recordingId/watch" params={{ recordingId: r.id }} search={{ title: r.title, back: '/activity' }} className={smallButton}>
         Watch from the start
       </Link>
     </article>
@@ -270,14 +246,14 @@ function NextRecording() {
         </h2>
         <p className="mt-0.5 text-[13.5px] text-neutral-400">{next.detail}</p>
       </div>
-      <Link to="/live-tv/recordings" className="btn btn-sm">
+      <Link to="/live-tv/recordings" className={smallButton}>
         Recordings
       </Link>
     </section>
   )
 }
 
-const earlierTodayQuery = () => ({ ...historyQuery({ from: day(0), to: day(0) }, 12), staleTime: KEPT })
+const earlierTodayQuery = () => ({ ...historyQuery({ from: dayFrom(0), to: dayFrom(0) }, 12), staleTime: KEPT })
 
 /** Up to four of today's viewings, a run of episodes as one, with the day's total. */
 function EarlierToday({ admin }: { admin: boolean }) {
@@ -297,7 +273,7 @@ function EarlierToday({ admin }: { admin: boolean }) {
       {entries.length ? (
         <ul className={`mt-3.5 ${rowsPanel}`}>
           {entries.map((e) => (
-            <EntryRow key={e.key} entry={e} people={admin} end={<OpenLink entry={e} you={!admin || e.rows[0].user.id === auth.user?.id} />} />
+            <EntryRow key={e.key} entry={e} people={admin} end={<OpenLink entry={e} admin={admin} you={!admin || e.rows[0].user.id === auth.user?.id} />} />
           ))}
         </ul>
       ) : (
@@ -345,12 +321,13 @@ function CapacityCell({ label, value, share, full, note, parts }: Capacity) {
       {parts && (
         <ul className="mt-0.5 flex flex-col gap-[5px] text-[12.5px] text-neutral-400">
           {parts.map((p) => (
-            <li key={p.name} className="flex justify-between gap-3">
+            <li key={p.name} className="flex flex-wrap justify-between gap-x-3">
               <span className="min-w-0">
                 <b className="font-medium text-neutral-300">{p.name}</b>
                 {p.note && ` · ${p.note}`}
               </span>
               <span className="min-w-0 text-right">{p.value}</span>
+              {p.why && <span className="basis-full">{p.why}</span>}
             </li>
           ))}
         </ul>

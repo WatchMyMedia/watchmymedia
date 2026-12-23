@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
-import { Link, type LinkProps } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { timeWords } from '../../lib/activityWords'
-import { dayKey } from '../../lib/days'
-import { beganAt, episodeLink, itemLink, itemWords, openLabel, outcomeOf, personName, runResult, runTrouble, runWhere, runWords, whereWords, type Entry, type Outcome, type Viewing } from '../../lib/viewings'
+import { beganAt, entryLink, openLabel, outcomeOf, runResult, runTrouble, runWhere, runWords, whereWords, type Entry, type Outcome, type Viewing } from '../../lib/viewings'
 import { Icon } from '../Icon'
 import { Poster } from '../Poster'
-import { Avatar } from './StreamDetail'
+import { PersonLink, SubtitleLink, TitleLink } from './links'
+import { overRow } from './styles'
 
 /** What came of something played: done, with a tick, or a short bar and where it stopped; and a mark when it kept waiting. */
 export function OutcomeWords({ done, text, time, percent, trouble }: Outcome) {
@@ -52,15 +52,19 @@ type RowProps = {
   children?: ReactNode
 }
 
+// What opens a row covers all of it, and its other links and its tick box are raised over that.
+const ROW = 'relative has-[[data-over]:hover]:bg-surface-2/60 [&_:is(a,label):not([data-over])]:relative [&_:is(a,label):not([data-over])]:z-[1]'
+
 /**
  * A line of history: when, who, what, what came of it and where. Narrow, it is
- * the title, what came of it, and then the rest on one line.
+ * the title, what came of it, and then the rest on one line. A press anywhere
+ * on it does what its end does, where that opens it.
  */
 export function HistoryRow({ at, dated = false, person, poster, stacked = false, title, subtitle, outcome, where, end, pick, children }: RowProps) {
   const dot = "@max-[720px]:before:mr-2 @max-[720px]:before:text-dim @max-[720px]:before:content-['·']"
   return (
     <li>
-      <div className="flex min-h-[62px] items-center gap-x-4 gap-y-1.5 px-3.5 py-2.5 @max-[720px]:flex-wrap @max-[720px]:gap-x-2 @max-[720px]:gap-y-1 @max-[720px]:p-3">
+      <div className={`${ROW} flex min-h-[62px] items-center gap-x-4 gap-y-1.5 px-3.5 py-2.5 @max-[720px]:flex-wrap @max-[720px]:gap-x-2 @max-[720px]:gap-y-1 @max-[720px]:p-3`}>
         {pick}
         <span className={`whitespace-nowrap text-[13px] text-neutral-400 @max-[720px]:order-4 @max-[720px]:flex-none @max-[720px]:pl-[46px] ${dated ? 'flex-[0_0_118px]' : 'flex-[0_0_74px]'}`}>{at}</span>
         {person && (
@@ -87,7 +91,7 @@ export function HistoryRow({ at, dated = false, person, poster, stacked = false,
           <OutcomeWords {...outcome} />
         </span>
         <span className={`min-w-0 flex-[.8_1_0] break-words text-[13px] text-neutral-400 @max-[720px]:order-6 @max-[720px]:flex-initial ${dot}`}>{where}</span>
-        {end && <span className="flex flex-[0_0_32px] justify-end @max-[720px]:order-2 @max-[720px]:flex-[0_0_36px]">{end}</span>}
+        {end && <span className="flex flex-[0_0_32px] justify-end @max-[720px]:order-2 @max-[720px]:flex-[0_0_36px] max-md:flex-[0_0_44px]!">{end}</span>}
       </div>
       {children && <div className="px-3.5 pb-4 pt-1 @max-[720px]:px-3 @min-[720px]:pl-[104px]">{children}</div>}
     </li>
@@ -95,65 +99,24 @@ export function HistoryRow({ at, dated = false, person, poster, stacked = false,
 }
 
 /**
- * A person beside their initial, linked to their page while they have an
- * account, unless only admins may open it; `plain` leaves the initial out of a
- * narrow line.
+ * The way from a line to what is behind it: a viewing's own page, or a run's
+ * episodes in History. `you` is whose it is, for its name; `admin` who is
+ * looking, whose History is everyone's.
  */
-export function PersonLink({ person, plain = false, linked = true, className = '' }: { person: { id: number; name: string }; plain?: boolean; linked?: boolean; className?: string }) {
-  const body = (
-    <>
-      <span className={plain ? '@max-[720px]:hidden' : 'inline-flex'}>
-        <Avatar name={person.name} />
-      </span>
-      <span className="truncate">{personName(person)}</span>
-    </>
-  )
-  const box = `inline-flex min-w-0 items-center gap-2 ${className}`
-  return linked && person.id ? (
-    <Link to="/activity/users/$userId" params={{ userId: String(person.id) }} className={`${box} hover:text-accent`}>
-      {body}
-    </Link>
-  ) : (
-    <span className={box}>{body}</span>
-  )
-}
-
-/** A title and its line, each linked to its page where it has one: the movie's or the show's, and the episode's. */
-export function TitleLink({ viewing }: { viewing: Pick<Viewing, 'item'> }) {
-  const link = itemLink(viewing.item)
-  const { title } = itemWords(viewing.item)
-  return link ? (
-    <Link {...link} className="hover:text-accent">
-      {title}
-    </Link>
-  ) : (
-    <>{title}</>
-  )
-}
-
-export function SubtitleLink({ viewing }: { viewing: Pick<Viewing, 'item'> }) {
-  const link = episodeLink(viewing.item)
-  const { subtitle } = itemWords(viewing.item)
-  return link ? (
-    <Link {...link} className="hover:text-accent">
-      {subtitle}
-    </Link>
-  ) : (
-    <>{subtitle}</>
-  )
-}
-
-/** The way from a line to what is behind it: a viewing's own page, or a run's episodes in History. */
-export function OpenLink({ entry, you }: { entry: Entry; you: boolean }) {
-  const [first] = entry.rows
-  const run = entry.rows.length > 1
-  const link: Pick<LinkProps, 'to' | 'params' | 'search'> = run
-    ? { to: '/activity/history', search: { show: first.item.showId, ...(you ? {} : { user: first.user.id }), from: dayKey(new Date(first.startedAt)), to: dayKey(new Date(first.startedAt)), fold: false } }
-    : { to: '/activity/history/$groupId', params: { groupId: String(first.groupId) } }
+export function OpenLink({ entry, you, admin }: { entry: Entry; you: boolean; admin: boolean }) {
   return (
-    <Link {...link} aria-label={`${openLabel(entry, you)}${run ? ' in History' : ''}`} className="ib ib-ghost ib-sm">
+    <Link {...entryLink(entry, admin)} data-over="" aria-label={`${openLabel(entry, you)}${entry.rows.length > 1 ? ' in History' : ''}`} className={overRow}>
       <Icon name="chev" size={16} />
     </Link>
+  )
+}
+
+/** Opens a line in its place, and closes it. */
+export function RowToggle({ open, label, onToggle }: { open: boolean; label: string; onToggle: () => void }) {
+  return (
+    <button type="button" data-over="" aria-expanded={open} aria-label={label} onClick={onToggle} className={overRow}>
+      <Icon name={open ? 'chev-up' : 'chev-down'} size={16} />
+    </button>
   )
 }
 
@@ -168,11 +131,37 @@ export function EntryRow({ entry, people, at, dated, ...rest }: { entry: Entry; 
       person={people ? first.user : undefined}
       poster={first.item.posterPath}
       stacked={run}
-      title={<TitleLink viewing={first} />}
-      subtitle={run ? runWords(entry.rows) : <SubtitleLink viewing={first} />}
+      title={<TitleLink item={first.item} />}
+      subtitle={run ? runWords(entry.rows) : <SubtitleLink item={first.item} />}
       outcome={run ? { ...runResult(entry.rows), trouble: runTrouble(entry.rows) } : outcomeOf(first)}
       where={run ? runWhere(entry.rows) : whereWords(first)}
       {...rest}
     />
+  )
+}
+
+/**
+ * Another viewing of the title a page is about, in its narrow column: when and
+ * what came of it, then which episode and where. The title is the page's.
+ */
+export function OtherViewing({ viewing: v, at, you, admin }: { viewing: Viewing; at: string; you: boolean; admin: boolean }) {
+  return (
+    <li className={`${ROW} flex items-center gap-3 px-3.5 py-2.5`}>
+      <span className="min-w-0 flex-1 text-[13px]">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-neutral-300">
+          <span className="font-medium text-neutral-100">{at}</span>
+          <OutcomeWords {...outcomeOf(v)} percent={undefined} />
+        </span>
+        <span className="mt-0.5 block text-[12.5px] text-neutral-400">
+          {v.item.type === 'episode' && (
+            <>
+              <SubtitleLink item={v.item} /> ·{' '}
+            </>
+          )}
+          {whereWords(v)}
+        </span>
+      </span>
+      <OpenLink entry={{ key: String(v.groupId), rows: [v] }} you={you} admin={admin} />
+    </li>
   )
 }

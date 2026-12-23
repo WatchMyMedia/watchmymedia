@@ -2,7 +2,7 @@ import type { components } from '../api/schema'
 import { activityCapacity, rateWords } from './activityWords'
 import { formatBytes, plural } from './format'
 import { inWords, inWordsFirst, listed } from './wording'
-import { convertsWith, encoderNameWords, workerPill } from './workers'
+import { convertsWith, encoderNameWords, takesNoneWords, workerPill } from './workerWords'
 
 // What the server has room for while people watch: converting, the limit away
 // from home, Live TV's tuners and the space for converted files, each as an
@@ -21,7 +21,7 @@ export type Capacity = {
   full?: boolean
   note?: string
   /** The machines that make it up, each with its own share. */
-  parts?: { name: string; note: string; value: string }[]
+  parts?: { name: string; note: string; value: string; /** Why it takes no plays, for one that takes none. */ why?: string }[]
 }
 
 /** The server's tuners and who holds each: someone watching, or a recording. */
@@ -67,9 +67,8 @@ function converting({ plays, transcoder: t }: Pick<LiveActivity, 'plays' | 'tran
   const workers = t.workers ?? []
   return {
     label: 'Converting video',
-    value: `${used} of ${limit} at once`,
-    share: share(used, limit),
-    full: used >= limit,
+    // No machine takes plays: there is no whole to measure against, and nothing is used up.
+    ...(limit > 0 ? { value: `${used} of ${limit} at once`, share: share(used, limit), full: used >= limit } : { value: used ? `${used} now, and no machine takes more` : 'No machine takes plays' }),
     ...(workers.length
       ? {
           parts: [
@@ -77,8 +76,9 @@ function converting({ plays, transcoder: t }: Pick<LiveActivity, 'plays' | 'tran
             ...workers.map((w) => ({
               name: w.name,
               note: w.hwaccel ? convertsWith({ hwaccel: w.hwaccel as Accel }) : encoderNameWords(w.encoder),
-              // A machine that takes no plays says why in place of a share it isn't giving.
+              // A machine that takes no plays says how it stands in place of a share it isn't giving, and why under it.
               value: w.state === 'ready' ? [`${w.used} of ${w.limit}`, listed(titles(w.name))].filter(Boolean).join(' · ') : workerPill(w).label,
+              why: takesNoneWords(w.state) || undefined,
             })),
           ],
         }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayHeading, dayName, spanWords, whenShort, whenWords } from './days'
+import { dayFrom, dayHeading, dayKey, dayName, midSentence, noonOn, onDay, spanWords, whenShort, whenWords } from './days'
 
 const now = new Date(2026, 11, 23, 18, 0)
 const at = (month: number, day: number, hour = 12, minute = 0, year = 2026) => new Date(year, month - 1, day, hour, minute).toISOString()
@@ -18,6 +18,18 @@ describe('days in words', () => {
   it('says when, with the time only while it still helps', () => {
     expect([at(12, 23, 17, 10), at(12, 21, 18, 20), at(10, 30, 9)].map((iso) => whenWords(iso, now, 'en-US'))).toEqual(['Today, 5:10 PM', 'Monday, 6:20 PM', 'October 30'])
     expect([at(12, 21, 21, 30), at(12, 2, 21, 30)].map((iso) => whenShort(iso, now, 'en-US'))).toEqual(['Mon, 9:30 PM', 'Dec 2, 9:30 PM'])
+  })
+
+  it('counts calendar days from today, whatever the clocks do', () => {
+    expect([dayFrom(0, now), dayFrom(-6, now), dayFrom(-29, now), dayFrom(9, now)]).toEqual(['2026-12-23', '2026-12-17', '2026-11-24', '2027-01-01'])
+    // The day the clocks go forward is an hour short.
+    expect(dayFrom(-1, new Date(2026, 2, 9, 0, 30))).toBe('2026-03-08')
+    expect(dayKey(new Date(noonOn('2026-03-08')))).toBe('2026-03-08')
+  })
+
+  it('goes on inside a sentence', () => {
+    expect([midSentence('Today'), midSentence('December 1 to Yesterday'), midSentence('Sunday')]).toEqual(['today', 'December 1 to yesterday', 'Sunday'])
+    expect([at(12, 23), at(12, 22), at(12, 20), at(12, 2)].map((iso) => onDay(iso, now, 'en-US'))).toEqual(['today', 'yesterday', 'on Sunday', 'on December 2'])
   })
 
   it('says from when to when', () => {

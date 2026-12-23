@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AXIS, GRID, MUTED } from './palette'
 import { compact } from './format'
 
@@ -17,7 +17,9 @@ function niceStep(max: number): number {
  * Columns over time, stacked by series (or one series alone). Thin marks with
  * a 4px rounded data-end and a 2px surface gap between stacked segments; the
  * band under the pointer (or the arrow keys, once focused) shows every
- * series' value in a tooltip, and the tallest column is named above it.
+ * series' value in a tooltip, and the tallest column is named above it. A
+ * finger has no hover, so its tap shows the tooltip, which then holds the way
+ * to what the column opens.
  */
 export function StackedColumns({
   buckets,
@@ -27,7 +29,7 @@ export function StackedColumns({
   format,
   height = 180,
   label,
-  onOpen,
+  opens,
 }: {
   buckets: string[]
   /** Short axis label for a bucket. */
@@ -39,14 +41,31 @@ export function StackedColumns({
   height?: number
   /** Name for screen readers. */
   label: string
-  /** What a press on a column opens, or Enter on the one being read. */
-  onOpen?: (bucket: string) => void
+  /** What a press on a column goes to, or Enter on the one being read, and what a tap's tooltip calls that. */
+  opens?: { says: string; go: (bucket: string) => void }
 }) {
   // The box is measured once it exists, and again whenever it changes size:
   // drawn at a guess first, the chart would otherwise keep that width.
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(640)
   const [active, setActive] = useState<number | null>(null)
+  // The column a finger last tapped, kept until it taps somewhere else.
+  const [tapped, setTapped] = useState(false)
+  const finger = useRef(false)
+  const read = (i: number | null, byFinger = false) => {
+    setActive(i)
+    setTapped(byFinger)
+  }
+  useEffect(() => {
+    if (!box || !tapped) return
+    const elsewhere = (e: PointerEvent) => {
+      if (box.contains(e.target as Node)) return
+      setActive(null)
+      setTapped(false)
+    }
+    document.addEventListener('pointerdown', elsewhere)
+    return () => document.removeEventListener('pointerdown', elsewhere)
+  }, [box, tapped])
   useEffect(() => {
     if (!box) return
     const measure = (w: number) => setWidth(Math.max(200, Math.floor(w)))
@@ -74,7 +93,7 @@ export function StackedColumns({
   const single = series.length === 1
   const peak = max > 0 ? totals.indexOf(max) : -1
 
-  const move = (d: number) => setActive((a) => Math.min(n - 1, Math.max(0, (a ?? n - 1) + d)))
+  const move = (d: number) => read(Math.min(n - 1, Math.max(0, (active ?? n - 1) + d)))
 
   return (
     <div
@@ -82,17 +101,25 @@ export function StackedColumns({
       className="relative outline-none focus-visible:ring-2 focus-visible:ring-accent"
       tabIndex={0}
       role="group"
-      aria-label={`${label}. Use the left and right arrow keys to read each column${onOpen ? ', and Enter to open it' : ''}.`}
+      aria-label={`${label}. Use the left and right arrow keys to read each column${opens ? ', and Enter to open it' : ''}.`}
       onFocus={() => setActive((a) => a ?? n - 1)}
-      onBlur={() => setActive(null)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) read(null)
+      }}
       onKeyDown={(e) => {
         const d = { ArrowLeft: -1, ArrowRight: 1, Home: -n, End: n }[e.key]
         if (d) {
           e.preventDefault()
           move(d)
-        } else if (e.key === 'Enter' && active !== null) onOpen?.(buckets[active])
+        } else if (e.key === 'Enter' && active !== null && e.target === e.currentTarget) opens?.go(buckets[active])
       }}
-      onPointerLeave={() => setActive(null)}
+      onPointerDown={(e) => {
+        finger.current = e.pointerType === 'touch'
+      }}
+      // A finger lifted leaves too, which isn't the end of reading.
+      onPointerLeave={(e) => {
+        if (e.pointerType !== 'touch') read(null)
+      }}
     >
       <svg width={width} height={m.t + plotH + m.b} className="block" aria-hidden="true">
         {ticks.map((v) => (
@@ -150,7 +177,7 @@ export function StackedColumns({
                   {tick(b)}
                 </text>
               )}
-              <rect x={m.l + i * band} y={m.t} width={band} height={plotH + m.b} fill="transparent" onPointerMove={() => setActive(i)} onClick={() => onOpen?.(b)} className={onOpen ? 'cursor-pointer' : ''} />
+              <rect x={m.l + i * band} y={m.t} width={band} height={plotH + m.b} fill="transparent" onPointerMove={(e) => e.pointerType !== 'touch' && read(i)} onClick={() => (finger.current ? read(i, true) : opens?.go(b))} className={opens ? 'cursor-pointer' : ''} />
             </g>
           )
         })}
@@ -162,13 +189,14 @@ export function StackedColumns({
           title={title(buckets[active])}
           rows={series.map((s) => ({ color: s.color, label: s.label, value: format(s.values[active] ?? 0) }))}
           total={single ? undefined : format(totals[active])}
+          open={tapped && opens ? { says: opens.says, go: () => opens.go(buckets[active]) } : undefined}
         />
       )}
     </div>
   )
 }
 
-function Tooltip({ left, width, title, rows, total }: { left: number; width: number; title: string; rows: { color: string; label: string; value: string }[]; total?: string }) {
+function Tooltip({ left, width, title, rows, total, open }: { left: number; width: number; title: string; rows: { color: string; label: string; value: string }[]; total?: string; open?: { says: string; go: () => void } }) {
   const flip = left > width - 180
   return (
     <div
@@ -188,6 +216,12 @@ function Tooltip({ left, width, title, rows, total }: { left: number; width: num
         <p className="mt-1 border-t border-line-2 pt-1 text-neutral-400">
           <span className="font-semibold tabular-nums text-neutral-100">{total}</span> in all
         </p>
+      )}
+      {open && (
+        // Focus stays on the chart, or the tooltip would close before the tap lands.
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={open.go} className="pointer-events-auto mt-1 inline-flex min-h-11 items-center text-[13px] font-medium text-neutral-100 underline underline-offset-[3px]">
+          {open.says}
+        </button>
       )}
     </div>
   )

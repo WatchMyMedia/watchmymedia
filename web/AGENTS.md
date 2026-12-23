@@ -61,7 +61,9 @@ the user asks in this conversation; see Authority in the root file.
   `src/components/activity/`: one row for a viewing (`ViewingRow.tsx`), one
   table, one strip of figures, one closed panel and one filter chip
   (`Parts.tsx`), whose menu is `MoreMenu`. Their words are in
-  `src/lib/activityWords.ts`, `viewings.ts` and `days.ts`. Their tests draw
+  `src/lib/activityWords.ts`, `viewings.ts` (rows), `oneViewing.ts`,
+  `statsWords.ts`, `peopleWords.ts` and `days.ts`: one module for each page
+  or two, so no page loads another's. Their tests draw
   the made-up household in `src/testing/household.ts`. A new tab is an entry
   in `TABS` in `src/pages/activity/ActivityLayout.tsx`, and
   `src/pages/activity/shared.ts`, which the router loads for every page,

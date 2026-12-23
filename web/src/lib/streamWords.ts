@@ -1,10 +1,9 @@
 import type { components } from '../api/schema'
-import { rateWords } from './activityWords'
+import { rateWords, waitWords } from './activityWords'
 import { plural } from './format'
 import { higherStep } from './play/recovery'
 import { QUALITIES } from './quality'
 import { timeOfDay } from './timeOfDay'
-import { waitWords } from './viewings'
 
 // A stream's numbers as label and value: its quality, what Automatic changed,
 // and what the player measured. They sit one press away, in Stream details.
@@ -36,6 +35,9 @@ export function autoRows(auto?: PlayAuto): [string, string][] {
     return [status, step]
   })
 }
+
+/** What converts the picture, by its ffmpeg name: a play whose picture is sent as it is needs none, sound converted or not. */
+export const encoderWords = (mode: string, encoder: string | undefined) => (mode === 'transcode' && encoder) || 'Not needed'
 
 /** What the player measured: "Started in 3.1 s · 1 wait, 4 s", its link and Automatic's estimate of it. */
 export function connectionRows(p: Pick<LivePlay, 'throughput' | 'stalls' | 'stallMs' | 'startupMs' | 'auto'>): [string, string][] {

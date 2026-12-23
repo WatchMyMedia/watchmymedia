@@ -1,20 +1,23 @@
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { activityUsersQuery } from '../../api/activity'
-import { offlineDownloadsQuery, offlineSettingsQuery, useRevokeDownload } from '../../api/offline'
+import { offlineDownloadsQuery, offlineSettingsQuery, useRevokeDownloads } from '../../api/offline'
 import { useAuth } from '../../authContext'
-import { Failed, Meter, PlainTable, type Column } from '../../components/activity/Parts'
-import { PersonLink } from '../../components/activity/ViewingRow'
-import { Dialog } from '../../components/Dialog'
+import { AskFirst } from '../../components/activity/AskFirst'
+import { Disclosure, Facts, Failed, FilterChip, Meter, Nothing, PlainTable, type Column } from '../../components/activity/Parts'
+import { choices } from '../../components/activity/choices'
+import { PersonLink, SubtitleLink, TitleLink } from '../../components/activity/links'
+import { askedText, cardTech, smallButton } from '../../components/activity/styles'
 import { Icon } from '../../components/Icon'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { Poster } from '../../components/Poster'
 import { useNow } from '../../components/useNow'
 import { dayName } from '../../lib/days'
-import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, revokeWords, sizeLabel, standing, type DeviceDownloads, type Standing } from '../../lib/offline'
-import { episodeLink, itemLink, itemWords } from '../../lib/viewings'
-import { useActivityAdmin, useActivityManage } from './shared'
+import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, partlyRevoked, revokeWords, sizeLabel, standing, transferFacts, type DeviceDownloads, type Standing } from '../../lib/offline'
+import { episodeLink, itemLink, itemSaid } from '../../lib/titles'
+import { AdminsOnly } from './AdminsOnly'
+import { useActivityManage, type PersonSearch } from './shared'
 
 type Row = DeviceDownloads['rows'][number]
 /** What Revoke was asked for, until it is answered. */
@@ -25,28 +28,46 @@ type Asking = { ids: string[]; device: string; person?: string; what?: string }
  * connection, whose it is and how much space it takes, with Revoke from an
  * admin network. A download is not a play, so none of this is in History.
  */
-export function Downloads() {
-  const admin = useActivityAdmin()
+export function Downloads({ search }: { search: PersonSearch }) {
+  return (
+    <AdminsOnly what="everyone’s downloads">
+      <Everyones user={search.user} />
+    </AdminsOnly>
+  )
+}
+
+function Everyones({ user }: { user?: number }) {
   const manage = useActivityManage()
-  const list = useQuery({ ...offlineDownloadsQuery, enabled: admin })
+  const navigate = useNavigate()
+  const list = useQuery(offlineDownloadsQuery)
+  const devices = useMemo(() => byDevice(list.data?.items ?? [], list.data?.transfers ?? []), [list.data])
+  const now = new Date(useNow(60_000))
   const [asking, setAsking] = useState<Asking | null>(null)
-  if (!admin) return <p className="mt-6 text-neutral-400">Only the server&rsquo;s admins see everyone&rsquo;s downloads.</p>
   if (list.isPending) return <p className="mt-6 text-neutral-400">Loading…</p>
-  if (list.isError) return <Failed message={list.error.message} onRetry={() => void list.refetch()} />
-  const devices = byDevice(list.data.items, list.data.transfers)
+  if (!list.data) return <Failed of={list} />
   if (!devices.length) return <None />
+  const people = [...new Map(devices.flatMap((d) => (d.user ? [[d.user.id, d.user.name] as const] : [])))].sort((a, b) => a[1].localeCompare(b[1]))
+  const shown = user ? devices.filter((d) => d.user?.id === user) : devices
+  const name = people.find(([id]) => id === user)?.[1]
   return (
     <div className="pt-5">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <p className="mr-auto text-[17px] font-semibold tracking-[-.01em]">{downloadsLead(devices)}</p>
-        <WhoCanDownload />
+        <p className="mr-auto text-[17px] font-semibold tracking-[-.01em]">{shown.length ? downloadsLead(shown) : ''}</p>
+        <span className="flex flex-wrap items-center gap-2">
+          {(people.length > 1 || !!user) && <FilterChip name="Person" value={user ? (name ?? 'One person') : 'Everyone'} set={!!user} items={choices<number | undefined>([[undefined, 'Everyone'], ...people], user, (id) => void navigate({ to: '.', search: { user: id }, replace: true }))} />}
+          <WhoCanDownload />
+        </span>
       </div>
       <div className="mt-4 grid gap-4">
-        {devices.map((d) => (
-          <Device key={d.key} device={d} manage={manage} ask={setAsking} />
+        {shown.map((d) => (
+          <Device key={d.key} device={d} now={now} manage={manage} ask={setAsking} />
         ))}
       </div>
-      <p className="mt-4 max-w-[760px] text-[13px] text-neutral-400">Revoking a download removes it from the device the next time the app there reaches this server. The file in the library is not touched.</p>
+      {shown.length ? (
+        <p className="mt-4 max-w-[760px] text-[13px] text-neutral-400">Revoking a download removes it from the device the next time the app there reaches this server. The file in the library is not touched.</p>
+      ) : (
+        <Nothing>Nothing of {name ? `${name}’s` : 'theirs'} is downloaded.</Nothing>
+      )}
       {asking && <Revoke {...asking} onClose={() => setAsking(null)} />}
     </div>
   )
@@ -54,7 +75,7 @@ export function Downloads() {
 
 function WhoCanDownload() {
   return (
-    <Link to="/settings/users" className="btn btn-sm">
+    <Link to="/settings/users" className={smallButton}>
       Who can download
     </Link>
   )
@@ -62,10 +83,13 @@ function WhoCanDownload() {
 
 const TONES: Record<Standing['tone'], string> = { plain: 'text-neutral-200', warn: 'text-warn', accent: 'text-accent', muted: 'text-neutral-400' }
 
-function Device({ device: d, manage, ask }: { device: DeviceDownloads; manage: boolean; ask: (what: Asking) => void }) {
+/** As many of a device's downloads as are listed before the rest are asked for. */
+const FIRST = 8
+
+function Device({ device: d, now, manage, ask }: { device: DeviceDownloads; now: Date; manage: boolean; ask: (what: Asking) => void }) {
   const auth = useAuth()
-  const now = new Date(useNow(60_000))
   const id = useId()
+  const [all, setAll] = useState(false)
   const person = d.user?.name
   const revocable = manage ? d.rows.filter((r) => canRevoke(r.download)).map((r) => r.download.id) : []
   const items: MoreItem[] = [
@@ -100,15 +124,30 @@ function Device({ device: d, manage, ask }: { device: DeviceDownloads; manage: b
         {items.length > 0 && <MoreMenu label={`More for ${d.name}`} look="row" align="right" items={items} />}
       </div>
       <div className="border-t border-line">
-        <PlainTable label={`Downloads on ${d.name}`} columns={columns} rows={d.rows} rowKey={(r) => r.download.id} />
+        <PlainTable label={`Downloads on ${d.name}`} columns={columns} rows={all ? d.rows : d.rows.slice(0, FIRST)} rowKey={(r) => r.download.id} />
       </div>
+      {!all && d.rows.length > FIRST && (
+        <div className="border-t border-line px-3.5 py-2.5">
+          <button type="button" onClick={() => setAll(true)} className={smallButton}>
+            Show all {d.rows.length}
+          </button>
+        </div>
+      )}
+      {d.rows.map(
+        ({ download, transfer }) =>
+          transfer && (
+            <Disclosure key={download.id} name="Transfer details" hint={<span className="hint min-w-0 truncate">{itemSaid(download.item)}</span>} className={cardTech}>
+              <div className="tech-body pt-3">
+                <Facts facts={transferFacts(transfer)} />
+              </div>
+            </Disclosure>
+          ),
+      )}
     </section>
   )
 }
 
 function Title({ item }: { item: Row['download']['item'] }) {
-  const { title, subtitle } = itemWords(item)
-  const link = itemLink(item)
   return (
     <span className="flex items-center gap-3">
       <span className="w-[34px] shrink-0 @max-[720px]:hidden" aria-hidden="true">
@@ -116,15 +155,11 @@ function Title({ item }: { item: Row['download']['item'] }) {
       </span>
       <span className="min-w-0 break-words">
         <span className="block text-sm font-medium">
-          {link ? (
-            <Link {...link} className="hover:text-accent">
-              {title}
-            </Link>
-          ) : (
-            title
-          )}
+          <TitleLink item={item} />
         </span>
-        <span className="block text-[12.5px] text-neutral-400">{subtitle}</span>
+        <span className="block text-[12.5px] text-neutral-400">
+          <SubtitleLink item={item} />
+        </span>
       </span>
     </span>
   )
@@ -141,9 +176,8 @@ function Stands({ text, tone, share, note }: Standing) {
 }
 
 function RowMenu({ row, onRevoke }: { row: Row['download']; onRevoke?: (what: string) => void }) {
-  const { title, subtitle } = itemWords(row.item)
   const page = episodeLink(row.item) ?? itemLink(row.item)
-  const what = [title, subtitle].filter(Boolean).join(', ')
+  const what = itemSaid(row.item)
   const items: MoreItem[] = [
     ...(page ? [{ label: `Open the ${row.item.type}`, link: page }] : []),
     ...(onRevoke ? [{ label: 'Revoke this download…', divider: !!page, onSelect: () => onRevoke(what) }] : []),
@@ -152,28 +186,21 @@ function RowMenu({ row, onRevoke }: { row: Row['download']; onRevoke?: (what: st
 }
 
 function Revoke({ ids, device, person, what, onClose }: Asking & { onClose: () => void }) {
-  const revoke = useRevokeDownload()
-  const { title, body, after } = revokeWords(ids.length, device, person)
+  const revoke = useRevokeDownloads()
+  // Fewer once some of them are revoked and one couldn't be: trying again is for the rest.
+  const [left, setLeft] = useState(ids)
+  const { title, body, after } = revokeWords(left.length, device, person)
+  const act = async () => {
+    const { done, error } = await revoke.mutateAsync(left)
+    if (!error) return
+    setLeft(left.filter((id) => !done.includes(id)))
+    throw new Error(partlyRevoked(done.length, left.length, error.message))
+  }
   return (
-    <Dialog title={title} subtitle={what ?? `On ${device}`} onClose={onClose} width="max-w-[34rem]">
-      <div className="space-y-4 px-6 pb-6 pt-4">
-        <p className="text-[15px] leading-relaxed text-neutral-200">{body}</p>
-        <p className="text-sm leading-relaxed text-neutral-400">{after}</p>
-        {revoke.isError && (
-          <p role="alert" className="text-sm text-red-400">
-            {revoke.error.message}
-          </p>
-        )}
-        <div className="flex flex-wrap justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="btn">
-            Cancel
-          </button>
-          <button type="button" onClick={() => revoke.mutate(ids, { onSuccess: onClose })} disabled={revoke.isPending} className="btn btn-primary">
-            {revoke.isPending ? 'Revoking…' : 'Revoke'}
-          </button>
-        </div>
-      </div>
-    </Dialog>
+    <AskFirst title={title} subtitle={what ?? `On ${device}`} confirm="Revoke" doing="Revoking…" act={act} onDone={onClose} onClose={onClose}>
+      <p className={askedText}>{body}</p>
+      <p className="text-sm leading-relaxed text-neutral-400">{after}</p>
+    </AskFirst>
   )
 }
 

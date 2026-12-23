@@ -8,7 +8,7 @@ import { DayList, HistoryFoot, HistorySource } from '../../components/activity/H
 import { Failed, FilterChip } from '../../components/activity/Parts'
 import { HistoryRow } from '../../components/activity/ViewingRow'
 import { choices } from '../../components/activity/choices'
-import { quietLink } from '../../components/activity/styles'
+import { quietLink, smallButton } from '../../components/activity/styles'
 import { OpensElsewhere } from '../../components/Icon'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { PlexConfirmation } from '../../components/PlexConfirmation'
@@ -18,9 +18,10 @@ import { authScope } from '../../lib/authScope'
 import { plural } from '../../lib/format'
 import { plexReason } from '../../lib/plex'
 import { plexHistoryCursor, plexHistoryRows, retainPlexHistoryHead } from '../../lib/plexHistory'
-import { byDay, itemWords, plexSum } from '../../lib/viewings'
+import { itemSaid, itemWords, type Titled } from '../../lib/titles'
+import { byDay, plexSum } from '../../lib/viewings'
 import { useSettingsAccess } from '../settings/shared'
-import type { PlexHistorySearch } from './shared'
+import type { PersonSearch } from './shared'
 
 const PLEX_GUIDE = 'https://github.com/WatchMyMedia/watchmymedia/blob/main/docs/integrations.md#watch-history-from-plex'
 
@@ -29,7 +30,7 @@ const PLEX_GUIDE = 'https://github.com/WatchMyMedia/watchmymedia/blob/main/docs/
  * person at a time. Plex gives a title and a date, so a line says Watched and
  * no more, and none of it is added to what was watched here.
  */
-export function PlexHistory({ search }: { search: PlexHistorySearch }) {
+export function PlexHistory({ search }: { search: PersonSearch }) {
   const auth = useAuth()
   const { admin } = useSettingsAccess()
   // A role or network change must not leave another person's history showing.
@@ -37,8 +38,11 @@ export function PlexHistory({ search }: { search: PlexHistorySearch }) {
   return <Imported key={`${auth.user?.id}:${userId ?? 'me'}`} userId={userId} admin={admin} />
 }
 
-/** What a line of Plex's is called: an episode by its show and number, a movie by its name. */
-const words = (item: PlexHistoryItem) => itemWords({ type: item.show ? 'episode' : 'movie', title: item.title, showTitle: item.show, seasonNumber: item.season, episodeNumber: item.episode })
+/** Why the list couldn't be read, which the server says only for a person it doesn't have. */
+const unread = (error: Error | null) => (error?.message === 'history_not_found' ? plexReason(error.message) : 'Couldn’t read imported viewings. Check your connection and try again.')
+
+/** What a line of Plex's is of: an episode by its show and number, a movie by its name. */
+const titled = (item: PlexHistoryItem): Titled => ({ type: item.show ? 'episode' : 'movie', title: item.title, showTitle: item.show, seasonNumber: item.season, episodeNumber: item.episode })
 
 function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
   const auth = useAuth()
@@ -68,7 +72,6 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
     await retained.fetchNextPage()
   }
   const refresh = () => void resetPlexHistoryPages(qc, userId, scope).then(() => history.refetch())
-  const error = history.error ?? retained.error
   const busy = history.isFetching || retained.isFetching
 
   const other = userId ? (people.data?.items.find((u) => u.id === userId)?.name ?? 'this person') : undefined
@@ -93,7 +96,7 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
         ) : null}
       </HistorySource>
       <p className="mt-3 max-w-[760px] text-[13.5px] text-neutral-400">
-        Watched in Plex before {other ?? 'you'} moved here. It stays apart from what was watched here and doesn’t change Stats. Plex doesn’t say how long a play lasted or what it played on.{' '}
+        What {other ?? 'you'} watched in Plex, kept apart from what was watched here: it doesn’t change Stats. Plex doesn’t say how long a play lasted or what it played on.{' '}
         <a href={PLEX_GUIDE} target="_blank" rel="noreferrer" className={quietLink}>
           How this works
           <OpensElsewhere />
@@ -103,7 +106,7 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
         {admin && <FilterChip name="Person" value={options.find(([id]) => id === userId)?.[1] ?? 'One person'} set={!!userId} items={choices(options, userId, (user) => void navigate({ to: '.', search: { user }, replace: true }))} />}
         <span className="flex-1" />
-        <button type="button" disabled={busy} onClick={refresh} className="btn btn-sm">
+        <button type="button" disabled={busy} onClick={refresh} className={smallButton}>
           Refresh viewings
         </button>
         <MoreMenu label="More" look="more" align="right" items={items} />
@@ -114,12 +117,7 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
           {notice}
         </p>
       )}
-      {error && (
-        <Failed
-          message={error.message === 'history_not_found' ? plexReason(error.message) : 'Couldn’t read imported viewings. Check your connection and try again.'}
-          onRetry={() => { if (retained.isError) void earlier(); else void history.refetch() }}
-        />
-      )}
+      <Failed of={history} message={unread(history.error)} />
       {history.isSuccess && !rows.length && (
         <div className="panel mt-5 p-5">
           <h2 className="font-medium">No imported viewings yet</h2>
@@ -134,7 +132,7 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
       <DayList days={byDay(rows, (r) => r.viewedAt, now)} total={(d, last) => (last && more ? undefined : plural(d.rows.length, 'title'))}>
         {(d) =>
           d.rows.map((item) => {
-            const { title, subtitle } = words(item)
+            const { title, subtitle } = itemWords(titled(item))
             return (
               <HistoryRow
                 key={item.id}
@@ -151,13 +149,13 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
                 subtitle={subtitle}
                 outcome={{ done: true, text: 'Watched' }}
                 where="In Plex"
-                end={<MoreMenu label={`More for ${[title, subtitle].filter(Boolean).join(', ')}`} look="row" align="right" items={[{ label: 'Delete this viewing…', onSelect: () => setDeleting(item) }]} />}
+                end={<MoreMenu label={`More for ${itemSaid(titled(item))}`} look="row" align="right" items={[{ label: 'Delete this viewing…', onSelect: () => setDeleting(item) }]} />}
               />
             )
           })
         }
       </DayList>
-      {rows.length > 0 && <HistoryFoot words={more ? `Showing ${rows.length.toLocaleString('en-US')} titles` : ''} more={more} loading={retained.isFetchingNextPage} onMore={() => void earlier()} />}
+      {more && <HistoryFoot words={`Showing ${rows.length.toLocaleString('en-US')} titles`} of={retained} more onMore={earlier} />}
 
       {deleting && (
         <PlexConfirmation
@@ -165,7 +163,7 @@ function Imported({ userId, admin }: { userId?: number; admin: boolean }) {
           description={
             deleting === 'all'
               ? `Delete earlier viewings brought across for ${name} and prevent those older events returning on the next check. Watched choices, WatchMyMedia plays and Plex stay as they are. Later Plex viewings can still be imported.`
-              : `Delete “${[words(deleting).title, words(deleting).subtitle].filter(Boolean).join(' · ')}” from ${name}’s imported history and prevent that viewing returning on the next check. Watched choices, WatchMyMedia plays and Plex stay as they are.`
+              : `Delete “${itemSaid(titled(deleting))}” from ${name}’s imported history and prevent that viewing returning on the next check. Watched choices, WatchMyMedia plays and Plex stay as they are.`
           }
           confirm={deleting === 'all' ? 'Delete imported history' : 'Delete this viewing'}
           action={() => (deleting === 'all' ? clear.mutateAsync() : remove.mutateAsync(deleting.id))}

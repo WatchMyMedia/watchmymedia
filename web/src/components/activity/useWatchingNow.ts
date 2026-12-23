@@ -1,7 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
-import { liveActivityQuery } from '../../api/activity'
-import { liveTVActivityQuery, liveTVCapabilitiesQuery } from '../../api/queries'
-import { itemLink, itemShort, soFarWords } from '../../lib/viewings'
+import { itemLink, itemShort } from '../../lib/titles'
+import { soFarWords } from '../../lib/activityWords'
+import { useLiveNow } from './useLiveNow'
 
 /** What someone is watching now: a title and how far in, or a channel. */
 export type WatchingNow = {
@@ -14,16 +13,14 @@ export type WatchingNow = {
   deviceId?: number
 }
 
-/** What each person is watching now, from Now playing's own replies, which the section's head already asks for. */
+/** What each person is watching now. */
 export function useWatchingNow(): (userId: number) => WatchingNow | undefined {
-  const live = useQuery(liveActivityQuery)
-  const caps = useQuery(liveTVCapabilitiesQuery)
-  const liveTV = useQuery({ ...liveTVActivityQuery, enabled: !!caps.data?.enabled && !!caps.data.allowed })
+  const { plays, sessions } = useLiveNow()
   return (userId) => {
-    const play = live.data?.plays.find((p) => p.user.id === userId)
+    const play = plays.find((p) => p.user.id === userId)
     if (play)
       return { title: itemShort(play.item), live: false, link: itemLink(play.item) ?? undefined, where: [play.device.name && `on ${play.device.name}`, soFarWords(play.positionMs, play.durationMs)].filter(Boolean).join(', '), deviceId: play.device.id }
-    const session = liveTV.data?.items.find((s) => s.userId === userId)
+    const session = sessions.find((s) => s.userId === userId)
     if (!session) return undefined
     const { channel } = session
     return { title: [[channel.number, channel.name].filter(Boolean).join(' '), channel.now?.title].filter(Boolean).join(' · '), live: true, link: { to: '/live-tv/watch/$channelId', params: { channelId: channel.id } }, where: session.clientName && `on ${session.clientName}` }

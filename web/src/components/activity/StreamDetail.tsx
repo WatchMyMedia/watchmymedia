@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { MediaSide } from '../../api/activity'
 import { languageName, resolutionLabel } from '../../lib/format'
-import { Facts } from './Parts'
+import { Facts, type Fact } from './Parts'
 
 const CHANNELS: Record<number, string> = { 1: 'Mono', 2: 'Stereo', 6: '5.1', 8: '7.1' }
 
@@ -17,11 +17,16 @@ function sent(kind: string | undefined, text: string): string {
   return kind === 'copy' ? 'As it is' : text
 }
 
-/** "HEVC 1080p in the file, H.264 720p sent", or that nothing was changed: a closed panel's hint. */
-export function StreamHint({ source, stream }: { source: MediaSide; stream: MediaSide }) {
+/** "HEVC 1080p in the file, H.264 720p sent", or that nothing was changed: a closed panel's hint, after which sitting it is of where there are several. */
+export function StreamHint({ source, stream, sitting }: { source: MediaSide; stream: MediaSide; sitting?: string }) {
   const short = (m: MediaSide) => [m.videoCodec?.toUpperCase(), resolutionLabel(m.width, m.height) || (m.height ? `${m.height}p` : '')].filter(Boolean).join(' ')
   const words = stream.videoDecision === 'copy' ? `${short(source)}, sent as it is` : short(stream) ? `${short(source)} in the file, ${short(stream)} sent` : ''
-  return words ? <span className="hint max-md:hidden">{words}</span> : null
+  return (
+    <>
+      {sitting && <span className="hint">{sitting}</span>}
+      {words && <span className="hint max-md:hidden">{words}</span>}
+    </>
+  )
 }
 
 /** The file beside what was sent, part by part: "HEVC · 4K · HDR10" and "As it is". */
@@ -66,7 +71,7 @@ function StreamTable({ source, stream }: { source: MediaSide; stream: MediaSide 
 }
 
 /** A stream's table beside its facts, one over the other where there isn't room for both. */
-export function StreamColumns({ source, stream, facts, reasons, children }: { source: MediaSide; stream: MediaSide; facts: [string, ReactNode, string?][]; reasons: string[]; children?: ReactNode }) {
+export function StreamColumns({ source, stream, facts, reasons, children }: { source: MediaSide; stream: MediaSide; facts: readonly Fact[]; reasons: string[]; children?: ReactNode }) {
   return (
     <div className="tech-body flex flex-wrap items-start gap-x-11 gap-y-4">
       <div className="min-w-0 max-w-[520px] flex-[1_1_300px]">
@@ -93,15 +98,5 @@ function StreamReasons({ reasons }: { reasons: string[] }) {
         ))}
       </ul>
     </div>
-  )
-}
-
-/** A person's initial on a burgundy disc. */
-export function Avatar({ name, size = 'sm' }: { name: string; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
-  const box = { sm: 'size-[26px] text-[11.5px]', md: 'size-9 text-sm', lg: 'size-14 text-xl', xl: 'size-16 text-2xl' }[size]
-  return (
-    <span aria-hidden="true" className={`inline-grid shrink-0 place-items-center rounded-full bg-brand font-semibold text-white ring-1 ring-inset ring-white/20 ${box}`}>
-      {name.charAt(0).toUpperCase()}
-    </span>
   )
 }

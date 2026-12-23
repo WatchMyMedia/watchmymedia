@@ -18,7 +18,7 @@ import { useNow } from '../../../components/useNow'
 import { plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { testedAt } from '../../../lib/transcodingSettings'
-import { itemWords } from '../../../lib/viewings'
+import { itemWords } from '../../../lib/titles'
 import {
   canDoRows, conversionWords, folderLine, installWords, limitChoices, limitLine, isApp, playsForWords, removedWords, removeMachineWords, renameRefusal, takePlaysWords, settingsNote, speedWords, workerLede, workerLine, workerPagePoll, workerPill,
   dockerGpuOf, duplicateWords, notSeenSince, waitingToJoin, workerProblemWords, type Doing,

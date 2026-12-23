@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { liveTVGuideQuery } from '../../api/queries'
@@ -14,11 +14,13 @@ import { CastButton } from '../Cast'
 import { Icon, IconButton, Tip } from '../Icon'
 import { ReadArea } from '../ReadArea'
 import { LiveMark, NewMark, RecordingDot } from '../Marks'
-import { LiveActivity } from './LiveActivity'
 import { ChannelName } from './LiveGuide'
 import { RecordControls } from './LiveRecordings'
 import type { VideoState } from './LiveVideo'
 import { useRecordingMutation } from './useRecordings'
+
+// Who holds the tuners, for an admin when every one is busy: Activity's own rows, loaded only then.
+const LiveActivity = lazy(() => import('./LiveActivity').then((m) => ({ default: m.LiveActivity })))
 
 /** Where the one picture is drawn: the whole window, over the guide's side panel, in a corner, or pinned above the guide at phone width. */
 export type FrameMode = 'full' | 'docked' | 'corner' | 'pinned' | 'hidden'
@@ -196,7 +198,7 @@ export function FullOverlays({ pic }: { pic: Picture }) {
       {pic.queryError ? <div role="alert" className="pointer-events-auto max-w-md space-y-4 rounded-xl border border-line-2 bg-surface p-6 text-center"><h2 className="text-xl font-semibold">Unable to load this channel</h2><p className="text-sm text-neutral-300">{pic.queryError.message}</p><button type="button" className={control} onClick={pic.refetch}>Try again</button></div>
         : pic.unavailable ? <div className="pointer-events-auto max-w-md space-y-4 rounded-xl border border-line-2 bg-surface p-6 text-center"><h2 className="text-xl font-semibold">This channel is not available</h2><p className="text-sm text-neutral-300">Return to Live TV to see the channels you can watch.</p><button type="button" onClick={pic.goGuide} className={`${control} w-full`}>Back to the guide</button></div>
           : pic.failedChange && pic.leaving ? <FailedChange pic={pic} title={failure.title} detail={failure.detail} onNow={() => openOnNow('here')} />
-            : pic.ended ? <section role="status" className="pointer-events-auto max-h-full w-full max-w-xl overflow-y-auto rounded-xl border border-line-2 bg-surface p-6"><h2 className="text-xl font-semibold">{failure.title}</h2><p className="mt-2 text-sm leading-relaxed text-neutral-300">{failure.detail}</p><div className="mt-5 flex flex-wrap gap-3"><button type="button" onClick={pic.retry} className="btn btn-primary min-h-11">{pic.state.error === 'pause_expired' || pic.state.error === 'inactive' ? 'Resume live' : 'Try again'}</button>{pic.state.error === 'recording' && session?.takeoverRecordingId && <Link to="/live-tv/recordings/$recordingId/watch" params={{ recordingId: session.takeoverRecordingId }} search={{ title: session.takeoverTitle, back: '/live-tv' }} className="btn min-h-11">Watch it from the start</Link>}<button type="button" onClick={pic.goGuide} className="btn min-h-11">Back to the guide</button></div>{pic.admin && pic.state.error === 'tuners_busy' && <div className="mt-5 border-t border-line pt-4"><LiveActivity canStop /><Link to="/activity" className="mt-3 inline-flex min-h-11 items-center text-sm underline">Open Activity</Link></div>}</section>
+            : pic.ended ? <section role="status" className="pointer-events-auto max-h-full w-full max-w-xl overflow-y-auto rounded-xl border border-line-2 bg-surface p-6"><h2 className="text-xl font-semibold">{failure.title}</h2><p className="mt-2 text-sm leading-relaxed text-neutral-300">{failure.detail}</p><div className="mt-5 flex flex-wrap gap-3"><button type="button" onClick={pic.retry} className="btn btn-primary min-h-11">{pic.state.error === 'pause_expired' || pic.state.error === 'inactive' ? 'Resume live' : 'Try again'}</button>{pic.state.error === 'recording' && session?.takeoverRecordingId && <Link to="/live-tv/recordings/$recordingId/watch" params={{ recordingId: session.takeoverRecordingId }} search={{ title: session.takeoverTitle, back: '/live-tv' }} className="btn min-h-11">Watch it from the start</Link>}<button type="button" onClick={pic.goGuide} className="btn min-h-11">Back to the guide</button></div>{pic.admin && pic.state.error === 'tuners_busy' && <div className="mt-5 border-t border-line pt-4"><Suspense fallback={null}><LiveActivity canStop /></Suspense><Link to="/activity" className="mt-3 inline-flex min-h-11 items-center text-sm underline">Open Activity</Link></div>}</section>
               : !pic.playing && !pic.leaving ? <div role="status" className="text-center"><span aria-hidden="true" className="mb-4 inline-block h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-accent motion-reduce:animate-none" /><p className="text-lg font-medium">Tuning {pic.channel?.number || 'channel'}…</p><p className="mt-2 text-sm text-neutral-400">{pic.hold ? 'Checking what the TV can play' : 'Starting the live broadcast'}</p></div> : null}
     </div>
 

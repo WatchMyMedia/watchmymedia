@@ -3,14 +3,17 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { activityUsersQuery, type UserSummary } from '../../api/activity'
 import { Bar, Choice, Failed, FoldLine, PlainTable, type Column } from '../../components/activity/Parts'
-import { PersonLink } from '../../components/activity/ViewingRow'
+import { PersonLink } from '../../components/activity/links'
+import { WatchingNowLine } from '../../components/activity/WatchingNowLine'
+import { smallButton } from '../../components/activity/styles'
 import { useWatchingNow, type WatchingNow } from '../../components/activity/useWatchingNow'
-import { LiveMark } from '../../components/Marks'
 import { useNow } from '../../components/useNow'
-import { foldedPeople, historyOffWords, neverWords, peopleLead, watchedWords } from '../../lib/activityWords'
+import { watchedWords } from '../../lib/activityWords'
 import { whenWords } from '../../lib/days'
-import { itemShort } from '../../lib/viewings'
+import { foldedPeople, historyOffWords, neverWords, peopleLead } from '../../lib/peopleWords'
+import { itemShort } from '../../lib/titles'
 import { listed } from '../../lib/wording'
+import { AdminsOnly } from './AdminsOnly'
 
 /** A person's last 30 days: how long they watched, what most, and on what. */
 type Month = { playedMs: number; most?: string; device?: string }
@@ -32,16 +35,24 @@ const ORDERS = [
 
 /** People (admins): who watched last, how much, what and on what, in one table; under it, who it leaves out. */
 export function People() {
+  return (
+    <AdminsOnly what="everyone’s activity">
+      <Everyone />
+    </AdminsOnly>
+  )
+}
+
+function Everyone() {
   const users = useQuery(activityUsersQuery)
   const watching = useWatchingNow()
   const now = useNow(60_000)
   const [order, setOrder] = useState<Order>('last')
-  const [everyone, setEveryone] = useState(false)
+  const [showNever, setShowNever] = useState(false)
   if (users.isPending) return <p className="mt-6 text-neutral-400">Loading…</p>
-  if (users.isError) return <Failed message={users.error.message} onRetry={() => void users.refetch()} />
+  if (users.isError) return <Failed of={users} />
   const items = users.data.items
   const { shown, never, off } = foldedPeople(items, (u) => !!watching(u.user.id))
-  const rows = [...inOrder(shown, order, watching), ...(everyone ? never : [])]
+  const rows = [...inOrder(shown, order, watching), ...(showNever ? never : [])]
   const months = items.some(monthOf)
   const top = Math.max(1, ...items.map(amountOf))
   const names = (list: readonly UserSummary[]) => list.map((u) => u.user.name)
@@ -81,7 +92,7 @@ export function People() {
   return (
     <div className="pt-5">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <p className="mr-auto text-[17px] font-semibold tracking-[-.01em]">{peopleLead(items, items.filter((u) => watching(u.user.id)).length, now)}</p>
+        <p className="mr-auto text-[17px] font-semibold tracking-[-.01em]">{peopleLead(items, (u) => !!watching(u.user.id), now)}</p>
         <Choice label="Order" options={ORDERS} value={order} onPick={setOrder} />
       </div>
       {rows.length > 0 && (
@@ -93,19 +104,19 @@ export function People() {
         <div className="panel mt-3 divide-y divide-line">
           {never.length > 0 && (
             <FoldLine title={neverWords(names(never))} note={never.length > 1 ? listed(names(never)) : undefined}>
-              <button type="button" aria-expanded={everyone} onClick={() => setEveryone((v) => !v)} className="btn btn-sm">
-                {everyone ? 'Hide them' : 'Show them'}
+              <button type="button" aria-expanded={showNever} onClick={() => setShowNever((v) => !v)} className={smallButton}>
+                {showNever ? 'Hide them' : 'Show them'}
               </button>
             </FoldLine>
           )}
           {off.length > 0 && (
             <FoldLine {...historyOffWords(names(off))}>
               {off.length === 1 ? (
-                <Link to="/settings/users/$" params={{ _splat: String(off[0].user.id) }} className="btn btn-sm">
+                <Link to="/settings/users/$" params={{ _splat: String(off[0].user.id) }} className={smallButton}>
                   {off[0].user.name}’s settings
                 </Link>
               ) : (
-                <Link to="/settings/users" className="btn btn-sm">
+                <Link to="/settings/users" className={smallButton}>
                   Users’ settings
                 </Link>
               )}
@@ -126,21 +137,7 @@ function inOrder(users: readonly UserSummary[], order: Order, watching: (id: num
 }
 
 function WatchedLast({ user: { lastPlayed }, now, at }: { user: UserSummary; now?: WatchingNow; at: Date }) {
-  if (now)
-    return (
-      <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        {now.live ? <LiveMark /> : <span className="pill pill-gold">Watching now</span>}
-        <span className="min-w-0 font-medium">
-          {now.link ? (
-            <Link {...now.link} className="hover:text-accent">
-              {now.title}
-            </Link>
-          ) : (
-            now.title
-          )}
-        </span>
-      </span>
-    )
+  if (now) return <WatchingNowLine now={now} />
   if (!lastPlayed) return <span className="text-neutral-400">Nothing yet</span>
   return (
     <>

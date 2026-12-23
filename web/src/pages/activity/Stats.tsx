@@ -2,17 +2,21 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { activityUsersQuery } from '../../api/activity'
-import { cardsQuery, heatmapQuery, seriesQuery, type Cards, type Series, type StatItem } from '../../api/stats'
-import { Choice, Figures, FilterChip, Heading, Nothing, Ranked, type RankedItem } from '../../components/activity/Parts'
+import { cardsQuery, heatmapQuery, seriesQuery, type Cards, type Series } from '../../api/stats'
+import { Choice, Failed, Figures, FilterChip, Heading, Nothing, Ranked, type Asked, type RankedItem } from '../../components/activity/Parts'
 import { choices } from '../../components/activity/choices'
+import { ranked } from '../../components/activity/ranked'
 import { quietLink } from '../../components/activity/styles'
 import { ChartSection, DataTable, Key } from '../../components/charts/ChartCard'
 import { Heatmap } from '../../components/charts/Heatmap'
 import { hourLabel, weekday } from '../../components/charts/format'
 import { ON_SERIES, SERIES_COLOR } from '../../components/charts/palette'
 import { StackedColumns, type ColumnSeries } from '../../components/charts/StackedColumns'
-import { busiestWords, changeWords, conversionReasons, peopleSince, periodWords, playShares, reasonsNote, watchedWords, type PlayShare } from '../../lib/activityWords'
-import { itemLink, viewingsWords } from '../../lib/viewings'
+import { thumb } from '../../components/thumb'
+import { periodWords, viewingsWords, watchedWords } from '../../lib/activityWords'
+import { dateFormat } from '../../lib/dateFormat'
+import { peopleSince } from '../../lib/peopleWords'
+import { busiestWords, changeWords, conversionReasons, deviceNote, playShares, reasonsNote } from '../../lib/statsWords'
 import { useActivityAdmin, type HistorySearch, type StatsSearch } from './shared'
 
 const PERIODS: [number, string][] = [
@@ -41,15 +45,14 @@ function reasonSearch(reason: string, search: HistorySearch): HistorySearch | un
   return undefined
 }
 
-function dayTick(b: string): string {
+/** A day ("2026-12-01") or a month ("2026-12") the server counted by, said one way or the other. */
+function bucketWords(b: string, day: Intl.DateTimeFormatOptions, month: Intl.DateTimeFormatOptions): string {
   const [y, m, d] = b.split('-').map(Number)
-  return new Date(y, m - 1, d ?? 1).toLocaleDateString(undefined, d ? { day: 'numeric', month: 'short' } : { month: 'short', year: '2-digit' })
+  return dateFormat(d ? day : month).format(new Date(y, m - 1, d ?? 1))
 }
 
-function dayTitle(b: string): string {
-  const [y, m, d] = b.split('-').map(Number)
-  return new Date(y, m - 1, d ?? 1).toLocaleDateString(undefined, d ? { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' } : { month: 'long', year: 'numeric' })
-}
+const dayTick = (b: string) => bucketWords(b, { day: 'numeric', month: 'short' }, { month: 'short', year: '2-digit' })
+const dayTitle = (b: string) => bucketWords(b, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }, { month: 'long', year: 'numeric' })
 
 /** Lines from the server as chart series, in hours when showing time. */
 function toSeries(s: Series | undefined, byTime: boolean): ColumnSeries[] {
@@ -82,7 +85,6 @@ export function Stats({ search }: { search: StatsSearch }) {
 
   // The same viewings in History.
   const history: HistorySearch = { ...(user ? { user } : {}), ...(days ? { days } : {}) }
-  const amount = (it: StatItem) => (byTime ? watchedWords(it.playedMs) : viewingsWords(it.plays))
   const people: [number | undefined, string][] = [[undefined, 'Everyone'], ...(users.data?.items ?? []).map((u): [number, string] => [u.user.id, u.user.name])]
   const fade = `transition-opacity ${cards.isPlaceholderData ? 'opacity-50' : ''}`
 
@@ -91,7 +93,7 @@ export function Stats({ search }: { search: StatsSearch }) {
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Period">
           {PERIODS.map(([d, l]) => (
-            <button key={d} type="button" aria-pressed={days === d} onClick={() => set({ days: d === 30 ? undefined : d })} className="chip">
+            <button key={d} type="button" aria-pressed={days === d} onClick={() => set({ days: d === 30 ? undefined : d })} className={`chip ${thumb}`}>
               {l}
             </button>
           ))}
@@ -101,39 +103,45 @@ export function Stats({ search }: { search: StatsSearch }) {
         <Choice label="Count by" options={[['time', 'Time watched'], ['plays', 'Viewings']] as const} value={by} onPick={(v) => set({ by: v === 'plays' ? 'plays' : undefined })} />
       </div>
 
-      {cards.isError && <p className="mt-4 text-red-400">{cards.error.message}</p>}
-
-      <TheFigures cards={c} days={days} bucket={bucket} user={user} everyone={admin && !user ? users.data?.items : undefined} className={fade} />
+      <TheFigures of={cards} cards={c} days={days} bucket={bucket} user={user} everyone={admin && !user ? users.data?.items : undefined} className={fade} />
 
       {c?.plays === 0 ? (
         <Nothing>Nothing was watched {periodWords(days) || 'yet'}.</Nothing>
       ) : (
         <>
-          <EachDay series={toSeries(types.data, byTime)} buckets={types.data?.buckets ?? []} bucket={bucket} byTime={byTime} dimmed={types.isPlaceholderData} onOpen={bucket === 'day' ? (b) => void navigate({ to: '/activity/history', search: { ...(user ? { user } : {}), from: b, to: b } }) : undefined} />
+          <EachDay of={types} data={types.data} bucket={bucket} byTime={byTime} onOpen={bucket === 'day' ? (b) => void navigate({ to: '/activity/history', search: { ...(user ? { user } : {}), from: b, to: b } }) : undefined} />
 
           <div className="mt-[30px] grid grid-cols-[repeat(auto-fit,minmax(min(460px,100%),1fr))] items-start gap-x-5 gap-y-7">
             <HowItPlayed cards={c} days={days} bucket={bucket} user={user} history={history} />
             <div className="min-w-0">
               <WhenPeopleWatch days={days} by={by} user={user} who={!admin ? 'you' : user ? 'they' : 'people'} />
-              {!!c?.topDevices.length && (
+              {(c ? c.topDevices.length > 0 : cards.isError) && (
                 <section aria-labelledby="h-what" className={`mt-7 ${fade}`}>
-                  <Heading id="h-what" title="On what" note={c.topDevices.length < TOP ? `${c.topDevices.length} ${c.topDevices.length === 1 ? 'device' : 'devices'}` : 'the five used most'} />
-                  <div className="panel mt-3.5 px-[18px] py-1.5">
-                    <Ranked items={ranked(c.topDevices, amount, byTime).map((it, i) => ({ ...it, name: [it.name, admin && !user ? c.topDevices[i].subtitle?.split(' · ')[0] : ''].filter(Boolean).join(' · ') }))} />
-                  </div>
+                  <Heading id="h-what" title="On what" note={c && (c.topDevices.length < TOP ? `${c.topDevices.length} ${c.topDevices.length === 1 ? 'device' : 'devices'}` : 'the five used most')} />
+                  {c ? (
+                    <div className="panel mt-3.5 px-[18px] py-1.5">
+                      <Ranked items={ranked(c.topDevices, by).map((it, i) => ({ ...it, detail: deviceNote(c.topDevices[i].subtitle, admin && !user) }))} />
+                    </div>
+                  ) : (
+                    <Failed of={cards} />
+                  )}
                 </section>
               )}
             </div>
           </div>
 
-          {c && (
+          {(c || cards.isError) && (
             <section aria-labelledby="h-most" className={`mt-[30px] ${fade}`}>
               <Heading id="h-most" title="Most watched" note={periodWords(days)} />
-              <div className="mt-3.5 grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] items-start gap-4">
-                <Most title="Shows" items={ranked(c.topShows, amount, byTime)} />
-                <Most title="Movies" items={ranked(c.topMovies, amount, byTime)} />
-                {admin && !user && <Most title="People" items={ranked(c.topUsers, amount, byTime)} />}
-              </div>
+              {c ? (
+                <div className="mt-3.5 grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] items-start gap-4">
+                  <Most title="Shows" items={ranked(c.topShows, by)} />
+                  <Most title="Movies" items={ranked(c.topMovies, by)} />
+                  {admin && !user && <Most title="People" items={ranked(c.topUsers, by)} />}
+                </div>
+              ) : (
+                <Failed of={cards} />
+              )}
             </section>
           )}
         </>
@@ -144,21 +152,6 @@ export function Stats({ search }: { search: StatsSearch }) {
 
 /** As many of each as the server ranks. */
 const TOP = 5
-
-/** Ranked items as lines: each linked to its own page, its bar beside the most of them. */
-function ranked(items: readonly StatItem[], amount: (it: StatItem) => string, byTime: boolean): RankedItem[] {
-  const of = (it: StatItem) => (byTime ? it.playedMs : it.plays)
-  const most = Math.max(1, ...items.map(of))
-  return items.map((it, i) => ({
-    key: `${it.movieId ?? ''}-${it.showId ?? ''}-${it.userId ?? ''}-${it.deviceId ?? ''}-${i}`,
-    name: it.title,
-    link: it.deviceId ? undefined : it.userId ? { to: '/activity/users/$userId', params: { userId: String(it.userId) } } : itemLink({ ...it, type: it.movieId ? 'movie' : 'episode' }) ?? undefined,
-    amount: amount(it),
-    share: of(it) / most,
-    poster: it.posterPath,
-    person: !!it.userId && !it.deviceId,
-  }))
-}
 
 function Most({ title, items }: { title: string; items: RankedItem[] }) {
   if (!items.length) return null
@@ -173,18 +166,19 @@ function Most({ title, items }: { title: string; items: RankedItem[] }) {
 type Scope = { days: number; bucket: 'day' | 'month'; user?: number }
 
 /** How each viewing was sent, counted: the strip's share and the split bar are the same request. */
-function useShares({ days, bucket, user }: Scope): { shares: PlayShare[]; dimmed: boolean } {
+function useShares({ days, bucket, user }: Scope) {
   const modes = useQuery(seriesQuery({ days, by: 'plays', user, split: 'mode', bucket }))
-  return { shares: playShares(modes.data?.lines ?? []), dimmed: modes.isPlaceholderData }
+  return { modes, shares: playShares(modes.data?.lines ?? []) }
 }
 
 /** The period in figures, each beside the same one for the period before where the server tells it. */
-function TheFigures({ cards: c, days, bucket, user, everyone, className }: Scope & { cards: Cards | undefined; everyone?: readonly Parameters<typeof peopleSince>[0][number][]; className: string }) {
+function TheFigures({ of, cards: c, days, bucket, user, everyone, className }: Scope & { of: Asked; cards: Cards | undefined; everyone?: readonly Parameters<typeof peopleSince>[0][number][]; className: string }) {
   const { shares } = useShares({ days, bucket, user })
   const [now] = useState(Date.now)
   const before = beforeOf(c)
-  const watched = everyone && Math.min(everyone.length, peopleSince(everyone, days, now))
+  const watched = everyone && peopleSince(everyone, days, now)
   const original = shares.find((s) => s.key === 'original')?.share ?? 0
+  if (!c && of.isError) return <Failed of={of} />
   return (
     <section aria-label={days ? `The ${periodWords(days).replace(/^in the /, '')} in figures` : 'All time in figures'} className={`panel mt-[18px] ${className}`}>
       <Figures
@@ -199,7 +193,9 @@ function TheFigures({ cards: c, days, bucket, user, everyone, className }: Scope
   )
 }
 
-function EachDay({ series, buckets, bucket, byTime, dimmed, onOpen }: { series: ColumnSeries[]; buckets: string[]; bucket: 'day' | 'month'; byTime: boolean; dimmed: boolean; onOpen?: (bucket: string) => void }) {
+function EachDay({ of, data, bucket, byTime, onOpen }: { of: Parameters<typeof ChartSection>[0]['of']; data: Series | undefined; bucket: 'day' | 'month'; byTime: boolean; onOpen?: (day: string) => void }) {
+  const series = toSeries(data, byTime)
+  const buckets = data?.buckets ?? []
   const words = (v: number) => (byTime ? watchedWords(v * HOUR) : viewingsWords(Math.round(v)))
   return (
     <ChartSection
@@ -215,8 +211,8 @@ function EachDay({ series, buckets, bucket, byTime, dimmed, onOpen }: { series: 
           ))}
         </span>
       }
-      dimmed={dimmed}
-      chart={<StackedColumns label={`${byTime ? 'Hours watched' : 'Viewings'} each ${bucket}, episodes and movies stacked`} buckets={buckets} tick={dayTick} title={dayTitle} series={series} format={words} height={210} onOpen={onOpen} />}
+      of={of}
+      chart={<StackedColumns label={`${byTime ? 'Hours watched' : 'Viewings'} each ${bucket}, episodes and movies stacked`} buckets={buckets} tick={dayTick} title={dayTitle} series={series} format={words} height={210} opens={onOpen && { says: 'See this day in History', go: onOpen }} />}
       table={<DataTable head={[bucket === 'day' ? 'Day' : 'Month', ...series.map((s) => s.label)]} rows={buckets.map((b, i) => [dayTitle(b), ...series.map((s) => words(s.values[i]))]).reverse()} />}
     />
   )
@@ -224,56 +220,60 @@ function EachDay({ series, buckets, bucket, byTime, dimmed, onOpen }: { series: 
 
 /** The split between original, sound converted and video converted, and why any of it was. */
 function HowItPlayed({ cards, history, ...scope }: Scope & { cards: Cards | undefined; history: HistorySearch }) {
-  const { shares, dimmed } = useShares(scope)
+  const { modes, shares } = useShares(scope)
   const reasons = conversionReasons(cards?.conversions)
   const converted = cards?.conversions?.plays ?? 0
   const most = Math.max(1, ...reasons.map((r) => r.count))
   const opens = reasons.some((r) => reasonSearch(r.key, history))
-  if (!shares.length) return null
+  if (!shares.length && !modes.isError) return null
   const total = shares.reduce((n, s) => n + s.count, 0)
   return (
     <section aria-labelledby="h-how" className="min-w-0">
-      <Heading id="h-how" title="How it played" note={total === cards?.plays ? viewingsWords(total) : undefined} />
-      <div className={`panel mt-3.5 p-[18px] transition-opacity ${dimmed ? 'opacity-50' : ''}`}>
-        <div role="img" aria-label={shares.map((s) => `${s.label} ${s.share}%`).join(', ')} className="flex h-[30px] gap-0.5">
-          {shares.map((s) => (
-            <span key={s.key} className="flex min-w-[38px] items-center overflow-hidden rounded px-2 text-[12.5px] font-semibold" style={{ flex: `${s.share} 1 0`, background: SERIES_COLOR[s.key], color: ON_SERIES[s.key] }}>
-              {s.share}%
-            </span>
-          ))}
+      <Heading id="h-how" title="How it played" note={total && total === cards?.plays ? viewingsWords(total) : undefined} />
+      {!modes.data ? (
+        <Failed of={modes} />
+      ) : (
+        <div className={`panel mt-3.5 p-[18px] transition-opacity ${modes.isPlaceholderData ? 'opacity-50' : ''}`}>
+          <div role="img" aria-label={shares.map((s) => `${s.label} ${s.share}%`).join(', ')} className="flex h-[30px] gap-0.5">
+            {shares.map((s) => (
+              <span key={s.key} className="flex min-w-[38px] items-center overflow-hidden rounded px-2 text-[12.5px] font-semibold" style={{ flex: `${s.share} 1 0`, background: SERIES_COLOR[s.key], color: ON_SERIES[s.key] }}>
+                {s.share}%
+              </span>
+            ))}
+          </div>
+          <ul className="mt-3.5 flex flex-col gap-2 text-[13.5px]">
+            {shares.map((s, i) => (
+              <li key={s.key} className="flex items-center gap-2">
+                <i aria-hidden="true" className="block size-3 rounded-[3px]" style={{ background: SERIES_COLOR[s.key] }} />
+                {/* The original is two of History's ways of sending, a file as it is and one repackaged, and it narrows by one. */}
+                {s.key === 'original' ? (
+                  s.label
+                ) : (
+                  <Link to="/activity/history" search={{ ...history, mode: s.key === 'sound' ? 'audio' : 'transcode' }} className={quietLink}>
+                    {s.label}
+                  </Link>
+                )}
+                <span className="text-neutral-400">{i ? s.count.toLocaleString('en-US') : viewingsWords(s.count)}</span>
+              </li>
+            ))}
+          </ul>
+          {reasons.length > 0 && (
+            <>
+              <h3 className="mt-[22px] text-[14.5px] font-semibold">Why it was converted</h3>
+              <div className="mt-1">
+                <Ranked
+                  places={false}
+                  items={reasons.map((r) => {
+                    const search = reasonSearch(r.key, history)
+                    return { key: r.key, name: r.label, amount: viewingsWords(r.count), share: r.count / most, link: search && { to: '/activity/history' as const, search } }
+                  })}
+                />
+              </div>
+              <p className="mt-3 text-[13px] text-neutral-400">{[reasonsNote(reasons, converted), opens ? 'Each line opens those viewings in History.' : ''].filter(Boolean).join(' ')}</p>
+            </>
+          )}
         </div>
-        <ul className="mt-3.5 flex flex-col gap-2 text-[13.5px]">
-          {shares.map((s, i) => (
-            <li key={s.key} className="flex items-center gap-2">
-              <i aria-hidden="true" className="block size-3 rounded-[3px]" style={{ background: SERIES_COLOR[s.key] }} />
-              {/* The original is two of History's ways of sending, a file as it is and one repackaged, and it narrows by one. */}
-              {s.key === 'original' ? (
-                s.label
-              ) : (
-                <Link to="/activity/history" search={{ ...history, mode: s.key === 'sound' ? 'audio' : 'transcode' }} className={quietLink}>
-                  {s.label}
-                </Link>
-              )}
-              <span className="text-neutral-400">{i ? s.count.toLocaleString('en-US') : viewingsWords(s.count)}</span>
-            </li>
-          ))}
-        </ul>
-        {reasons.length > 0 && (
-          <>
-            <h3 className="mt-[22px] text-[14.5px] font-semibold">Why it was converted</h3>
-            <div className="mt-1">
-              <Ranked
-                places={false}
-                items={reasons.map((r) => {
-                  const search = reasonSearch(r.key, history)
-                  return { key: r.key, name: r.label, amount: viewingsWords(r.count), share: r.count / most, link: search && { to: '/activity/history' as const, search } }
-                })}
-              />
-            </div>
-            <p className="mt-3 text-[13px] text-neutral-400">{[reasonsNote(reasons, converted), opens ? 'Each line opens those viewings in History.' : ''].filter(Boolean).join(' ')}</p>
-          </>
-        )}
-      </div>
+      )}
     </section>
   )
 }
@@ -288,7 +288,7 @@ function WhenPeopleWatch({ days, by, user, who }: { days: number; by: 'time' | '
       id="h-when"
       title={who === 'you' ? 'When you watch' : who === 'they' ? 'When they watch' : 'When people watch'}
       note={busiestWords(values)}
-      dimmed={heat.isPlaceholderData}
+      of={heat}
       chart={heat.data ? <Heatmap label={`${by === 'time' ? 'Time watched' : 'Viewings started'} by weekday and hour`} values={values} max={heat.data.max} format={words} /> : null}
       table={<DataTable head={['Hour', ...week.map((d) => weekday(d))]} rows={Array.from({ length: 24 }, (_, h) => [hourLabel(h), ...week.map((d) => words(values[d]?.[h] ?? 0))])} />}
     />

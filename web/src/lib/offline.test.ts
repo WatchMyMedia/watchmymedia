@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, downloadsPoll, revokeWords, sizeLabel, standing, timeLeft, type OfflineDownload, type OfflineTransfer } from './offline'
+import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, heldOn, partlyRevoked, revokeWords, sizeLabel, standing, timeLeft, transferFacts, type OfflineDownload, type OfflineTransfer } from './offline'
 
 const GB = 1024 ** 3
 
@@ -82,6 +82,32 @@ describe('Downloads by device', () => {
     expect(deviceLine(devices[2], now)).toBe('1 title · 1.1 GB · not seen yet')
   })
 
+  it('counts only copies still on a device, though it lists the rest', () => {
+    // The server calls them revoked, deleted there, and gone from the library: only the last still plays.
+    const copies = [download({ id: 'a' }), download({ id: 'b', state: 'revoked' }), download({ id: 'c', deviceState: 'removed' }), download({ id: 'd', state: 'gone' })].map((d) => ({ ...d, sizeBytes: GB }))
+    const devices = byDevice(copies, [])
+    expect(devices[0].rows).toHaveLength(4)
+    expect(downloadsLead(devices)).toBe('1 device holds 2 downloads, 2.0 GB in all.')
+    expect(deviceLine(devices[0], now)).toMatch(/^2 titles · 2\.0 GB/)
+    expect(heldOn(devices)).toEqual({ downloads: 2, bytes: 2 * GB, devices: 1, on: 'Sam’s phone' })
+    const none = byDevice(copies.slice(1, 3), [])
+    expect(downloadsLead(none)).toBe('No device holds a download any more.')
+    expect(deviceLine(none[0], now)).toMatch(/^nothing left on it/)
+  })
+
+  it('tells two of a person’s devices with one name apart, once the server says which is which', () => {
+    const two = [download({ id: 'a', deviceId: 7 }), download({ id: 'b', deviceId: 8 })]
+    expect(byDevice(two, []).map((d) => d.rows.map((r) => r.download.id))).toEqual([['a'], ['b']])
+    expect(byDevice(two.map((d) => ({ ...d, deviceId: undefined })), [])).toHaveLength(1)
+  })
+
+  it('says how one being sent is going', () => {
+    const words = transferFacts(transfer({ mode: 'transcode', network: 'remote', encoder: 'h264_videotoolbox', speed: 4.2 }))
+    expect(Object.fromEntries(words)).toMatchObject({ 'Sending at': '38 Mb/s', Encoder: 'h264_videotoolbox · 4.2× real time', Network: 'Away' })
+    expect(words.map(([label]) => label)).toEqual(['Sending at', 'Encoder', 'Network', 'Started'])
+    expect(transferFacts(transfer()).map(([label]) => label)).toEqual(['Sending at', 'Network', 'Started'])
+  })
+
   it('says when some are sent as they are', () => {
     expect(downloadsLead(byDevice([items[2]], [transfer({ downloadId: 'c' })]))).toBe('1 device holds 1 download, 3.9 GB in all. One is downloading now.')
     expect(downloadsLead(byDevice([items[0]], []))).toBe('1 device holds 1 download, 3.9 GB in all.')
@@ -124,14 +150,15 @@ describe('Revoking and allowing', () => {
     expect(revokeWords(5, 'Kitchen iPad').title).toBe('Revoke all 5 downloads?')
   })
 
+  it('says how many were revoked before one couldn’t be', () => {
+    expect(partlyRevoked(2, 5, 'The connection was lost.')).toContain('2 of 5')
+    expect(partlyRevoked(0, 5, 'The connection was lost.')).toBe('The connection was lost.')
+  })
+
   it('counts who may', () => {
     const people = [{ isAdmin: true }, { isAdmin: false }, { isAdmin: false }]
     expect(allowedWords('admins', people)).toBe('1 of 3 people is allowed to download.')
     expect(allowedWords('everyone', people)).toBe('All 3 people are allowed to download.')
     expect(allowedWords('none', people)).toBe('Nobody is allowed to download.')
   })
-})
-
-it('asks often only while something is being sent', () => {
-  expect(downloadsPoll(1)).toBeLessThan(downloadsPoll(0))
 })
