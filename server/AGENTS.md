@@ -67,7 +67,9 @@ Under `internal/`:
 | `ai`, `internal/ai/aitest` | The one place a feature asks a model through. `ai.Gateway` takes the person, the feature and the request (text in; text, or a form filled to a JSON Schema, out; a picture optionally in) and decides whose key the call uses: the person's own when they have one, and then never the server's; otherwise the server's when an admin allows it. It honours the server's switch, the feature's, the person's and the monthly limit, counts the use, and fails with an `*ai.Error` whose `Reason` says why (`ai.ErrOff`, `ErrNoKey`, `ErrKeyRefused`, `ErrLimit`, `ErrProvider` and the rest). `ai.Off` is a server with AI off, which is what the API gets when no Gateway is given. `aitest.Gateway` is the stand-in features are tested with: scripted replies and errors, and a record of every call. The package imports nothing of the server's, so anything may import it |
 | `internal/ai/core`, `internal/ai/keystore`, `internal/ai/provider`, `internal/ai/provider/providertest` | The real Gateway and what stands behind it. `core.Service` decides each call (`resolve`, in the order `ai.Gateway` documents), counts it in `ai_calls`, holds the server key's limit (a calendar month in the server's time zone, each person's share of it, runs counted toward the month and not against a share) and is what Settings reads and changes: the switches, each person's access, the keys' records, use. `keystore` keeps each key as a file under `<data_dir>/ai-keys`, named by an opaque reference that `ai_keys.key_ref` holds; a key in memory is a `keystore.Secret`, which never prints. `provider` is the only code that talks to a provider: Anthropic and OpenAI through their official Go SDKs, Google over its REST API, and another address in OpenAI's format (the server's key only); `catalog.go` holds the models offered, their notes and listed prices. `providertest` is one local server that answers as all four do, with made-up keys; tests of the core and of the API's key routes (`newAIServer` in `internal/api/ai_keys_test.go`) run against it |
 | `matching` | The record of every change to what files are matched to, and its undo; the server's own checks of matched files (title, date, length); the evidence a match is judged on; and Find matches, whose model only proposes among the server's own candidates, with the server's checks on each, and changes nothing until an admin applies a proposal. Routes in `internal/api/ai_matching.go` |
+| `logline`, `internal/logline/linetest` | What the server's logger is wrapped in: every record goes on to the log as it is, and a cleaned line of it to the two sinks, `playlog` and `serverlog`. The parts and areas a line can be of, the cleaning (`clean.go`, the only one), and `In`, which names a logger's part. `linetest` is a logger that keeps its lines for a test |
 | `playlog` | Each play's own log lines, kept from the server's log for as long as Activity keeps the play, and Explain this play. Routes in `internal/api/ai_playlog.go` |
+| `serverlog` | The server's own log, kept cleaned for admins: its writer, its limits, detailed logging and its hour (`mode.go`), what the rules found (`found.go`) and the readers that follow it (`read.go`). The key that reads it is in `auth` (`logkey.go`), the routes in `internal/api/server_log.go`, the request line in `internal/api/request_log.go` |
 | `watchstate` | Every change to watch state, with the guards that keep local choices safe from imports, and offline progress applied by when it happened (`ReportAt`, `MarkAt`) |
 | `offline` | Offline downloads outside the database: who may download (`offline.access`) and the transfers running now; the records, routes and sync are in `api` (`offline.go`, `offline_media.go`) |
 | `livetv` | Live TV: HDHomeRun tuners, channels and live HLS sessions; listings in `internal/livetv/guide`: SiliconDust's XMLTV feed (`internal/livetv/guide/xmltv`), its pictures (`internal/livetv/guide/art`), the refresh schedule and TMDB pictures and descriptions matched to listings (`internal/livetv/guide/enrich`), and each person's favourites, reminders and listings search (`internal/livetv/guide/personal.go`), with fakes in `internal/livetv/guide/guidetest` and `internal/livetv/hdhomerun/hdhrtest`. The tuner's `DeviceAuth` is a `hdhomerun.Secret`, which never prints. `internal/livetv/dvr` owns schedules, capture, shared tuners, finalization, deletion and progress handoff; `internal/growing` follows owned recording files, and `internal/bgwork` gates optional background analysis |
@@ -123,8 +125,7 @@ from the start: `forgetAIKey` (a password reset and a deleted account call
 it first, so whoever sets a password never gains the person's key),
 `setAISwitch` (Tonight's own route turns the person's switch through it),
 `recapsKept`, `filterItemsMore` (the library grid's filters by length, cast,
-several genres, years and finished titles) and `withPlayLog` (the logger
-the server logs through, for a play's lines).
+several genres, years and finished titles).
 
 - A feature asks a model only through `deps.AI.Gateway`. Nothing outside
   the core's own package talks to a provider or reads a key, and no reply,
@@ -452,16 +453,40 @@ transaction and with the person's guard; where they already have their
 own choice on the new item, it stays. Like `Move`, it queues nothing for
 Plex and leaves watchlists alone.
 
-**A play's log.** `withPlayLog` wraps the server's logger in
-`playlog.Handler`. A record at Info or above with a `session` (a playback
-session's ID) or `play` (a play's public ID) attribute is also kept for
-the play, cleaned first (addresses become at home or away, paths file
-names; query strings and attributes named like a secret or a person are
-left out), at most 300 lines a play, and deleted with the play. Log with
-one of those attributes for a line to show on the play's page in
-Activity. The handler never waits and never reads the database: the
-playback manager logs while holding its own lock, so a session is told
-apart from its play in the keeper's goroutine.
+**The kept log and a play's log.** `serve` wraps the server's logger in
+`logline.Wrap`, once. Besides going to the log, a record at Info or above
+is kept for admins (`serverlog`), and one with a `session` (a playback
+session's ID) or `play` (a play's public ID) also for the play
+(`playlog`), at most 300 lines a play, deleted with the play. Both keep
+the same cleaned line: addresses become at home or away, paths file names,
+and query strings, tokens and attributes named like a secret, an address
+or a person are left out; `serverlog` also takes out the names of the
+people the server knows. Debug records, and the lines of ordinary
+requests, are kept only while detailed logging covers their part. When you
+log:
+
+- Name the part. A package gets its logger from `serve` or from the route
+  registration already named (`logline.In(log, logline.Scope{Part: ...})`).
+  Don't take `slog.Default()`: a line with no part is only in Everything.
+- Name what the line is about, with the attributes the kept log knows:
+  `play`, `session`, `channel`, `recording`, `worker`, and `user_id` for a
+  person. A line about a play without one of the first two can't be found
+  from the play.
+- Write the message as fixed words and put what varies in attributes. The
+  rules that find what went wrong match the message (`rules` in
+  `internal/serverlog/found.go`): when you change one it names, change the
+  rule, and `TestRulesReadWhatIsLogged` fails until you do.
+- The cleaning covers every kept line, so never clean at the call. A value
+  that needs its own words in the kept line goes in as
+  `logline.As(whole, kept)`, as the request's path does.
+- Build nothing for a Debug line that isn't wanted: guard arguments that
+  cost something with `log.Enabled`. It answers yes for Debug only while
+  detailed logging covers the logger's part, or when `log.level` is debug.
+
+The handler never waits and never reads the database: the playback manager
+logs while holding its own lock, so a session is told apart from its play
+in the sinks' goroutines. A setting that ends by itself, as detailed
+logging and a worker's hold do, is a `settings.Lasting`.
 
 **Episodes named after files.** A numbered file whose show is known but
 whose season or episode TMDB does not list is linked to an episode of that

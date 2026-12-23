@@ -30,6 +30,9 @@ pages have every setting and detail behind it.
 - [Plex, Radarr, Sonarr and Seerr](integrations.md): importing watch history from Plex, and
   requests and file management through Radarr, Sonarr and Seerr
 - [Watching away from home](remote-access.md): Tailscale, a reverse proxy with Caddy, and SWAG
+- [The server's log](server-log.md): where it is, its level and format, the cleaned copy an admin
+  can read from anywhere, detailed logging for an hour at a time, and the key that lets an
+  assistant follow it with `curl`
 - [Accounts and security](accounts-and-security.md): accounts, the link that shows someone how
   to sign in, media tokens, signing in again
   on a new Android phone, admin settings away from home, sign-in throttling, sign-in

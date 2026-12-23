@@ -698,7 +698,7 @@ A worker takes its settings from its environment only; it reads no `config.yaml`
 | `WATCHMYMEDIA_WORKER_PATHS` | none | Where it has the server's library folders, as `server=worker` pairs, comma between pairs |
 | `WATCHMYMEDIA_WORKER_HEALTH` | `127.0.0.1:27587` | A loopback address and port that answer `GET /api/health` (200 once joined, 503 until then), or `off`. Nothing answers when the port is taken, as by a server on the same machine |
 | `WATCHMYMEDIA_TRANSCODE_HWACCEL`, `WATCHMYMEDIA_TRANSCODE_DEVICE`, `WATCHMYMEDIA_FFMPEG_PATH` | as for the server | What it converts with ([GPUs](playback.md#gpus)); ffmpeg is looked for beside the program, then on `PATH` |
-| `WATCHMYMEDIA_LOG_LEVEL`, `WATCHMYMEDIA_LOG_FORMAT` | `info`, `text` (`json` in the image) | Its log, as the server's |
+| `WATCHMYMEDIA_LOG_LEVEL`, `WATCHMYMEDIA_LOG_FORMAT` | `info`, `text` (`json` in the image) | Its log, as [the server's](server-log.md#the-log-itself) |
 
 A worker runs its server's exact version. When the server runs another, from 3.3.0 on, the
 worker names it in `update.json` in its folder, which the Mac and Windows apps and the Linux
