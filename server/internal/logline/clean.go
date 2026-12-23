@@ -2,7 +2,7 @@ package logline
 
 import (
 	"net/netip"
-	"path/filepath"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -224,7 +224,7 @@ func isPathWord(w string) bool {
 // pathGoesOn is at when the path that ends in w may go on after it: it
 // names no file yet, and nothing closes it. Otherwise it is -1.
 func pathGoesOn(w string, at int) int {
-	if strings.ContainsAny(w[len(w)-1:], ending) || filepath.Ext(base(w)) != "" {
+	if strings.ContainsAny(w[len(w)-1:], ending) || path.Ext(base(w)) != "" {
 		return -1
 	}
 	return at
@@ -373,10 +373,8 @@ func pathName(p string) string {
 	return base(p)
 }
 
-func base(p string) string {
-	p = strings.ReplaceAll(p, `\`, "/")
-	return filepath.Base(filepath.FromSlash(p))
-}
+// base is the last name of a path of any system's, whichever this one is.
+func base(p string) string { return path.Base(strings.ReplaceAll(p, `\`, "/")) }
 
 // secretLen is how long a word of letters and digits is before it is taken
 // for a token. The server's own IDs, which lines do keep, have 32 at most;
