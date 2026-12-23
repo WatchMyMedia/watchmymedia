@@ -1,10 +1,8 @@
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { activityUsersQuery } from '../../api/activity'
 import { cardsQuery, heatmapQuery, seriesQuery, type Cards, type Series } from '../../api/stats'
-import { Choice, Failed, Figures, FilterChip, Heading, Nothing, Ranked, type Asked, type RankedItem } from '../../components/activity/Parts'
-import { choices } from '../../components/activity/choices'
+import { Choice, Failed, Figures, Heading, Nothing, Ranked, type Asked, type RankedItem } from '../../components/activity/Parts'
+import { PersonChip } from '../../components/activity/PersonChip'
 import { ranked } from '../../components/activity/ranked'
 import { quietLink } from '../../components/activity/styles'
 import { ChartSection, DataTable, Key } from '../../components/charts/ChartCard'
@@ -15,8 +13,7 @@ import { StackedColumns, type ColumnSeries } from '../../components/charts/Stack
 import { thumb } from '../../components/thumb'
 import { periodWords, viewingsWords, watchedWords } from '../../lib/activityWords'
 import { dateFormat } from '../../lib/dateFormat'
-import { peopleSince } from '../../lib/peopleWords'
-import { busiestWords, changeWords, conversionReasons, deviceNote, playShares, reasonsNote } from '../../lib/statsWords'
+import { busiestWords, changeWords, conversionReasons, deviceNote, percentOf, playShares, reasonsNote } from '../../lib/statsWords'
 import { useActivityAdmin, type HistorySearch, type StatsSearch } from './shared'
 
 const PERIODS: [number, string][] = [
@@ -28,22 +25,6 @@ const PERIODS: [number, string][] = [
 ]
 
 const HOUR = 3_600_000
-
-/** The same four figures for the period before, to set beside these. */
-type Before = { playedMs: number; plays: number; people?: number; original?: number }
-
-/** The period before's figures; none for all time, or where the server doesn't send them. */
-function beforeOf(cards: Cards | undefined): Before | undefined {
-  void cards
-  return undefined
-}
-
-/** The viewings a reason was behind, as History's search; none until History can be narrowed by a reason. */
-function reasonSearch(reason: string, search: HistorySearch): HistorySearch | undefined {
-  void reason
-  void search
-  return undefined
-}
 
 /** A day ("2026-12-01") or a month ("2026-12") the server counted by, said one way or the other. */
 function bucketWords(b: string, day: Intl.DateTimeFormatOptions, month: Intl.DateTimeFormatOptions): string {
@@ -78,14 +59,12 @@ export function Stats({ search }: { search: StatsSearch }) {
   const by = byTime ? 'time' : 'plays'
   const user = admin ? search.user : undefined
   const bucket = days === 0 || days > 90 ? 'month' : 'day'
-  const users = useQuery({ ...activityUsersQuery, enabled: admin })
-  const cards = useQuery(cardsQuery({ days, by, user, conversions: true }))
+  const cards = useQuery(cardsQuery({ days, by, user, conversions: true, compare: true }))
   const types = useQuery(seriesQuery({ days, by, user, split: 'type', bucket }))
   const c = cards.data
 
   // The same viewings in History.
   const history: HistorySearch = { ...(user ? { user } : {}), ...(days ? { days } : {}) }
-  const people: [number | undefined, string][] = [[undefined, 'Everyone'], ...(users.data?.items ?? []).map((u): [number, string] => [u.user.id, u.user.name])]
   const fade = `transition-opacity ${cards.isPlaceholderData ? 'opacity-50' : ''}`
 
   return (
@@ -98,12 +77,12 @@ export function Stats({ search }: { search: StatsSearch }) {
             </button>
           ))}
         </div>
-        {admin && <FilterChip name="Person" value={people.find(([id]) => id === user)?.[1] ?? 'One person'} set={!!user} items={choices(people, user, (id) => set({ user: id }))} />}
+        {admin && <PersonChip user={user} onPick={(id) => set({ user: id })} />}
         <span className="flex-1 max-md:hidden" />
         <Choice label="Count by" options={[['time', 'Time watched'], ['plays', 'Viewings']] as const} value={by} onPick={(v) => set({ by: v === 'plays' ? 'plays' : undefined })} />
       </div>
 
-      <TheFigures of={cards} cards={c} days={days} bucket={bucket} user={user} everyone={admin && !user ? users.data?.items : undefined} className={fade} />
+      <TheFigures of={cards} cards={c} days={days} className={fade} />
 
       {c?.plays === 0 ? (
         <Nothing>Nothing was watched {periodWords(days) || 'yet'}.</Nothing>
@@ -165,19 +144,10 @@ function Most({ title, items }: { title: string; items: RankedItem[] }) {
 
 type Scope = { days: number; bucket: 'day' | 'month'; user?: number }
 
-/** How each viewing was sent, counted: the strip's share and the split bar are the same request. */
-function useShares({ days, bucket, user }: Scope) {
-  const modes = useQuery(seriesQuery({ days, by: 'plays', user, split: 'mode', bucket }))
-  return { modes, shares: playShares(modes.data?.lines ?? []) }
-}
-
-/** The period in figures, each beside the same one for the period before where the server tells it. */
-function TheFigures({ of, cards: c, days, bucket, user, everyone, className }: Scope & { of: Asked; cards: Cards | undefined; everyone?: readonly Parameters<typeof peopleSince>[0][number][]; className: string }) {
-  const { shares } = useShares({ days, bucket, user })
-  const [now] = useState(Date.now)
-  const before = beforeOf(c)
-  const watched = everyone && peopleSince(everyone, days, now)
-  const original = shares.find((s) => s.key === 'original')?.share ?? 0
+/** The period in figures, each beside the same one for the period before where the server has that. */
+function TheFigures({ of, cards: c, days, className }: { of: Asked; cards: Cards | undefined; days: number; className: string }) {
+  const before = c?.previous
+  const original = percentOf(c?.originalPlays, c?.plays)
   if (!c && of.isError) return <Failed of={of} />
   return (
     <section aria-label={days ? `The ${periodWords(days).replace(/^in the /, '')} in figures` : 'All time in figures'} className={`panel mt-[18px] ${className}`}>
@@ -185,8 +155,9 @@ function TheFigures({ of, cards: c, days, bucket, user, everyone, className }: S
         items={[
           { label: 'Watched', value: c ? watchedWords(c.playedMs) : '…', note: c && changeWords(c.playedMs, before?.playedMs, days, 'time') },
           { label: 'Viewings', value: c ? c.plays.toLocaleString('en-US') : '…', note: c && changeWords(c.plays, before?.plays, days, 'viewings') },
-          ...(watched !== undefined ? [{ label: 'People who watched', value: `${watched} of ${everyone!.length}`, note: changeWords(watched, before?.people, days, 'people') }] : []),
-          ...(shares.length ? [{ label: 'Played as the file is', value: `${original}%`, note: changeWords(original, before?.original, days, 'share') }] : []),
+          // One person's cards have no people to be out of.
+          ...(c?.watchers !== undefined && c.people ? [{ label: 'People who watched', value: `${c.watchers} of ${c.people}`, note: changeWords(c.watchers, before?.watchers, days, 'people') }] : []),
+          ...(original !== undefined ? [{ label: 'Played as the file is', value: `${original}%`, note: changeWords(original, percentOf(before?.originalPlays, before?.plays), days, 'share') }] : []),
         ]}
       />
     </section>
@@ -219,12 +190,12 @@ function EachDay({ of, data, bucket, byTime, onOpen }: { of: Parameters<typeof C
 }
 
 /** The split between original, sound converted and video converted, and why any of it was. */
-function HowItPlayed({ cards, history, ...scope }: Scope & { cards: Cards | undefined; history: HistorySearch }) {
-  const { modes, shares } = useShares(scope)
+function HowItPlayed({ cards, history, days, bucket, user }: Scope & { cards: Cards | undefined; history: HistorySearch }) {
+  const modes = useQuery(seriesQuery({ days, by: 'plays', user, split: 'mode', bucket }))
+  const shares = playShares(modes.data?.lines ?? [])
   const reasons = conversionReasons(cards?.conversions)
   const converted = cards?.conversions?.plays ?? 0
   const most = Math.max(1, ...reasons.map((r) => r.count))
-  const opens = reasons.some((r) => reasonSearch(r.key, history))
   if (!shares.length && !modes.isError) return null
   const total = shares.reduce((n, s) => n + s.count, 0)
   return (
@@ -263,13 +234,10 @@ function HowItPlayed({ cards, history, ...scope }: Scope & { cards: Cards | unde
               <div className="mt-1">
                 <Ranked
                   places={false}
-                  items={reasons.map((r) => {
-                    const search = reasonSearch(r.key, history)
-                    return { key: r.key, name: r.label, amount: viewingsWords(r.count), share: r.count / most, link: search && { to: '/activity/history' as const, search } }
-                  })}
+                  items={reasons.map((r) => ({ key: r.key, name: r.label, amount: viewingsWords(r.count), share: r.count / most, link: { to: '/activity/history', search: { ...history, reason: r.key } } }))}
                 />
               </div>
-              <p className="mt-3 text-[13px] text-neutral-400">{[reasonsNote(reasons, converted), opens ? 'Each line opens those viewings in History.' : ''].filter(Boolean).join(' ')}</p>
+              <p className="mt-3 text-[13px] text-neutral-400">{[reasonsNote(reasons, converted), 'Each line opens those viewings in History.'].filter(Boolean).join(' ')}</p>
             </>
           )}
         </div>

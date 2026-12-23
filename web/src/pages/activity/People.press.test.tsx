@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ago, answer, coast, holdClock, kites, leo, live, livePlay, MIN, noTuner, robin, sam, summary, viewing } from '../../testing/household'
+import { ago, answer, coast, holdClock, kites, lately, leo, live, livePlay, MIN, noTuner, robin, sam, stat, summary, viewing } from '../../testing/household'
 import { draw, fakeServer, person, press } from '../../testing/press'
 import { People } from './People'
 
@@ -17,11 +17,11 @@ beforeEach(() => {
     ...noTuner,
     '/api/activity/users': {
       items: [
-        summary(robin, { isAdmin: true, plays: 12, playedMs: 500 * MIN, lastPlayed: viewing({ user: robin, item: coast, startedAt: ago(3 * DAY) }) }),
+        summary(robin, { isAdmin: true, plays: 12, playedMs: 500 * MIN, last30Days: lately(2, 90), topTitles: [stat('The Glass Coast', { movieId: 51 })], topDevice: stat('Study Mac', { deviceId: 40 }), lastPlayed: viewing({ user: robin, item: coast, startedAt: ago(3 * DAY) }) }),
         summary(jo, { recordHistory: false }),
-        summary(sam, { plays: 40, playedMs: 1800 * MIN, playing: 1, lastPlayed: viewing({ item: kites(7) }) }),
+        summary(sam, { plays: 40, playedMs: 1800 * MIN, last30Days: lately(20, 720), topTitles: [stat('Paper Kites', { showId: 61 }), stat('Night Ferry', { movieId: 52 })], topDevice: stat('Living Room TV', { deviceId: 21 }), playing: 1, lastPlayed: viewing({ item: kites(7) }) }),
         summary(nia),
-        summary(leo, { plays: 3, playedMs: 200 * MIN, lastPlayed: viewing({ user: leo, startedAt: ago(1 * DAY) }) }),
+        summary(leo, { plays: 3, playedMs: 200 * MIN, last30Days: lately(0, 0), lastPlayed: viewing({ user: leo, startedAt: ago(1 * DAY) }) }),
       ],
     },
   })
@@ -36,8 +36,11 @@ describe('People', () => {
     expect(table.querySelectorAll('thead th[scope="col"]').length).toBeGreaterThan(2)
     expect(table.textContent).toContain('Watching now')
     expect(table.textContent).toContain('Paper Kites')
-    expect(table.textContent).toContain('30 h')
-    expect(p.words()).toMatch(/^3 of 5 people watched in the last 30 days\. 1 is watching now\./)
+    expect([...table.querySelectorAll('thead th')].map((h) => h.textContent)).toEqual(['Person', 'Watched last', 'Last 30 days', 'Watches most', 'Mostly on'])
+    // Their last 30 days, not all they ever watched, and what and on what most of it was.
+    const cells = [...table.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].slice(-3).map((c) => c.textContent))
+    expect(cells).toEqual([['12 h', 'Paper Kites', 'Living Room TV'], ['Nothing', '', ''], ['1 h 30 min', 'The Glass Coast', 'Study Mac']])
+    expect(p.words()).toMatch(/^2 of 5 people watched in the last 30 days\. 1 is watching now\./)
     // The household in one request, whatever its size, beside what the section's head asks for too.
     expect(server.sent.map((s) => s.path).sort()).toEqual(['/api/activity', '/api/activity/users', '/api/live-tv/capabilities'])
   })
@@ -49,8 +52,14 @@ describe('People', () => {
   })
 
   it('counts somebody back after months while they watch', async () => {
-    answer(server, { '/api/activity/users': { items: [summary(sam, { plays: 40, lastPlayed: viewing({ startedAt: ago(90 * DAY) }) }), summary(leo, { plays: 3, lastPlayed: viewing({ user: leo, startedAt: ago(DAY) }) }), summary(robin)] } })
+    answer(server, { '/api/activity/users': { items: [summary(sam, { plays: 40, last30Days: lately(0, 0), lastPlayed: viewing({ startedAt: ago(90 * DAY) }) }), summary(leo, { plays: 3, last30Days: lately(3, 120), lastPlayed: viewing({ user: leo, startedAt: ago(DAY) }) }), summary(robin)] } })
     expect((await draw(<People />)).words()).toMatch(/^2 of 3 people watched in the last 30 days\. 1 is watching now\./)
+  })
+
+  it('leaves blank what a server doesn’t say of their last 30 days', async () => {
+    answer(server, { '/api/activity/users': { items: [summary(leo, { plays: 3, playedMs: 200 * MIN, lastPlayed: viewing({ user: leo, startedAt: ago(DAY) }) })] } })
+    await draw(<People />)
+    expect([...document.querySelectorAll('tbody td')].slice(-3).map((c) => c.textContent)).toEqual(['', '', ''])
   })
 
   it('folds away who hasn’t watched and whose history is off, each in a line', async () => {

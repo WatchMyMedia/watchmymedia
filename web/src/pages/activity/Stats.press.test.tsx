@@ -1,16 +1,17 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ago, answer, holdClock, leo, MIN, robin, sam, summary, viewing } from '../../testing/household'
-import { draw, fakeServer, person, press, settle } from '../../testing/press'
+import { answer, holdClock, leo, MIN, robin, sam, stat as item, summary } from '../../testing/household'
+import { choose, draw, fakeServer, menuItems, person, press, settle } from '../../testing/press'
 import { Stats } from './Stats'
 
-const stat = (title: string, plays: number, over = {}) => ({ title, plays, playedMs: plays * 44 * MIN, users: 1, lastAt: ago(60), ...over })
+const stat = (title: string, plays: number, over = {}) => item(title, { plays, playedMs: plays * 44 * MIN, ...over })
 const cards = {
-  plays: 100, playedMs: 80 * 60 * MIN, recent: [], popularShows: [], popularMovies: [], peak: {},
+  plays: 100, playedMs: 80 * 60 * MIN, originalPlays: 75, originalMs: 61 * 60 * MIN, watchers: 8, people: 15, recent: [], popularShows: [], popularMovies: [], peak: {},
   topShows: [stat('Paper Kites', 30, { showId: 61 })], topMovies: [stat('The Glass Coast', 8, { movieId: 51 })], topUsers: [stat('Sam', 60, { userId: 2 }), stat('Leo', 40, { userId: 3 })],
   topDevices: [stat('Living Room TV', 50, { deviceId: 21, subtitle: 'Sam · Android TV' })],
-  conversions: { plays: 25, reasons: [{ reason: 'video-format', plays: 15 }, { reason: 'audio-format', plays: 12 }] },
+  conversions: { plays: 25, reasons: [{ reason: 'video-format', plays: 15 }, { reason: 'audio-format', plays: 12 }, { reason: 'sound-settings', plays: 2 }] },
 }
+const previous = { plays: 109, playedMs: 68 * 60 * MIN, originalPlays: 69, originalMs: 40 * 60 * MIN, watchers: 6 }
 const buckets = ['2026-12-21', '2026-12-22', '2026-12-23']
 const series = (split: string) =>
   split === 'mode'
@@ -25,7 +26,7 @@ beforeEach(() => {
     '/api/stats/cards': cards,
     '/api/stats/series': (req: { query: { split: string } }) => series(req.query.split),
     '/api/stats/heatmap': { max: 60 * MIN, values: Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d === 5 && (h === 20 || h === 21) ? 60 * MIN : 0))) },
-    '/api/activity/users': { items: [summary(robin), summary(sam, { lastPlayed: viewing(), plays: 60 }), summary(leo, { lastPlayed: viewing({ startedAt: ago(60 * 24 * 2) }), plays: 40 })] },
+    '/api/activity/users': { items: [summary(robin), summary(sam), summary(leo)] },
   })
 })
 afterEach(() => vi.useRealTimers())
@@ -35,9 +36,9 @@ describe('Stats', () => {
     const p = await draw(<Stats search={{}} />)
     expect(p.words()).toContain('Watched80 h')
     expect(p.words()).toContain('Viewings100')
-    expect(p.words()).toContain('People who watched2 of 3')
+    expect(p.words()).toContain('People who watched8 of 15')
     expect(p.words()).toContain('Played as the file is75%')
-    // A server that doesn't compare gets no arrows, and no gap where they would be.
+    // Without a period before there is nothing beside them, and nothing saying so.
     expect(p.words()).not.toMatch(/the \d+ days before|same as/i)
     expect(p.words()).toContain('Dec 22 · 6 h 58 min')
     expect(p.words()).toContain('How it played100 viewings')
@@ -45,8 +46,59 @@ describe('Stats', () => {
     expect(p.words()).toContain('Busiest on Friday, 8 to 10 PM')
     expect(p.words()).toContain('Living Room TV36 h 40 minSam · Android TV')
     expect(p.button('Paper Kites').getAttribute('href')).toBe('/shows/61')
-    // One request for the figures, one for the days, one for the split, one for the hours, and the people.
-    expect(server.sent.map((s) => [s.path, s.query?.split].filter(Boolean).join(' ')).sort()).toEqual(['/api/activity/users', '/api/stats/cards', '/api/stats/heatmap', '/api/stats/series mode', '/api/stats/series type'])
+    // One request for the figures, one for the days, one for the split and one for the hours; the people wait for the chip that lists them.
+    expect(server.sent.map((s) => [s.path, s.query?.split].filter(Boolean).join(' ')).sort()).toEqual(['/api/stats/cards', '/api/stats/heatmap', '/api/stats/series mode', '/api/stats/series type'])
+  })
+
+  it('sets each figure beside the period before’s, from the one request', async () => {
+    answer(server, { '/api/stats/cards': { ...cards, previous } })
+    const p = await draw(<Stats search={{}} />)
+    expect(server.to('GET', '/api/stats/cards').map((s) => s.query)).toEqual([{ days: '30', by: 'time', conversions: 'true', compare: 'true' }])
+    const strip = document.querySelector('section[aria-label="The last 30 days in figures"]')!.textContent
+    expect(strip).toBe('Watched80 h12 h more than the 30 days beforeViewings1009 fewer than the 30 days beforePeople who watched8 of 15two more than the 30 days beforePlayed as the file is75%63% in the 30 days before')
+    expect(p.words()).not.toMatch(/undefined|NaN/)
+  })
+
+  it('leaves out what a server doesn’t say of a period', async () => {
+    const { originalPlays, originalMs, watchers, people, ...older } = cards
+    expect([originalPlays, originalMs, watchers, people]).toHaveLength(4)
+    answer(server, { '/api/stats/cards': older })
+    const p = await draw(<Stats search={{}} />)
+    expect(p.words()).toContain('Viewings100')
+    expect(p.words()).not.toMatch(/People who watched|Played as the file is/)
+  })
+
+  it('opens the viewings behind each reason in History, for the same days and person', async () => {
+    const p = await draw(<Stats search={{ user: 2, days: 7 }} />)
+    const opens = (name: string) => Object.fromEntries(new URL(p.button(name).getAttribute('href')!, 'http://x').searchParams)
+    expect(opens('The device can’t play the video’s format')).toEqual({ user: '2', days: '7', reason: 'video-format' })
+    expect(opens('Boost dialogue or Reduce loud sounds')).toEqual({ user: '2', days: '7', reason: 'sound-settings' })
+    expect(p.words()).toContain('A viewing can have more than one reason, so these add up to more than the 25 converted. Each line opens those viewings in History.')
+  })
+
+  it('says nothing of adding up where each has one reason', async () => {
+    answer(server, { '/api/stats/cards': { ...cards, conversions: { plays: 25, reasons: [{ reason: 'video-format', plays: 25 }] } } })
+    const p = await draw(<Stats search={{}} />)
+    expect(p.words()).not.toContain('more than one reason')
+    expect(p.words()).toContain('Each line opens those viewings in History.')
+  })
+
+  it('counts its hours by what the page counts by, and every part by the same days', async () => {
+    await draw(<Stats search={{ days: 7 }} />)
+    await draw(<Stats search={{ days: 7, by: 'plays' }} />)
+    expect(server.to('GET', '/api/stats/heatmap').map((s) => s.query?.by)).toEqual(['time', 'plays'])
+    expect(new Set(server.sent.map((s) => s.query?.days))).toEqual(new Set(['7']))
+    expect(document.querySelector('[role="group"][aria-label^="Viewings started by weekday"]')).not.toBeNull()
+  })
+
+  it('reads the people once their chip is opened, or an address has chosen one', async () => {
+    const p = await draw(<Stats search={{}} />)
+    expect(server.to('GET', '/api/activity/users')).toHaveLength(0)
+    await press(p.button(/^Person Everyone/))
+    expect(menuItems()).toEqual(['Everyone', 'Robin', 'Sam', 'Leo'])
+    await choose('Leo')
+    expect(p.router.state.location.search).toMatchObject({ user: 3 })
+    expect((await draw(<Stats search={{ user: 2 }} />)).button(/^Person/).textContent).toContain('Sam')
   })
 
   it('has each chart’s numbers as a table', async () => {
@@ -126,11 +178,16 @@ describe('Stats', () => {
   })
 
   it('a member’s are their own: nobody to pick, and nobody ranked', async () => {
+    const { watchers, people, ...own } = cards
+    expect([watchers, people]).toHaveLength(2)
+    answer(server, { '/api/stats/cards': { ...own, previous: { plays: 109, playedMs: 68 * 60 * MIN } } })
     const p = await draw(<Stats search={{ user: 3 }} />, { auth: person(false) })
     expect(p.maybeButton(/^Person/)).toBeUndefined()
+    // Theirs are set beside their own period before.
+    expect(p.words()).toContain('12 h more than the 30 days before')
     expect(p.words()).not.toContain('People who watched')
     expect(server.to('GET', '/api/activity/users')).toHaveLength(0)
-    expect(server.to('GET', '/api/stats/cards')[0].query).not.toHaveProperty('user')
+    expect(server.sent.filter((s) => s.query?.user)).toEqual([])
   })
 
   it('says when nothing was watched', async () => {

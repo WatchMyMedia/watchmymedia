@@ -1,17 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { foldedPeople, historyOffWords, idleDevicesWords, neverWords, peopleLead, peopleSince, sinceWords, sparkWords, splitDevices } from './peopleWords'
+import { foldedPeople, historyOffWords, idleDevicesWords, neverWords, peopleLead, sinceWords, sparkWords, splitDevices } from './peopleWords'
 
 describe('People in words', () => {
-  const now = Date.parse('2026-12-23T18:00:00Z')
-  const person = (name: string, last?: string, recordHistory = true) => ({ user: { id: name.length, name }, recordHistory, lastPlayed: last ? { stoppedAt: last } : undefined }) as never as { user: { name: string }; recordHistory: boolean; lastPlayed?: { stoppedAt: string } }
+  const person = (name: string, last?: string, recordHistory = true, last30Days?: { plays: number }) => ({ user: { id: name.length, name }, recordHistory, lastPlayed: last ? { stoppedAt: last } : undefined, last30Days }) as never as { user: { name: string }; recordHistory: boolean; lastPlayed?: { stoppedAt: string } }
 
   it('says how many watched lately and now', () => {
-    const items = [person('Sam', '2026-12-23T10:00:00Z'), person('Leo', '2026-12-01T10:00:00Z'), person('Dana', '2026-10-01T10:00:00Z'), person('Ari')] as never[]
-    const lead = (who: string[], of = items) => peopleLead(of, (u) => who.includes((u as { user: { name: string } }).user.name), now)
+    const items = [person('Sam', '2026-12-23T10:00:00Z', true, { plays: 9 }), person('Leo', '2026-12-01T10:00:00Z', true, { plays: 1 }), person('Dana', '2026-10-01T10:00:00Z', true, { plays: 0 }), person('Ari')] as never[]
+    const lead = (who: string[], of = items) => peopleLead(of, (u) => who.includes((u as { user: { name: string } }).user.name))
     expect(lead(['Sam'])).toBe('2 of 4 people watched in the last 30 days. 1 is watching now.')
     expect(lead([], items.slice(0, 2))).toBe('All 2 people watched in the last 30 days.')
-    expect(peopleSince(items, 30, now)).toBe(2)
-    expect(peopleSince(items, 0, now)).toBe(3)
     // Someone back after months, or never here before, is one more person than those who watched lately.
     expect(lead(['Dana'])).toBe('3 of 4 people watched in the last 30 days. 1 is watching now.')
     expect(lead(['Dana', 'Ari', 'Sam'])).toBe('All 4 people watched in the last 30 days. 3 are watching now.')

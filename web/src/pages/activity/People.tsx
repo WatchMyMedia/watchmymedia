@@ -15,16 +15,8 @@ import { itemShort } from '../../lib/titles'
 import { listed } from '../../lib/wording'
 import { AdminsOnly } from './AdminsOnly'
 
-/** A person's last 30 days: how long they watched, what most, and on what. */
-type Month = { playedMs: number; most?: string; device?: string }
-
-/** It comes with the list; absent from a server that doesn't send it, whose table then has the time in all. */
-function monthOf(u: UserSummary): Month | undefined {
-  void u
-  return undefined
-}
-
-const amountOf = (u: UserSummary) => monthOf(u)?.playedMs ?? u.playedMs
+/** How long someone has watched in the last 30 days. */
+const lately = (u: UserSummary) => u.last30Days?.playedMs ?? 0
 
 type Order = 'last' | 'most' | 'name'
 const ORDERS = [
@@ -53,8 +45,7 @@ function Everyone() {
   const items = users.data.items
   const { shown, never, off } = foldedPeople(items, (u) => !!watching(u.user.id))
   const rows = [...inOrder(shown, order, watching), ...(showNever ? never : [])]
-  const months = items.some(monthOf)
-  const top = Math.max(1, ...items.map(amountOf))
+  const top = Math.max(1, ...items.map(lately))
   const names = (list: readonly UserSummary[]) => list.map((u) => u.user.name)
   const columns: Column<UserSummary>[] = [
     {
@@ -68,31 +59,27 @@ function Everyone() {
         </span>
       ),
     },
-    { head: 'Watched last', className: months ? 'w-[32%]' : '', cell: (u) => <WatchedLast user={u} now={watching(u.user.id)} at={new Date(now)} /> },
+    { head: 'Watched last', className: 'w-[32%]', cell: (u) => <WatchedLast user={u} now={watching(u.user.id)} at={new Date(now)} /> },
     {
-      head: months ? 'Last 30 days' : 'In all',
+      head: 'Last 30 days',
       className: 'w-[20%] @max-[720px]:w-[26%]',
       cell: (u) =>
-        amountOf(u) ? (
+        lately(u) ? (
           <span className="block max-w-[160px]">
-            {watchedWords(amountOf(u))}
-            <Bar share={amountOf(u) / top} className="mt-1.5" />
+            {watchedWords(lately(u))}
+            <Bar share={lately(u) / top} className="mt-1.5" />
           </span>
         ) : (
-          <span className="text-neutral-400">Nothing</span>
+          u.last30Days && <span className="text-neutral-400">Nothing</span>
         ),
     },
-    ...(months
-      ? [
-          { head: 'Watches most', wide: true, className: 'w-[15%]', cell: (u: UserSummary) => monthOf(u)?.most },
-          { head: 'Mostly on', wide: true, className: 'w-[13%] text-neutral-400', cell: (u: UserSummary) => monthOf(u)?.device },
-        ]
-      : []),
+    { head: 'Watches most', wide: true, className: 'w-[15%]', cell: (u) => u.topTitles?.[0]?.title },
+    { head: 'Mostly on', wide: true, className: 'w-[13%] text-neutral-400', cell: (u) => u.topDevice?.title },
   ]
   return (
     <div className="pt-5">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <p className="mr-auto text-[17px] font-semibold tracking-[-.01em]">{peopleLead(items, (u) => !!watching(u.user.id), now)}</p>
+        <p className="mr-auto text-[17px] font-semibold tracking-[-.01em]">{peopleLead(items, (u) => !!watching(u.user.id))}</p>
         <Choice label="Order" options={ORDERS} value={order} onPick={setOrder} />
       </div>
       {rows.length > 0 && (
@@ -132,7 +119,7 @@ function Everyone() {
 function inOrder(users: readonly UserSummary[], order: Order, watching: (id: number) => WatchingNow | undefined): UserSummary[] {
   const last = (u: UserSummary) => (watching(u.user.id) ? Infinity : u.lastPlayed ? Date.parse(u.lastPlayed.stoppedAt) : 0)
   const byName = (a: UserSummary, b: UserSummary) => a.user.name.localeCompare(b.user.name)
-  const by = { last: (a: UserSummary, b: UserSummary) => (last(a) === last(b) ? 0 : last(b) - last(a)), most: (a: UserSummary, b: UserSummary) => amountOf(b) - amountOf(a), name: byName }[order]
+  const by = { last: (a: UserSummary, b: UserSummary) => (last(a) === last(b) ? 0 : last(b) - last(a)), most: (a: UserSummary, b: UserSummary) => lately(b) - lately(a), name: byName }[order]
   return [...users].sort((a, b) => by(a, b) || byName(a, b))
 }
 

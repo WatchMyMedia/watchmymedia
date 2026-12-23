@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { busiestWords, changeWords, conversionReasons, deviceNote, playShares, reasonsNote } from './statsWords'
+import { busiestWords, changeWords, conversionReasons, deviceNote, percentOf, playShares, reasonsNote } from './statsWords'
 
 describe('Stats in words', () => {
   it('splits the period by how it played, in shares that add up to 100', () => {
@@ -12,6 +12,16 @@ describe('Stats in words', () => {
     expect(shares.map((s) => [s.label, s.count, s.share])).toEqual([['Original quality', 71, 71], ['Sound converted', 9, 9], ['Video converted', 20, 20]])
     expect(playShares([{ key: 'direct', values: [1] }, { key: 'transcode', values: [2] }]).reduce((n, s) => n + s.share, 0)).toBe(100)
     expect(playShares([])).toEqual([])
+    // The original's share is the figure at the top of the page, rounded once and the same way.
+    for (const [original, sound, video] of [[1, 1, 1], [2, 1, 3], [5, 0, 3], [0, 1, 2], [7, 7, 0]]) {
+      const shares = playShares([{ key: 'direct', values: [original] }, { key: 'audio', values: [sound] }, { key: 'transcode', values: [video] }])
+      expect(shares.reduce((n, s) => n + s.share, 0)).toBe(100)
+      if (original) expect(shares[0].share).toBe(percentOf(original, original + sound + video))
+    }
+  })
+
+  it('has no share of nothing, or of what isn’t known', () => {
+    expect([percentOf(5, 7), percentOf(0, 7), percentOf(undefined, 7), percentOf(0, 0), percentOf(3, undefined)]).toEqual([71, 0, undefined, undefined, undefined])
   })
 
   it('says a figure beside the one for the period before', () => {
@@ -41,14 +51,15 @@ describe('Stats in words', () => {
 
 describe('why plays were converted', () => {
   it('gives each reason its viewings, most first', () => {
-    const reasons = conversionReasons({ plays: 18, reasons: [{ reason: 'video-format', plays: 6 }, { reason: 'smaller', plays: 12 }, { reason: 'subtitles', plays: 2 }] })
+    const reasons = conversionReasons({ plays: 18, reasons: [{ reason: 'video-format', plays: 6 }, { reason: 'smaller', plays: 12 }, { reason: 'subtitles', plays: 2 }, { reason: 'sound-settings', plays: 1 }] })
     expect(reasons).toEqual([
       { key: 'smaller', label: 'Sent smaller, chosen or for the connection', count: 12 },
       { key: 'video-format', label: 'The device can’t play the video’s format', count: 6 },
       { key: 'subtitles', label: 'Subtitles drawn into the picture', count: 2 },
+      { key: 'sound-settings', label: 'Boost dialogue or Reduce loud sounds', count: 1 },
     ])
-    expect(reasonsNote(reasons, 18)).toBe('A viewing can have more than one reason, so these add up to more than the 18 converted or repackaged.')
-    expect(reasonsNote(reasons, 20)).toBe('')
+    expect(reasonsNote(reasons, 18)).toBe('A viewing can have more than one reason, so these add up to more than the 18 converted.')
+    expect(reasonsNote(reasons, 21)).toBe('')
   })
 
   it('folds reasons it doesn’t know into another reason, last whatever its size', () => {

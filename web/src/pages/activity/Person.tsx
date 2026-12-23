@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, type LinkProps } from '@tanstack/react-router'
 import { activityUserQuery, historyQuery, type HistoryRow } from '../../api/activity'
-import { offlineDownloadsQuery } from '../../api/offline'
 import { plexHistoryQuery } from '../../api/plex'
 import type { components } from '../../api/schema'
 import { cardsQuery, seriesQuery, type StatItem } from '../../api/stats'
@@ -20,7 +19,6 @@ import { useNow } from '../../components/useNow'
 import { deviceWords, viewingsWords, watchedWords } from '../../lib/activityWords'
 import { dayName, whenShort } from '../../lib/days'
 import { formatBytes, plural, relativeTime } from '../../lib/format'
-import { byDevice, heldOn } from '../../lib/offline'
 import { idleDevicesWords, sinceWords, sparkWords, splitDevices } from '../../lib/peopleWords'
 import { beganAt, dayEntries, plexSum } from '../../lib/viewings'
 import { useSettingsAccess } from '../settings/shared'
@@ -31,7 +29,7 @@ type Device = Detail['deviceList'][number]
 
 /** As many devices as the server ranks for a period. */
 const RANKED = 5
-/** Downloads and what came from Plex are a line each here: asked for once, not followed. */
+/** What came from Plex is a line here: asked for once, not followed. */
 const ONCE = { refetchInterval: false, staleTime: 5 * 60_000 } as const
 
 /** One person (admins): what they are watching, how much and lately, on what, and what else here is theirs. */
@@ -63,7 +61,6 @@ function One({ userId }: { userId: number }) {
   const month = useQuery(cardsQuery({ days: 30, by: 'time', user: userId }))
   const daily = useQuery(seriesQuery({ days: 30, by: 'time', user: userId, split: 'type', bucket: 'day' }))
   const recent = useInfiniteQuery({ ...historyQuery({ user: userId }, 12), staleTime: 60_000 })
-  const downloads = useQuery({ ...offlineDownloadsQuery, ...ONCE })
   const plex = useQuery({ ...plexHistoryQuery(you ? undefined : userId), ...ONCE, enabled: you || atHome })
   const watching = useWatchingNow()(userId)
   const now = new Date(useNow(60_000))
@@ -77,9 +74,8 @@ function One({ userId }: { userId: number }) {
     )
   const u = user.data
   const { name } = u.user
-  const held = heldOn(byDevice((downloads.data?.items ?? []).filter((d) => d.user?.id === userId), []))
-  const titles = plex.data?.items ?? []
-  const brought = titles.length ? plexSum(titles, plex.data?.next !== undefined, now) : undefined
+  const held = u.downloads
+  const brought = plex.data?.items.length ? plexSum(plex.data, now) : undefined
   const theirs = { user: userId }
   return (
     <>
@@ -114,12 +110,12 @@ function One({ userId }: { userId: number }) {
           <Devices devices={u.deviceList} month={month.data?.topDevices} playingOn={watching?.deviceId} now={now} />
         </div>
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-[26px] max-md:flex-[1_1_100%]">
-          <WatchesMost of={month} items={[...(month.data?.topShows ?? []), ...(month.data?.topMovies ?? [])]} />
-          {(held.downloads > 0 || brought) && (
+          <WatchesMost user={u} />
+          {(!!held?.copies || brought) && (
             <section aria-labelledby="h-also">
               <Heading id="h-also" small title={`Also ${name}’s`} />
               <div className="panel mt-3 divide-y divide-line">
-                {held.downloads > 0 && <AlsoLine link={{ to: '/activity/downloads', search: theirs }} what={plural(held.downloads, 'download')} note={`${formatBytes(held.bytes)} on ${held.on ?? plural(held.devices, 'device')}`} />}
+                {!!held?.copies && <AlsoLine link={{ to: '/activity/downloads', search: theirs }} what={plural(held.copies, 'download')} note={`${formatBytes(held.bytes)} on ${held.deviceName ?? plural(held.devices, 'device')}`} />}
                 {brought && <AlsoLine link={{ to: '/activity/plex-history', search: theirs }} what={`${brought.count} from Plex`} note={brought.brought} />}
               </div>
             </section>
@@ -176,18 +172,16 @@ function Lately({ userId, name, you, of, rows, now }: { userId: number; name: st
   )
 }
 
-function WatchesMost({ of, items }: { of: Asked; items: readonly StatItem[] }) {
-  if (!items.length && !of.isError) return null
+/** What they have watched longest in the last 30 days, or in all where that is nothing. */
+function WatchesMost({ user: { topTitles: lately, topShows, topMovies } }: { user: Detail }) {
+  const items = lately?.length ? lately : [...topShows, ...topMovies].sort((a, b) => b.playedMs - a.playedMs).slice(0, 3)
+  if (!items.length) return null
   return (
     <section aria-labelledby="h-top">
-      <Heading id="h-top" small title="Watches most" note="last 30 days" />
-      {items.length ? (
-        <div className="panel mt-3 px-4 py-1.5">
-          <Ranked pictures items={ranked([...items].sort((a, b) => b.playedMs - a.playedMs).slice(0, 5), 'time')} />
-        </div>
-      ) : (
-        <Failed of={of} />
-      )}
+      <Heading id="h-top" small title="Watches most" note={lately?.length ? 'last 30 days' : 'in all'} />
+      <div className="panel mt-3 px-4 py-1.5">
+        <Ranked pictures items={ranked(items, 'time')} />
+      </div>
     </section>
   )
 }

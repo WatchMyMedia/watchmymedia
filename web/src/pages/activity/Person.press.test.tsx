@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ago, answer, coast, historyPage, holdClock, kites, leo, live, livePlay, MIN, robin, sam, summary, viewing } from '../../testing/household'
+import { ago, answer, coast, historyPage, holdClock, kites, live, livePlay, MIN, robin, sam, stat, summary, viewing } from '../../testing/household'
 import { draw, fakeServer, openPanel, person, settle } from '../../testing/press'
 import { Person } from './Person'
 
 const DAY = 24 * 60
 const device = (id: number, name: string, days: number, plays: number, over = {}) => ({ device: { id, name, product: 'WatchMyMedia for Android TV' }, plays, playedMs: plays * 40 * MIN, lastSeenAt: ago(days * DAY), lastIp: '192.0.2.7', ...over })
-const stat = (title: string, over = {}) => ({ title, plays: 9, playedMs: 400 * MIN, users: 1, lastAt: ago(60), ...over })
 
 let server: ReturnType<typeof fakeServer>
 beforeEach(() => {
@@ -80,7 +79,7 @@ describe('A person', () => {
     let tell = () => {}
     server.on('GET', '/api/activity/users/{id}', () => new Promise((done) => { tell = () => done({ status: 500 }) }))
     await draw(<Person userId={2} />)
-    expect(server.sent.map((s) => s.path).sort()).toEqual(['/api/activity', '/api/activity/users/2', '/api/history', '/api/live-tv/capabilities', '/api/offline/downloads', '/api/plex-history', '/api/stats/cards', '/api/stats/series'])
+    expect(server.sent.map((s) => s.path).sort()).toEqual(['/api/activity', '/api/activity/users/2', '/api/history', '/api/live-tv/capabilities', '/api/plex-history', '/api/stats/cards', '/api/stats/series'])
     tell()
   })
 
@@ -94,11 +93,35 @@ describe('A person', () => {
   })
 
   it('says how much of theirs is on their devices, and opens it', async () => {
-    const copy = (id: string, user: typeof sam, over = {}) => ({ id, fileId: 1, state: 'ready', mode: 'direct', protocol: 'file', url: '', sizeBytes: 2 ** 30, sizeEstimated: false, quality: 'original', createdAt: ago(60), item: coast, deviceState: 'downloaded', deviceName: 'Sam’s iPhone', user, ...over })
-    answer(server, { '/api/offline/downloads': { items: [copy('a', sam), copy('b', sam, { state: 'revoked' }), copy('c', leo)], transfers: [] } })
+    const have = (downloads?: object) => answer(server, { '/api/activity/users/{id}': { ...summary(sam), windows: [], topShows: [], topMovies: [], deviceList: [], downloads } })
+    have({ copies: 1, bytes: 2 ** 30, devices: 1, deviceName: 'Sam’s iPhone' })
     const p = await draw(<Person userId={2} />)
     expect(p.button(/^1 download/).textContent).toContain('1.0 GB on Sam’s iPhone')
     expect(p.button(/^1 download/).getAttribute('href')).toBe('/activity/downloads?user=2')
+    have({ copies: 5, bytes: 3 * 2 ** 30, devices: 2 })
+    expect((await draw(<Person userId={2} />)).button(/^5 downloads/).textContent).toContain('3.0 GB on 2 devices')
+    // None of theirs, or a server that doesn't say.
+    for (const none of [undefined, { copies: 0, bytes: 0, devices: 0 }]) {
+      have(none)
+      expect((await draw(<Person userId={2} />)).words()).not.toMatch(/download/)
+    }
+  })
+
+  it('ranks what they watched longest lately, or in all where they watched nothing lately', async () => {
+    const own = { ...summary(sam), windows: [], deviceList: [], topShows: [stat('Paper Kites', { showId: 61, playedMs: 90 * MIN })], topMovies: [stat('The Glass Coast', { movieId: 51, playedMs: 118 * MIN })] }
+    const most = () => document.querySelector('[aria-labelledby="h-top"]')
+    answer(server, { '/api/activity/users/{id}': { ...own, topTitles: [stat('Harbour Lights', { showId: 62 })] } })
+    await draw(<Person userId={2} />)
+    expect(most()?.querySelector('h2')?.parentElement?.textContent).toBe('Watches mostlast 30 days')
+    expect(most()?.textContent).toContain('Harbour Lights')
+    expect(most()?.textContent).not.toContain('Paper Kites')
+    answer(server, { '/api/activity/users/{id}': own })
+    await draw(<Person userId={2} />)
+    expect(most()?.querySelector('h2')?.parentElement?.textContent).toBe('Watches mostin all')
+    expect(most()?.textContent).toMatch(/The Glass Coast.*Paper Kites/)
+    answer(server, { '/api/activity/users/{id}': { ...own, topShows: [], topMovies: [] } })
+    await draw(<Person userId={2} />)
+    expect(most()).toBeNull()
   })
 
   it('draws no days until they are read', async () => {
@@ -137,7 +160,7 @@ describe('A person', () => {
     server.on('GET', '/api/stats/cards', () => ({ status: 500, body: { title: 'Error', status: 500, detail: 'broken' } }))
     const p = await draw(<Person userId={2} />)
     expect(document.querySelector('h1')?.textContent).toBe('Sam')
-    expect([...document.querySelectorAll('section')].filter((s) => /Try again/.test(s.textContent!)).map((s) => s.querySelector('h2')?.textContent)).toEqual(['Lately', 'Watches most'])
+    expect([...document.querySelectorAll('section')].filter((s) => /Try again/.test(s.textContent!)).map((s) => s.querySelector('h2')?.textContent)).toEqual(['Lately'])
     expect(p.words()).toContain('Living Room TV')
   })
 })

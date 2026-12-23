@@ -11,19 +11,11 @@ type UserSummary = components['schemas']['ActivityUserSummary']
 
 const DAY = 86_400_000
 
-/** Whether someone's last viewing ended in a period counted back from now; that they have one, for all time. */
-const watchedSince = (u: Pick<UserSummary, 'lastPlayed'>, days: number, now: number) => !!u.lastPlayed && (!days || now - Date.parse(u.lastPlayed.stoppedAt) <= days * DAY)
-
-/** How many people have watched in a period counted back from now. */
-export function peopleSince(items: readonly Pick<UserSummary, 'lastPlayed'>[], days: number, now: number): number {
-  return items.filter((u) => watchedSince(u, days, now)).length
-}
-
 /** "8 of 15 people watched in the last 30 days. 3 are watching now." */
-export function peopleLead<T extends Pick<UserSummary, 'lastPlayed'>>(items: readonly T[], watching: (u: T) => boolean, now: number): string {
+export function peopleLead<T extends Pick<UserSummary, 'last30Days'>>(items: readonly T[], watching: (u: T) => boolean): string {
   const on = items.filter(watching).length
   // Someone watching counts, though what they watch is kept only once it ends.
-  const lately = items.filter((u) => watching(u) || watchedSince(u, 30, now)).length
+  const lately = items.filter((u) => watching(u) || !!u.last30Days?.plays).length
   const who = lately === items.length && lately > 1 ? `All ${peopleWords(lately)}` : `${lately} of ${peopleWords(items.length)}`
   return [`${who} watched in the last 30 days.`, on ? `${on} ${on === 1 ? 'is' : 'are'} watching now.` : ''].filter(Boolean).join(' ')
 }

@@ -1,7 +1,9 @@
+import type { Reason } from '../api/activity'
 import type { components } from '../api/schema'
 import { KIND_WORDS, watchedWords } from './activityWords'
 import { dateFormat } from './dateFormat'
 import { count } from './format'
+import { isReason, REASONS } from './reasons'
 import { hourRange } from './timeOfDay'
 import { inWords, listed } from './wording'
 
@@ -25,6 +27,11 @@ export function changeWords(now: number, before: number | undefined, days: numbe
   return `${amount} ${more ? 'more' : as === 'time' ? 'less' : 'fewer'} than ${then}`
 }
 
+/** A part of a whole in whole percents; nothing where either isn't known, or there is no whole. */
+export function percentOf(part: number | undefined, whole: number | undefined): number | undefined {
+  return part === undefined || !whole ? undefined : Math.round((part / whole) * 100)
+}
+
 export type PlayShare = { key: keyof typeof KIND_WORDS; label: string; count: number; share: number }
 
 /**
@@ -40,17 +47,12 @@ export function playShares(lines: readonly { key: string; values: readonly numbe
   ]
   const sum = parts.reduce((n, p) => n + p.v, 0)
   if (sum <= 0) return []
-  // Largest remainder, so the shares shown add up to 100.
-  const raw = parts.map((p) => (p.v / sum) * 100)
-  const floor = raw.map(Math.floor)
-  let left = 100 - floor.reduce((a, b) => a + b, 0)
-  const order = raw.map((r, i) => [r - floor[i], i] as const).sort((a, b) => b[0] - a[0])
-  for (const [, i] of order) {
-    if (left <= 0) break
-    floor[i]++
-    left--
-  }
-  return parts.map((p, i) => ({ key: p.key, label: KIND_WORDS[p.key], count: p.v, share: floor[i] })).filter((p) => p.count > 0)
+  // The original's is rounded as the figure above it is, and the other two share what is left: they add up to 100.
+  const [original, sound, video] = parts.map((p) => p.v)
+  const first = percentOf(original, sum) ?? 0
+  const second = sound ? Math.round(((100 - first) * sound) / (sound + video)) : 0
+  const shares = [first, second, 100 - first - second]
+  return parts.map((p, i) => ({ key: p.key, label: KIND_WORDS[p.key], count: p.v, share: shares[i] })).filter((p) => p.count > 0)
 }
 
 /**
@@ -76,30 +78,16 @@ export function busiestWords(values: readonly (readonly number[])[], locale?: st
 
 type Conversions = components['schemas']['ActivityConversions']
 
-const REASONS: Record<string, string> = {
-  'video-format': 'The device can’t play the video’s format',
-  resolution: 'The picture is bigger than the device takes',
-  bitrate: 'More data than the device takes',
-  smaller: 'Sent smaller, chosen or for the connection',
-  'audio-format': 'The device can’t play the sound’s format',
-  'audio-channels': 'More sound channels than the device takes',
-  'audio-track': 'Another sound track was chosen',
-  container: 'The device can’t open the file type',
-  subtitles: 'Subtitles drawn into the picture',
-  other: 'Another reason',
-}
-
 /**
- * Stats' "Why it was converted" (API level 34): each reason with the viewings
- * it applied to, most first and another reason last whatever its size. A
- * viewing can have several. A reason the server adds later reads as another
- * reason.
+ * Stats' "Why it was converted": each reason with the viewings it applied to,
+ * most first and another reason last whatever its size. A viewing can have
+ * several. A reason the server adds later reads as another reason.
  */
-export function conversionReasons(c: Conversions | undefined): { key: string; label: string; count: number }[] {
+export function conversionReasons(c: Conversions | undefined): { key: Reason; label: string; count: number }[] {
   if (!c || c.plays <= 0) return []
-  const merged = new Map<string, number>()
+  const merged = new Map<Reason, number>()
   for (const r of c.reasons) {
-    const key = r.reason in REASONS ? r.reason : 'other'
+    const key = isReason(r.reason) ? r.reason : 'other'
     merged.set(key, (merged.get(key) ?? 0) + r.plays)
   }
   return [...merged.entries()]
@@ -108,10 +96,10 @@ export function conversionReasons(c: Conversions | undefined): { key: string; la
     .sort((a, b) => Number(a.key === 'other') - Number(b.key === 'other') || b.count - a.count)
 }
 
-/** Under the reasons, when they add up to more than the viewings they are about: every one not sent as the file is. */
+/** Under the reasons, when they add up to more than the converted viewings they are about: one viewing counts under each of its reasons. */
 export function reasonsNote(reasons: readonly { count: number }[], converted: number): string {
   if (reasons.reduce((n, r) => n + r.count, 0) <= converted) return ''
-  return `A viewing can have more than one reason, so these add up to more than the ${count(converted)} converted or repackaged.`
+  return `A viewing can have more than one reason, so these add up to more than the ${count(converted)} converted.`
 }
 
 /** Under a device in a list of them, from the server's "Sam · Android TV": whose it is and what it runs, or what it runs where every device is one person's. */
