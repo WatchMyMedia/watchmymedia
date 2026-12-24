@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"log/slog"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,7 +41,7 @@ func TestRules(t *testing.T) {
 			if code != "" {
 				l, args = e.in(logline.Library), append([]any{logline.CodeKey, code}, args...)
 			}
-			l.Info("http", append([]any{"method", "GET", "path", logline.As("/api/shows/12/seasons", func() string { return "/api/shows/12/seasons" }), "status", status, "dur", dur, "req_id", "box/r-1"}, args...)...)
+			l.Info("http", append([]any{"method", "GET", "path", logline.As("/api/shows/12/seasons", func() string { return "/api/shows/12/seasons" }), "status", status, "dur", dur, "req_id", "box/AbCdEfGhIj-000001"}, args...)...)
 		}
 	}
 	failed, slow := logline.CodeAnswerFailed, logline.CodeAnswerSlow
@@ -77,10 +78,10 @@ func TestRules(t *testing.T) {
 		// The words are nobody's but the reader's.
 		"the same said otherwise":     {lines: []line{coded(logline.Playback, fault, logline.CodePartFailed, "a run went wrong", "session", "session-1")}, kind: PartFailed, text: "a run went wrong", times: 1},
 		"the same words of another":   {lines: []line{log(logline.Library, warn, "request failed", "request", 3), log(logline.Library, warn, "playback run failed", "session", "session-1")}},
-		"a part answered 500":         {lines: []line{coded(logline.Library, fault, logline.CodeAnswerWhy, "request failed", "req_id", "box/r-1", "err", "disk"), request(500, "3ms", failed, "session", "session-1")}, kind: PartFailed, text: "http method=GET path=/api/shows/12/seasons status=500 dur=3ms req_id=r-1", times: 1, ids: 2},
+		"a part answered 500":         {lines: []line{coded(logline.Library, fault, logline.CodeAnswerWhy, "request failed", "req_id", "box/AbCdEfGhIj-000001", "err", "disk"), request(500, "3ms", failed, "session", "session-1")}, kind: PartFailed, text: "http method=GET path=/api/shows/12/seasons status=500 dur=3ms req_id=AbCdEfGhIj-000001", times: 1, ids: 2},
 		"a part that isn't there":     {lines: []line{request(404, "3ms", "", "session", "session-1")}},
 		"a part nobody waits for":     {lines: []line{times(3, request(499, "3ms", "", "session", "session-1"))}},
-		"an answer of 500":            {lines: []line{coded(logline.Library, fault, logline.CodeAnswerWhy, "request failed", "req_id", "box/r-1", "err", "disk"), request(500, "3ms", failed)}, kind: ServerError, text: "http method=GET path=/api/shows/12/seasons status=500 dur=3ms req_id=r-1", times: 1, ids: 2},
+		"an answer of 500":            {lines: []line{coded(logline.Library, fault, logline.CodeAnswerWhy, "request failed", "req_id", "box/AbCdEfGhIj-000001", "err", "disk"), request(500, "3ms", failed)}, kind: ServerError, text: "http method=GET path=/api/shows/12/seasons status=500 dur=3ms req_id=AbCdEfGhIj-000001", times: 1, ids: 2},
 		"an answer of 404":            {lines: []line{request(404, "3ms", "")}},
 		"try again in a moment":       {lines: []line{times(3, request(503, "3ms", "", "retry_after", "2"))}},
 		"a panic":                     {lines: []line{coded(logline.Everything, fault, failed, "request panicked", "path", "/api/shows/1", "panic", "nil map")}, kind: ServerError, text: "request panicked path=1 panic=nil map", times: 1},
@@ -218,8 +219,9 @@ func TestRulesReadWhatIsLogged(t *testing.T) {
 			read[r.code] = true
 		}
 	}
-	codes := map[string]string{}    // by their constants' names
-	logged := map[string][]string{} // the functions that log each, once for each time
+	codes := map[string]string{}     // by their constants' names
+	logged := map[string][]string{}  // the functions that log each, once for each time
+	without := map[string][]string{} // those that log an error with none, and where
 	linetest.Source(t, func(path string, at *token.FileSet, f *ast.File) {
 		if path == "internal/serverlog/found.go" {
 			return
@@ -248,14 +250,9 @@ func TestRulesReadWhatIsLogged(t *testing.T) {
 				return has
 			}
 			ast.Inspect(in, func(n ast.Node) bool {
-				if c, ok := n.(*ast.CallExpr); ok && (strings.HasPrefix(path, "internal/playback/") || strings.HasPrefix(path, "internal/livetv/")) {
-					s, ok := c.Fun.(*ast.SelectorExpr)
-					if !ok {
-						return true
-					}
-					if x, ok := s.X.(*ast.Ident); s.Sel.Name == "Error" && (!ok || x.Name != "http") && len(c.Args) > 1 && !hasCode(c) {
-						t.Errorf("%s: an error of a play's or a channel's with no code (logline.CodeKey): no rule finds it", at.Position(c.Pos()))
-					}
+				if c, ok := n.(*ast.CallExpr); ok && isError(c) && !hasCode(c) {
+					where := strings.TrimPrefix(path, "internal/") + " " + in.Name.Name
+					without[where] = append(without[where], at.Position(c.Pos()).String())
 				}
 				if s, ok := n.(*ast.SelectorExpr); ok && hasCode(s) {
 					logged[s.Sel.Name] = append(logged[s.Sel.Name], strings.TrimPrefix(path, "internal/")+" "+in.Name.Name)
@@ -302,4 +299,65 @@ func TestRulesReadWhatIsLogged(t *testing.T) {
 	for name := range codes {
 		t.Errorf("logline.%s is logged in %q: say so here", name, logged[name])
 	}
+
+	// Of the packages whose errors the rules read, these are the ones they
+	// don't: the request, the play or the channel says so itself, or none
+	// went wrong.
+	reads := map[string]bool{}
+	for _, wheres := range logged {
+		for _, where := range wheres {
+			file, _, _ := strings.Cut(where, " ")
+			reads[path.Dir(file)] = true
+		}
+	}
+	for _, dir := range []string{"api", "playback", "livetv", "livetv/dvr", "livetv/guide/art", "images", "workers", "playlog", "serverlog"} {
+		if !reads[dir] {
+			t.Errorf("no rule reads what internal/%s logs", dir)
+		}
+	}
+	for where, times := range map[string]int{
+		"api/limits.go viewerMiddleware": 1, "api/playback.go startFilePlayback": 1, "api/activity.go registerActivity": 1,
+		"api/server_log.go registerServerLog": 1, "api/settings.go registerSettings": 1,
+		"workers/hello.go sayHello": 1, "workers/hello.go bind": 1, "workers/identity.go makeOwnKey": 1, "workers/server.go join": 1, "workers/server.go runLog": 1,
+		"workers/requests.go saveHolds": 1, "workers/requests.go ask": 2, "workers/requests.go redeem": 1,
+		"serverlog/serverlog.go keep": 1, "serverlog/mode.go finish": 1,
+	} {
+		if len(without[where]) != times {
+			t.Errorf("%s logs %d errors with no code, not %d: %v", where, len(without[where]), times, without[where])
+		}
+		delete(without, where)
+	}
+	for where, at := range without {
+		if file, _, _ := strings.Cut(where, " "); reads[path.Dir(file)] {
+			t.Errorf("%s logs an error with no code (logline.CodeKey) that no rule finds: %v", where, at)
+		}
+	}
+}
+
+// isError reports whether a call logs an error, in any of the ways there are.
+func isError(c *ast.CallExpr) bool {
+	s, ok := c.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	switch s.Sel.Name {
+	case "Error":
+		x, ok := s.X.(*ast.Ident)
+		return len(c.Args) > 0 && (!ok || x.Name != "http")
+	case "ErrorContext":
+		return true
+	case "Log", "LogAttrs":
+		for _, a := range c.Args {
+			at := false
+			ast.Inspect(a, func(n ast.Node) bool {
+				s, ok := n.(*ast.SelectorExpr)
+				at = at || ok && s.Sel.Name == "LevelError"
+				return true
+			})
+			if at {
+				return true
+			}
+		}
+	}
+	return false
 }

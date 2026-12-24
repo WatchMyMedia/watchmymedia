@@ -33,7 +33,7 @@ type panicLog struct {
 // Panic logs v, which the request's handler panicked with. The path has no
 // query string, as in the request's own line.
 func (p panicLog) Panic(v any, stack []byte) {
-	p.log.ErrorContext(p.r.Context(), "request panicked", logline.CodeKey, logline.CodeAnswerFailed, "method", p.r.Method, "path", routeOf(p.r.Context(), p.r.Method, p.r.URL.Path).value(), "panic", v, "req_id", middleware.GetReqID(p.r.Context()), "stack", string(stack))
+	p.log.ErrorContext(p.r.Context(), "request panicked", logline.CodeKey, logline.CodeAnswerFailed, "method", methodOf(p.r), "path", routeOf(p.r.Context(), p.r.Method, p.r.URL.Path).value(), "panic", v, "req_id", middleware.GetReqID(p.r.Context()), "stack", logline.Own(string(stack)))
 }
 
 // Write is for chi's own request log, which requestLogger stands in for.

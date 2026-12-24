@@ -32,6 +32,9 @@ type Scope struct {
 	Outside bool
 	// Few marks lines of which a few say it all (Line.Few).
 	Few bool
+	// Relayed marks lines whose messages are not the server's own words but
+	// those of Go's web server (relayed).
+	Relayed bool
 }
 
 // Sink takes the lines it wants. Both of its methods are called while a
@@ -169,11 +172,17 @@ type builder struct {
 func (h *Handler) lines(ctx context.Context, r slog.Record) (*Line, []*Line) {
 	asked := RequestOf(ctx)
 	outside := h.scope.Outside || asked != nil && !asked.Known()
+	msg := ""
+	if h.scope.Relayed {
+		msg = relayed(r.Message)
+	} else {
+		msg = Clean(r.Message)
+	}
 	b := builder{Line: &Line{
 		At: r.Time, Level: r.Level, Part: h.scope.Part, Source: SourceServer,
 		Detailed: h.scope.Detailed || r.Level < slog.LevelInfo,
 		Outside:  outside, Few: outside || h.scope.Few,
-		Msg:   Clean(r.Message),
+		Msg:   msg,
 		attrs: make([]attr, 0, len(h.bound)+r.NumAttrs()),
 	}}
 	b.text.Grow(256)
@@ -187,7 +196,6 @@ func (h *Handler) lines(ctx context.Context, r slog.Record) (*Line, []*Line) {
 	})
 	l := b.Line
 	l.Text = Clip(b.text.String(), maxText)
-	l.Msg = Clip(l.Msg, maxText)
 	about := l.Session != "" || l.Play != ""
 	if about && l.Part == Everything {
 		// A package that serves every part, as the API does, names a play
@@ -213,7 +221,7 @@ func (h *Handler) lines(ctx context.Context, r slog.Record) (*Line, []*Line) {
 	}
 	var lines []*Line
 	for _, text := range out {
-		if text = Clip(Clean(text), maxText); text == "" {
+		if text = Clean(text); text == "" {
 			continue
 		}
 		o := *l
@@ -241,17 +249,19 @@ func (b *builder) add(a slog.Attr, prefix string) {
 	case "session":
 		// A sign-in has sessions of its own, which are no play's.
 		if b.Part != SignIn {
-			b.Session = a.Value.String()
+			b.Session = thingsID(a.Value.String())
 			return
 		}
 	case "play":
-		b.Play = a.Value.String()
+		b.Play = thingsID(a.Value.String())
 		return
 	case CodeKey:
 		b.Code = a.Value.String()
 		return
 	case "stderr":
-		b.stderr = a.Value.String()
+		if !b.Outside {
+			b.stderr = a.Value.String()
+		}
 		return
 	case "user", "user_id", "by":
 		// The account, by its ID: its name is never kept. A name in "by"
@@ -263,47 +273,57 @@ func (b *builder) add(a slog.Attr, prefix string) {
 	case "device":
 		// A number is a graphics device's, not somebody's phone.
 		if a.Value.Kind() == slog.KindInt64 {
-			b.put(key, a.Value.String())
+			b.put(attr{key: key, value: a.Value.String(), own: true})
 			return
 		}
 	case "req_id":
-		// The router puts the machine's name in front of it.
-		id := a.Value.String()
-		b.put(key, id[strings.LastIndexByte(id, '/')+1:])
+		b.put(attr{key: key, value: requestID(a.Value.String()), own: true})
 		return
 	}
 	if dropped(key) {
 		return
 	}
-	var about *string
 	switch key {
 	case "channel":
-		about = &b.Channel
+		b.about(&b.Channel, key, a.Value)
 	case "recording":
-		about = &b.Recording
+		b.about(&b.Recording, key, a.Value)
 	case "worker", "machine", "last_machine", "new_worker":
-		about = &b.Machine
+		b.about(&b.Machine, key, a.Value)
 	default:
-		is := aValue
-		if places[key] {
-			is = aHost
-		}
-		b.put(key, value(a.Value, is))
-		return
+		value, own := b.kept(key, a.Value)
+		b.put(attr{key: key, value: value, own: own})
 	}
-	// A name, which may be put as an address or a path is and is neither.
-	*about = Clip(withoutAddresses(a.Value.String()), maxValue)
-	if about == &b.Machine {
-		b.Machines = append(b.Machines, b.Machine)
-	}
-	b.put(key, *about)
 }
 
-func (b *builder) put(key, v string) {
-	if !plainWord(key) {
-		key = Clean(key)
+// about notes in what a line is about v, a name that may be put as an address
+// or a path is and is neither.
+func (b *builder) about(what *string, key string, v slog.Value) {
+	name, known := "", !b.Outside
+	k, ok := v.Any().(keptAs)
+	switch {
+	case ok:
+		name, known = k.full, k.kept() != leftOut
+	case known:
+		name = v.String()
 	}
-	a := attr{key, v}
+	if !known {
+		b.put(attr{key: key, value: leftOut, own: true})
+		return
+	}
+	name = Clip(withoutAddresses(oneLine(cut(name))), maxValue)
+	*what = name
+	machine := what == &b.Machine
+	if machine {
+		b.Machines = append(b.Machines, name)
+	}
+	b.put(attr{key: key, value: name, machine: machine})
+}
+
+func (b *builder) put(a attr) {
+	if !plainWord(a.key) {
+		a.key = Clean(a.key)
+	}
 	b.attrs = append(b.attrs, a)
 	a.write(&b.text)
 }
@@ -316,26 +336,10 @@ func (a attr) write(text *strings.Builder) {
 	text.WriteString(a.value)
 }
 
-// value is an attribute's value as a line keeps it.
-func value(v slog.Value, is saying) string {
-	switch v.Kind() {
-	case slog.KindInt64, slog.KindUint64, slog.KindFloat64, slog.KindBool, slog.KindDuration:
-		return v.String()
-	case slog.KindTime:
+// plain is a number, a time or a yes or no as a line keeps it.
+func plain(v slog.Value) string {
+	if v.Kind() == slog.KindTime {
 		return v.Time().UTC().Format(time.RFC3339)
-	case slog.KindAny:
-		if k, ok := v.Any().(keptAs); ok {
-			return k.kept()
-		}
 	}
-	s := v.String()
-	if len(s) > 2*maxValue {
-		// Cleaning takes time by length, and only shortens a value. It is
-		// cut between words: half a token doesn't look like one.
-		s = s[:2*maxValue]
-		if i := strings.LastIndexByte(s, ' '); i > 0 {
-			s = s[:i]
-		}
-	}
-	return Clip(clean(s, is), maxValue)
+	return v.String()
 }

@@ -94,7 +94,7 @@ func TestCleanLeavesNothingSecret(t *testing.T) {
 					in = "GET /api/files/3/stream" + v + " " + in
 				}
 				l.Text = l.Msg + " " + Clean(in)
-				got := l.Nameless(NamesOf([]string{"Rosalind"}))
+				got := l.Nameless(NamesOf([]string{"Rosalind"}, nil, nil))
 				for _, bad := range []string{"192.168.7.31", "203.0.113.77", "db8::77", "private-films/", `private-films\`, "private-query", aToken[:20], "Rosalind"} {
 					if strings.Contains(got, bad) {
 						t.Errorf("%s: %q is kept as %q", kind, in, got)
@@ -107,7 +107,7 @@ func TestCleanLeavesNothingSecret(t *testing.T) {
 
 func TestNameless(t *testing.T) {
 	t.Parallel()
-	names := NamesOf([]string{"Robin", "play", "Jo", "Jo Ann", "Z", "some"})
+	names := NamesOf([]string{"Robin", "play", "Jo", "Jo Ann", "Z", "some"}, nil, nil)
 	for _, c := range []struct{ msg, rest, want string }{
 		{"play started", " by Robin", "play started by someone"},
 		{"could not read", " file=Robin's list.mkv", "could not read file=someone's list.mkv"},

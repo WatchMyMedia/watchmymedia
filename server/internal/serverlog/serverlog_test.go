@@ -333,6 +333,72 @@ func sum(counts map[under]int64) (n int64) {
 	return n
 }
 
+// Marking a moment keeps the lines around it, and never costs any: past the
+// limit of what is kept beside the others, the oldest are lines like any
+// others again, which are kept while there is room.
+func TestMarkingOnlyKeeps(t *testing.T) {
+	t.Parallel()
+	const moments, each = 12, 40
+	run := func(lim limits, others int, mark bool) (of [moments]int, all int) {
+		e := start(t, &lim)
+		log := e.request(logline.Library)
+		for m := range moments {
+			e.on(logline.Library)
+			for range each {
+				log.Info("line", "moment", m)
+			}
+			if mark {
+				if _, err := e.Mark(t.Context(), "", e.admin); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.pass(MarkAround + time.Second)
+			for range others {
+				log.Info("line", "moment", "none")
+			}
+			e.flush()
+			e.pass(pruneEvery)
+			log.Info("line", "moment", "none")
+			e.flush()
+		}
+		e.written = 1
+		e.pass(pruneEvery)
+		e.flush()
+		for _, l := range e.all(Filter{Limit: 10_000}) {
+			if l.Source == logline.SourceMark || !l.Detailed {
+				continue
+			}
+			all++
+			var m int
+			if _, err := fmt.Sscanf(l.Text, "line moment=%d", &m); err == nil {
+				of[m]++
+			}
+		}
+		return of, all
+	}
+	// The usual limits, and an evening somebody marks twelve times, each a
+	// hundredth of its size.
+	small := limits{usual: UsualLines / 100, detailed: DetailedLines / 100, outside: outsideLines / 100, near: nearLines / 100}
+	for _, others := range []int{0, 60, 200} {
+		before, all := run(small, others, false)
+		after, marked := run(small, others, true)
+		if marked < all {
+			t.Errorf("with %d lines between, %d are kept with the moments marked and %d without", others, marked, all)
+		}
+		for m := range moments {
+			if after[m] < before[m] {
+				t.Errorf("with %d lines between, %d lines of moment %d are kept once marked and %d if not", others, after[m], m, before[m])
+			}
+		}
+		if others == 0 && slices.Contains(after[:], 0) {
+			t.Errorf("a marked moment lost its lines with room for all: %v", after)
+		}
+		if others == 200 && (after[moments-1] != each || after[moments-3] != each) {
+			t.Errorf("the last marked moments keep %v", after)
+		}
+	}
+}
+
 // The lines near marked moments are not without a limit either.
 func TestLimitNearMarks(t *testing.T) {
 	t.Parallel()
@@ -348,8 +414,11 @@ func TestLimitNearMarks(t *testing.T) {
 	e.in(logline.Library).Info("later")
 	e.flush()
 	e.flush()
-	if got := e.all(Filter{}); len(got) != 20+1 || got[0].Text != "line n=31" || got[20].NearMark {
+	if got := e.all(Filter{}); len(got) != 20+10 || got[0].Text != "line n=22" || got[8].NearMark || !got[9].NearMark || got[29].NearMark {
 		t.Errorf("%d lines are kept, from %q", len(got), got[0].Text)
+	}
+	if n := len(e.table("log_lines")); int64(n) != sum(e.counts) {
+		t.Errorf("%d lines are kept, and %v counted", n, e.counts)
 	}
 }
 
@@ -361,7 +430,7 @@ func (e *env) asks(known bool, p logline.Part, path string, status int) {
 		logline.Known(ctx)
 	}
 	h := logline.In(slog.New(e.log.Handler().(clocked).Handler), logline.Scope{Part: p, Few: true}).Handler()
-	slog.New(clocked{h, e.clock}).InfoContext(ctx, "http", "method", "GET", "path", logline.As(path, func() string { return path }), "status", status)
+	slog.New(clocked{h, e.clock}).InfoContext(ctx, "http", "method", logline.Own("GET"), "path", logline.As(path, func() string { return path }), "status", status)
 }
 
 // Somebody who never signed in can't push the server's own lines out, nor
@@ -422,16 +491,77 @@ func TestFloodFromOutside(t *testing.T) {
 		t.Errorf("%d of theirs are kept past the limit", n)
 	}
 
-	// While detailed logging covers the part each is kept, as its lines are.
+	// While detailed logging covers the part each is kept, under a limit of
+	// their own.
 	e.on(logline.Library)
-	before := e.counts[under{detailed, 0}]
 	for range 10 {
 		e.asks(false, logline.Library, "/api/again", 401)
 		e.asks(false, logline.Playback, "/api/again", 401)
 	}
 	e.flush()
-	if n := e.counts[under{detailed, 0}] - before; n != 10-fewKept {
-		t.Errorf("%d of 10 are kept as detailed lines", n)
+	if n := e.counts[under{outside + detailed, 0}]; n != 10-fewKept || e.counts[under{detailed, 0}] != 0 {
+		t.Errorf("%d of 10 are kept as detailed lines, and %v in all", n, e.counts)
+	}
+}
+
+// Whoever finds the server while somebody records what goes wrong can't push
+// that out, however fast they ask: a run's lines, and what the server says
+// meanwhile, are all still there.
+func TestFloodDuringDetailedLogging(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	e.on()
+	for i := range 300 {
+		e.asks(true, logline.Playback, "/api/playback/{session}/v00001.m4s", 200)
+		e.in(logline.Playback).Debug("ffmpeg", "n", i)
+	}
+	e.in(logline.Playback).Warn("playback segment not ready", "session", "s1")
+	e.flush()
+	for minute := range 12 {
+		for i := range 10_000 {
+			e.asks(false, logline.Playback, "/api/playback/{session}/index.m3u8", 401)
+			if i%2000 == 0 { // somebody watches meanwhile
+				e.in(logline.Playback).Debug("meanwhile", "minute", minute)
+			}
+		}
+		e.pass(time.Minute)
+		e.flush()
+	}
+	e.pass(pruneEvery)
+	e.in(logline.Playback).Info("later")
+	e.flush()
+	e.flush()
+	ours, meanwhile := 0, 0
+	for _, l := range e.all(Filter{Limit: 200_000}) {
+		if l.Outside {
+			continue
+		}
+		if ours++; strings.HasPrefix(l.Text, "meanwhile") {
+			meanwhile++
+		}
+	}
+	if ours != 1+300+300+1+12*5+1 || meanwhile != 12*5 { // the first says it was turned on
+		t.Errorf("%d lines that are no stranger's are left, %d of them meanwhile", ours, meanwhile)
+	}
+	if n := e.dropped.Load(); n != 0 {
+		t.Errorf("%d lines were lost", n)
+	}
+	for u, n := range e.counts {
+		if u.depth >= outside && n > outsideLines {
+			t.Errorf("%d of theirs are kept of depth %d", n, u.depth)
+		}
+	}
+	if said := e.all(Filter{Limit: 200_000}); !slices.ContainsFunc(said, func(l Line) bool { return strings.HasPrefix(l.Text, noRoomOutside+" lines=") }) {
+		t.Error("nothing says how many more there were")
+	}
+	// Nor can they have the queue to themselves: with nobody writing, half of
+	// it stays for the server's own.
+	l := New()
+	for range queueSize {
+		l.Take(&logline.Line{Outside: true, Level: slog.LevelWarn, Msg: "x"})
+	}
+	if n := len(l.ch); n > queueSize/2 {
+		t.Errorf("a stranger's lines fill %d of %d", n, queueSize)
 	}
 }
 
@@ -550,16 +680,21 @@ func TestMachinesNamesAreKept(t *testing.T) {
 	names := func() string {
 		t.Helper()
 		e.flush()
-		names, err := e.q.ListLogMachines(t.Context())
+		machines, err := e.q.ListLogMachines(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
+		var names []string
+		for _, m := range machines {
+			names = append(names, m.Name)
+		}
+		slices.Sort(names)
 		return strings.Join(names, ", ")
 	}
 	log.Info("worker renamed", "worker", "Attic", "new_worker", "Attic Mac")
 	log.Info("worker left", "worker", "Rosalind's NAS")
 	log.Info("worker left", "worker", "loft.local")
-	if got := names(); got != "Attic, Attic Mac, loft.local, someone's NAS" {
+	if got := names(); got != "Attic, Attic Mac, Rosalind's NAS, loft.local" {
 		t.Errorf("noted %s", got)
 	}
 	if last := e.all(Filter{}); last[2].Machine != "loft.local" {
@@ -572,6 +707,70 @@ func TestMachinesNamesAreKept(t *testing.T) {
 	e.flush()
 	if got := names(); got != "Attic Mac" {
 		t.Errorf("two weeks later: %s", got)
+	}
+}
+
+// Names are taken out of what values say, and nothing else: not from the
+// server's own words, what values are called, a request's method, route and
+// status, or a code. An account or a machine may be called as any of them is.
+func TestNamesAreInValuesOnly(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	for _, name := range []string{"api", "playback", "200", "Ada  Lovelace", "warn"} {
+		if _, err := e.q.CreateUser(t.Context(), db.CreateUserParams{Name: name, PasswordHash: "unused"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"path", "GET", "http", "server", "Cellar", "Rosalind's Mac"} {
+		if _, err := e.q.RecordWorkerJoin(t.Context(), db.RecordWorkerJoinParams{Name: name, Now: db.FormatTime(e.clock()), Capabilities: "{}"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.q.SetSetting(t.Context(), db.SetSettingParams{Key: "server.name", Value: "The Lovelace’s House at home"}); err != nil {
+		t.Fatal(err)
+	}
+	log := e.in(logline.Workers)
+	log.Info("http", "method", logline.Own("GET"), "path", logline.As("/api/playback/1", func() string { return "/api/playback/{session}" }), "status", 200, "api", "x")
+	log.Info("the server says http of a path", "state", "server", "err", errors.New("http2: server sent GOAWAY to Ada Lovelace"))
+	log.Info("announcing on the local network", "service", "The Lovelace's House at home", "port", 27587)
+	log.Info("a", "err", "The Lovelace's House at home, THE LOVELACE’S HOUSE AT HOME and /srv/the lovelace's house at home.mkv")
+	log.Info("worker joined", "worker", "server", "from", "192.168.1.5")
+	log.Info("worker left", "worker", "Rosalind's Mac", "err", "cellar is gone, and so is rosalind's mac")
+	want := []string{
+		"http method=GET path=/api/playback/{session} status=200 api=x",
+		"the server says http of a path state=server err=http2: server sent GOAWAY to someone",
+		"announcing on the local network port=27587",
+		"a err=this server, this server and this server.mkv",
+		"worker joined worker=server from=at home",
+		"worker left worker=someone's Mac err=Cellar is gone, and so is someone's Mac",
+	}
+	lines := e.all(Filter{})
+	var got []string
+	for _, l := range lines {
+		got = append(got, logline.Marked(l.Text, nil))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("kept\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// What a reader is told of a machine instead is in each place it is, and
+	// in no other.
+	var told []string
+	for _, l := range lines {
+		told = append(told, logline.Marked(l.Text, func(name string) string { return "<" + name + ">" }))
+	}
+	want[4], want[5] = "worker joined worker=<server> from=at home", "worker left worker=<someone's Mac> err=<Cellar> is gone, and so is <someone's Mac>"
+	if !slices.Equal(told, want) {
+		t.Errorf("told\n%s\nwant\n%s", strings.Join(told, "\n"), strings.Join(want, "\n"))
+	}
+
+	// They are looked for once they are nobody's, as after a restart.
+	if _, err := e.conn.ExecContext(t.Context(), "DELETE FROM workers"); err != nil {
+		t.Fatal(err)
+	}
+	e.again(New())
+	e.in(logline.Workers).Info("a", "err", "rosalind's mac said so")
+	if l := e.all(Filter{}); logline.Marked(l[len(l)-1].Text, func(string) string { return "it" }) != "a err=it said so" {
+		t.Errorf("after a restart: %q", l[len(l)-1].Text)
 	}
 }
 
@@ -839,6 +1038,37 @@ func TestDuring(t *testing.T) {
 	e.pass(time.Hour)
 	if err := during(); !errors.Is(err, ErrOff) || ran != 1 {
 		t.Errorf("past its end: %v, ran %d times", err, ran)
+	}
+}
+
+// Nor can it end while something is made that must not outlive it.
+func TestDuringHoldsTheEndOff(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	e.on()
+	off := make(chan struct{})
+	if err := e.During(t.Context(), func(Mode) error {
+		go func() {
+			defer close(off)
+			if _, err := e.TurnOff(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}()
+		select {
+		case <-off:
+			t.Error("it was turned off meanwhile")
+		case <-time.After(100 * time.Millisecond): // long enough for it to be, were nothing in the way
+		}
+		if _, on := e.Mode(); !on {
+			t.Error("it is off meanwhile")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	<-off
+	if _, on := e.Mode(); on {
+		t.Error("it stays on after")
 	}
 }
 

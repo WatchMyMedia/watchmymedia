@@ -290,7 +290,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		deps.Recordings = dvr.New(deps.Queries, deps.Settings, deps.LiveTV, deps.LiveSessions, dvr.Options{Scanner: deps.Scanner, Bus: deps.Bus, Watch: deps.Watch})
 	}
 	r := chi.NewMux()
-	parts := routeParts{}
+	routes := routeTable{}
 	r.Use(middleware.RequestID)
 	r.Use(noteRequest(deps.Auth == nil))
 	r.Use(logPanics(deps.Log))
@@ -300,7 +300,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	r.Use(apiCORS(deps.Cast))
 	r.Use(sameOrigin(castTrusted(deps.Cast)))
 	r.Use(securityHeaders(deps.HSTS, deps.Challenge, deps.Cast.Enabled && deps.Cast.AppID != "", deps.Trailers.YouTube))
-	r.Use(requestLogger(deps.Log, parts))
+	r.Use(requestLogger(deps.Log, routes))
 	r.Use(adminAuditLogger(logline.In(deps.Log, logline.Scope{Part: logline.SignIn})))
 	r.Use(compress)
 	r.Use(withRequest)
@@ -341,7 +341,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		d := deps
 		d.Log = logline.In(deps.Log, logline.Scope{Part: p})
 		register(d)
-		parts.add(r, p)
+		routes.add(r, h, p)
 	}
 	in(logline.Everything, func(deps Deps) {
 		registerSystem(h, deps)

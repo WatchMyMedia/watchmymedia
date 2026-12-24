@@ -146,6 +146,7 @@ func registerScene(h huma.API, r chi.Router, deps Deps) {
 		Summary:     "Ask about what is on screen at a moment of a file",
 		Description: "Takes one frame of the file at the position and sends it, with the title and its description, the subtitles up to then, the cast and the summaries of the episodes before, to a model on the key the person's calls use, and waits for the answer, a few seconds; the player pauses meanwhile. The frame is sent and not kept. A call that fails, or runs into the limit, is outcome failed with the failure, not an error. With a model that reads no pictures the answer is made from the text alone, and madeFrom says so. 403 ai-unavailable while the person has no questions while watching; 404 for a file they can't see. From API level 44.",
 		Tags:        []string{aiTag},
+		Metadata:    map[string]any{asksAI: true},
 	}, func(ctx context.Context, in *AskAboutSceneInput) (*SceneAnswerOutput, error) {
 		u, err := currentUser(ctx)
 		if err != nil {

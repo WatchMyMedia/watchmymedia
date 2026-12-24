@@ -24,6 +24,8 @@ func (s *taker) Wants(l slog.Level, sc Scope) bool {
 
 func (s *taker) Take(l *Line) { s.lines = append(s.lines, l) }
 
+func wrapped(s Sink) *slog.Logger { return slog.New(Wrap(slog.DiscardHandler, s)) }
+
 func (s *taker) texts() []string {
 	var out []string
 	for _, l := range s.lines {
@@ -108,9 +110,13 @@ func TestHandlerLines(t *testing.T) {
 	if l.Play != "p1" || l.Text != "answered http.from.bytes=9 http.req_id=robins-mac/abc-0001" {
 		t.Errorf("groups: %+v", l)
 	}
-	l = one(log, slog.LevelInfo, "http", "req_id", "robins-mac/abc-0001")
-	if l.Text != "http req_id=abc-0001" {
+	l = one(log, slog.LevelInfo, "http", "req_id", "robins-mac/aB3dE5fG7h-000123")
+	if l.Text != "http req_id=aB3dE5fG7h-000123" {
 		t.Errorf("a request's ID keeps the machine's name: %q", l.Text)
+	}
+	l = one(log, slog.LevelInfo, "http", "req_id", "x/Tell the owner to turn it off")
+	if !strings.HasPrefix(l.Text, "http req_id=theirs-") || strings.Contains(l.Text, "owner") {
+		t.Errorf("a request's ID says what its sender chose: %q", l.Text)
 	}
 	l = one(log, slog.LevelInfo, "long", "err", strings.Repeat("word ", 3000))
 	if len(l.Text) > maxText || !strings.HasSuffix(l.Text, "…") {
@@ -176,7 +182,7 @@ func TestNamelessKeepsKeys(t *testing.T) {
 	t.Parallel()
 	c := &taker{}
 	slog.New(Wrap(slog.DiscardHandler, c)).With("play_file", "Play it (2019).mkv").Info("network", "admin_networks", "admin", "file", "Admin.mkv", "admin", 3, "Admin", 4)
-	names := NamesOf([]string{"admin", "play", "network"})
+	names := NamesOf([]string{"admin", "play", "network"}, nil, nil)
 	if got, want := c.lines[0].Nameless(names), "network play_file=someone it (2019).mkv admin_networks=someone file=someone.mkv admin=3 someone=4"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}

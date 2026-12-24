@@ -97,7 +97,7 @@ type Line struct {
 	// never its name.
 	Play, Session, Channel, Recording, Machine string
 	User                                       int64
-	// Machines are every machine it names, as when one is renamed.
+	// Machines are every machine it is about, as when one is renamed.
 	Machines []string
 
 	// Msg is the record's own message and Text the whole line as it is
@@ -110,7 +110,12 @@ type Line struct {
 	attrs []attr
 }
 
-type attr struct{ key, value string }
+// attr is one value as it is kept. No name is looked for in one that is the
+// server's own words, and one that is a machine's is that machine's whole.
+type attr struct {
+	key, value   string
+	own, machine bool
+}
 
 // Attr is the line's value named key as it is kept, "" for none.
 func (l *Line) Attr(key string) string {
@@ -120,6 +125,12 @@ func (l *Line) Attr(key string) string {
 		}
 	}
 	return ""
+}
+
+// Saying is a line of the server's own words alone, made without a logger.
+func (l Line) Saying(text string) *Line {
+	l.Msg, l.Text = text, text
+	return &l
 }
 
 // AreaOf says what a line about a play was doing for it, from its message.

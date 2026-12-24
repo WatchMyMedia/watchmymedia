@@ -20,6 +20,7 @@ import (
 	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/livetv/guide/art"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/turnstile"
@@ -304,16 +305,16 @@ func signInError(ctx context.Context, deps Deps, err error) error {
 		// The provider's codes say why (an expired or reused token, a
 		// widget for another site), which is how a wrong site key shows.
 		ip, network := clientForLog(ctx)
-		deps.Log.InfoContext(ctx, "sign-in check did not pass", "err", err, "ip", ip, "network", network)
+		deps.Log.InfoContext(ctx, "sign-in check did not pass", "err", logline.Own(err.Error()), "ip", ip, "network", network)
 		return problem(http.StatusForbidden, signInCheckFailedType, challenge.Public(err))
 	case errors.Is(err, challenge.ErrOverQuota):
 		// Fails closed, like an outage: a check that waves everyone through
 		// once its free checks are used up would be no check under attack.
-		deps.Log.WarnContext(ctx, "sign-in check over its free monthly limit: password sign-in is refused until a check passes; link billing with the provider, or switch the check", "err", err)
+		deps.Log.WarnContext(ctx, "sign-in check over its free monthly limit: password sign-in is refused until a check passes; link billing with the provider, or switch the check", "err", logline.Own(err.Error()))
 		return otherService("the sign-in check", problem(http.StatusServiceUnavailable, signInCheckOverQuotaType, challenge.Public(err)))
 	case errors.Is(err, challenge.ErrUnavailable):
 		// Fails closed: without the provider's answer the check cannot pass.
-		deps.Log.WarnContext(ctx, "sign-in check failed", "err", err)
+		deps.Log.WarnContext(ctx, "sign-in check failed", "err", logline.Own(err.Error()))
 		return otherService("the sign-in check", problem(http.StatusServiceUnavailable, signInCheckUnavailableType, challenge.Public(err)))
 	case errors.As(err, &ie):
 		return huma.Error422UnprocessableEntity(ie.Reason)

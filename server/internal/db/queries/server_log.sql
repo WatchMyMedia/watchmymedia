@@ -71,6 +71,14 @@ DELETE FROM log_lines WHERE id IN (
     WHERE l.depth = ? AND l.near_mark = ? AND l.id < ? ORDER BY l.id LIMIT ?
 );
 
+-- name: ForgetLogMarks :execrows
+-- The oldest lines of a depth that are kept for a marked moment go back
+-- under the depth's own limit, some at a time.
+UPDATE log_lines SET near_mark = 0 WHERE id IN (
+    SELECT l.id FROM log_lines l INDEXED BY log_lines_limit_idx
+    WHERE l.depth = ? AND l.near_mark = 1 ORDER BY l.id LIMIT ?
+);
+
 -- name: ListLogPlays :many
 -- Whose play a line is about and what of, for an admin reading it, and the
 -- kind of device it is on, which is all a reader with the key learns.
@@ -86,8 +94,12 @@ WHERE p.public_id IN (sqlc.slice(plays));
 -- name: ListLogPeople :many
 SELECT id, name FROM users WHERE id IN (sqlc.slice(ids));
 
--- name: ListUserNames :many
-SELECT name FROM users;
+-- name: ListLogNames :many
+-- The names lines are kept without: of people, of the machines that convert
+-- and the server's own.
+SELECT CAST('person' AS TEXT) AS kind, u.name FROM users u
+UNION ALL SELECT 'machine', w.name FROM workers w
+UNION ALL SELECT 'server', s.value FROM settings s WHERE s.key = 'server.name';
 
 -- name: StartLogRun :one
 INSERT INTO log_runs (parts, started_at, started_by, after_line, salt) VALUES (?, ?, ?, ?, ?) RETURNING *;
@@ -150,9 +162,7 @@ DELETE FROM log_key WHERE run_id <> ?;
 INSERT INTO log_machines (name, seen_at) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at;
 
 -- name: ListLogMachines :many
--- Every name a line may have of a machine that converts: those it had, and
--- those the machines have now.
-SELECT m.name FROM log_machines m UNION SELECT w.name FROM workers w;
+SELECT * FROM log_machines;
 
 -- name: PruneLogMachines :exec
 DELETE FROM log_machines WHERE seen_at < ?;

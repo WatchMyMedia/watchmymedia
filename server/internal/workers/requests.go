@@ -25,6 +25,7 @@ import (
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/updates"
 	"watchmymedia/server/internal/workers/floor"
@@ -543,7 +544,7 @@ func (s *Server) Lift(id string) error {
 	if found == nil {
 		return ErrNoSuchHold
 	}
-	s.log.Info("worker hold lifted", "worker", found.Name, "from", found.Address)
+	s.log.Info("worker hold lifted", "worker", logline.Stranger(found.Name), "from", found.Address)
 	s.saveHolds()
 	s.changed()
 	return nil
@@ -1123,7 +1124,7 @@ func (s *Server) Grant(id, by string) (string, time.Time, error) {
 		until = p.ExpiresAt
 	}
 	p.grant = &grant{hash: sha256.Sum256([]byte(text)), by: by, until: until}
-	s.log.Info("worker request granted to finish on its machine", "worker", p.Name, "by", by, "from", p.Address)
+	s.log.Info("worker request granted to finish on its machine", "worker", logline.Stranger(p.Name), "by", by, "from", p.Address)
 	return text, until, nil
 }
 
@@ -1137,7 +1138,7 @@ func (s *Server) CancelGrant(id string) error {
 	if err == nil {
 		if p.grant != nil {
 			p.grant = nil
-			s.log.Info("worker request's grant taken back", "worker", p.Name, "from", p.Address)
+			s.log.Info("worker request's grant taken back", "worker", logline.Stranger(p.Name), "from", p.Address)
 		}
 		// The page that asked has given up approving: so has its sign-in.
 		p.endSignInsLocked(Ended{How: EndedWaiting})
@@ -1381,7 +1382,7 @@ func (s *Server) TurnAway(id string) error {
 	close(p.answered)
 	p.endSignInsLocked(Ended{How: EndedTurnedAway})
 	s.asks.mu.Unlock()
-	s.log.Info("worker turned away", "worker", p.Name, "from", p.Address)
+	s.log.Info("worker turned away", "worker", logline.Stranger(p.Name), "from", p.Address)
 	s.saveHolds()
 	s.changed()
 	return nil

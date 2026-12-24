@@ -45,7 +45,7 @@ func TestCleanWhatIsLogged(t *testing.T) {
 		{"exe", `C:\Users\Rosalind\WatchMyMedia\watchmymedia.exe`, "watchmymedia.exe"},
 		{"args", `-nostdin -headers X-Token: abc1 -i "http://127.0.0.1:5123/in/abc.mkv?key=1" -i /srv/Rosalind's Films/Lantern Bay (2019)/Lantern Bay.mkv -map 0:0 -f hls /var/lib/wmm/transcode/r1.m3u8`,
 			`-nostdin -headers X-Token: … -i "abc.mkv" -i Lantern Bay.mkv -map 0:0 -f hls r1.m3u8`},
-		{"service", "Rosalind._watchmymedia._tcp.local.", "at home."},
+		{"service", "Rosalind's Home._watchmymedia._tcp.local.", ""},
 		{"msg", "[ERR] mdns: Failed to handle query: write udp 192.168.1.5:5353: sendto: no route to host", "[ERR] mdns: Failed to handle query: write udp at home: sendto: no route to host"},
 
 		// Folders, shares and files.
@@ -127,16 +127,22 @@ func TestCleanWhatIsLogged(t *testing.T) {
 	}
 }
 
-// The server's own words go through the same cleaning, and stay.
+// The server's own words, in what it logs and in the errors it makes, go
+// through the same cleaning, and stay.
 func TestCleanLeavesTheServersWords(t *testing.T) {
 	t.Parallel()
-	said := linetest.Messages(t)
-	if len(said) < 400 {
-		t.Fatalf("found %d messages", len(said))
-	}
-	for msg, at := range said {
-		if got, want := logline.Clean(msg), strings.Join(strings.Fields(msg), " "); got != want && got != msg {
-			t.Errorf("%s: %q is kept as %q", at, msg, got)
+	for what, said := range map[string]map[string]string{"messages": linetest.Messages(t), "errors": linetest.Errors(t)} {
+		if len(said) < 400 {
+			t.Fatalf("found %d %s", len(said), what)
+		}
+		for msg, at := range said {
+			// An example of an address or a folder is cleaned as one.
+			if strings.Contains(msg, "such as") || strings.Contains(msg, "try one like") || strings.Contains(msg, `\\`) || !strings.HasPrefix(at, "internal/") || strings.Contains(at, "test/") {
+				continue
+			}
+			if got, want := logline.Clean(msg), strings.Join(strings.Fields(msg), " "); got != want && got != msg {
+				t.Errorf("%s: %q is kept as %q", at, msg, got)
+			}
 		}
 	}
 }

@@ -14,6 +14,10 @@
 // same again and again a few a minute are kept and the others counted
 // (few.go).
 //
+// Whoever a line's values name is taken out of it as it is written: people
+// and the server itself for good, and the machines that convert so that the
+// log's key can be told something else in their place (logline.Names).
+//
 // One goroutine owns the writing, the mode and what was found. Taking a
 // line is putting a pointer in a bounded queue: a package that logs never
 // waits here, and what doesn't fit is counted and said.
@@ -44,11 +48,13 @@ const (
 	UsualLines    = 20_000
 	DetailedDays  = 7
 	DetailedLines = 100_000
-	// outsideLines are the most kept, for UsualDays, of those a stranger
-	// caused.
+	// outsideLines are the most kept of those a stranger caused, of each
+	// depth and as long as its others, and the most that detailed logging
+	// takes of them in a minute.
 	outsideLines = 5000
-	// The lines within MarkAround of a marked moment are not among the
-	// others' number. There are nearLines of them at most, of each depth.
+	// The lines within MarkAround of a marked moment don't count to the
+	// others' number, up to nearLines of them of each depth: past that the
+	// oldest count again.
 	MarkAround = 2 * time.Minute
 	nearLines  = 20_000
 )
@@ -128,8 +134,10 @@ type Log struct {
 	ends     *time.Timer
 	plays    map[string]string // sessions' plays, once known
 	order    []string
+	names    logline.Names // of the three below
+	named    bool          // they were made
 	people   map[string]bool
-	names    logline.Names        // people's
+	servers  map[string]bool      // what this one is and was called
 	machines map[string]time.Time // machines' names, and when each was last noted
 	markedAt time.Time
 	markFrom int64           // the first line of the time before it
@@ -147,20 +155,20 @@ type Log struct {
 // near a marked moment apart.
 type under struct{ depth, near int64 }
 
-// The depths, as the database has them.
+// The depths, as the database has them: a stranger's lines are outside more.
 const (
-	usual = iota
-	detailed
-	outside
+	usual    = 0
+	detailed = 1
+	outside  = 2
 )
 
 func (l *Line) under() under {
 	u := under{usual, db.BoolInt(l.NearMark)}
-	switch {
-	case l.Detailed:
-		u.depth = detailed
-	case l.Outside:
-		u.depth = outside
+	if l.Detailed {
+		u.depth += detailed
+	}
+	if l.Outside {
+		u.depth += outside
 	}
 	return u
 }
@@ -168,7 +176,7 @@ func (l *Line) under() under {
 // New makes a log that keeps lines waiting until Start.
 func New() *Log {
 	return &Log{ch: make(chan *logline.Line, queueSize), do: make(chan func()), done: make(chan struct{}), wake: make(chan struct{}),
-		plays: map[string]string{}, people: map[string]bool{}, machines: map[string]time.Time{}, ends: stopped()}
+		plays: map[string]string{}, people: map[string]bool{}, servers: map[string]bool{}, machines: map[string]time.Time{}, ends: stopped()}
 }
 
 // stopped is a timer that hasn't been set.
@@ -190,7 +198,8 @@ func (l *Log) Wants(level slog.Level, s logline.Scope) bool {
 
 // Take queues a line without waiting; a full queue counts it as lost. One
 // that says again what a few have said this minute is counted, and kept only
-// as detailed logging keeps lines.
+// as detailed logging keeps lines. A stranger's have room for so many a
+// minute there, and never more than half the queue.
 func (l *Log) Take(line *logline.Line) {
 	if line.Few && !line.Detailed && !l.few.first(line) {
 		m := l.mode.Load()
@@ -200,6 +209,10 @@ func (l *Log) Take(line *logline.Line) {
 		again := *line
 		again.Detailed = true
 		line = &again
+	}
+	if line.Outside && (len(l.ch) >= cap(l.ch)/2 || line.Detailed && !l.few.room()) {
+		l.few.leave(line)
+		return
 	}
 	select {
 	case l.ch <- line:
@@ -222,6 +235,15 @@ func (l *Log) Start(ctx context.Context, o Options) error {
 		o.limits = &limits{UsualLines, DetailedLines, outsideLines, nearLines}
 	}
 	l.o = o
+	l.few.most(o.limits.outside)
+	l.servers[settings.DefaultServerName()] = true
+	machines, err := o.Queries.ListLogMachines(ctx)
+	if err != nil {
+		return err
+	}
+	for _, m := range machines {
+		l.machines[m.Name] = db.ParseTime(m.SeenAt)
+	}
 	newest, err := o.Queries.NewestLogLine(ctx)
 	if err != nil {
 		return err
@@ -349,8 +371,8 @@ func since(now, at time.Time) time.Duration {
 // detailed logging is on.
 func (l *Log) flush() {
 	if n := l.dropped.Swap(0); n > 0 {
-		l.batch = append(l.batch, &logline.Line{At: l.o.Now(), Level: slog.LevelWarn, Part: logline.Everything, Area: logline.AreaServer,
-			Source: logline.SourceServer, Code: logline.CodeLinesLost, Msg: LinesLost, Text: fmt.Sprintf("%s lines=%d", LinesLost, n)})
+		l.batch = append(l.batch, logline.Line{At: l.o.Now(), Level: slog.LevelWarn, Part: logline.Everything, Area: logline.AreaServer,
+			Source: logline.SourceServer, Code: logline.CodeLinesLost}.Saying(fmt.Sprintf("%s lines=%d", LinesLost, n)))
 	}
 	for left := l.batch; len(left) > 0; {
 		n := min(len(left), batchSize)
@@ -379,28 +401,27 @@ func (l *Log) keep(lines []*logline.Line) []Line {
 		k.Play = l.playOf(line)
 		k.NearMark = line.Source == logline.SourceMark || !l.markedAt.IsZero() && absolute(k.At.Sub(l.markedAt)) <= MarkAround
 	}
-	var machines, noted []string
+	var noted []string
 	err := db.RetryBusy(ctx, time.Minute, func() error {
 		return l.o.Queries.Transaction(ctx, func(q *db.Queries) error {
-			if err := l.learnNames(ctx, q); err != nil {
+			if err := l.learnNames(ctx, q, lines); err != nil {
 				return err
 			}
-			machines = machines[:0]
 			for i, line := range lines {
 				k := &kept[i]
-				k.Text = line.Nameless(l.names)
-				// A worker or a recording may be called after somebody.
-				k.Channel, k.Recording, k.Machine = logline.Unnamed(line.Channel, l.names), logline.Unnamed(line.Recording, l.names), logline.Unnamed(line.Machine, l.names)
-				for _, m := range line.Machines {
-					machines = append(machines, logline.Unnamed(m, l.names))
+				k.Text, k.Data = line.Nameless(l.names), line.Data
+				if k.Data != "" {
+					k.Data = l.names.HideData(k.Data)
 				}
+				// A worker or a recording may be called after somebody.
+				k.Channel, k.Recording, k.Machine = l.names.Hide(line.Channel), l.names.Hide(line.Recording), logline.Marked(l.names.Machine(line.Machine), nil)
 				var err error
 				if k.ID, err = q.AddLogLine(ctx, k.row()); err != nil {
 					return err
 				}
 			}
 			var err error
-			if noted, err = l.noteMachines(ctx, q, machines); err != nil {
+			if noted, err = l.noteMachines(ctx, q, lines); err != nil {
 				return err
 			}
 			if l.o.With != nil {
@@ -427,6 +448,7 @@ func (l *Log) keep(lines []*logline.Line) []Line {
 		if l.counts != nil {
 			l.counts[kept[i].under()]++
 		}
+		kept[i].plain() // for the rules, and whoever marked a moment
 	}
 	for _, m := range noted {
 		l.machines[m] = l.o.Now()
@@ -440,17 +462,18 @@ func (l *Log) keep(lines []*logline.Line) []Line {
 
 // noteMachines keeps the names of the machines lines are about for as long
 // as lines may have them, writing each once a day, and returns those it did.
-func (l *Log) noteMachines(ctx context.Context, q *db.Queries, names []string) (noted []string, err error) {
+func (l *Log) noteMachines(ctx context.Context, q *db.Queries, lines []*logline.Line) (noted []string, err error) {
 	now := l.o.Now()
-	for _, m := range names {
-		last, known := l.machines[m]
-		if m == "" || known && since(now, last) < ageEvery || !known && len(l.machines) >= namesKept || slices.Contains(noted, m) {
-			continue
+	for _, line := range lines {
+		for _, m := range line.Machines {
+			if last, known := l.machines[m]; !known || since(now, last) < ageEvery || slices.Contains(noted, m) {
+				continue
+			}
+			if err := q.SawLogMachine(ctx, db.SawLogMachineParams{Name: m, SeenAt: db.FormatTime(now)}); err != nil {
+				return nil, err
+			}
+			noted = append(noted, m)
 		}
-		if err := q.SawLogMachine(ctx, db.SawLogMachineParams{Name: m, SeenAt: db.FormatTime(now)}); err != nil {
-			return nil, err
-		}
-		noted = append(noted, m)
 	}
 	return noted, nil
 }
@@ -481,21 +504,38 @@ func (l *Log) changed() {
 	}
 }
 
-// learnNames keeps the names to leave out of lines up to date, with those
-// of accounts since deleted.
-func (l *Log) learnNames(ctx context.Context, q *db.Queries) error {
-	now, err := q.ListUserNames(ctx)
+// learnNames keeps the names to leave out of lines up to date: of people, of
+// the machines that convert and those lines are about, and this server's own,
+// with what each was called before.
+func (l *Log) learnNames(ctx context.Context, q *db.Queries, lines []*logline.Line) error {
+	rows, err := q.ListLogNames(ctx)
 	if err != nil {
 		return err
 	}
-	known := len(l.people)
-	for _, n := range now {
-		if len(l.people) < namesKept {
-			l.people[n] = true
+	known := len(l.people) + len(l.servers) + len(l.machines)
+	machine := func(name string) {
+		if _, ok := l.machines[name]; !ok && name != "" && len(l.machines) < namesKept {
+			l.machines[name] = time.Time{}
 		}
 	}
-	if len(l.people) > known {
-		l.names = logline.NamesOf(slices.Collect(maps.Keys(l.people)))
+	for _, r := range rows {
+		switch {
+		case r.Kind == "machine":
+			machine(r.Name)
+		case r.Kind == "server" && len(l.servers) < namesKept:
+			l.servers[r.Name] = true
+		case r.Kind == "person" && len(l.people) < namesKept:
+			l.people[r.Name] = true
+		}
+	}
+	for _, line := range lines {
+		for _, m := range line.Machines {
+			machine(m)
+		}
+	}
+	if !l.named || len(l.people)+len(l.servers)+len(l.machines) > known {
+		l.named = true
+		l.names = logline.NamesOf(slices.Sorted(maps.Keys(l.people)), slices.Sorted(maps.Keys(l.machines)), slices.Sorted(maps.Keys(l.servers)))
 	}
 	return nil
 }
@@ -539,30 +579,40 @@ func (l *Log) prune(now time.Time, old bool) error {
 			l.counts[under{r.Depth, r.NearMark}] = r.Lines
 		}
 	}
+	limits := l.o.limits
 	for _, d := range []struct {
 		depth, lines int64
 		days         int
-	}{{usual, l.o.limits.usual, UsualDays}, {detailed, l.o.limits.detailed, DetailedDays}, {outside, l.o.limits.outside, UsualDays}} {
-		for _, u := range []under{{d.depth, 0}, {d.depth, 1}} {
-			most := d.lines
-			if u.near == 1 {
-				most = l.o.limits.near
+	}{{usual, limits.usual, UsualDays}, {detailed, limits.detailed, DetailedDays},
+		{outside + usual, limits.outside, UsualDays}, {outside + detailed, limits.outside, DetailedDays}} {
+		rest, near := under{d.depth, 0}, under{d.depth, 1}
+		for _, u := range []under{rest, near} {
+			if !old || l.counts[u] == 0 {
+				continue
 			}
-			if old && l.counts[u] > 0 {
-				first, err := q.FirstLogLineKept(ctx, db.FirstLogLineKeptParams{Depth: u.depth, NearMark: u.near, At: db.FormatTime(now.AddDate(0, 0, -d.days))})
-				if err != nil {
-					return err
-				}
-				if first == 0 {
-					first = l.newest.Load() + 1 // every one is too old
-				}
-				if err := l.deleteLines(ctx, u, first, l.counts[u]); err != nil {
-					return err
-				}
-			}
-			if err := l.deleteLines(ctx, u, math.MaxInt64, l.counts[u]-most); err != nil {
+			first, err := q.FirstLogLineKept(ctx, db.FirstLogLineKeptParams{Depth: u.depth, NearMark: u.near, At: db.FormatTime(now.AddDate(0, 0, -d.days))})
+			if err != nil {
 				return err
 			}
+			if first == 0 {
+				first = l.newest.Load() + 1 // every one is too old
+			}
+			if err := l.deleteLines(ctx, u, first, l.counts[u]); err != nil {
+				return err
+			}
+		}
+		// Marking a moment only ever keeps lines: those there is no more room
+		// for beside the others are among them again, as if nobody had.
+		if err := l.some(l.counts[near]-limits.near, func(n int64) (int64, error) {
+			n, err := q.ForgetLogMarks(ctx, db.ForgetLogMarksParams{Depth: d.depth, Limit: n})
+			l.counts[near] -= n
+			l.counts[rest] += n
+			return n, err
+		}); err != nil {
+			return err
+		}
+		if err := l.deleteLines(ctx, rest, math.MaxInt64, l.counts[rest]-d.lines); err != nil {
+			return err
 		}
 	}
 	if !old {
@@ -582,19 +632,27 @@ func (l *Log) prune(now time.Time, old bool) error {
 }
 
 // deleteLines deletes the oldest lines under a limit, those before an id and
-// so many at most, some at a time.
+// so many at most.
 func (l *Log) deleteLines(ctx context.Context, u under, before, most int64) error {
+	return l.some(most, func(n int64) (int64, error) {
+		n, err := l.o.Queries.DeleteLogLinesBefore(ctx, db.DeleteLogLinesBeforeParams{Depth: u.depth, NearMark: u.near, ID: before, Limit: n})
+		l.counts[u] -= n
+		return n, err
+	})
+}
+
+// some has fn change so many lines at most, some at a time, until it finds no
+// more of them.
+func (l *Log) some(most int64, fn func(n int64) (int64, error)) error {
 	for most > 0 {
-		some := min(most, deleteSome)
-		var n int64
-		if err := db.RetryBusy(ctx, time.Minute, func() (err error) {
-			n, err = l.o.Queries.DeleteLogLinesBefore(ctx, db.DeleteLogLinesBeforeParams{Depth: u.depth, NearMark: u.near, ID: before, Limit: some})
+		n, did := min(most, deleteSome), int64(0)
+		if err := db.RetryBusy(context.Background(), time.Minute, func() (err error) {
+			did, err = fn(n)
 			return err
 		}); err != nil {
 			return err
 		}
-		l.counts[u] -= n
-		if most -= n; n < some {
+		if most -= did; did < n {
 			return nil
 		}
 	}

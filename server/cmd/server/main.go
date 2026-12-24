@@ -687,7 +687,7 @@ func serve(parent context.Context) error {
 		// connection it could not accept. Without this it goes through the
 		// standard log, which slog writes as information. Whoever opens a
 		// connection can have it say something.
-		ErrorLog: slog.NewLogLogger(logline.In(log, logline.Scope{Part: logline.Everything, Outside: true}).Handler(), slog.LevelError),
+		ErrorLog: slog.NewLogLogger(logline.In(log, logline.Scope{Part: logline.Everything, Outside: true, Relayed: true}).Handler(), slog.LevelError),
 		// Playback's playlists and segments watch their connection and
 		// reset it when their bytes stop reaching the player
 		// (internal/api's resetStalledMedia).

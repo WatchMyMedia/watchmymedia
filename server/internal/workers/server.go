@@ -609,7 +609,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		other, wait := s.duplicate(keyID, from)
 		switch {
 		case other != "":
-			s.outside.Warn("worker refused: its key is joined from another address", "worker", name, "from", from, "joined_from", other)
+			s.outside.Warn("worker refused: its key is joined from another address", "worker", logline.Own(name), "from", from, "joined_from", other)
 			refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedDuplicate, DuplicateFrom: other,
 				Message: fmt.Sprintf("another copy of this machine is joined as %s from %s: remove one of them on the server", name, other)})
 			return

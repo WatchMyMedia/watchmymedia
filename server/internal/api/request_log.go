@@ -4,9 +4,12 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
@@ -16,26 +19,104 @@ import (
 	"watchmymedia/server/internal/serverlog"
 )
 
-// routeParts is the part of the server each route belongs to, by its
-// pattern. New fills it before the router serves anything.
-type routeParts map[string]logline.Part
+// routeTable is what the request log knows of the routes, by their patterns.
+// New fills it before the router serves anything.
+type routeTable map[string]*route
+
+// route is one pattern's: the part of the server it belongs to, and how long
+// an answer to each method may take.
+type route struct {
+	part  logline.Part
+	takes map[string]takes
+}
+
+// takes says of an operation when its answer may well take long.
+type takes int
+
+const (
+	soon    takes = iota
+	asAsked       // once something has happened, when asked to wait for it (waitMs)
+	long          // always: it sends a whole file, stays open or asks an AI
+)
+
+// asksAI marks an operation that answers with what an AI makes of it.
+const asksAI = "wmm.asksAI"
+
+// waitMs is the parameter by which a client asks to be answered only once
+// something has happened.
+const waitMs = "waitMs"
 
 // add puts the routes that have no part yet in p.
-func (rp routeParts) add(r chi.Routes, p logline.Part) {
-	_ = chi.Walk(r, func(_, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if _, ok := rp[route]; !ok {
-			rp[route] = p
+func (rt routeTable) add(r chi.Routes, h huma.API, p logline.Part) {
+	_ = chi.Walk(r, func(method, pattern string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		at := rt[pattern]
+		if at == nil {
+			at = &route{part: p, takes: map[string]takes{}}
+			rt[pattern] = at
+		}
+		if op := apiOperation(h, method, pattern); op != nil {
+			at.takes[method] = operationTakes(op)
 		}
 		return nil
 	})
 }
 
-// of is the part of the route a request was for.
-func (rp routeParts) of(pattern string) logline.Part {
-	if p, ok := rp[pattern]; ok {
-		return p
+// apiOperation is the API's operation of a method and a route, nil for a route
+// with a handler of its own.
+func apiOperation(h huma.API, method, pattern string) *huma.Operation {
+	item := h.OpenAPI().Paths[pattern]
+	if item == nil {
+		return nil
+	}
+	for _, op := range []*huma.Operation{item.Get, item.Put, item.Post, item.Delete, item.Head, item.Patch, item.Options} {
+		if op != nil && op.Method == method {
+			return op
+		}
+	}
+	return nil
+}
+
+// operationTakes reads it off the operation: one whose answer is no JSON
+// streams it or sends a file. An empty answer has a status that says so.
+func operationTakes(op *huma.Operation) takes {
+	if op.Metadata[asksAI] == true {
+		return long
+	}
+	for status, res := range op.Responses {
+		if strings.HasPrefix(status, "2") && (status == "200" || len(res.Content) > 0) && res.Content["application/json"] == nil {
+			return long
+		}
+	}
+	if slices.ContainsFunc(op.Parameters, func(p *huma.Param) bool { return p.Name == waitMs }) {
+		return asAsked
+	}
+	return soon
+}
+
+// part is the part of the route a request was for.
+func (rt routeTable) part(pattern string) logline.Part {
+	if at := rt[pattern]; at != nil {
+		return at.part
 	}
 	return logline.Everything
+}
+
+// takesItsTime reports whether the answer to a request may well take long.
+// What is read from a route with a handler of its own is a file: only the
+// API's operations are known to be anything else.
+func (rt routeTable) takesItsTime(pattern string, r *http.Request) bool {
+	at := rt[pattern]
+	if at == nil {
+		return true
+	}
+	switch how, known := at.takes[r.Method]; {
+	case !known:
+		return r.Method == http.MethodGet || r.Method == http.MethodHead
+	case how == asAsked:
+		return r.URL.Query().Has(waitMs)
+	default:
+		return how == long
+	}
 }
 
 // noteRequest has what the server learns of a request kept with it, for all
@@ -74,7 +155,7 @@ type requestLog struct{ usual, detailed *slog.Logger }
 // requestLogger logs every request at Info, except the media a player
 // fetches many times a minute (HLS segments and playlists, file streams,
 // artwork), which are logged at Debug unless they fail.
-func requestLogger(log *slog.Logger, parts routeParts) func(http.Handler) http.Handler {
+func requestLogger(log *slog.Logger, routes routeTable) func(http.Handler) http.Handler {
 	logs := map[logline.Part]requestLog{}
 	for _, p := range logline.Parts {
 		logs[p] = requestLog{logline.In(log, logline.Scope{Part: p, Area: logline.AreaRequest, Few: true}),
@@ -89,13 +170,13 @@ func requestLogger(log *slog.Logger, parts routeParts) func(http.Handler) http.H
 			took, path := time.Since(start), r.URL.Path
 			status := answered(r, ww.Status())
 			failed := status >= http.StatusBadRequest && status != statusClientClosedRequest
-			slow := took >= serverlog.SlowAnswer && !takesItsTime(r)
+			at := routeOf(r.Context(), r.Method, path)
+			slow := took >= serverlog.SlowAnswer && !routes.takesItsTime(at.pattern, r)
 			level := slog.LevelInfo
 			if !failed && mediaRoute(path) {
 				level = slog.LevelDebug
 			}
-			at := routeOf(r.Context(), r.Method, path)
-			part := logs[parts.of(at.pattern)]
+			part := logs[routes.part(at.pattern)]
 			log := part.detailed
 			switch {
 			case failed, slow:
@@ -108,7 +189,7 @@ func requestLogger(log *slog.Logger, parts routeParts) func(http.Handler) http.H
 				return
 			}
 			attrs := []slog.Attr{
-				slog.String("method", r.Method),
+				{Key: "method", Value: methodOf(r)},
 				{Key: "path", Value: at.value()},
 				slog.String("ip", clientIP(r)),
 				slog.Int("status", status),
@@ -122,7 +203,7 @@ func requestLogger(log *slog.Logger, parts routeParts) func(http.Handler) http.H
 			if code, why := answerCode(logline.RequestOf(r.Context()), status, slow); code != "" {
 				attrs = append(attrs, slog.String(logline.CodeKey, code))
 				if why != "" {
-					attrs = append(attrs, slog.String(serverlog.WhyKey, why))
+					attrs = append(attrs, slog.Attr{Key: serverlog.WhyKey, Value: logline.Own(why)})
 				}
 			}
 			log.LogAttrs(r.Context(), level, "http", attrs...)
@@ -171,15 +252,6 @@ func answerCode(q *logline.Request, status int, slow bool) (code, why string) {
 	return "", ""
 }
 
-// takesItsTime reports whether a request may well take long: it stays open,
-// sends a whole file, asks to be answered once something has happened, or
-// is a question an AI thinks about.
-func takesItsTime(r *http.Request) bool {
-	p := r.URL.Path
-	return unbuffered(p) || r.URL.Query().Has("waitMs") || p == Prefix+"/ask" || strings.HasPrefix(p, Prefix+"/ask/") ||
-		strings.HasSuffix(p, "/recap") || strings.HasSuffix(p, "/questions")
-}
-
 // playSession is the playback or Live TV session a request for its media or
 // its state is about, "" for any other.
 func playSession(path string) string {
@@ -198,7 +270,7 @@ func playSession(path string) string {
 
 // isSessionID reports whether s is made as sessions' IDs are, in hex.
 func isSessionID(s string) bool {
-	return len(s) >= 16 && strings.Trim(s, "0123456789abcdef-") == ""
+	return len(s) >= 16 && len(s) <= 64 && strings.Trim(s, "0123456789abcdef-") == ""
 }
 
 // requestPath is a request's path, and the route it was for.
@@ -226,33 +298,46 @@ func routeOf(ctx context.Context, method, path string) requestPath {
 // value is the path for the log, which shows it whole.
 func (p requestPath) value() slog.Value { return logline.As(p.path, p.kept) }
 
+// noRoute is what a kept line has in place of a path the server has nothing
+// at: whoever asked made it up, and it can be a sentence for whoever reads
+// the log.
+const noRoute = "(no such route)"
+
+var (
+	// anID is a number the server gave something.
+	anID = regexp.MustCompile(`^\d{1,19}$`)
+	// mediaName is how the server calls the files of a play or a channel: its
+	// playlists, and their segments by number.
+	mediaName = regexp.MustCompile(`^(?:(?:master|index|live|video|audio|init|iframes|low|high|sub|segment|seg)\d{0,12}|[a-z]\d{1,12}|\d{1,12})` +
+		`(?:-(?:(?:init|segment|seg)\d{0,12}|[a-z]\d{1,12}|\d{1,12})){0,3}\.(?:m3u8|m4s|mp4|ts|vtt)$`)
+)
+
 // kept is what a kept line has of the path: its route, with the numbers and
 // the names of a play's own files filled in. The other things a path holds,
 // such as a code or a sign-in's ID, are nobody's to read later.
 func (p requestPath) kept() string {
-	kept := p.pattern
-	if kept == "" || strings.HasSuffix(kept, "*") {
-		return routeStart(p.path)
+	if p.pattern == "" {
+		return noRoute
 	}
-	media := playSession(p.path) != ""
+	kept := p.pattern
 	for i, name := range p.params.Keys {
-		v := p.params.Values[i]
-		if number := v != "" && strings.Trim(v, "0123456789") == ""; number || media && name == "name" {
-			kept = strings.Replace(kept, "{"+name+"}", logline.Clean(v), 1)
+		if v := p.params.Values[i]; anID.MatchString(v) || name == "name" && mediaName.MatchString(v) {
+			kept = strings.Replace(kept, "{"+name+"}", v, 1)
 		}
 	}
 	return kept
 }
 
-// routeStart is the first folder of a path that is no route of the API's:
-// one of the web app's files or pages, or nothing here at all.
-func routeStart(path string) string {
-	first, rest, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
-	first = "/" + logline.Clean(first)
-	if rest != "" {
-		first += "/…"
-	}
-	return first
+// methodOf is a request's method, which can be any word: one that is none
+// of the usual isn't kept.
+func methodOf(r *http.Request) slog.Value {
+	return logline.As(r.Method, func() string {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions, http.MethodConnect, http.MethodTrace:
+			return r.Method
+		}
+		return "(another)"
+	})
 }
 
 // logBy writes a line about what u did, with who and from where. Somebody

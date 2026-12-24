@@ -15,6 +15,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -106,7 +107,7 @@ var logEndings = map[serverlog.Ending]string{
 	serverlog.Replaced:  "Another reader with this key took this one's place.",
 	serverlog.TooSlow:   "This reader fell too far behind. Ask again with after set to last.",
 	serverlog.Stopping:  "The server is stopping. Ask again in a moment with after set to last.",
-	serverlog.Failed:    "The log could not be read. Ask again with after set to last.",
+	serverlog.Failed:    "The log, or whether it may still be read, could not be looked up. Ask again with after set to last.",
 }
 
 type FollowLogInput struct {
@@ -497,10 +498,14 @@ func logReaderOp(api huma.API, deps Deps, op huma.Operation) huma.Operation {
 		if err := adminNetwork(ctx); err != nil {
 			return err
 		}
-		if deps.ServerLog != nil && keyMayFollow(ctx, deps, k) != "" {
+		if deps.ServerLog == nil {
+			return nil
+		}
+		why, err := keyMayFollow(ctx, deps, k)
+		if err == nil && why != "" {
 			return huma.Error401Unauthorized(auth.LogKeyEnded)
 		}
-		return nil
+		return err
 	})
 }
 
@@ -643,9 +648,18 @@ func follow(ctx context.Context, hctx huma.Context, deps Deps, reader *serverlog
 			return nil
 		})
 	}
+	unknown := 0 // how many times in a row it couldn't be told
 	f.Allowed = func(ctx context.Context) serverlog.Ending {
 		if byKey {
-			return keyMayFollow(ctx, deps, key)
+			why, err := keyMayFollow(ctx, deps, key)
+			if err == nil {
+				unknown = 0
+				return why
+			}
+			if unknown++; unknown >= keyLookups {
+				return serverlog.Failed
+			}
+			return ""
 		}
 		if !deps.Net.Allowed(ctx) || !stillSignedIn(ctx, deps) {
 			return serverlog.SignedOut
@@ -662,23 +676,28 @@ func follow(ctx context.Context, hctx huma.Context, deps Deps, reader *serverlog
 	})
 }
 
+// keyLookups is how many times in a row the log's key can't be looked up
+// before its reader is let go: a database that is busy for a moment is no
+// reason to, and one that can't say whether the key was ended is.
+const keyLookups = 3
+
 // keyMayFollow says why the log's key k no longer reads it, "" while it
-// does. A key reads during its own run of detailed logging alone, whether
-// or not its row went with the run. The key is looked at first: a run is
-// over before its key is deleted, so a key found gone because its run ended
-// is told so, and not that somebody ended it.
-func keyMayFollow(ctx context.Context, deps Deps, k auth.LogKey) serverlog.Ending {
+// does, or that this can't be told now. A key reads during its own run of
+// detailed logging alone, whether or not its row went with the run. The key
+// is looked at first: a run is over before its key is deleted, so a key found
+// gone because its run ended is told so, and not that somebody ended it.
+func keyMayFollow(ctx context.Context, deps Deps, k auth.LogKey) (serverlog.Ending, error) {
 	stands, err := deps.Auth.LogKeyStands(ctx, k)
 	if m, on := deps.ServerLog.Mode(); !on || m.Run != k.Run {
-		return serverlog.ModeEnded
-	}
-	if err == nil && !stands {
-		return serverlog.KeyEnded
+		return serverlog.ModeEnded, nil
 	}
 	if !deps.Net.Allowed(ctx) { // as when admin settings away from home are turned off
-		return serverlog.SignedOut
+		return serverlog.SignedOut, nil
 	}
-	return ""
+	if err == nil && !stands {
+		return serverlog.KeyEnded, nil
+	}
+	return "", err
 }
 
 // logReader turns kept lines into what their reader is given: an admin, or
@@ -725,19 +744,18 @@ func (r logReader) lines(ctx context.Context, lines []serverlog.Line) ([]LogLine
 			names[p.ID] = p.Name
 		}
 	}
-	var hidden hiddenNames
+	var machine func(name string) string // what a machine is called here
 	if r.key {
-		if hidden, err = r.hidden(ctx, lines); err != nil {
-			return nil, err
-		}
+		machine = r.standIn
 	}
 	out := make([]LogLine, len(lines))
 	for i := range lines {
 		l := &lines[i]
 		o := LogLine{ID: l.ID, At: l.At, Level: levelName(l.Level), Part: string(l.Part), Area: l.Area, Source: l.Source, Detailed: l.Detailed,
-			Play: l.Play, Session: l.Session, Channel: l.Channel, Recording: l.Recording, Machine: l.Machine, Text: l.Text, Person: names[l.User]}
+			Play: l.Play, Session: l.Session, Channel: logline.Marked(l.Channel, machine), Recording: logline.Marked(l.Recording, machine), Machine: l.Machine,
+			Text: logline.Marked(l.Text, machine), Person: names[l.User]}
 		if l.Data != "" {
-			o.Data = json.RawMessage(l.Data)
+			o.Data = json.RawMessage(logline.MarkedData(l.Data, machine))
 		}
 		if p, ok := viewings[l.Play]; ok {
 			o.Device = deviceKind(p.DeviceProduct, p.DevicePlatform)
@@ -745,84 +763,54 @@ func (r logReader) lines(ctx context.Context, lines []serverlog.Line) ([]LogLine
 				o.Viewing = logViewing(p)
 			}
 		}
-		if r.key {
-			hidden.from(&o)
+		if r.key && o.Machine != "" {
+			o.Machine = r.standIn(o.Machine)
 		}
 		out[i] = o
 	}
 	return out, nil
 }
 
-// hiddenNames are what the key's reader isn't told: the names of people,
-// which the lines are without already, and of the machines that convert,
-// which are often their owners'.
-type hiddenNames struct {
-	people, machines logline.Names
-	salt             string
-}
-
-func (r logReader) hidden(ctx context.Context, lines []serverlog.Line) (hiddenNames, error) {
-	people, err := r.deps.Queries.ListUserNames(ctx)
-	if err != nil {
-		return hiddenNames{}, err
-	}
-	machines, err := r.deps.Queries.ListLogMachines(ctx)
-	if err != nil {
-		return hiddenNames{}, err
-	}
-	for i := range lines {
-		machines = append(machines, lines[i].Machine)
-	}
-	return hiddenNames{logline.NamesOf(people), logline.NamesOf(machines), r.salt}, nil
-}
-
-// from takes the names out of a line, wherever in it they are.
-func (n hiddenNames) from(l *LogLine) {
-	for _, s := range []*string{&l.Text, &l.Channel, &l.Recording} {
-		*s = logline.Replace(*s, n.machines, n.standIn)
-	}
-	if l.Machine != "" {
-		l.Machine = n.standIn(l.Machine)
-	}
-	l.Device = logline.Unnamed(l.Device, n.people)
-	if len(l.Data) > 0 {
-		var data any
-		if json.Unmarshal(l.Data, &data) == nil {
-			l.Data, _ = json.Marshal(n.fromData(data))
-		}
-	}
-}
-
-func (n hiddenNames) fromData(v any) any {
-	switch v := v.(type) {
-	case string:
-		return logline.Replace(v, n.machines, n.standIn)
-	case []any:
-		for i := range v {
-			v[i] = n.fromData(v[i])
-		}
-	case map[string]any:
-		for k := range v {
-			v[k] = n.fromData(v[k])
-		}
-	}
-	return v
-}
-
 // standIn tells a machine from another without its name.
-func (n hiddenNames) standIn(name string) string {
-	mac := hmac.New(sha256.New, []byte(n.salt))
+func (r logReader) standIn(name string) string {
+	mac := hmac.New(sha256.New, []byte(r.salt))
 	mac.Write([]byte(strings.ToLower(name)))
 	return "machine-" + hex.EncodeToString(mac.Sum(nil)[:4])
 }
 
 func unique[T cmp.Ordered](of []T) []T { return slices.Compact(slices.Sorted(slices.Values(of))) }
 
+// deviceWords are what apps, browsers and systems are called.
+var deviceWords = func() map[string]bool {
+	words := map[string]bool{}
+	for w := range strings.FieldsSeq(`watchmymedia for on cast receiver web browser app tv
+		android google chromecast fire vega ios ipados iphone ipad apple tvos samsung tizen lg webos xbox playstation mac macos windows linux chromeos
+		chrome firefox safari edge opera curl`) {
+		words[w] = true
+	}
+	return words
+}()
+
+// deviceVersion is a version in what a device says it is.
+var deviceVersion = regexp.MustCompile(`^\d{1,5}(\.\d{1,5}){0,3}$`)
+
 // deviceKind is what kind of device a play is on: its app, or its browser
-// and system. An app says what it is itself, so what it says is cleaned as
-// a line's values are.
+// and system. An app says what it is itself, and could say anything to
+// whoever reads the log: only words apps, browsers and systems go by are
+// repeated.
 func deviceKind(product, platform string) string {
-	product, platform = logline.Clip(logline.Clean(product), maxDeviceKind), logline.Clip(logline.Clean(platform), maxDeviceKind)
+	known := func(s string) bool {
+		words := strings.Fields(s)
+		return len(words) > 0 && len(words) <= 6 && !slices.ContainsFunc(words, func(w string) bool {
+			return !deviceWords[strings.ToLower(w)] && !deviceVersion.MatchString(w)
+		})
+	}
+	if product != "" && !known(product) {
+		product = "another app"
+	}
+	if platform != "" && !known(platform) {
+		platform = "another system"
+	}
 	switch {
 	case product == "":
 		return platform
@@ -831,8 +819,6 @@ func deviceKind(product, platform string) string {
 	}
 	return product + " on " + platform
 }
-
-const maxDeviceKind = 60
 
 // logPlays are the plays with these public IDs, those Activity keeps.
 func logPlays(ctx context.Context, deps Deps, plays []string) (map[string]db.ListLogPlaysRow, error) {

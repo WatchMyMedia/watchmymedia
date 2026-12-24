@@ -2,6 +2,7 @@ package playlog
 
 import (
 	"log/slog"
+	"strings"
 
 	"watchmymedia/server/internal/logline"
 )
@@ -36,7 +37,9 @@ func (k *Keeper) Take(l *logline.Line) {
 func (k *Keeper) queue(e entry) {
 	k.put(e)
 	if k.o.Also != nil {
+		// What an app said of its play is in brackets.
+		ours, _, _ := strings.Cut(e.line, " (")
 		k.o.Also(&logline.Line{At: e.at, Level: e.level, Part: logline.Playback, Area: e.area, Source: logline.SourceServer,
-			Play: e.play, Session: e.session, Text: e.line, Data: e.data, Code: e.code})
+			Play: e.play, Session: e.session, Msg: ours, Text: e.line, Data: e.data, Code: e.code})
 	}
 }

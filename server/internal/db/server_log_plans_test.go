@@ -35,8 +35,11 @@ func TestServerLogQueriesUseIndexes(t *testing.T) {
 		"KeepLogLinesNearMark": {q: keepLogLinesNearMark, uses: "SEARCH log_lines USING INTEGER PRIMARY KEY (rowid>?)"},
 		"DeleteLogLinesBefore": {q: deleteLogLinesBefore, uses: "SEARCH l USING COVERING INDEX log_lines_limit_idx (depth=? AND near_mark=? AND rowid<?)"},
 		// Once, when the server first deletes lines.
-		"CountLogLines":           {q: countLogLines, uses: "SCAN log_lines USING COVERING INDEX log_lines_limit_idx", small: []string{"SCAN log_lines USING COVERING INDEX log_lines_limit_idx"}},
-		"ListLogMachines":         {q: listLogMachines, small: []string{"SCAN m", "SCAN w", "SCAN w USING COVERING INDEX sqlite_autoindex_workers_1"}},
+		"CountLogLines":  {q: countLogLines, uses: "SCAN log_lines USING COVERING INDEX log_lines_limit_idx", small: []string{"SCAN log_lines USING COVERING INDEX log_lines_limit_idx"}},
+		"ForgetLogMarks": {q: forgetLogMarks, uses: "SEARCH l USING COVERING INDEX log_lines_limit_idx (depth=? AND near_mark=?)"},
+		// Everybody's names, with each batch of lines.
+		"ListLogNames":            {q: listLogNames, uses: "SEARCH s USING INDEX sqlite_autoindex_settings_1 (key=?)", small: []string{"SCAN u USING COVERING INDEX sqlite_autoindex_users_1", "SCAN w"}},
+		"ListLogMachines":         {q: listLogMachines, small: []string{"SCAN log_machines"}}, // as the server starts
 		"SawLogMachine":           {q: sawLogMachine},
 		"PruneLogMachines":        {q: pruneLogMachines, small: []string{"SCAN log_machines"}},
 		"DeleteLogKeyOfOtherRuns": {q: deleteLogKeyOfOtherRuns, small: []string{"SCAN log_key"}},

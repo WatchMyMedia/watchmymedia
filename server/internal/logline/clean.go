@@ -1,10 +1,9 @@
 package logline
 
 import (
-	"net/netip"
+	"net/url"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -17,49 +16,56 @@ import (
 // or a person are left out, so a line can be shown to admins, read with the
 // log's key and sent to a model as it is.
 //
+// Anybody can have a text logged as long as they like, so how much of one is
+// cleaned is bounded here (cut), and nothing looks through what is left of a
+// text again for each piece of it.
+//
 // Logging a value of a new kind: add a real one to TestCleanWhatIsLogged.
 
-// dropped reports whether an attribute is left out of a line.
-func dropped(key string) bool {
-	k := strings.ToLower(key)
-	if i := strings.LastIndexByte(k, '.'); i >= 0 {
-		k = k[i+1:]
+// maxClean is how much of a text is cleaned, in bytes. A line keeps no more.
+const maxClean = maxText
+
+// leftOut stands in a line for what isn't kept.
+const leftOut = "…"
+
+// cut is as much of s as is cleaned. It ends between words, as half a token
+// doesn't look like one; of a longer run than that nothing is kept.
+func cut(s string) string {
+	if len(s) <= maxClean {
+		return s
 	}
-	switch k {
-	case "key", "user", "user_name", "username", "name", "email", "person", "owner", "account", "by", "device", "device_name", "passkey", "target",
-		"ip", "addr", "address", "addresses", "remote", "client", "host", "hostname", "origin", "url", "uri", "header", "headers":
-		return true
+	i := strings.LastIndexAny(s[:maxClean], " \t\r\n,;")
+	if i <= 0 {
+		return leftOut
 	}
-	return strings.Contains(k, "auth") || secretName(k)
+	return s[:i]
 }
 
-// places are the attributes that are a computer's address or its name and
-// nothing else, however it is called.
-var places = setOf("server site push_service back_to joined_from")
-
-// secretName reports whether k is what a secret is called, as an attribute,
-// a header or a field.
-func secretName(k string) bool {
-	k = strings.ReplaceAll(strings.ToLower(k), "-", "_")
-	for _, w := range []string{"token", "secret", "password", "passwd", "cookie", "authorization", "_key", "apikey"} {
-		if strings.Contains(k, w) {
-			return true
+// tidy is s on one line, with nothing in it that can't be seen.
+func tidy(s string) string {
+	plain := true
+	for i := range len(s) {
+		if s[i] < ' ' || s[i] >= 0x7f {
+			plain = false
+			break
 		}
 	}
-	return false
+	if plain {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsControl(r), unicode.IsSpace(r):
+			return ' '
+		case unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, s)
 }
 
-var (
-	quoted = regexp.MustCompile(`'[^']*'|"[^"]*"`)
-	// field is a JSON object's, whole or inside a quoted text.
-	field = regexp.MustCompile(`\\*"([\w.-]+)\\*"\s*:\s*(\\*"[^"\\]*\\*"|[^\s,}\]]+)`)
-	// issuedTo is a certificate's name where an error quotes it: often its
-	// computer's or its owner's.
-	issuedTo = regexp.MustCompile(`“[^”]*”( certificate)|(certificate )"[^"]*"`)
-)
-
 // Clean takes addresses, computers' names, e-mail addresses, query strings,
-// tokens and folder paths out of text.
+// secrets and folder paths out of text.
 func Clean(s string) string { return clean(s, inText) }
 
 // clean is Clean for text whose first word is said to be something.
@@ -67,27 +73,54 @@ func clean(s string, is saying) string {
 	if plainWord(s) && is != aHost {
 		return s
 	}
-	if strings.Contains(s, `":`) {
-		s = field.ReplaceAllStringFunc(s, func(f string) string {
-			if name := field.FindStringSubmatch(f)[1]; dropped(name) {
-				return `"` + name + `":"…"`
-			}
-			return f
-		})
-	}
+	return cleanText(cut(s), is)
+}
+
+// cleanText is clean for a text of any length, in time that goes by it.
+func cleanText(s string, is saying) string {
+	s = withoutSecrets(tidy(s))
 	if strings.Contains(s, "x509") {
 		s = issuedTo.ReplaceAllString(s, "$2“…”$1")
 	}
 	if strings.ContainsAny(s, `'"`) {
-		s = quoted.ReplaceAllStringFunc(s, func(q string) string {
-			inner := q[1 : len(q)-1]
-			if looksLikePath(inner) {
-				return q[:1] + pathName(withoutQuery(inner)) + q[len(q)-1:]
-			}
-			return q[:1] + cleanWords(inner, aValue) + q[len(q)-1:]
-		})
+		s = cleanQuoted(s)
 	}
 	return cleanWords(s, is)
+}
+
+var (
+	quoted = regexp.MustCompile(`'[^']*'|"[^"]*"`)
+	// issuedTo is a certificate's name where an error quotes it: often its
+	// computer's or its owner's.
+	issuedTo = regexp.MustCompile(`“[^”]*”( certificate)|(certificate )"[^"]*"`)
+	// hostQuoted is what comes before a computer's name in quotes.
+	hostQuoted = regexp.MustCompile(`(?i)\bhost(?:name)?\s*[=:]?\s*$`)
+)
+
+// cleanQuoted cleans what is in quotes in s, each on its own.
+func cleanQuoted(s string) string {
+	var b strings.Builder
+	from := 0
+	for _, at := range quoted.FindAllStringIndex(s, -1) {
+		before := s[from:at[0]]
+		b.WriteString(before)
+		q, inner := s[at[0]:at[0]+1], s[at[0]+1:at[1]-1]
+		switch {
+		case looksLikePath(inner):
+			inner = cleanName(pathName(withoutQuery(inner)))
+		case hostQuoted.MatchString(before[max(0, len(before)-16):]):
+			inner = cleanWords(inner, aHost)
+		default:
+			inner = cleanWords(inner, aValue)
+		}
+		b.WriteString(q + inner + q)
+		from = at[1]
+	}
+	if from == 0 {
+		return s
+	}
+	b.WriteString(s[from:])
+	return b.String()
 }
 
 // saying is what the words before one say of it.
@@ -95,6 +128,9 @@ type saying int
 
 const (
 	inText saying = iota
+	// aName is a title's or a folder's name, which may be made like a
+	// computer's and is none.
+	aName
 	// aValue is a value on its own: quoted, or after "=".
 	aValue
 	// aPlace follows a word such as "at" or "to", or is in brackets.
@@ -102,6 +138,12 @@ const (
 	// aHost is where only a computer's name goes, as in a failed lookup.
 	aHost
 )
+
+// keyed is what the names of some attributes say of their values.
+var keyed = map[string]saying{
+	"server": aHost, "site": aHost, "push_service": aHost, "back_to": aHost, "joined_from": aHost,
+	"path": aName, "paths": aName, "folder": aName, "file": aName, "title": aName, "item": aName, "movie": aName, "drive": aName,
+}
 
 func cleanWords(s string, first saying) string {
 	if plainWord(s) && first != aHost {
@@ -117,6 +159,8 @@ func cleanWords(s string, first saying) string {
 	// before it may say which kind; named while the next words are the
 	// computers a certificate is for.
 	secret, scheme, named := false, false, false
+	// columns is set once SQLite names some of a table.
+	columns := false
 	for i, w := range words {
 		switch {
 		case secret && scheme && schemes[strings.ToLower(w)]:
@@ -126,8 +170,8 @@ func cleanWords(s string, first saying) string {
 		case secret:
 			// More of it follows a comma or a semicolon.
 			secret, scheme = strings.ContainsAny(w[len(w)-1:], ",;"), false
-			if len(out) == 0 || out[len(out)-1] != "…" {
-				out = append(out, "…")
+			if len(out) == 0 || out[len(out)-1] != leftOut {
+				out = append(out, leftOut)
 			}
 			continue
 		case path >= 0 && strings.ContainsAny(w, `/\`) && !looksLikePath(strings.TrimLeft(w, leading)) && !strings.Contains(w, "://"):
@@ -138,7 +182,7 @@ func cleanWords(s string, first saying) string {
 		at := len(out)
 		is := inText
 		switch {
-		case i == 0:
+		case i == 0 || first == aName:
 			is = first
 		case named:
 			// "valid for nas.example, www.nas.example, not other.example",
@@ -152,6 +196,10 @@ func cleanWords(s string, first saying) string {
 		default:
 			is = says(words, i, certificate)
 		}
+		if columns && is == inText && strings.Count(strings.TrimRight(w, ending), ".") == 1 {
+			is = aName
+		}
+		columns = columns || w == "constraint" || w == "column" || w == "column:" || w == "table:"
 		out = append(out, cleanWord(w, is))
 		if isPathWord(w) {
 			path = pathGoesOn(w, at)
@@ -171,45 +219,43 @@ const (
 
 // says is what the words before the i-th say of it.
 func says(words []string, i int, certificate bool) saying {
-	before := words[i-1]
+	w, before, earlier, next := words[i], words[i-1], "", ""
+	if i > 1 {
+		earlier = words[i-2]
+	}
+	if i+1 < len(words) {
+		next = words[i+1]
+	}
 	switch before {
 	case "lookup":
 		// Go's own words for a name that wasn't found: "dial tcp: lookup
 		// nas on 192.168.1.1:53: no such host". Its server may be left out,
 		// and "a lookup failed:" is something else.
-		if i+1 < len(words) && words[i+1] == "on" || strings.HasSuffix(words[i], ":") && words[i] != "failed:" && (i == 1 || strings.HasSuffix(words[i-2], ":")) {
+		if next == "on" || strings.HasSuffix(w, ":") && w != "failed:" && (i == 1 || strings.HasSuffix(earlier, ":")) {
 			return aHost
 		}
 	case "match":
-		if certificate && i > 1 && words[i-2] == "to" {
+		if certificate && earlier == "to" {
 			return aHost
 		}
-	case "at", "to", "from", "on", "via", "host", "server", "tcp", "tcp4", "tcp6", "udp":
+	case "ENOTFOUND", "EAI_AGAIN":
+		return aHost // as Node says it
+	case "host:":
+		// "Could not resolve host: nas", and not "no such host: refused".
+		if earlier != "such" {
+			return aHost
+		}
+	case "at", "to", "from", "on", "via", "host", "hostname", "server", "tcp", "tcp4", "tcp6", "udp":
+		// "connect to nas port 8989", and not "listen at the port 80".
+		if next == "port" && i+2 < len(words) && isDigit(words[i+2][0]) && w != "the" && w != "a" && w != "its" {
+			return aHost
+		}
 		return aPlace
 	}
+	if strings.HasSuffix(before, "UnknownHostException:") { // Java's
+		return aHost
+	}
 	return inText
-}
-
-// schemes are how an Authorization header says what kind of secret follows.
-var schemes = map[string]bool{"basic": true, "bearer": true, "digest": true, "negotiate": true, "token": true, "mediabrowser": true, "emby": true}
-
-// secretNext reports whether what follows w is a secret, as after
-// "X-Plex-Token:" or "Bearer", and whether its kind may come before it.
-func secretNext(w string, rest []string) (secret, scheme bool) {
-	if len(rest) == 0 {
-		return false, false
-	}
-	if len(w) >= 6 && strings.EqualFold(w[len(w)-6:], "bearer") {
-		return true, false
-	}
-	name, colon := strings.CutSuffix(strings.TrimLeft(w, leading), ":")
-	if !colon || !secretName(name) {
-		return false, false
-	}
-	// A header has a dash or a capital. Otherwise it may be a sentence, as
-	// in "could not read the token: unexpected end".
-	header := strings.Contains(name, "-") || name[0] >= 'A' && name[0] <= 'Z'
-	return header || strings.Trim(strings.TrimRight(rest[0], ending), "abcdefghijklmnopqrstuvwxyz") != "", true
 }
 
 // isPathWord reports whether w is a path, or an attribute that is one.
@@ -233,7 +279,7 @@ func pathGoesOn(w string, at int) int {
 // plainWord reports whether s is one word with nothing in it to clean, as
 // most values are.
 func plainWord(s string) bool {
-	if len(s) >= secretLen {
+	if len(s) >= secretLen || len(s) == 17 && cardAt(s, 0) > 0 || len(s) >= 16 && strings.HasPrefix(s, jsonInBase64) {
 		return false
 	}
 	for i := range len(s) {
@@ -249,64 +295,124 @@ func plainWord(s string) bool {
 func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 func isDigit(c byte) bool  { return c >= '0' && c <= '9' }
 
+// cleanWord is one word cleaned: each of its parts between commas and
+// semicolons on its own, up to where a path begins, which may have some.
 func cleanWord(w string, is saying) string {
-	if is != aHost && plainWord(w) {
+	if plainWord(w) && is != aHost {
 		return w
 	}
-	if strings.Contains(w, "]:") { // an address whose brackets are no punctuation
-		w = withoutAddresses(w)
+	if strings.Contains(w, "%") {
+		w = unescaped(w)
 	}
 	trimmed := strings.TrimRight(w, ",;.")
 	if where, ok := Address(trimmed); ok {
 		return where + w[len(trimmed):]
 	}
-	// Punctuation around a word stays around it.
-	lead := len(w) - len(strings.TrimLeft(w, leading))
-	trail := len(w) - len(strings.TrimRight(w, ending))
-	if lead+trail >= len(w) {
+	if strings.Contains(w, "]:") { // an address whose brackets are no punctuation
+		w = withoutAddresses(w)
+	}
+	pre, core, post := aroundWord(w, is)
+	if core == "" || strings.HasSuffix(pre, "<") && core[0] == '/' && plainWord(core[1:]) { // the end of something in XML
 		return w
 	}
-	core := w[lead : len(w)-trail]
-	pre, post := w[:lead], w[len(w)-trail:]
-	if lead > 0 && is < aPlace {
+	if pre != "" && is < aPlace && is != aName {
+		is = aPlace
+	}
+	core = withoutQuery(core)
+	begins := pathIn(core)
+	if begins < 0 {
+		begins = len(core)
+	}
+	var b strings.Builder
+	b.WriteString(pre)
+	for from := 0; from < len(core); {
+		end := len(core)
+		if i := strings.IndexAny(core[from:], ",;"); i >= 0 && from+i < begins {
+			end = from + i
+		}
+		part, last := cleanPart(core[from:end], is)
+		b.WriteString(part)
+		if last {
+			break
+		}
+		if strings.Contains(core[from:end], "=") && is == inText {
+			is = aValue
+		}
+		if end < len(core) {
+			b.WriteByte(core[end])
+		}
+		from = end + 1
+	}
+	b.WriteString(post)
+	return b.String()
+}
+
+// aroundWord parts w from the punctuation around it. A computer's name may
+// be in quotes too.
+func aroundWord(w string, is saying) (pre, core, post string) {
+	before, after := leading, ending
+	if is == aHost {
+		before, after = leading+`'"`, ending+`'"`
+	}
+	core = strings.TrimLeft(w, before)
+	pre = w[:len(w)-len(core)]
+	core = strings.TrimRight(core, after)
+	return pre, core, w[len(pre)+len(core):]
+}
+
+// cleanPart is one part of a word cleaned. It is the last when what comes
+// after it may be more of a secret.
+func cleanPart(p string, is saying) (kept string, last bool) {
+	if is != aHost && plainWord(p) {
+		return p, false
+	}
+	if where, ok := Address(p); ok {
+		return where, false
+	}
+	pre, core, post := aroundWord(p, is)
+	if core == "" {
+		return p, false
+	}
+	if pre != "" && is < aPlace && is != aName {
 		is = aPlace
 	}
 	if k, v, ok := strings.Cut(core, "="); ok && !strings.Contains(k, "/") {
 		if dropped(k) {
-			return pre + k + "=…" + post
+			return pre + k + "=" + leftOut, true
 		}
-		return pre + k + "=" + cleanValue(v, aValue) + post
+		return pre + k + "=" + cleanValue(v, max(is, aValue)) + post, false
 	}
 	if k, v, ok := strings.Cut(core, ":"); ok && v != "" && plainWord(k) && secretName(k) {
-		return pre + k + ":…" + post
+		return pre + k + ":" + leftOut, true
 	}
-	return pre + cleanValue(core, is) + post
+	return pre + cleanValue(core, is) + post, false
 }
 
-// cleanValue is one word or value cleaned.
+// cleanValue is one word or value cleaned, with no comma in it but in a
+// path.
 func cleanValue(v string, is saying) string {
+	p := v
 	if where, ok := Address(v); ok {
 		return where
 	}
-	v = withoutQuery(v)
 	if i := strings.Index(v, "://"); i >= 0 {
-		v = v[i+3:]
-		if i := strings.IndexByte(v, '/'); i >= 0 {
-			v = v[i:]
-		} else {
-			return "…"
+		if v = v[i+3:]; v == "" {
+			return p
 		}
+		if i = strings.IndexByte(v, '/'); i < 0 || i == len(v)-1 {
+			return leftOut
+		}
+		return cleanName(pathName(v[i:]))
 	}
-	if at := pathIn(v); at > 0 {
-		return cleanWord(v[:at], is) + cleanName(pathName(v[at:]))
-	} else if at == 0 {
+	switch at := pathIn(v); {
+	case at > 0:
+		before, _ := cleanPart(v[:at], is) // which has no path
+		return before + cleanName(pathName(v[at:]))
+	case at == 0:
 		return cleanName(pathName(v))
 	}
-	if i := strings.IndexAny(v, ",;"); i > 0 && i < len(v)-1 {
-		return cleanWord(v[:i], is) + v[i:i+1] + cleanWord(v[i+1:], is)
-	}
 	if looksSecret(v) {
-		return "…"
+		return leftOut
 	}
 	if somebody(v) {
 		return Someone
@@ -314,16 +420,33 @@ func cleanValue(v string, is saying) string {
 	if where, ok := computer(v, is); ok {
 		return where
 	}
-	return withoutAddresses(v)
+	return strings.ReplaceAll(withoutAddresses(v), "%20", " ")
 }
 
 // cleanName is a file's name cleaned: of what it may be, it is no
 // computer's.
 func cleanName(name string) string {
 	if looksSecret(name) {
-		return "…"
+		return leftOut
 	}
-	return withoutAddresses(name)
+	return strings.ReplaceAll(withoutAddresses(name), "%20", " ")
+}
+
+// unescaped is w with what an address writes as %2F or %3D as it is, so it
+// is seen for what it is. A space stays %20, or w would be two words.
+func unescaped(w string) string {
+	was := w
+	for range 3 { // an address within an address is escaped again
+		plain, err := url.PathUnescape(strings.ReplaceAll(w, "%20", "%2520"))
+		if err != nil || plain == w || !utf8.ValidString(plain) {
+			break
+		}
+		w = strings.ReplaceAll(tidy(plain), " ", "%20")
+	}
+	if w == was {
+		return w
+	}
+	return withoutSecrets(w)
 }
 
 // withoutQuery is an address or a path without its query, or what was cut
@@ -342,7 +465,7 @@ func looksLikePath(v string) bool {
 	if strings.HasPrefix(v, "/") || strings.HasPrefix(v, `\\`) {
 		return len(v) > 1
 	}
-	return len(v) > 2 && v[1] == ':' && (v[2] == '\\' || v[2] == '/')
+	return len(v) > 2 && isLetter(v[0]) && v[1] == ':' && (v[2] == '\\' || v[2] == '/')
 }
 
 // pathIn is where in v a path begins: at its start, or after punctuation,
@@ -352,10 +475,16 @@ func pathIn(v string) int {
 		return 0
 	}
 	for i := 1; i < len(v)-1; i++ {
+		if v[i] != '/' && v[i] != '\\' {
+			continue
+		}
+		if i > 1 && v[i-1] == ':' && isLetter(v[i-2]) && (i == 2 || strings.IndexByte(`=,;|>"'`, v[i-3]) >= 0) {
+			return i - 2 // a drive's
+		}
 		if strings.HasSuffix(v[:i], "::") {
 			continue // a network's length, as in "2001:db8::/64"
 		}
-		if (v[i] == '/' || v[i] == '\\' && v[i+1] == '\\') && strings.IndexByte(`:=,;|>"`, v[i-1]) >= 0 {
+		if (v[i] == '/' || v[i+1] == '\\') && strings.IndexByte(`:=,;|>"'`, v[i-1]) >= 0 {
 			return i
 		}
 	}
@@ -363,191 +492,27 @@ func pathIn(v string) int {
 }
 
 // pathName is what is kept of a path: its last name, or for a share's
-// computer alone, as in \\nas, where it is.
+// computer alone, as in \\nas, where it is. The folder of somebody's own
+// that a system names after them is someone's.
 func pathName(p string) string {
 	if strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, "//") {
 		if host := strings.TrimLeft(p, `/\`); host != "" && !strings.ContainsAny(host, `/\`) {
 			return whereNamed(host)
 		}
 	}
+	p = strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/")
+	folder, name := path.Split(p)
+	if homes[strings.ToLower(path.Base(folder))] && path.Ext(name) == "" {
+		return Someone
+	}
 	return base(p)
 }
 
+// homes are the folders that hold people's own.
+var homes = setOf("users home homes")
+
 // base is the last name of a path of any system's, whichever this one is.
 func base(p string) string { return path.Base(strings.ReplaceAll(p, `\`, "/")) }
-
-// secretLen is how long a word of letters and digits is before it is taken
-// for a token. The server's own IDs, which lines do keep, have 32 at most;
-// a sign-in's token has 43.
-const secretLen = 40
-
-// looksSecret reports whether v, or a part of it between dots as in a
-// signed token, is made like a token: long, letters and digits mixed, and
-// with fewer dashes than a file's name has.
-func looksSecret(v string) bool {
-	if len(v) < secretLen {
-		return false
-	}
-	for part := range strings.SplitSeq(v, ".") {
-		if len(part) < secretLen {
-			continue
-		}
-		var letters, digits, dashes int
-		for i := range len(part) {
-			switch c := part[i]; {
-			case isLetter(c):
-				letters++
-			case isDigit(c):
-				digits++
-			case c == '-', c == '_', c == '+', c == '/', c == '=':
-				dashes++
-			default:
-				letters = -len(part)
-			}
-		}
-		if letters > 0 && digits > 0 && dashes <= len(part)/12 {
-			return true
-		}
-	}
-	return false
-}
-
-// somebody reports whether v is an e-mail address, or an account's name at
-// a computer.
-func somebody(v string) bool {
-	who, at, ok := cutLast(v, '@')
-	if !ok || who == "" || at == "" || strings.Contains(who, "/") {
-		return false
-	}
-	if i := strings.IndexAny(at, ":/"); i > 0 {
-		at = at[:i]
-	}
-	if _, err := netip.ParseAddr(at); err == nil {
-		return true
-	}
-	return isHostName(at) && isLetter(at[0]) && (len(at) < 2 || at[0] != 'v' || !isDigit(at[1])) // a module's version
-}
-
-func cutLast(s string, sep byte) (before, after string, ok bool) {
-	if i := strings.LastIndexByte(s, sep); i >= 0 {
-		return s[:i], s[i+1:], true
-	}
-	return s, "", false
-}
-
-// Address words an address as at home or away; ok is false for a word that
-// isn't one. A name only a home network or a tailnet gives out is one too.
-func Address(v string) (where string, ok bool) {
-	if !strings.ContainsAny(v, ".:") {
-		return "", false
-	}
-	if ap, err := netip.ParseAddrPort(v); err == nil {
-		return whereIs(ap.Addr()), true
-	}
-	if a, err := netip.ParseAddr(unbracketed(v)); err == nil && plainWord(a.Zone()) { // a zone may be anything
-		return whereIs(a), true
-	}
-	name, _ := cutPort(strings.ToLower(v))
-	if strings.ContainsAny(name, `/\=@`) {
-		return "", false
-	}
-	for _, end := range []string{".local", ".lan", ".home", ".internal", ".home.arpa"} {
-		if strings.HasSuffix(name, end) {
-			return "at home", true
-		}
-	}
-	if strings.HasSuffix(name, ".ts.net") {
-		return "away", true
-	}
-	return "", false
-}
-
-func unbracketed(v string) string {
-	if strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]") {
-		return v[1 : len(v)-1]
-	}
-	return v
-}
-
-func whereIs(a netip.Addr) string {
-	a = a.Unmap()
-	if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsUnspecified() {
-		return "at home"
-	}
-	return "away"
-}
-
-// cutPort is a name and its port, "" for none.
-func cutPort(v string) (name, port string) {
-	if name, port, ok := cutLast(v, ':'); ok && port != "" && strings.Trim(port, "0123456789") == "" {
-		return name, port
-	}
-	return v, ""
-}
-
-// computer words the name of a computer, which its owner chose and which
-// may be their own. One on the internet has dots and one at home has none.
-// How little it takes to look like a name goes by what is said before it:
-// "the.last.of.us" may well be a folder.
-func computer(v string, is saying) (where string, ok bool) {
-	name, port := cutPort(v)
-	path := ""
-	if port != "" || is == aPlace {
-		name, path, _ = strings.Cut(name, "/")
-	}
-	if !isHostName(name) {
-		return "", false
-	}
-	last := name[strings.LastIndexByte(name, '.')+1:]
-	dotted := len(last) < len(name)
-	ends := len(last) > 1 && strings.IndexFunc(last, func(r rune) bool { return r > 'z' || !isLetter(byte(r)) }) < 0 && !fileEnds[strings.ToLower(last)] //nolint:gosec // within a byte once compared
-	switch {
-	case is == aHost:
-	case dotted && ends && (port != "" || is == aPlace):
-	case dotted && ends && name == strings.ToLower(name) && (len(last) == 2 || netEnds[last]):
-	case !dotted && is != inText && len(port) >= 3 && len(port) <= 5 && len(name) > 1 && isLetter(name[0]):
-	default:
-		return "", false
-	}
-	if where = whereNamed(name); path != "" {
-		where += "/" + base(path)
-	}
-	return where, true
-}
-
-func isHostName(v string) bool {
-	letters := false
-	for i := range len(v) {
-		c := v[i]
-		letters = letters || isLetter(c)
-		if !isLetter(c) && !isDigit(c) && c != '.' && c != '-' && c != '_' && c != '*' {
-			return false
-		}
-	}
-	return letters && v[0] != '.' && v[0] != '-'
-}
-
-func whereNamed(host string) string {
-	if where, ok := Address(host); ok {
-		return where
-	}
-	if name, _ := cutPort(host); strings.Contains(name, ".") {
-		return "away"
-	}
-	return "at home"
-}
-
-// netEnds are what names on the internet end in, besides every two letters
-// (a country's), and fileEnds what files and settings do.
-var (
-	netEnds = setOf(`com net org edu gov int info biz pro xyz app dev cloud online site web link live media stream video tv
-		home house family zone network digital systems tech space world life email host direct plus club design studio
-		arpa example test invalid localhost`)
-	fileEnds = setOf(`go js mjs ts tsx jsx css html htm json xml yaml yml toml ini conf cfg log txt md srt vtt ass ssa sub idx sup
-		mkv avi mov webm mpg mpeg vob iso wmv flv mka aac flac wav opus ogg jpg jpeg png webp gif bmp svg ico nfo db wal shm sqlite
-		zip gz tar tgz xz rar exe dll so dylib dmg pkg msi sh bat ps py rb rs pl cc cpp hh java kt swift plist part tmp bak
-		pem crt cer pid sock lock id ms`)
-)
 
 func setOf(words string) map[string]bool {
 	set := map[string]bool{}
@@ -557,209 +522,14 @@ func setOf(words string) map[string]bool {
 	return set
 }
 
-// withoutAddresses words each IP address in v, wherever in it one is and
-// whatever is around it: its port or prefix goes with it.
-func withoutAddresses(v string) string {
-	if !strings.ContainsAny(v, ".:") {
-		return v
-	}
-	var b strings.Builder
-	from := 0
-	for i := 0; i < len(v); {
-		n, where := addressAt(v, i)
-		if n == 0 {
-			i++
-			continue
-		}
-		b.WriteString(v[from:i])
-		b.WriteString(where)
-		i += n
-		from = i
-	}
-	if from == 0 {
-		return v
-	}
-	b.WriteString(v[from:])
-	return b.String()
-}
-
-// addressAt is how long the address that begins at i in v is, with its port
-// or prefix, and where it is; 0 for none.
-func addressAt(v string, i int) (n int, where string) {
-	if i > 0 && (isLetter(v[i-1]) || isDigit(v[i-1]) || v[i-1] == '.' || v[i-1] == ':') {
-		return 0, ""
-	}
-	bracket := v[i] == '['
-	start := i
-	if bracket {
-		start++
-	}
-	end, colons, dots := start, 0, 0
-	for ; end < len(v); end++ {
-		switch c := v[end]; {
-		case c == ':':
-			colons++
-		case c == '.':
-			dots++
-		case isDigit(c), c >= 'a' && c <= 'f', c >= 'A' && c <= 'F':
-		default:
-			goto ran
-		}
-	}
-ran:
-	if colons < 2 && dots < 3 {
-		return 0, ""
-	}
-	text := strings.TrimRight(v[start:end], ".")
-	if colons < 2 { // four numbers, and a port perhaps
-		text, _, _ = strings.Cut(text, ":")
-	}
-	a, err := netip.ParseAddr(text)
-	if err != nil {
-		// The colon of a sentence, as in "[2001:db8::7]: refused".
-		text = strings.TrimSuffix(text, ":")
-		if a, err = netip.ParseAddr(text); err != nil {
-			return 0, ""
-		}
-	}
-	end = start + len(text)
-	if end < len(v) && v[end] == '%' { // the network it is on
-		for end++; end < len(v) && (isLetter(v[end]) || isDigit(v[end])); end++ {
-		}
-	}
-	if bracket {
-		if end >= len(v) || v[end] != ']' {
-			return 0, ""
-		}
-		end++
-	}
-	if end < len(v) && isLetter(v[end]) {
-		return 0, ""
-	}
-	if end < len(v) && (v[end] == ':' || v[end] == '/') {
-		tail := end + 1
-		for tail < len(v) && isDigit(v[tail]) {
-			tail++
-		}
-		if tail > end+1 && (tail == len(v) || !isLetter(v[tail])) {
-			end = tail
-		}
-	}
-	return end - i, whereIs(a)
-}
-
-// Someone is what stands in a line for a person's name.
-const Someone = "someone"
-
-// Names are the names Replace looks for, the longest first, so that "Jo
-// Ann" isn't found as "Jo".
-type Names []string
-
-// NamesOf makes Names of names. One of a single letter is left out.
-func NamesOf(names []string) Names {
-	of := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return utf8.RuneCountInString(n) < 2 })
-	slices.SortFunc(of, func(a, b string) int {
-		if len(a) != len(b) {
-			return len(b) - len(a)
-		}
-		return strings.Compare(a, b)
-	})
-	return slices.Compact(of)
-}
-
-// Nameless is l's text without names, the people's the server knows: a
-// value it logged may hold one, as a file's name or another server's reply
-// can. The message itself and what its values are called are the server's
-// own words and stay, so an account called "play" or "admin" doesn't blank
-// half the log, or show in what is missing.
-func (l *Line) Nameless(names Names) string {
-	from := 0
-	if strings.HasPrefix(l.Text, l.Msg) {
-		from = len(l.Msg)
-	}
-	rest := Unnamed(l.Text[from:], names)
-	if len(l.attrs) == 0 || rest == l.Text[from:] {
-		return l.Text[:from] + rest
-	}
-	var b strings.Builder
-	b.Grow(len(l.Text) + 32)
-	b.WriteString(l.Msg)
-	for _, a := range l.attrs {
-		if !serversKey(a.key) {
-			a.key = Unnamed(a.key, names)
-		}
-		attr{a.key, Unnamed(a.value, names)}.write(&b)
-	}
-	return Clip(b.String(), maxText)
-}
-
-// serversKey reports whether a value is called as the server's code calls
-// them, in small letters, and not by something it was given.
-func serversKey(key string) bool {
-	return strings.IndexFunc(key, func(r rune) bool { return r != '_' && r != '.' && (r < 'a' || r > 'z') && (r < '0' || r > '9') }) < 0
-}
-
-// Unnamed is s with someone in place of each of names.
-func Unnamed(s string, names Names) string {
-	return Replace(s, names, func(string) string { return Someone })
-}
-
-// Replace puts what with says in place of each of names in s, whole words
-// only and whatever their case. s is gone through once, so what stands in
-// for a name isn't looked in for another.
-func Replace(s string, names Names, with func(name string) string) string {
-	if s == "" || len(names) == 0 {
-		return s
-	}
-	var b strings.Builder
-	from := 0
-	before := ' ' // the character before i
-	for i := 0; i < len(s); {
-		if !isWordRune(before) {
-			if n, ok := nameAt(s[i:], names); ok {
-				b.WriteString(s[from:i])
-				b.WriteString(with(n))
-				before, _ = utf8.DecodeLastRuneInString(s[i : i+len(n)])
-				i += len(n)
-				from = i
-				continue
-			}
-		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		before = r
-		i += size
-	}
-	if from == 0 {
-		return s
-	}
-	b.WriteString(s[from:])
-	return b.String()
-}
-
-// nameAt is the longest of names s begins with, as a whole word. A name
-// whose letters change length with their case is found as it is written.
-func nameAt(s string, names Names) (string, bool) {
-	for _, n := range names {
-		if len(n) > len(s) || !strings.EqualFold(s[:len(n)], n) {
-			continue
-		}
-		if after, _ := utf8.DecodeRuneInString(s[len(n):]); len(n) == len(s) || !isWordRune(after) {
-			return n, true
-		}
-	}
-	return "", false
-}
-
-func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
-
 // Clip cuts s to n bytes at most, between characters, and says it did.
 func Clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	n -= len("…")
+	n -= len(leftOut)
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
-	return s[:n] + "…"
+	return s[:n] + leftOut
 }

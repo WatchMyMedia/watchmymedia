@@ -124,6 +124,7 @@ func registerPlayLog(h huma.API, deps Deps) {
 		Summary:     "Explain a play from its log lines (admin)",
 		Description: "Sends the play's record, the file's format, the kind of device and the play's log lines to a model, on the acting admin's own key if they have one, else the server's; addresses become at home or away, tokens and query strings are dropped, paths are cut to file names and the person's name is left out. The answer is kept with the play, so it is made once: asking again returns the one kept. A call that fails is a failure in the reply, not an error. 403 ai-unavailable while the acting admin has no Why a play stuttered; 404 for no such play; 409 for a play with no log lines. From API level 44.",
 		Tags:        []string{"activity"},
+		Metadata:    map[string]any{asksAI: true},
 	}), func(ctx context.Context, in *PlayIDInput) (*PlayExplainedOutput, error) {
 		p, err := aiPerson(ctx)
 		if err != nil {

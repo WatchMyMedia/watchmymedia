@@ -8,13 +8,16 @@
 -- log's own (-4 debug, 0 info, 4 warning, 8 error); source is server, app
 -- (a player's own event) or mark (a moment an admin marked). depth is what
 -- the line is kept as, each with a limit of its own: 0 the usual log, 1 a
--- line kept only because detailed logging was on, and 2 one a request that
--- never signed in had logged, which must not push the others out. near_mark
--- is 1 within two minutes of a marked moment, and those lines have a limit
--- of their own too. What a line is about is '' or NULL for none: play is a
--- play's public ID (plays.public_id) and user_id an account's ID, looked up
--- when an admin reads the line; neither is a reference, as a line outlives
--- both.
+-- line kept only because detailed logging was on, and 2 and 3 the same of
+-- what somebody who never signed in had logged, which must not push the
+-- others out. near_mark is 1 within two minutes of a marked moment: those
+-- lines don't count to the limit, until there are too many of them and the
+-- oldest are lines like any others again. A machine's name in text, channel,
+-- recording or data is between U+0002 and U+0003, so that the log's key can
+-- be told something else in its place. What a line is about is '' or NULL
+-- for none: play is a play's public ID (plays.public_id) and user_id an
+-- account's ID, looked up when an admin reads the line; neither is a
+-- reference, as a line outlives both.
 CREATE TABLE log_lines (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     at        TEXT NOT NULL,
@@ -55,9 +58,9 @@ CREATE TABLE log_runs (
     ended_at   TEXT
 );
 
--- log_machines are the names of other machines in the lines, those that have
--- since been renamed or removed too: the log's key is told none of them.
--- seen_at is when a line last had it, right to a day.
+-- log_machines are the names of other machines that lines were about, those
+-- that have since been renamed or removed too, so they are still known where
+-- a line has one. seen_at is when a line last was, right to a day.
 CREATE TABLE log_machines (
     name    TEXT PRIMARY KEY,
     seen_at TEXT NOT NULL

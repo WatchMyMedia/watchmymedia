@@ -64,9 +64,14 @@ func (l *Line) row() db.AddLogLineParams {
 	return r
 }
 
+// plain has no machine's name marked in the line, for whoever may know them.
+func (l *Line) plain() {
+	l.Text, l.Channel, l.Recording, l.Data = logline.Marked(l.Text, nil), logline.Marked(l.Channel, nil), logline.Marked(l.Recording, nil), logline.MarkedData(l.Data, nil)
+}
+
 func lineFromRow(r db.LogLine) Line {
 	l := Line{ID: r.ID, NearMark: r.NearMark != 0, At: db.ParseTime(r.At), Level: slog.Level(r.Level), Part: logline.Part(r.Part),
-		Area: r.Area, Source: r.Source, Detailed: r.Depth == detailed, Outside: r.Depth == outside, Play: r.Play, Session: r.Session, Channel: r.Channel,
+		Area: r.Area, Source: r.Source, Detailed: r.Depth&detailed != 0, Outside: r.Depth&outside != 0, Play: r.Play, Session: r.Session, Channel: r.Channel,
 		Recording: r.Recording, Machine: r.Machine, Text: r.Text}
 	if r.UserID != nil {
 		l.User = *r.UserID
@@ -174,7 +179,7 @@ func (l *Log) foundLines(ctx context.Context, f Filter) ([]Line, error) {
 }
 
 // Mark adds a line that marks this moment, with a note of MaxNote
-// characters at most, and keeps the lines around it whatever their number.
+// characters at most, and keeps the lines around it beside the others.
 func (l *Log) Mark(ctx context.Context, note string, by int64) (Line, error) {
 	var marked Line
 	err := l.run(ctx, func() error {

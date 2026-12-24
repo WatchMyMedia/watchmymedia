@@ -221,6 +221,28 @@ func (q *Queries) FirstLogLineSince(ctx context.Context, at string) (int64, erro
 	return column_1, err
 }
 
+const forgetLogMarks = `-- name: ForgetLogMarks :execrows
+UPDATE log_lines SET near_mark = 0 WHERE id IN (
+    SELECT l.id FROM log_lines l INDEXED BY log_lines_limit_idx
+    WHERE l.depth = ? AND l.near_mark = 1 ORDER BY l.id LIMIT ?
+)
+`
+
+type ForgetLogMarksParams struct {
+	Depth int64 `json:"depth"`
+	Limit int64 `json:"limit"`
+}
+
+// The oldest lines of a depth that are kept for a marked moment go back
+// under the depth's own limit, some at a time.
+func (q *Queries) ForgetLogMarks(ctx context.Context, arg ForgetLogMarksParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, forgetLogMarks, arg.Depth, arg.Limit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getLogFound = `-- name: GetLogFound :one
 SELECT id, run_id, kind, about, text, play, session, channel, recording, machine, first_at, last_at, times, lines FROM log_found WHERE id = ?
 `
@@ -597,24 +619,22 @@ func (q *Queries) ListLogLinesOfPartBefore(ctx context.Context, arg ListLogLines
 }
 
 const listLogMachines = `-- name: ListLogMachines :many
-SELECT m.name FROM log_machines m UNION SELECT w.name FROM workers w
+SELECT name, seen_at FROM log_machines
 `
 
-// Every name a line may have of a machine that converts: those it had, and
-// those the machines have now.
-func (q *Queries) ListLogMachines(ctx context.Context) ([]string, error) {
+func (q *Queries) ListLogMachines(ctx context.Context) ([]LogMachine, error) {
 	rows, err := q.db.QueryContext(ctx, listLogMachines)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []LogMachine{}
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var i LogMachine
+		if err := rows.Scan(&i.Name, &i.SeenAt); err != nil {
 			return nil, err
 		}
-		items = append(items, name)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -663,6 +683,42 @@ func (q *Queries) ListLogMarksBefore(ctx context.Context, arg ListLogMarksBefore
 			&i.Text,
 			&i.Data,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLogNames = `-- name: ListLogNames :many
+SELECT CAST('person' AS TEXT) AS kind, u.name FROM users u
+UNION ALL SELECT 'machine', w.name FROM workers w
+UNION ALL SELECT 'server', s.value FROM settings s WHERE s.key = 'server.name'
+`
+
+type ListLogNamesRow struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// The names lines are kept without: of people, of the machines that convert
+// and the server's own.
+func (q *Queries) ListLogNames(ctx context.Context) ([]ListLogNamesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLogNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLogNamesRow{}
+	for rows.Next() {
+		var i ListLogNamesRow
+		if err := rows.Scan(&i.Kind, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -878,33 +934,6 @@ func (q *Queries) ListOpenLogRuns(ctx context.Context) ([]LogRun, error) {
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listUserNames = `-- name: ListUserNames :many
-SELECT name FROM users
-`
-
-func (q *Queries) ListUserNames(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listUserNames)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		items = append(items, name)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

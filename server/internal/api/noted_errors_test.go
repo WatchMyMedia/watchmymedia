@@ -22,8 +22,11 @@ import (
 	"watchmymedia/server/internal/ai/core"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/challenge"
+	"watchmymedia/server/internal/images"
+	"watchmymedia/server/internal/integrations"
 	"watchmymedia/server/internal/integrations/apiclient"
 	"watchmymedia/server/internal/livetv"
+	"watchmymedia/server/internal/livetv/guide"
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/logline/linetest"
@@ -73,7 +76,7 @@ func TestAnswersSayWhatBecameOfThem(t *testing.T) {
 			t.Parallel()
 			log, logged := linetest.New()
 			r := chi.NewMux()
-			r.Use(noteRequest(true), requestLogger(log, routeParts{}))
+			r.Use(noteRequest(true), requestLogger(log, routeTable{}))
 			cfg := huma.DefaultConfig("test", "1")
 			cfg.CreateHooks, cfg.Transformers = nil, []huma.Transformer{noteAnswer}
 			huma.Register(humachi.New(r, cfg), huma.Operation{OperationID: "x", Method: "GET", Path: "/x"}, func(context.Context, *struct{}) (*struct{}, error) { return nil, c.err })
@@ -245,7 +248,7 @@ func TestRefusedRequestsAreCounted(t *testing.T) {
 	for _, want := range []string{
 		"server listening",
 		"and more like the last ones within a minute: http GET /api/libraries 401 times=297",
-		"and more like the last ones within a minute: http GET /api/… 401 times=297",
+		"and more like the last ones within a minute: http GET (no such route) 401 times=297",
 		"and more like the last ones within a minute: http GET /api/shows/… 404 times=17",
 	} {
 		if !said[want] {
@@ -307,15 +310,71 @@ func TestWhoARequestIsKnownBy(t *testing.T) {
 	}
 }
 
-// What takes long because it was asked to isn't slow.
+// everyRoute gives a test's server what it has only some of its routes with.
+func everyRoute(t *testing.T, d *Deps) {
+	t.Helper()
+	d.Images = images.New(t.TempDir(), "").Handler()
+	d.Integrations = integrations.New(d.Queries, &pathRecorder{}, d.Log)
+	d.LiveTV = livetv.New(d.Queries, d.Settings, nil)
+	d.Guide = guide.New(d.Queries, d.Settings, d.LiveTV, guide.Options{ArtDir: t.TempDir()})
+}
+
+// What takes long because of what it is isn't slow: the routes that send a
+// file or a stream, those asked to wait and those that ask an AI, and no
+// other. A new one of them, or a route with a handler of its own, is found
+// here.
 func TestTakesItsTime(t *testing.T) {
 	t.Parallel()
-	for path, want := range map[string]bool{
-		"/api/live-tv/sessions/1?waitMs=10000": true, "/api/live-tv/sessions/1": false, "/api/events": true, "/api/log": true, "/api/log/state": false,
-		"/api/files/1/stream": true, "/api/ask": true, "/api/ask/filter": true, "/api/shows/1/recap": true, "/api/files/1/questions": true, "/api/shows/1": false,
+	routes, all := routeTable{}, map[string]bool{}
+	srv := newTestServerWith(t, func(d *Deps) { everyRoute(t, d) })
+	r := srv.Config.Handler.(chi.Routes)
+	routes.add(r, srv.api, logline.Everything)
+	_ = chi.Walk(r, func(method, pattern string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		all[method+" "+pattern] = true
+		return nil
+	})
+	want := map[string]string{}
+	for how, of := range map[string][]string{
+		"long": {
+			// A stream, or a long poll.
+			"GET /api/events", "GET /api/log",
+			// Files.
+			"GET /api/log/download", "GET /api/history.csv", "GET /api/backups/download",
+			"GET /api/files/{id}/stream", "HEAD /api/files/{id}/stream", "GET /api/files/{id}/subtitles/{track}", "GET /api/playback/{session}/{name}",
+			"GET /api/offline/{id}/stream", "HEAD /api/offline/{id}/stream", "GET /api/offline/{id}/hls/{name}", "GET /api/offline/{id}/subtitles/{track}",
+			"GET /api/live-tv/sessions/{id}/hls/{name}", "HEAD /api/live-tv/sessions/{id}/hls/{name}",
+			"GET /api/files/{id}/trickplay/{version}/{sheet}", "HEAD /api/files/{id}/trickplay/{version}/{sheet}",
+			"GET /api/images/{size}/{file}", "GET /api/live-tv/art/{id}", "GET /api/files/{id}/frames/{frame}", "HEAD /api/files/{id}/frames/{frame}",
+			// Documents, and what the Mac's menu bar reads.
+			"GET /api/docs", "GET /api/openapi.json", "GET /api/openapi.yaml", "GET /api/openapi-3.0.json", "GET /api/openapi-3.0.yaml", "GET /api/schemas/{schema}",
+			"GET /api/playback/local",
+			// Asks an AI.
+			"POST /api/ask", "POST /api/shows/{id}/recap", "POST /api/files/{id}/questions", "POST /api/history/plays/{id}/explain",
+		},
+		"asked": {"GET /api/live-tv/sessions/{id}"},
 	} {
-		if got := takesItsTime(httptest.NewRequest("GET", path, nil)); got != want {
-			t.Errorf("%s: %v", path, got)
+		for _, route := range of {
+			want[route] = how
+			if !all[route] {
+				t.Errorf("there is no %s", route)
+			}
 		}
+	}
+	for route := range all {
+		method, pattern, _ := strings.Cut(route, " ")
+		got := ""
+		switch {
+		case routes.takesItsTime(pattern, httptest.NewRequest(method, "/x", nil)):
+			got = "long"
+		case routes.takesItsTime(pattern, httptest.NewRequest(method, "/x?waitMs=10", nil)):
+			got = "asked"
+		}
+		if got != want[route] {
+			t.Errorf("%s takes its time: %q, want %q", route, got, want[route])
+		}
+	}
+	// The web app's own files, which are no route of the API's.
+	if !routes.takesItsTime("/*", httptest.NewRequest("GET", "/assets/index.js", nil)) {
+		t.Error("a file of the web app is slow")
 	}
 }
