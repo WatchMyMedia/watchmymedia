@@ -4,6 +4,7 @@ package macupdate
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -196,18 +197,19 @@ func attachCommand(osVersion, mnt, dmg string) (string, []string) {
 	return hdiutil, []string{"attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mnt, dmg}
 }
 
-// detachCommand detaches the image mounted at mnt, forcing it when force.
-func detachCommand(osVersion, mnt string, force bool) (string, []string) {
+// detachCommand detaches the image whose volume is mounted at, or whose
+// device is, at, forcing it when force.
+func detachCommand(osVersion, at string, force bool) (string, []string) {
 	if diskutilImages(osVersion) {
 		if force {
-			return diskutil, []string{"eject", "force", mnt}
+			return diskutil, []string{"eject", "force", at}
 		}
-		return diskutil, []string{"eject", mnt}
+		return diskutil, []string{"eject", at}
 	}
 	if force {
-		return hdiutil, []string{"detach", "-force", mnt}
+		return hdiutil, []string{"detach", "-force", at}
 	}
-	return hdiutil, []string{"detach", mnt}
+	return hdiutil, []string{"detach", at}
 }
 
 // mounted reports whether a volume is mounted at mnt: it is on another disk
@@ -220,21 +222,79 @@ func mounted(mnt string) bool {
 // detach detaches the volume at mnt, forcing it when it won't go, and
 // removes the mount point.
 func detach(mnt string) error {
-	ctx := context.Background()
 	if mounted(mnt) {
-		osVersion := Mac{}.OS()
-		tool, args := detachCommand(osVersion, mnt, false)
-		if _, err := run(ctx, detachTime, tool, args...); err != nil {
-			tool, args = detachCommand(osVersion, mnt, true)
-			if _, ferr := run(ctx, detachTime, tool, args...); ferr != nil {
-				return errors.Join(err, ferr)
-			}
+		if err := eject(mnt); err != nil {
+			return err
 		}
 	}
 	if err := os.Remove(mnt); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
+}
+
+// ejectWaits are the waits between eject's tries, 26 seconds in all, and
+// ejectWait makes one; tests stand in.
+var (
+	ejectWaits = []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond,
+		1500 * time.Millisecond, 3 * time.Second, 5 * time.Second, 5 * time.Second, 5 * time.Second, 5 * time.Second}
+	ejectWait = time.Sleep
+)
+
+// eject ejects the image whose volume is mounted at mnt. The tools take the
+// volume off first and then let go of the image's disk, which the system
+// refuses while anything has the disk open; its own services open every disk
+// that is attached, to read what is on it. The image is then still attached
+// with nothing at mnt to name it by, so it is tried again by its volume's
+// device. A volume that stays on has a file open: it is forced off.
+func eject(mnt string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*detachTime)
+	defer cancel()
+	osVersion, vol := Mac{}.OS(), deviceOf(mnt)
+	at, force := mnt, false
+	var first error
+	for try := 0; ; try++ {
+		tool, args := detachCommand(osVersion, at, force)
+		_, err := run(ctx, detachTime, tool, args...)
+		if err == nil {
+			return nil
+		}
+		if force = mounted(mnt); !force {
+			if !vol.there() {
+				return nil
+			}
+			at = vol.path
+		}
+		first = cmp.Or(first, err)
+		if try == len(ejectWaits) || ctx.Err() != nil {
+			return errors.Join(first, err)
+		}
+		ejectWait(ejectWaits[try])
+	}
+}
+
+// device is a disk's or a volume's in /dev, and the file it was there: the
+// system gives its name to the next disk once it is gone.
+type device struct {
+	path string
+	file fs.FileInfo
+}
+
+// deviceOf is the device of the volume mounted at mnt.
+func deviceOf(mnt string) device {
+	var st unix.Statfs_t
+	if err := unix.Statfs(mnt, &st); err != nil {
+		return device{}
+	}
+	d := device{path: unix.ByteSliceToString(st.Mntfromname[:])}
+	d.file, _ = os.Stat(d.path)
+	return d
+}
+
+// there reports whether d is still the device it was.
+func (d device) there() bool {
+	now, err := os.Stat(d.path)
+	return err == nil && d.file != nil && os.SameFile(d.file, now)
 }
 
 // freeMountPoint detaches and removes a mount point an earlier try left.
