@@ -11,7 +11,7 @@ benchmark = "1.5.0"
 browser = "1.10.0"
 castFramework = "23.0.0"
 castTv = "21.1.1"
-coil = "3.6.3"
+coil = "3.7.0"
 composeBom = "2026.12.00"
 composeLints = "1.6.1"
 coreKtx = "1.19.1"
@@ -39,7 +39,7 @@ tvprovider = "1.1.0"
 turbine = "1.2.1"
 uiautomator = "2.4.1"
 work = "2.12.0"
-zxing = "3.5.4"
+zxing = "3.6.0"
 
 [libraries]
 android-gradle-plugin = { group = "com.android.tools.build", name = "gradle", version.ref = "agp" }
