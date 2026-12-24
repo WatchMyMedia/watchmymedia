@@ -208,7 +208,7 @@ the `samsung` and `lg` jobs' for that app (`web/tv/`, its Vite configs,
 jobs for `deploy/linux/` and the server's start-up and configuration, the
 `macos-app` job for `macos/` and the server's worker files its tests
 read (`server/internal/workers/testdata/` and
-`server/internal/workers/macupdate/testdata/`). Four rules keep long jobs from running for nothing (45% of the job time in the
+`server/internal/workers/macupdate/testdata/`). Five rules keep long jobs from running for nothing (45% of the job time in the
 60 runs of 17 to 19 November 2026 went to them):
 
 - A change to a job in `ci.yml` runs that job, not the others, and a comment
@@ -231,6 +231,17 @@ read (`server/internal/workers/testdata/` and
   merging it. The script knows a pull request's merge by GitHub's merge
   commit; a squash merge, a commit pushed straight to `main` and a merge
   made by hand all build the apps, since no run has.
+- The Mac updater's tests (`server/internal/workers/macupdate`) are a step
+  of the `server-macos` job that runs only when that folder or
+  `server/internal/workers/floor/`, the one package of the server its code
+  imports, changed. They attach real disk images, which takes minutes of a
+  Mac and which macOS's own services can hold up, and almost any server
+  change used to run them again. The job still vets them, and the package's
+  tests that need no Mac run in the `server` job. So after changing
+  something else the updater relies on (the Go version, Go's x/sys module),
+  run `go test ./internal/workers/macupdate` on a Mac or start CI by hand,
+  which runs everything. `changes_test.py` fails when the updater's code
+  imports a package of the server the rule doesn't name.
 
 The `scripts` job is the exception: it takes seconds, its tests read files
 across the repository, and it runs for every change. When a new job or input
@@ -243,8 +254,8 @@ current branch would run, and why; each run's summary page shows the same.
 The `server` job runs every Go test, the lint and the
 generated-code check on Linux; `server-macos` tests only the packages with
 macOS code of their own (`deploy/ci/security_test.py` checks that every
-package with a `_darwin.go` file is among them), since GitHub's macOS runners
-are the scarce ones. The Go jobs restore Go's build and test caches from the newest
+package with a `_darwin.go` file is among them, the Mac updater's in its own
+step), since GitHub's macOS runners are the scarce ones. The Go jobs restore Go's build and test caches from the newest
 push to `main`, so a PR reruns only the Go packages it changes and those that
 depend on them. Only `main` saves those caches, and `main` and manual runs run
 every test again (`go clean -testcache`). Pass `-count` to a `go test` that

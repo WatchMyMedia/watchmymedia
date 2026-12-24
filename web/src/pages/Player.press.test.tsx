@@ -192,6 +192,26 @@ describe('what the web’s player tells the server’s log', () => {
     expect(events()).toEqual([{ kind: 'waited', tookMs: 3_000, positionMs: 10_000 }, { kind: 'error', code: 'fragLoadError', message: 'fragLoadError said', positionMs: 10_000, recovered: false }])
   })
 
+  it('doesn’t count the time an error’s message was up in how long the first picture took', async () => {
+    await open()
+    await pass(2_000)
+    await fails('manifestLoadError', true)
+    expect(message()).toBe('Playback error: manifestLoadError')
+    // Somebody reads it, and a minute later picks another quality, which plays.
+    await pass(60_000)
+    await press(labelled('Quality'))
+    await press(choice('720p'))
+    await pass(1_500)
+    await video.says('playing')
+    await settle()
+    await pass(11_000)
+    const started = events().find((e) => e.kind === 'started')
+    expect(started?.tookMs).toBeGreaterThan(0)
+    expect(started?.tookMs).toBeLessThan(5_000)
+    const startup = (reports as (Report & { startupMs?: number })[]).map((r) => r.startupMs).find((ms) => ms)
+    expect(startup).toBeLessThan(5_000)
+  })
+
   describe('at Automatic, with a family of renditions', () => {
     const family = { ...decision, mode: 'transcode', auto: { step: '1080' }, adaptive: { renditions: [{ width: 1920, height: 1080, bitrate: 8_000_000 }, { width: 1280, height: 720, bitrate: 3_000_000 }] } }
     let plays: (body: Record<string, unknown>) => { status: number; body: object }

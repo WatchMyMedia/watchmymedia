@@ -67,6 +67,8 @@ export class PlayerEvents {
   private waitSince?: number
   private waitAt?: number
   private waitJumped = false
+  /** The person has it paused: the picture is meant to stand still. */
+  private resting = false
   private jumpedAt = -Infinity
   private jumpedTo?: number
   /** Errors told that nobody is known to have got past, by code: each is told once and not for every try. */
@@ -102,6 +104,7 @@ export class PlayerEvents {
   playing(tookMs?: number) {
     if (this.moving) return
     this.moving = true
+    this.resting = false
     const stood = !this.showing || this.waitSince !== undefined
     if (!this.showing) this.started(tookMs)
     this.showing = true
@@ -113,8 +116,13 @@ export class PlayerEvents {
     this.jumpedAt = -Infinity
   }
 
-  /** The picture stands still, waiting for more; again while it already does is the same wait. */
+  /** The picture stands still, waiting for more; again while it already does is the same wait. A player only waits when it means to play. */
   waiting() {
+    this.resting = false
+    this.wait()
+  }
+
+  private wait() {
     this.moving = false
     if (!this.showing || this.waitSince !== undefined || this.failed()) return
     this.waitSince = this.now()
@@ -125,6 +133,7 @@ export class PlayerEvents {
   /** The person paused: a wait is over. */
   paused() {
     this.moving = false
+    this.resting = true
     this.endWait()
   }
 
@@ -152,6 +161,8 @@ export class PlayerEvents {
     this.tried.clear()
     this.jumpedAt = now
     this.jumpedTo = toMs
+    // A wait for a jump follows the presses that come during it: it is told where the last one went.
+    if (this.waitSince !== undefined && this.waitJumped) this.waitAt = toMs
   }
 
   /** Where the picture is, or where a jump went while the player still says where it left. */
@@ -183,8 +194,9 @@ export class PlayerEvents {
     if (then === 'stopped') { this.tried.delete(fault.code); this.stopOn(event, before); return true }
     const error = before ?? this.keep(event)
     this.tried.set(fault.code, error)
-    // The player's own tries leave the picture as it is; the app's take it away.
-    if (then === 'reloaded') { this.reloading = error; this.waiting() }
+    // The player's own tries leave the picture as it is; the app's take it away,
+    // which is a wait unless the person has it paused.
+    if (then === 'reloaded') { this.reloading = error; if (!this.resting) this.wait() }
     return !before
   }
 

@@ -186,6 +186,32 @@ describe('the six events', () => {
     expect(where()).toEqual([73_800, 73_800])
   })
 
+  it('Waited: for quick presses is where the last one went, as the jump says', () => {
+    const events = asked()
+    events.jumped(60_000, 70_000)
+    now += 200
+    events.waiting()
+    for (const to of [80_000, 90_000]) {
+      now += 300
+      events.jumped(to - 10_000, to)
+    }
+    now += 1_500
+    at = 90_000
+    events.playing()
+    now += 2_000
+    expect(told(events)?.map((e) => [e.kind, e.positionMs, e.toMs, e.afterJump])).toEqual([['jumped', 60_000, 90_000, undefined], ['waited', 90_000, undefined, true]])
+    // One that began by itself stays where it began, whatever is pressed during it.
+    at = 95_000
+    now += 20_000
+    events.waiting()
+    now += 1_000
+    events.jumped(95_000, 30_000)
+    now += 1_000
+    events.playing()
+    now += 2_000
+    expect(told(events)?.filter((e) => e.kind === 'waited').map((e) => [e.positionMs, e.afterJump])).toEqual([[95_000, undefined]])
+  })
+
   it('Waited: a jump explains one that begins within ten seconds', () => {
     const after = (ms: number) => {
       const events = asked()
@@ -368,6 +394,19 @@ describe('the six events', () => {
       { kind: 'error', code: 'PLAYER_ERROR_CONNECTION_FAILED', positionMs: 60_000, recovered: true, agoMs: 4_000 },
       { kind: 'waited', tookMs: 4_000, positionMs: 60_000, agoMs: 0 },
     ])
+  })
+
+  it('Error: loading the stream again under a pause is no wait, however long the pause, and playing on after is', () => {
+    const events = asked()
+    events.playing()
+    events.paused()
+    events.error({ code: 'PLAYER_ERROR_CONNECTION_FAILED' }, 'reloaded')
+    now += 300_000
+    // The person plays again, the player waits a moment, and the picture moves.
+    events.waiting()
+    now += 900
+    events.playing()
+    expect(told(events)?.map((e) => [e.kind, e.tookMs, e.recovered])).toEqual([['error', undefined, true], ['waited', 900, undefined]])
   })
 
   it('Error: before the first picture, that one coming is getting past it', () => {
