@@ -33,14 +33,17 @@ class FakeHls implements HlsLike {
   attached?: HTMLMediaElement
   destroyed = false
   stopped = false
-  private onError?: (event: string, data: HlsError) => void
+  private listening: [string, (event: string, data: object) => void][] = []
   constructor(readonly config: Record<string, unknown>) {}
   loadSource(url: string) { this.source = url }
   attachMedia(media: HTMLMediaElement) { this.attached = media }
   destroy() { this.destroyed = true }
   stopLoad() { this.stopped = true }
-  on(_event: string, listener: (event: string, data: HlsError) => void) { this.onError = listener }
-  error(data: HlsError) { this.onError?.('hlsError', data) }
+  on = ((event: string, listener: (event: string, data: object) => void) => { this.listening.push([event, listener]) }) as unknown as HlsLike['on']
+  off = ((event: string, listener: unknown) => { this.listening = this.listening.filter(([on, l]) => on !== event || l !== listener) }) as unknown as HlsLike['off']
+  tell(event: string, data: object) { for (const [on, listener] of [...this.listening]) if (on === event) listener(event, data) }
+  error(data: HlsError) { this.tell('hlsError', data) }
+  get listeners() { return this.listening.length }
 }
 
 function fixture(supported = true) {
@@ -183,6 +186,31 @@ describe('the LG player', () => {
     f.video.ready(Infinity)
     await next
     expect(f.updates.at(-1)).toEqual({ state: 'playing' })
+  })
+
+  it('passes on what hls.js tries again after and what it got past, as a code, but no stall nor a full buffer', async () => {
+    const f = fixture()
+    const opened = f.player.open('https://tv.example/api/playback/s/master.m3u8')
+    await f.tick()
+    f.video.ready(60)
+    await opened
+    const before = f.updates.length, listeners = f.made[0].listeners
+    const failed = { code: 'HLS_fragLoadError', kind: 'network', httpStatus: 503 }
+    const fails = () => f.made[0].error({ type: 'networkError', details: 'fragLoadError', fatal: false, response: { code: 503 } })
+    fails()
+    fails()
+    f.made[0].error({ type: 'mediaError', details: 'bufferStalledError', fatal: false })
+    f.made[0].error({ type: 'mediaError', details: 'bufferSeekOverHole', fatal: false })
+    f.made[0].error({ type: 'mediaError', details: 'bufferFullError', fatal: false })
+    expect(f.updates.slice(before)).toEqual([{ retried: failed }, { retried: failed }])
+    // hls.js is listened to for the next piece only while one is wanting.
+    expect(f.made[0].listeners).toBe(listeners + 1)
+    f.made[0].tell('hlsFragBuffered', { frag: { type: 'main' } })
+    f.made[0].tell('hlsFragBuffered', { frag: { type: 'main' } })
+    expect(f.updates.slice(before + 2)).toEqual([{ gotPast: failed }])
+    expect(f.made[0].listeners).toBe(listeners)
+    fails()
+    expect(f.updates.slice(before + 3)).toEqual([{ retried: failed }])
   })
 
   it('leaves track changes to the server', async () => {

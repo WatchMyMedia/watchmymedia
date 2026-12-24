@@ -46,13 +46,14 @@ func (m *Mode) covers(p logline.Part) bool {
 // Mode is detailed logging now; ok is false while it is off.
 func (l *Log) Mode() (m Mode, ok bool) {
 	on := l.mode.Load()
-	if on == nil || !on.Until.After(l.now()) {
+	if on == nil || !on.Until.After(l.Now()) {
 		return Mode{}, false
 	}
 	return *on, true
 }
 
-func (l *Log) now() time.Time {
+// Now is the time by the log's clock.
+func (l *Log) Now() time.Time {
 	if l.o.Now == nil {
 		return time.Now()
 	}

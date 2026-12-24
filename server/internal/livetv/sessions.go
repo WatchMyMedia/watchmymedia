@@ -91,6 +91,7 @@ type SessionView struct {
 	PauseRemainingSeconds int                      `json:"pauseRemainingSeconds"`
 	BufferSeconds         int                      `json:"bufferSeconds"`
 	BufferBytes           int64                    `json:"bufferBytes"`
+	Wants                 []string                 `json:"wants,omitempty" required:"false" nullable:"false" example:"[\"events\"]" doc:"API level 51: in the answer to a heartbeat, what the server wants with the next ones, as Progress.wants. Absent when it wants nothing, and in every other answer."`
 }
 type session struct {
 	shared                            bool

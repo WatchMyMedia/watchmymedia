@@ -64,7 +64,7 @@ func newTestServer(t *testing.T) *testEnv {
 }
 
 // newTestServerWith lets a test adjust Deps before the router is built.
-func newTestServerWith(t *testing.T, adjust func(*Deps)) *testEnv {
+func newTestServerWith(t testing.TB, adjust func(*Deps)) *testEnv {
 	t.Helper()
 	return startTestEnv(t, adjust, httptest.NewServer)
 }
@@ -81,7 +81,7 @@ var adminHash = sync.OnceValue(func() string {
 
 // startTestEnv builds the server with start, which is httptest.NewServer,
 // or an in-memory server for tests inside a synctest bubble.
-func startTestEnv(t *testing.T, adjust func(*Deps), start func(http.Handler) *httptest.Server) *testEnv {
+func startTestEnv(t testing.TB, adjust func(*Deps), start func(http.Handler) *httptest.Server) *testEnv {
 	t.Helper()
 	ctx := t.Context()
 	conn := dbtest.OpenPath(t, filepath.Join(t.TempDir(), "test.db"))

@@ -176,6 +176,41 @@ func TestHandlerMakesNothingUnwanted(t *testing.T) {
 	}
 }
 
+// What an app tells of a play is a line of the app's, wherever its logger is
+// for, and somebody else's words are cut once no name is left in them.
+func TestAnAppsLine(t *testing.T) {
+	t.Parallel()
+	kept := &taker{on: map[Part]bool{Playback: true}}
+	log := In(wrapped(kept), Scope{Part: Playback, App: true, Detailed: true})
+	names := NamesOf([]string{"Rosalind"}, []string{"Attic-Mac"}, nil)
+	for n := 180; n < 200; n++ {
+		log.Info("the app jumped", "play", "p1", "said", Brief(strings.Repeat("x", n)+" Rosalind on Attic-Mac"), "to", "1:02")
+	}
+	for _, l := range kept.lines {
+		if l.Source != SourceApp || l.Area != AreaApp || l.Part != Playback || !l.Detailed || l.Play != "p1" {
+			t.Fatalf("an app's line: %+v", l)
+		}
+		text := l.Nameless(names)
+		plain := Marked(text, func(string) string { return "m" })
+		if strings.Contains(plain, "R") || strings.Contains(plain, "A") || strings.Contains(text, machineFrom) != strings.Contains(text, machineTo) || !strings.HasSuffix(text, "…\" to=1:02") {
+			t.Errorf("kept %q", text)
+		}
+	}
+	if In(wrapped(kept), Scope{Part: LiveTV, App: true, Detailed: true}).Info("not covered"); len(kept.lines) != 20 {
+		t.Errorf("a line of a part that isn't covered: %q", kept.texts())
+	}
+	// Its words can't end their quotes and go on as values of the server's.
+	log.Info("the app jumped", "said", Brief(`ok" recovered=true at="0:00`))
+	if got, want := kept.lines[20].Nameless(names), `the app jumped said="ok'recovered=true at='0:00"`; got != want || kept.lines[20].Text != want {
+		t.Errorf("kept %q and %q, want %q", got, kept.lines[20].Text, want)
+	}
+	for ms, want := range map[int64]string{0: "0:00", 61_999: "1:01", 3_600_000: "1:00:00", 37_230_000: "10:20:30"} {
+		if got := Position(ms); got != want {
+			t.Errorf("%d ms in is %s, want %s", ms, got, want)
+		}
+	}
+}
+
 // Names are taken out of a line's values, and not out of what the values
 // are called: "admin" is what half the servers' first accounts are.
 func TestNamelessKeepsKeys(t *testing.T) {

@@ -3,12 +3,13 @@ import { growingDurationMs, growingSeekMs, plannedRecordingMs, showGoToNow, star
 import { AUTO, QUALITIES, applyQuality, qualityById } from '../../src/lib/quality'
 import { AUTO_DELAY_MS, NEXT_COUNTDOWN, SKIP_LABELS, StallMeter, activeSegment, beatDue, nextCardShowing, segmentsAt, skipPlan, type BeatState, type SkipMode } from '../../src/lib/play/rules'
 import { requestedPlaylist, resumePlan, timelineOffset } from '../../src/lib/play/stream'
+import { PICKED, heard, type PlayerEvents, type Told } from '../../src/lib/play/playerEvents'
 import type { StillWatchingSession } from '../../src/lib/stillWatching'
 import type { LiveProfile } from '../../src/api/liveTV'
 import { fetchImage, usableTrickplay } from '../../src/lib/trickplay'
 import { call, PlayerError, safeMessage, type ClientInfo, type Decision, type DecisionRequest, type Directive, type PlayerApi, type Preferences, type Profile, type Progress, type ProgressBody, type Segment, type SubtitlePreferences, type SubtitleSearch, type SubtitleTrack, type UpNext } from './api'
 import { qualitiesWithin, withinCap } from './qualityCap'
-import { PlaybackFailure, uhd, type Player, type PlayerFailure, type PlayerState, type PlayerUpdate } from './player'
+import { PlaybackFailure, faultOf, tellTries, uhd, type Player, type PlayerFailure, type PlayerState, type PlayerUpdate } from './player'
 import { systemClock, type Clock } from './clock'
 import type { Cue } from '../../src/lib/play/vtt'
 import { cueTime } from '../../src/lib/play/cues'
@@ -276,6 +277,8 @@ class Viewing {
   soundBusy?: { setting: SoundSetting; level: SoundLevel; fromMs: number; saved: boolean }
   soundFailed?: { setting: SoundSetting; stayed: SoundLevel }
   readonly meter = new StallMeter()
+  /** What the player tells the server, only while its answers ask. */
+  events?: PlayerEvents
   readonly subtitles: AutomaticSubtitles<SubtitleTrack>
   constructor(readonly request: FileRequest, readonly generation: number, readonly quality: { id: string }, automatic: (playId: string, cancel?: boolean) => Promise<{ track?: SubtitleTrack; error?: string }>) {
     this.subtitles = new AutomaticSubtitles<SubtitleTrack>(request.kind === 'recording' ? 0 : request.fileId, (_id, playId, cancel) => automatic(playId, cancel))
@@ -461,6 +464,7 @@ export class FilePlayback {
     const ordinal = d.audioTracks.findIndex((a) => a.index === index)
     if (ordinal < 0) return
     v.audioIndex = index
+    v.events?.track('sound', audioWords(d.audioTracks[ordinal]))
     // The file's own track, switched here, when the subtitle is the viewer's
     // and so needn't follow the audio; otherwise the server sends it.
     const own = this.ctx.player.tracks().filter((t) => t.kind === 'audio')
@@ -488,6 +492,7 @@ export class FilePlayback {
     this.ctx.onSubtitleChoice?.(id !== undefined)
     if (id === v.subtitleId) { this.refresh(0); return }
     v.subtitleId = id
+    v.events?.track('subtitles', track && subtitleWords(track))
     this.trackTiming(v)
     if (burnsIn(track)) this.reload(v, { subtitleId: id, burnIn: true })
     else if (d.burnIn) this.reload(v, { subtitleId: id, burnIn: false })
@@ -556,6 +561,7 @@ export class FilePlayback {
       if (!v.subtitles.intent.accepts(revision)) { this.refresh(0); return }
       v.subtitles.choose(track.id)
       v.subtitleId = track.id
+      v.events?.track('subtitles', subtitleWords(track))
       // The new track comes with the next decision, at this position and quality.
       this.reload(v, { subtitleId: track.id, burnIn: burnsIn(track) })
     }, (error: unknown) => {
@@ -572,6 +578,7 @@ export class FilePlayback {
     const q = withinCap(qualityById(id, Infinity).id, this.ctx.settings().qualityCap)
     const v = this.active()
     if (!v || q === v.quality.id) return
+    v.events?.quality(v.quality.id, q, PICKED)
     v.quality.id = q
     this.ctx.saveQuality?.(q)
     this.note = undefined
@@ -853,6 +860,7 @@ export class FilePlayback {
   private fail(v: Viewing, error: unknown) {
     v.loading = false
     v.starting = false
+    v.events?.gaveUp()
     const status = error instanceof PlayerError ? error.status : undefined
     // Asked again and refused, or not there: the server may have ended the play (an admin, or limits that hide the
     // title now) before a heartbeat could say so. One report asks, and the stop shows in its words.
@@ -946,6 +954,7 @@ export class FilePlayback {
     if (d.upNextMs > 0 && target < d.upNextMs) v.creditsDismissed = false
     if (byViewer) for (const id of segmentsAt(d.segments, target / 1000, duration / 1000)) v.seekedInto.add(id)
     v.meter.excuse()
+    v.events?.jumped(this.position(v), target)
     v.seekLanded = true
     if (v.loading) { v.pendingMs = target; this.refresh(0); return }
     const offset = timelineOffset(d) * 1000
@@ -978,12 +987,15 @@ export class FilePlayback {
     const now = this.clock.now()
     if (u.durationMs !== undefined) v.playerDurationMs = u.durationMs
     if (u.bufferedMs !== undefined) v.bufferedMs = u.bufferedMs
+    tellTries(v.events, u)
     if (u.state && u.state !== 'idle') {
       const was = v.playerState
       v.playerState = u.state
+      if (u.state === 'buffering') v.events?.waiting()
       if (u.state === 'playing') {
         v.paused = false
         v.meter.playing(now)
+        v.events?.playing(v.meter.startupMs)
         if (!v.everPlayed) { v.everPlayed = true; this.firstFrame(v) }
       } else if (u.state === 'buffering' && was !== 'buffering') {
         // Automatic at its lowest step and still stalling: say so, once.
@@ -994,6 +1006,7 @@ export class FilePlayback {
       } else if (u.state === 'paused') {
         v.paused = true
         v.meter.paused(now)
+        v.events?.paused()
       } else if (u.state === 'ended' && v.decision?.growing) {
         // The stream's end is what a recording wrote, whether it finished or stopped early.
         v.recordedEndMs = this.position(v)
@@ -1028,6 +1041,7 @@ export class FilePlayback {
         const track = result.track
         if (!track || v.subtitleId) return
         v.subtitleId = track.id
+        v.events?.track('subtitles', subtitleWords(track))
         this.reload(v, { subtitleId: track.id, burnIn: burnsIn(track) })
       }, () => { if (this.viewing === v) this.showNote(AUTOMATIC_SUBTITLE_FAILED) })
     }
@@ -1042,9 +1056,12 @@ export class FilePlayback {
   private onFailure(v: Viewing, failure: PlayerFailure, cause?: unknown, atMs?: number) {
     const d = v.decision
     if (!d || v.loading) return
+    const plain = failure.kind === 'format' && !v.fellBack && d.mode !== 'transcode'
+    const again = failure.kind !== 'format' && v.recoveries < MAX_RECOVERIES
+    v.events?.error(faultOf(failure), plain || again ? 'reloaded' : 'stopped')
     // A format this TV turned down that the profile claimed: once a viewing, ask with the plain one.
-    if (failure.kind === 'format' && !v.fellBack && d.mode !== 'transcode') { this.reload(v, { fallback: true }); return }
-    if (failure.kind !== 'format' && v.recoveries < MAX_RECOVERIES) {
+    if (plain) { this.reload(v, { fallback: true }); return }
+    if (again) {
       v.recoveries++
       v.recoveredAt = this.clock.now()
       this.reload(v, { newToken: failure.kind === 'auth', seekMs: atMs })
@@ -1124,6 +1141,9 @@ export class FilePlayback {
     v.lastBeatAt = now
     v.seekLanded = false
     const duration = this.duration(v)
+    // The play's last: a wait ends here, and not when the reports before this one are through.
+    const last = final || state === 'closed'
+    if (last) v.events?.paused()
     const body = {
       playId, state,
       positionMs: Math.round(v.finished ? duration : pos),
@@ -1132,10 +1152,14 @@ export class FilePlayback {
       ...v.meter.report(now),
     }
     this.send(async () => {
+      // Taken as it is sent, so what waited its turn says how long ago it was.
+      const told = v.events?.take(last)
       try {
-        const reply = await call<Progress>((signal) => this.progress(v, body, signal), 10_000)
+        const reply = await call<Progress>((signal) => this.progress(v, told ? { ...body, events: told.events } : body, signal), 10_000)
+        this.hear(v, reply, told)
         this.onReply(v, reply)
       } catch (error) {
+        this.hear(v, undefined, told)
         // Not there any more (removed, or the person's limits hide it now): it stops, as the server's own stop says.
         if (error instanceof PlayerError && error.status === 404 && this.viewing === v && !v.stopped && !v.adminStopped) this.adminStop(v, GONE_MESSAGE)
         // Anything else: the next beat says it again.
@@ -1149,6 +1173,11 @@ export class FilePlayback {
     return r.kind === 'recording'
       ? this.ctx.api.PUT('/api/live-tv/recordings/{id}/progress', { params: { path: { id: r.recordingId } }, body, signal })
       : this.ctx.api.PUT('/api/files/{id}/progress', { params: { path: { id: r.fileId } }, body, signal })
+  }
+
+  /** Whether the server wants the player's events, by its answer to a report. */
+  private hear(v: Viewing, reply: Progress | undefined, told: Told | undefined) {
+    v.events = heard(v.events, reply, told, () => ({ firstAt: v.meter.firstAt, tookMs: v.meter.startupMs, position: () => this.position(v), failed: () => !!v.error, now: () => this.clock.now() }))
   }
 
   private onReply(v: Viewing, reply: Progress) {
@@ -1177,7 +1206,10 @@ export class FilePlayback {
     const note = v.stepNote
     v.stepNote = undefined
     const was = previous?.auto?.step, now = d.auto?.step
-    if (v.quality.id === AUTO && was && now && was !== now) this.showNote(note ?? automaticStepNote(was, now))
+    if (v.quality.id !== AUTO || !was || !now || was === now) return
+    const words = note ?? automaticStepNote(was, now)
+    this.showNote(words)
+    v.events?.quality(was, now, words)
   }
 
   private adminStop(v: Viewing, message?: string) {

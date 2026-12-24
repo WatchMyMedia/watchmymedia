@@ -10,7 +10,7 @@
 -- the line is kept as, each with a limit of its own: 0 the usual log, 1 a
 -- line kept only because detailed logging was on, and 2 and 3 the same of
 -- what somebody who never signed in had logged, which must not push the
--- others out. near_mark is 1 within two minutes of a marked moment: those
+-- others out, and 5 what an app's player told, for the same. near_mark is 1 within two minutes of a marked moment: those
 -- lines don't count to the limit, until there are too many of them and the
 -- oldest are lines like any others again. A machine's name in text, channel,
 -- recording or data is between U+0002 and U+0003, so that the log's key can

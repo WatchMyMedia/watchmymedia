@@ -8524,6 +8524,14 @@
             "minimum": 0,
             "type": "integer"
           },
+          "events": {
+            "description": "API level 51: the player's events since the last heartbeat, as ProgressInputBody.events, at any quality. Send it only after an answer to a heartbeat whose wants has events.",
+            "items": {
+              "$ref": "#/components/schemas/PlayerEvent"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
           "interacted": {
             "description": "True only after viewer input, not playback progress; releases unattended viewing after four hours and one minute.",
             "type": "boolean"
@@ -9683,6 +9691,18 @@
           },
           "userName": {
             "type": "string"
+          },
+          "wants": {
+            "description": "API level 51: in the answer to a heartbeat, what the server wants with the next ones, as Progress.wants. Absent when it wants nothing, and in every other answer.",
+            "examples": [
+              [
+                "events"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -15104,6 +15124,87 @@
         ],
         "type": "object"
       },
+      "PlayerEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "afterJump": {
+            "description": "waited: the wait was for where a jump went.",
+            "type": "boolean"
+          },
+          "agoMs": {
+            "description": "How long before this report it happened, by the app's own clock, one that only goes forward: for waited, when the wait ended. 0 when absent.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "code": {
+            "description": "error: the player's own code.",
+            "type": "string"
+          },
+          "from": {
+            "description": "quality: the quality before, as the app's menu calls it (1080p). Absent when the player can't say.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "started: the first picture came (tookMs). waited: the picture stood still for half a second or more, told once it carried on, was paused, or playback stopped (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).",
+            "enum": [
+              "started",
+              "waited",
+              "jumped",
+              "quality",
+              "error",
+              "track"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "description": "error: the player's own words, of which the log keeps 200 characters. Up to 500 of them are worth sending, cut between words.",
+            "type": "string"
+          },
+          "positionMs": {
+            "description": "Where in the title or recording: for jumped, where it left; for a wait after a jump, where that went. Absent in a channel.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "recovered": {
+            "description": "error: true once the player is known to have carried on, as when the next part loaded or the picture moved; false when playback stopped on it. Absent while the player or the app tries again. An error at one place is told once, not for each try.",
+            "type": "boolean"
+          },
+          "to": {
+            "description": "quality: the quality now. track: the sound or the subtitles now, as the app's menu calls them, and off for no subtitles.",
+            "type": "string"
+          },
+          "toMs": {
+            "description": "jumped: where to.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tookMs": {
+            "description": "started: from asking for the play to its first picture. waited: how long the picture stood still.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "track": {
+            "description": "track: which was changed.",
+            "enum": [
+              "sound",
+              "subtitles"
+            ],
+            "type": "string"
+          },
+          "why": {
+            "description": "quality: why, when the player or the server said so.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "PlaysOlderThan": {
         "additionalProperties": false,
         "properties": {
@@ -17265,6 +17366,18 @@
           "updatedAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "wants": {
+            "description": "API level 51: what the server wants with this player's next reports. events: its events (ProgressInputBody.events), while an admin has detailed logging on. Absent when it wants nothing. Leave out what you don't know.",
+            "examples": [
+              [
+                "events"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -17288,6 +17401,14 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "events": {
+            "description": "API level 51: the player's events since the last report, oldest first and 20 at most; the rest go with the next. Send it only after an answer whose wants has events, and then with every report, empty when there are none, until an answer comes without. An older server refuses a report that has it.",
+            "items": {
+              "$ref": "#/components/schemas/PlayerEvent"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "playId": {
             "description": "The playId the playback decision returned.",

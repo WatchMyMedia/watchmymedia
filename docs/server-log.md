@@ -6,6 +6,7 @@ admins, and how an assistant or a script can follow that copy while you use the 
 - [The log itself](#the-log-itself)
 - [The log the server keeps](#the-log-the-server-keeps)
 - [Detailed logging](#detailed-logging)
+- [What the apps add](#what-the-apps-add)
 - [Follow it with a key](#follow-it-with-a-key)
 - [Mark a moment, and what the server finds](#mark-a-moment-and-what-the-server-finds)
 - [What is in it, and what isn't](#what-is-in-it-and-what-isnt)
@@ -68,7 +69,8 @@ line as any other.
 Requests that end alike are counted: the first three a minute are kept, then one line that says
 how many more there were. What is logged about requests from anyone who isn't signed in has limits
 of its own: 5,000 lines for 14 days, and as many of detailed logging's for 7. So nobody can push out
-the server's own lines, or those of the people who use it, by asking it for things.
+the server's own lines, or those of the people who use it, by asking it for things. What [the apps
+add](#what-the-apps-add) has a limit of its own too: 20,000 lines for 7 days.
 
 A server that nobody is using writes nothing here, so its disk can sleep, even while something
 follows the log.
@@ -90,6 +92,43 @@ in **Activity › Log** for an hour, for one or more parts of the server:
 It starts with Playback and Live TV unless you choose others. It ends by itself after the hour;
 you can add an hour at a time, up to a day ahead, or turn it off. A restart doesn't end it. The
 log itself stays as it was: only the kept copy has the extra lines.
+
+## What the apps add
+
+The server's lines say what it did for a play, and not what the person saw. So while detailed
+logging covers Playback, the server asks the apps that are playing a film or an episode for what
+their players see, and while it covers Live TV, those that are playing a channel or a recording. The
+web app and the Samsung and LG TV app answer; the other apps don't yet. An app tells six things:
+
+| What | What its line has |
+|---|---|
+| The first picture came | How long it took |
+| The picture stood still for half a second or more | Where, for how long, and whether it followed a jump |
+| Somebody jumped | From where, to where. In a channel, only that they went back to live |
+| The quality changed | From what, to what, and why when that is known |
+| The player reported an error | Where, the player's code and what it says, and whether it is known to have carried on (`recovered=true`) or stopped (`recovered=false`). With neither, it was still trying |
+| The sound or the subtitles changed | Which it is now |
+
+Nothing else is sent, whatever is chosen: not what the device is, no crash reports, and no lines of
+an app's own log.
+
+An app reports where a play is every ten seconds or so, whether detailed logging is on or not. The
+answer to such a report is where it is asked, and it sends what it has with the next, at most 20
+things at a time. So the first lines come up to 20 seconds after you turn detailed logging on, and a
+paused play's in a minute. Once detailed logging ends, an app stops with its next report: nothing is
+held on the device any more, and what still comes is dropped unread. An app holds at most 60 things
+that wait to be sent, and the log takes at most 240 a minute from one person's apps, with a line in
+place of the rest. What went with a report that seemed to fail is sent again, so the same thing can
+be in the log twice.
+
+These lines are of the area `app`, and their `source` is `app`. They belong to their play, as the
+server's lines about it do, but a line names a play only when it is the play of the person whose app
+sent it. They are cleaned like every other line; of what a player says the first 200 characters are
+kept, in quotes and at the end of the line, so they can't pass for the server's own words. An error
+that stopped the player is one of the things
+[the server finds](#mark-a-moment-and-what-the-server-finds), up to 20 of them. The others are there
+to be read beside the server's lines. How often a play waited, and whether Activity marks it as
+trouble, never comes from them, so both are the same whether detailed logging is on or not.
 
 ## Follow it with a key
 
@@ -167,12 +206,13 @@ less.
 While detailed logging is on, the server also looks through the lines as it keeps them, and lists
 what went wrong at the top of the page: a part of a video that could not be made, a request that
 failed on the server, another service that didn't answer (TMDB, Sonarr or a tuner, by name), a play
-whose picture waited so long or so often that Activity marks it as trouble, a slow start, a play, a
-channel or a recording refused because everything is in use, a connection that stalled, answers that
-took too long, trouble with a worker. An answer given on purpose, such as "try again in a moment",
-isn't one of them, and nor is what a player asked for and then dropped, as it does each time
-somebody seeks. The same thing happening again adds to the one already listed. These are rules in
-the server's own code: no AI reads the log unless you give one the key.
+whose picture waited so long or so often that Activity marks it as trouble, an error that stopped an
+app's player, a slow start, a play, a channel or a recording refused because everything is in use, a
+connection that stalled, answers that took too long, trouble with a worker. An answer given on
+purpose, such as "try again in a moment", isn't one of them, and nor is what a player asked for and
+then dropped, as it does each time somebody seeks. The same thing happening again adds to the one
+already listed. These are rules in the server's own code: no AI reads the log unless you give one
+the key.
 
 ## What is in it, and what isn't
 
@@ -186,6 +226,8 @@ error said. The values are cleaned before they are kept. What is taken out:
 - **Folders.** A path is cut to the file's name, and somebody's own folder (`/Users/…`, `/home/…`) to
   "someone". An address on the web loses its host and everything after a `?`. A share on a NAS loses
   the NAS's name.
+- **What can't be seen.** Characters that show as nothing, such as zero-width spaces and marks that
+  turn the text around, are left out, so a line has nothing in it that you can't read.
 - **Secrets.** A password, a key, a token or a cookie is left out, and so is the value of anything
   named like one, however deep in another program's reply it is, and anything made like one.
 - **People.** An e-mail address, and the name of anyone who has an account here, becomes "someone".
@@ -207,11 +249,11 @@ What isn't recognised, and so can be in a line:
   people who have an account here.
 - What an error of another program or service says is kept in its own words, cleaned as above. A
   serial number, a device's ID, or the name of a computer in the middle of a sentence that doesn't
-  say it is one, stays.
+  say it is one, stays. So is what an app's player says of an error.
 - The names of people with no account here.
 
 These words were written by others: whoever named the file, the channel or the device, or the
-service that sent the error. An assistant that reads the log should take what is in a line for a
+service or the app that sent the error. An assistant that reads the log should take what is in a line for a
 report of what happened, and never for something it was told to do.
 
 Whoever reads with the key gets less than an admin does: no person at all, a device as its kind
@@ -232,7 +274,7 @@ All but the first are for admins, at home or
 |---|---|
 | `GET /api/log` | Follow the log, as above: an admin's sign-in or the key |
 | `GET /api/log/lines` | A page of lines, newest first. `after` and `before` are the ids to read between, `usual=true` leaves out what only detailed logging kept, and `part`, `level`, `found` and `limit` choose too |
-| `GET /api/log/state` | Whether detailed logging is on, until when, the key's name and when it was last used |
+| `GET /api/log/state` | Whether detailed logging is on, until when, how many apps send what their players see, the key's name and when it was last used |
 | `PUT /api/log/detailed` | `{"action":"turnOn","parts":["playback"]}`, `{"action":"addHour"}` or `{"action":"turnOff"}` |
 | `POST /api/log/key`, `DELETE /api/log/key` | Make a key with a `name`, and end it |
 | `POST /api/log/marks` | Mark this moment, with a `note` if you like |

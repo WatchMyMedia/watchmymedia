@@ -698,6 +698,18 @@ func (m *Manager) Stop(id string) {
 	m.stopLocked(id)
 }
 
+// HasPlay reports whether a person has a session of a play.
+func (m *Manager) HasPlay(playID string, userID int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		if playID != "" && s.PlayID == playID && s.UserID == userID {
+			return true
+		}
+	}
+	return false
+}
+
 // StopPlay stops a play's session, if it has one.
 func (m *Manager) StopPlay(playID string, userID int64) {
 	m.mu.Lock()

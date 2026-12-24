@@ -41,7 +41,13 @@ func cut(s string) string {
 	return s[:i]
 }
 
-// tidy is s on one line, with nothing in it that can't be seen.
+// blankBraille is the braille pattern with no dots, which Unicode counts among
+// what is seen.
+const blankBraille = '\u2800'
+
+// tidy is s on one line, with nothing in it that can't be seen: what an app or
+// another server says is read by people, and given to assistants, who must see
+// the same.
 func tidy(s string) string {
 	plain := true
 	for i := range len(s) {
@@ -57,7 +63,7 @@ func tidy(s string) string {
 		switch {
 		case unicode.IsControl(r), unicode.IsSpace(r):
 			return ' '
-		case unicode.Is(unicode.Cf, r):
+		case unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point), r == blankBraille:
 			return -1
 		}
 		return r

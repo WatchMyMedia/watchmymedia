@@ -77,10 +77,13 @@ const (
 	slowTimes  = 5
 	slowWithin = 5 * time.Minute
 	// A found thing names its first linesFirst lines and its newest, up to
-	// linesKept, and a run finds foundKept things at most.
-	linesFirst = 50
-	linesKept  = 200
-	foundKept  = 200
+	// linesKept. A run finds foundKept things at most, foundOfApps of them
+	// errors of the apps' players: any app can tell of as many as it likes.
+	// The moments an admin marks are beside them, as many again.
+	linesFirst  = 50
+	linesKept   = 200
+	foundKept   = 200
+	foundOfApps = 20
 	// recent bounds what the rules remember of plays, pages and requests.
 	recent = 256
 )
@@ -114,10 +117,12 @@ var rules = []rule{
 	{kind: Marked, about: func(_ *finder, k *Line) (string, bool) {
 		return strconv.FormatInt(k.ID, 10), k.Source == logline.SourceMark
 	}},
-	// Errors of the apps' players: no app sends them yet, so nothing
-	// matches.
+	// Errors the apps' players stopped on, by what the apps tell (FromApp).
+	// Those a player got past are warnings, and none of what else they tell is
+	// found: which waits are trouble is Activity's to say, whoever else tells
+	// of them.
 	{kind: PlayerError, about: func(_ *finder, k *Line) (string, bool) {
-		return cmp.Or(k.Play, k.Session), k.Source == logline.SourceApp && k.Level >= slog.LevelError
+		return cmp.Or(k.Play, k.Session, k.Recording), k.Source == logline.SourceApp && k.Level >= slog.LevelError
 	}},
 	{kind: PartFailed, code: logline.CodePartFailed, about: play},
 	{kind: PartFailed, code: logline.CodeAnswerFailed, with: answered, about: func(_ *finder, k *Line) (string, bool) {
@@ -218,9 +223,9 @@ func newFinder() *finder {
 // The rules read a line plain; what they found says it as marked does, the
 // same line with the machines' names in it marked.
 func (l *Log) look(m *Mode, kept, marked []Line) {
-	f := l.finder
+	f, now := l.finder, l.o.Now()
 	for i := range kept {
-		f.see(&kept[i], &marked[i])
+		f.see(now, &kept[i], &marked[i])
 	}
 	ctx := context.Background()
 	var dirty []*Found
@@ -269,11 +274,17 @@ func (l *Log) look(m *Mode, kept, marked []Line) {
 }
 
 // see runs the rules over one line, k, which is also marked.
-func (f *finder) see(k, marked *Line) {
+func (f *finder) see(now time.Time, k, marked *Line) {
 	f.remember(k)
+	// An app's line says when something happened, which it tells of later:
+	// after a mark's two minutes it brings none of the lines before it in.
+	came := k.At
+	if k.Source == logline.SourceApp {
+		came = latest(came, now)
+	}
 	for _, t := range f.things {
 		// The lines after a mark are found with it too.
-		if t.Kind == Marked && len(t.Lines) == 2 && k.ID > t.Lines[1] && !k.At.After(t.First.Add(MarkAround)) {
+		if t.Kind == Marked && len(t.Lines) == 2 && k.ID > t.Lines[1] && !came.After(t.First.Add(MarkAround)) {
 			t.Lines[1], t.dirty = k.ID, true
 		}
 	}
@@ -295,7 +306,7 @@ func (f *finder) add(r *rule, k, marked *Line, about string) {
 	key := string(r.kind) + " " + about
 	t := f.things[key]
 	if t == nil {
-		if len(f.things) >= foundKept {
+		if !f.room(r.kind) {
 			return
 		}
 		t = &Found{Kind: r.kind, Severity: kinds[r.kind].severity, Title: kinds[r.kind].title, about: about, First: k.At,
@@ -338,6 +349,23 @@ func (f *finder) add(r *rule, k, marked *Line, about string) {
 	if r.code == logline.CodeSlowStart && k.Play != "" {
 		f.timed.put(k.Play, true)
 	}
+}
+
+// room reports whether another thing of a kind is kept.
+func (f *finder) room(kind Kind) bool {
+	of := map[Kind]int{}
+	for _, t := range f.things {
+		of[t.Kind]++
+	}
+	switch kind {
+	case Marked:
+		return of[Marked] < foundKept
+	case PlayerError:
+		if of[PlayerError] >= foundOfApps {
+			return false
+		}
+	}
+	return len(f.things)-of[Marked] < foundKept
 }
 
 // remember notes what the rules need of a line that is none of theirs.

@@ -210,9 +210,13 @@ func clipped(text string) string {
 	if len(text) <= maxText {
 		return text
 	}
-	text = Clip(text, maxText)
+	return uncut(strings.TrimSuffix(Clip(text, maxText), leftOut)) + leftOut
+}
+
+// uncut is the start of a text without the machine's name it was cut in.
+func uncut(text string) string {
 	if i := strings.LastIndex(text, machineFrom); i > strings.LastIndex(text, machineTo) {
-		text = text[:i] + leftOut
+		return text[:i]
 	}
 	return text
 }

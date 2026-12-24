@@ -69,7 +69,7 @@ Under `internal/`:
 | `matching` | The record of every change to what files are matched to, and its undo; the server's own checks of matched files (title, date, length); the evidence a match is judged on; and Find matches, whose model only proposes among the server's own candidates, with the server's checks on each, and changes nothing until an admin applies a proposal. Routes in `internal/api/ai_matching.go` |
 | `logline`, `internal/logline/linetest` | What the server's logger is wrapped in: every record goes on to the log as it is, and a cleaned line of it to the two sinks, `playlog` and `serverlog`. The parts and areas a line can be of, the cleaning (`clean.go`, the only one), and `In`, which names a logger's part. `linetest` is a logger that keeps its lines for a test |
 | `playlog` | Each play's own log lines, kept from the server's log for as long as Activity keeps the play, and Explain this play. Routes in `internal/api/ai_playlog.go` |
-| `serverlog` | The server's own log, kept cleaned for admins: its writer, its limits, detailed logging and its hour (`mode.go`), what the rules found (`found.go`) and the readers that follow it (`read.go`). The key that reads it is in `auth` (`logkey.go`), the routes in `internal/api/server_log.go`, the request line in `internal/api/request_log.go` |
+| `serverlog` | The server's own log, kept cleaned for admins: its writer, its limits, detailed logging and its hour (`mode.go`), what the rules found (`found.go`), what the apps' players tell (`apps.go`) and the readers that follow it (`read.go`). The key that reads it is in `auth` (`logkey.go`), the routes in `internal/api/server_log.go`, the request line in `internal/api/request_log.go`, the apps' events in `player_events.go` |
 | `watchstate` | Every change to watch state, with the guards that keep local choices safe from imports, and offline progress applied by when it happened (`ReportAt`, `MarkAt`) |
 | `offline` | Offline downloads outside the database: who may download (`offline.access`) and the transfers running now; the records, routes and sync are in `api` (`offline.go`, `offline_media.go`) |
 | `livetv` | Live TV: HDHomeRun tuners, channels and live HLS sessions; listings in `internal/livetv/guide`: SiliconDust's XMLTV feed (`internal/livetv/guide/xmltv`), its pictures (`internal/livetv/guide/art`), the refresh schedule and TMDB pictures and descriptions matched to listings (`internal/livetv/guide/enrich`), and each person's favourites, reminders and listings search (`internal/livetv/guide/personal.go`), with fakes in `internal/livetv/guide/guidetest` and `internal/livetv/hdhomerun/hdhrtest`. The tuner's `DeviceAuth` is a `hdhomerun.Secret`, which never prints. `internal/livetv/dvr` owns schedules, capture, shared tuners, finalization, deletion and progress handoff; `internal/growing` follows owned recording files, and `internal/bgwork` gates optional background analysis |
@@ -502,6 +502,10 @@ list it in `docs/server-log.md`. When you log:
 - An answer of 502 or 503 says what it is: `otherService`, `noRoom` or
   `serverFailed` (`internal/api/noted_errors.go`). A 503 with none of them
   is one the server gives on purpose, and no failure.
+- What another program says at length, as a player does of its error, goes
+  in as `logline.Brief`: 200 characters are kept, cut after the cleaning and
+  written in quotes. Put it last in the line, so nothing in it can pass for a
+  value of the server's.
 - Build nothing for a Debug line that isn't wanted: guard arguments that
   cost something with `log.Enabled`. It answers yes for Debug only while
   detailed logging covers the logger's part, or when `log.level` is debug.
@@ -513,6 +517,29 @@ them (`Options.With`), and its limits are held by counts in memory: an idle
 server must not wake its disk for its log (`TestIdleLogLeavesTheDiskAlone`).
 A setting that ends by itself, as detailed
 logging and a worker's hold do, is a `settings.Lasting`.
+
+**What an app's player tells.** While detailed logging covers a report's part,
+the answer has `events` in `wants`, and the app's next reports bring them
+(`PlayerEvent` in `internal/api/player_events.go`, the one definition of the
+six, which every client's type is generated from). `takeEvents` is the only
+reader: each event becomes a line of the kept log through
+`serverlog.FromApp`, in the server's words with the player's as values, and
+goes nowhere else. Such a line has no code, so of the rules only
+`player-error` reads it, and a play's waits, jumps and trouble stay what
+`follow` makes of the reports (`TestEventsAreNotCountedTwice`): never count
+one from an event. An error is a warning, and only one that stopped the
+player (`recovered` is false) is an error the rule finds. The events are
+another program's word, so they get no more room than that is worth: 240 a
+minute for a person, however many times they are signed in, a limit of their
+own among the kept lines (`AppsLines`), and 20 of what was found. A line
+names the play an app says only when it is that person's own and running, and
+since it is dated when the thing happened, up to ten minutes back, nothing
+may take its time for when it came (`see`, `FirstLogLineSince`). A route that
+takes reports registers with `registerReport`, which documents `events` and takes anything as them: an
+event the server can't read must not lose the report. A server below level
+51 refuses a report that has them, so an app sends none unasked. From 51 on
+a kind the server doesn't know is dropped, that one alone, and a field it
+doesn't know is ignored, so an app may send either.
 
 **Trouble, conversions and their reasons.** Each has one definition, which
 the history's rows, its filters, its export and the statistics all read:

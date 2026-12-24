@@ -220,6 +220,8 @@ type State struct {
 	// Lines are kept since it was turned on.
 	Lines int64
 	Found int
+	// Apps are how many send their players' events now.
+	Apps int
 	// Last is the newest run that has ended, nil when there is none.
 	Last *Run
 	// Newest is the newest line's id.
@@ -237,7 +239,7 @@ func (l *Log) State(ctx context.Context) (State, error) {
 	s := State{Newest: l.newest.Load()}
 	q := l.o.Queries
 	if m, ok := l.Mode(); ok {
-		s.Mode, s.Lines = &m, s.Newest-m.After
+		s.Mode, s.Lines, s.Apps = &m, s.Newest-m.After, l.sending()
 		n, err := q.CountLogFound(ctx, m.Run)
 		if err != nil {
 			return s, err

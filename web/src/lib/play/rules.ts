@@ -154,8 +154,11 @@ export class StallMeter {
   // Until then, buffering is still that of a seek or resume that has landed.
   private graceUntil = 0
   private askedAt: number | undefined
-  private startupMs = 0
+  /** How long the first picture took from asking for the play; 0 until it came, and when it wasn't timed. */
+  startupMs = 0
   private startupSent = false
+  /** When the play's first picture came. */
+  firstAt?: number
 
   /**
    * A new decision was asked for, or its stream replaced the old one: the
@@ -182,6 +185,7 @@ export class StallMeter {
     if (!this.played && this.askedAt !== undefined && !this.startupMs) this.startupMs = Math.max(1, now - this.askedAt)
     this.askedAt = undefined
     this.played = true
+    this.firstAt ??= now
   }
 
   /**

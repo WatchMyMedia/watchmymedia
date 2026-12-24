@@ -16,6 +16,7 @@ import (
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/watchstate"
 )
@@ -53,6 +54,9 @@ type ProgressInputBody struct {
 	Stalls                 *int   `json:"stalls,omitempty" minimum:"0" doc:"Rebuffers since this playback decision: buffering after the first frame that no seek, reload or resume caused. Omit when the player does not count them."`
 	StallMs                int64  `json:"stallMs,omitempty" minimum:"0" doc:"Time those rebuffers took."`
 	StartupMs              int64  `json:"startupMs,omitempty" minimum:"0" doc:"From asking for this decision to its first frame."`
+	// While the server asks for them, what the player saw since the last
+	// report.
+	Events PlayerEvents `json:"events,omitempty" required:"false" doc:"API level 51: the player's events since the last report, oldest first and 20 at most; the rest go with the next. Send it only after an answer whose wants has events, and then with every report, empty when there are none, until an answer comes without. An older server refuses a report that has it."`
 }
 
 // Progress is the saved state plus what the player should do next.
@@ -62,6 +66,7 @@ type Progress struct {
 	// or at Automatic quality to reload at a lower step.
 	Directive *activity.Directive `json:"directive,omitempty"`
 	PlayID    string              `json:"playId,omitempty" doc:"Set when the play had ended (it timed out or the server restarted) and a new one carries on; send this one from now on."`
+	Wants     []string            `json:"wants,omitempty" required:"false" nullable:"false" example:"[\"events\"]" doc:"API level 51: what the server wants with this player's next reports. events: its events (ProgressInputBody.events), while an admin has detailed logging on. Absent when it wants nothing. Leave out what you don't know."`
 }
 
 type ProgressOutput struct{ Body Progress }
@@ -201,7 +206,7 @@ func watchable(ctx context.Context, deps Deps, itemType string, id int64) error 
 }
 
 func registerWatch(h huma.API, deps Deps) {
-	huma.Register(h, huma.Operation{
+	registerReport(h, huma.Operation{
 		OperationID: "reportProgress",
 		Method:      http.MethodPut,
 		Path:        Prefix + "/files/{id}/progress",
@@ -230,17 +235,31 @@ func registerWatch(h huma.API, deps Deps) {
 		// A running play worked out where its item counts as watched when
 		// it began. It is read before the heartbeat, which ends a stopped
 		// play, and again from a play the heartbeat started in its place.
+		// theirs is the play, when this person has it running with this file.
 		var playWatchedAt, playDuration int64
+		theirs := ""
 		if deps.Activity != nil && in.Body.PlayID != "" {
-			playWatchedAt, playDuration, _ = deps.Activity.WatchedAt(in.Body.PlayID, user.ID, f.ID)
-			out.Body.Directive, out.Body.PlayID = heartbeat(ctx, deps, user, f, in)
-			if out.Body.PlayID != "" {
-				playWatchedAt, playDuration, _ = deps.Activity.WatchedAt(out.Body.PlayID, user.ID, f.ID)
+			ask := func(play string) {
+				at, duration, ok := deps.Activity.WatchedAt(play, user.ID, f.ID)
+				if playWatchedAt, playDuration, theirs = at, duration, ""; ok {
+					theirs = play
+				}
+			}
+			ask(in.Body.PlayID)
+			if out.Body.Directive, out.Body.PlayID = heartbeat(ctx, deps, user, f, in); out.Body.PlayID != "" {
+				ask(out.Body.PlayID)
 			}
 		}
 		// The play's event session keeps its history behind this position.
 		if deps.Playback != nil {
 			deps.Playback.NoteViewer(in.Body.PlayID, user.ID, in.Body.PositionMs)
+		}
+		// The events go last, once the report itself is saved: one that
+		// failed is sent again with them.
+		done := func(w WatchState) (*ProgressOutput, error) {
+			out.Body.WatchState = w
+			out.Body.Wants = takeEvents(ctx, deps, user, reported{part: logline.Playback, play: theirs}, in.Body.Events)
+			return out, nil
 		}
 		itemType, ids, err := itemsForFile(ctx, deps, f)
 		if err != nil {
@@ -251,8 +270,7 @@ func registerWatch(h huma.API, deps Deps) {
 			// report is taken and dropped: there is no movie or episode to
 			// keep it against.
 			if in.Body.PlayID != "" || f.ExtraKind != nil {
-				out.Body.WatchState = WatchState{PositionMs: in.Body.PositionMs, DurationMs: in.Body.DurationMs, UpdatedAt: time.Now()}
-				return out, nil
+				return done(WatchState{PositionMs: in.Body.PositionMs, DurationMs: in.Body.DurationMs, UpdatedAt: time.Now()})
 			}
 			return nil, huma.Error409Conflict("file is not matched to a movie or episode yet")
 		}
@@ -273,8 +291,7 @@ func registerWatch(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		out.Body.WatchState = watchFromDB(last)
-		return out, nil
+		return done(watchFromDB(last))
 	})
 
 	huma.Register(h, huma.Operation{

@@ -58,6 +58,8 @@ the user asks in this conversation; see Authority in the root file.
   so a read that must reach the server, though the last is fresh, says
   `staleTime: 0`, and a test sees it when it doesn't.
   `draw` takes the app's own routes too, and draws them in its frame.
+  A test that draws a player takes hls.js and the browser's video from
+  `src/testing/standInVideo.ts` and says what they do.
 - **What the frame asks on a timer** (`src/Layout.tsx`, Activity's head) is
   asked by every page left open, so the server keeps no line of it in the log
   the Log tab shows. `src/Layout.press.test.tsx` fails on a route that isn't
@@ -705,6 +707,32 @@ the user asks in this conversation; see Authority in the root file.
   browser fires `waiting` there with plenty buffered past it: measure and
   count stalls with `bufferedAhead` and `waitingAtJoint` (`src/lib/play/rules.ts`),
   or Automatic sees stalls and a short buffer that block its recovery.
+- **What a player tells the server's log** is `src/lib/play/playerEvents.ts`,
+  for all four players: `Player.tsx`, the web's Live TV, and the TV app's
+  files and Live TV, the last two through `liveTVController.ts`. A play holds a
+  `PlayerEvents` only while the server's answers to its reports ask
+  (`heard`), so every call is `events?.waiting()` and the like, put where
+  the player already handles the thing: never add a listener, a timer or an
+  object that is there when nobody asks. Take events as the report is sent,
+  not as it is queued; a report that got no answer puts them back, and the
+  next goes without. They are detail for the log: waits that count are
+  `StallMeter`'s. It imports only a type from hls.js and stays in the
+  players' own chunks, out of the first bundle. The Cast receiver leaves the
+  controller's `heard` out and tells none.
+- **An error a player reports isn't one it got past.** hls.js calls an error
+  not fatal when it will try again, and a picture can stand still through all
+  of its tries. Tell one as `retried` (the player tries again), `reloaded`
+  (the app loads the stream again, so the picture waits) or `stopped`: it is
+  told once however often it is tried, and as `recovered` only when what
+  failed came (`hlsRetried`, `gotPast`) or a picture that stood still moves.
+  An app that gives up calls `gaveUp()`, or the wait runs on under its
+  message. Read a video element's `error` before changing its source, which
+  clears it: the stand-in in `src/testing/standInVideo.ts` does the same.
+- **Telling the log never holds a tuner.** Live TV's last heartbeat, with
+  what a failed channel's player told, gets a second (`LAST_BEAT_MS`) before
+  the session is stopped, and a stop with no failure waits for nothing. The
+  ask passes only to the channel that directly follows, as one refused
+  heartbeat ends a channel.
 - `deploy/fixture/adaptive_caf.py` is a visible local page for A2 adaptive
   checks on the development receiver ([deploy/fixture/streaming.md](../deploy/fixture/streaming.md)).
 - None of that proves a real Chromecast or TV behaves the same. Say so when a

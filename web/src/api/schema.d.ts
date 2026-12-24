@@ -9503,6 +9503,8 @@ export interface components {
             adaptiveFailed?: boolean;
             /** Format: int64 */
             bufferedMs?: number;
+            /** @description API level 51: the player's events since the last heartbeat, as ProgressInputBody.events, at any quality. Send it only after an answer to a heartbeat whose wants has events. */
+            events?: components["schemas"]["PlayerEvent"][];
             /** @description True only after viewer input, not playback progress; releases unattended viewing after four hours and one minute. */
             interacted?: boolean;
             paused: boolean;
@@ -9924,6 +9926,13 @@ export interface components {
             /** Format: int64 */
             userId: number;
             userName: string;
+            /**
+             * @description API level 51: in the answer to a heartbeat, what the server wants with the next ones, as Progress.wants. Absent when it wants nothing, and in every other answer.
+             * @example [
+             *       "events"
+             *     ]
+             */
+            wants?: string[];
         };
         LiveTVSettings: {
             /** @enum {string} */
@@ -12178,6 +12187,52 @@ export interface components {
             subtitles?: components["schemas"]["SubtitleTrack"][];
             video: components["schemas"]["VideoPlan"];
         };
+        PlayerEvent: {
+            /** @description waited: the wait was for where a jump went. */
+            afterJump?: boolean;
+            /**
+             * Format: int64
+             * @description How long before this report it happened, by the app's own clock, one that only goes forward: for waited, when the wait ended. 0 when absent.
+             */
+            agoMs?: number;
+            /** @description error: the player's own code. */
+            code?: string;
+            /** @description quality: the quality before, as the app's menu calls it (1080p). Absent when the player can't say. */
+            from?: string;
+            /**
+             * @description started: the first picture came (tookMs). waited: the picture stood still for half a second or more, told once it carried on, was paused, or playback stopped (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
+             * @enum {string}
+             */
+            kind: "started" | "waited" | "jumped" | "quality" | "error" | "track";
+            /** @description error: the player's own words, of which the log keeps 200 characters. Up to 500 of them are worth sending, cut between words. */
+            message?: string;
+            /**
+             * Format: int64
+             * @description Where in the title or recording: for jumped, where it left; for a wait after a jump, where that went. Absent in a channel.
+             */
+            positionMs?: number;
+            /** @description error: true once the player is known to have carried on, as when the next part loaded or the picture moved; false when playback stopped on it. Absent while the player or the app tries again. An error at one place is told once, not for each try. */
+            recovered?: boolean;
+            /** @description quality: the quality now. track: the sound or the subtitles now, as the app's menu calls them, and off for no subtitles. */
+            to?: string;
+            /**
+             * Format: int64
+             * @description jumped: where to.
+             */
+            toMs?: number;
+            /**
+             * Format: int64
+             * @description started: from asking for the play to its first picture. waited: how long the picture stood still.
+             */
+            tookMs?: number;
+            /**
+             * @description track: which was changed.
+             * @enum {string}
+             */
+            track?: "sound" | "subtitles";
+            /** @description quality: why, when the player or the server said so. */
+            why?: string;
+        };
         PlaysOlderThan: {
             /**
              * Format: int64
@@ -13034,6 +13089,13 @@ export interface components {
             positionMs: number;
             /** Format: date-time */
             updatedAt: string;
+            /**
+             * @description API level 51: what the server wants with this player's next reports. events: its events (ProgressInputBody.events), while an admin has detailed logging on. Absent when it wants nothing. Leave out what you don't know.
+             * @example [
+             *       "events"
+             *     ]
+             */
+            wants?: string[];
         };
         ProgressInputBody: {
             /**
@@ -13043,6 +13105,8 @@ export interface components {
             bufferedMs?: number;
             /** Format: int64 */
             durationMs?: number;
+            /** @description API level 51: the player's events since the last report, oldest first and 20 at most; the rest go with the next. Send it only after an answer whose wants has events, and then with every report, empty when there are none, until an answer comes without. An older server refuses a report that has it. */
+            events?: components["schemas"]["PlayerEvent"][];
             /** @description The playId the playback decision returned. */
             playId?: string;
             /** Format: int64 */

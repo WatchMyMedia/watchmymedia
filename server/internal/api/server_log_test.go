@@ -49,7 +49,7 @@ import (
 // with a clock the test moves.
 type logEnv struct {
 	*testEnv
-	t    *testing.T
+	t    testing.TB
 	kept *serverlog.Log
 	log  *slog.Logger
 	file *syncBuffer // the log itself
@@ -64,7 +64,7 @@ type logEnv struct {
 // readers is what the readers hear, and not a line that happened to follow.
 func quiet(d *Deps) { d.Log = slog.New(slog.DiscardHandler) }
 
-func newLogServer(t *testing.T, more ...func(*Deps)) *logEnv {
+func newLogServer(t testing.TB, more ...func(*Deps)) *logEnv {
 	t.Helper()
 	e := &logEnv{t: t, kept: serverlog.New(), file: &syncBuffer{}}
 	e.now.Store(time.Now().UTC().Truncate(time.Second).UnixNano())
@@ -136,7 +136,7 @@ func (e *logEnv) lines(query string) []LogLine {
 
 // logReply is a reply that follows the log, read a line at a time.
 type logReply struct {
-	t    *testing.T
+	t    testing.TB
 	res  *http.Response
 	scan *bufio.Scanner
 }

@@ -256,6 +256,12 @@ signed in. An admin can make a key that reads that copy and nothing else, for an
 script, for as long as detailed logging is on. It ends sooner if that admin's password changes, or
 they are signed out everywhere. Whoever has the key learns which films and episodes were played, from
 their file names, and what the server did for them, but not who watched or where from.
+
+While detailed logging covers Playback or Live TV, the server also asks the apps that are playing
+something for what their players see: the first picture, waits, jumps, changes of quality, sound and
+subtitles, and the player's errors. They send that with the reports of where the play is that they
+send anyway, and only while they are asked. They send nothing about the device, no crash reports and
+nothing of their own logs.
 [The server's log](server-log.md) has what is taken out and what isn't, and how the key works.
 
 ## Security

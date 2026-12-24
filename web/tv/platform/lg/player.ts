@@ -1,5 +1,6 @@
-import Hls, { type HlsConfig } from 'hls.js'
+import Hls, { type ErrorData, type HlsConfig } from 'hls.js'
 import { bufferedAhead } from '../../../src/lib/play/rules'
+import { isHlsError, whenPast } from '../../../src/lib/play/playerEvents'
 import { PlaybackFailure, placeVideo, type OpenOptions, type Player, type PlayerFailure, type PlayerListener, type PlayerTrack, type PlayerUpdate, type VideoArea } from '../../player'
 
 /** The parts of hls.js used here, so tests can stand in for it. */
@@ -8,7 +9,8 @@ export type HlsLike = {
   attachMedia(media: HTMLMediaElement): void
   stopLoad(): void
   destroy(): void
-  on(event: typeof Hls.Events.ERROR, listener: (event: string, data: HlsError) => void): void
+  on: Hls['on']
+  off: Hls['off']
 }
 export type HlsError = { type: string; details: string; fatal: boolean; response?: { code?: number } }
 export type HlsMaker = { isSupported(): boolean; create(config: Partial<HlsConfig>): HlsLike }
@@ -72,6 +74,8 @@ export class WebOSPlayer implements Player {
   private failed = false
   private live = false
   private cancelLoad?: () => void
+  /** What hls.js tries again after, by its details. */
+  private retrying = new Set<string>()
   private listeners = new Set<PlayerListener>()
 
   constructor(private video: HTMLVideoElement, private hlsMaker: HlsMaker = realHls, private timeoutMs = 25_000) {
@@ -102,6 +106,17 @@ export class WebOSPlayer implements Player {
     this.emit({ state: 'error', failure })
   }
 
+  /** An error hls.js tries again after by itself, said for each try, and once when it is known to be past it. */
+  private retries(hls: HlsLike, data: ErrorData) {
+    if (!isHlsError(data)) return
+    const failure = hlsFailure(data)
+    this.emit({ retried: failure })
+    const retrying = this.retrying
+    if (retrying.has(data.details)) return
+    retrying.add(data.details)
+    whenPast(hls, Hls.Events, data, () => { retrying.delete(data.details); this.emit({ gotPast: failure }) })
+  }
+
   private videoInfo() {
     const { videoWidth: width, videoHeight: height } = this.video
     return width && height ? { width, height } : undefined
@@ -113,6 +128,7 @@ export class WebOSPlayer implements Player {
     this.cancelLoad?.(); this.cancelLoad = undefined
     try { this.hls?.destroy() } catch { /* Already gone. */ }
     this.hls = undefined
+    this.retrying = new Set()
     this.video.pause()
     this.video.removeAttribute('src')
     this.video.load()
@@ -143,7 +159,8 @@ export class WebOSPlayer implements Player {
         const hls = this.hlsMaker.create({ ...HLS_CONFIG, ...(this.live ? { liveSyncDurationCount: 3 } : { startPosition: startMs / 1000 }) })
         this.hls = hls
         hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (!data.fatal || generation !== this.generation) return
+          if (generation !== this.generation) return
+          if (!data.fatal) { this.retries(hls, data); return }
           if (this.active) { this.fail(hlsFailure(data)); return }
           failure = hlsFailure(data)
           this.video.dispatchEvent(new Event('error'))
