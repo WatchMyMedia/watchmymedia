@@ -47,18 +47,18 @@ func under(dir, p string) bool {
 // folders as the server.
 func (pm PathMap) ToLocal(p string) string {
 	s := slashed(p)
-	best := -1
-	for i, m := range pm {
+	var bestFrom, bestTo string
+	found := false
+	for _, m := range pm {
 		from := slashed(m.From)
-		if m.From != "" && under(from, s) && (best < 0 || len(from) > len(slashed(pm[best].From))) { //nolint:gosec // G602: best is an index of pm once set
-			best = i
+		if m.From != "" && under(from, s) && (!found || len(from) > len(bestFrom)) {
+			found, bestFrom, bestTo = true, from, m.To
 		}
 	}
-	if best < 0 {
+	if !found {
 		return filepath.FromSlash(s)
 	}
-	rest := strings.TrimPrefix(s, slashed(pm[best].From))
-	return filepath.Join(norm.NFC.String(pm[best].To), filepath.FromSlash(rest))
+	return filepath.Join(norm.NFC.String(bestTo), filepath.FromSlash(strings.TrimPrefix(s, bestFrom)))
 }
 
 // localKey is a server path in the form the index compares.
