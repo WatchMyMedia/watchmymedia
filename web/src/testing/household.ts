@@ -1,0 +1,90 @@
+// A made-up household's activity for tests of its pages: who watched what, and
+// a stand-in server that answers with it. Nothing in the app imports this.
+
+import { vi } from 'vitest'
+import type { components } from '../api/schema'
+import type { fakeServer } from './press'
+
+type Schemas = components['schemas']
+export type Row = Schemas['ActivityHistoryRow']
+type Item = Schemas['ActivityItem']
+
+/** Early on a Wednesday evening, by the clock wherever the tests run. */
+export const NOW = new Date(2026, 11, 23, 18, 0)
+/** Holds the clock at NOW, or another time; replies and timers still run, but with `ticking` its intervals only as a test moves it on. */
+export function holdClock(now = NOW, ticking = false) {
+  vi.useFakeTimers({ toFake: ticking ? ['Date', 'setInterval', 'clearInterval'] : ['Date'], now })
+}
+export const MIN = 60_000
+/** That many minutes before NOW. */
+export const ago = (minutes: number) => new Date(NOW.getTime() - minutes * MIN).toISOString()
+
+export const robin = { id: 1, name: 'Robin' }
+export const sam = { id: 2, name: 'Sam' }
+export const leo = { id: 3, name: 'Leo' }
+
+export const kites = (episode: number, title = `Part ${episode}`): Item => ({ type: 'episode', title, showTitle: 'Paper Kites', showId: 61, seasonNumber: 1, episodeNumber: episode, episodeId: 600 + episode })
+export const coast: Item = { type: 'movie', title: 'The Glass Coast', movieId: 51, year: 2024 }
+
+const h264 = { container: 'mkv', videoCodec: 'h264', width: 1920, height: 1080, audioCodec: 'aac', audioChannels: 2 }
+export const converted: Schemas['ActivityStream'] = {
+  mode: 'transcode', reasons: ['client cannot decode hevc video'], encoder: 'h264_videotoolbox', quality: 'original',
+  source: { ...h264, videoCodec: 'hevc', width: 3840, height: 2160 }, stream: { ...h264, container: 'hls', videoDecision: 'transcode', audioDecision: 'copy' },
+}
+const direct: Schemas['ActivityStream'] = { mode: 'direct', reasons: [], quality: 'original', source: h264, stream: { ...h264, videoDecision: 'copy', audioDecision: 'copy' } }
+
+let next = 0
+/** One viewing, finished in one sitting unless said otherwise. */
+export function viewing(over: Partial<Row> = {}): Row {
+  const id = over.id ?? ++next
+  const durationMs = over.durationMs ?? 44 * MIN
+  const startedAt = over.startedAt ?? ago(120)
+  const positionMs = over.positionMs ?? durationMs
+  return {
+    id, groupId: id, groupCount: 1, groupStartedAt: startedAt, startedAt, stoppedAt: new Date(Date.parse(startedAt) + durationMs).toISOString(),
+    completed: positionMs >= durationMs * 0.9, durationMs, positionMs, playedMs: positionMs, pausedMs: 0, percent: Math.round((positionMs / durationMs) * 100),
+    endReason: positionMs >= durationMs * 0.9 ? 'ended' : 'stopped', mode: 'direct', network: 'local', ip: '192.0.2.7',
+    item: kites(1), user: sam, device: { id: 21, name: 'Living Room TV', product: 'WatchMyMedia for Android TV', platform: 'Android TV 14' },
+    ...over,
+  }
+}
+
+/** A viewing's stream, as its own page is told it. */
+export const streamed = (stream = converted, startPositionMs = 0): Schemas['ActivityPlayExtra'] => ({ stream, startPositionMs, bytesSent: 2 ** 31, bufferingMs: 0 }) as Schemas['ActivityPlayExtra']
+
+export function livePlay(over: Partial<Schemas['ActivityLivePlay']> = {}): Schemas['ActivityLivePlay'] {
+  return {
+    id: 'live-1', user: sam, device: { id: 21, name: 'Living Room TV' }, network: 'local', state: 'playing', item: kites(8, 'Ashore'), fileId: 8, startedAt: ago(18), lastSeenAt: ago(0),
+    positionMs: 18 * MIN, bufferedMs: 30_000, durationMs: 44 * MIN, playedMs: 18 * MIN, pausedMs: 0, bandwidth: 8_000_000, bytesSent: 2 ** 30, stream: direct, ...over,
+  }
+}
+
+export function live(plays: Schemas['ActivityLivePlay'][] = [], transcoder: Partial<Schemas['TranscoderLoad']> = {}): Schemas['LiveActivity'] {
+  const bandwidth = { local: 0, tailnet: 0, remote: 0 }
+  for (const p of plays) bandwidth[p.network] += p.bandwidth
+  const of = (mode: string) => plays.filter((p) => p.stream.mode === mode).length
+  return {
+    plays, summary: { streams: plays.length, direct: of('direct'), remux: of('remux'), audio: of('audio'), transcode: of('transcode'), bandwidth },
+    transcoder: { sessions: of('transcode'), max: 4, encoder: 'h264_videotoolbox', serverTakesPlays: true, ...transcoder },
+  } as Schemas['LiveActivity']
+}
+
+/** One of what Stats ranks: a title, a person or a device. */
+export const stat = (title: string, over: Partial<Schemas['ActivityStatItem']> = {}): Schemas['ActivityStatItem'] => ({ title, plays: 9, playedMs: 400 * MIN, users: 1, lastAt: ago(60), ...over })
+
+/** What someone did in their last 30 days, as People lists it. */
+export const lately = (plays: number, minutes: number): Schemas['ActivityUserSummary']['last30Days'] => ({ label: 'Last 30 days', days: 30, plays, playedMs: minutes * MIN })
+
+export function summary(user: { id: number; name: string }, over: Partial<Schemas['ActivityUserSummary']> = {}): Schemas['ActivityUserSummary'] {
+  return { user, isAdmin: false, recordHistory: true, devices: 1, playing: 0, plays: 0, playedMs: 0, ...over }
+}
+
+export const historyPage = (items: Row[], over: Partial<Schemas['ActivityPage']> = {}): Schemas['ActivityPage'] => ({ items, total: items.length, totalCapped: false, playedMs: items.reduce((n, r) => n + r.playedMs, 0), ...over })
+
+/** Answers a page's reads from these, each by its path; what isn't here answers 404, so a page asking for more than it should is seen. */
+export function answer(server: ReturnType<typeof fakeServer>, replies: Record<string, unknown>) {
+  for (const [path, body] of Object.entries(replies)) server.on('GET', path, (req) => ({ status: 200, body: typeof body === 'function' ? (body as (req: unknown) => unknown)(req) : body }))
+}
+
+/** Live TV as a server without a tuner answers. */
+export const noTuner = { '/api/live-tv/capabilities': { enabled: false, allowed: false, recording: false } }

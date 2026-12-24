@@ -1,11 +1,11 @@
 // When something would end if it started (or carried on) now, and how much
 // of it is left, in the words every page uses: "29 min left · ends 8:41 PM".
 
-const plain = (text: string) => text.replace(/\u202f/g, ' ')
+import { timeOfDay } from './timeOfDay'
 
 /** "8:41 PM" (or "20:41", by the browser's locale): the clock time `ms` from `now`. */
 export function endsAt(ms: number, now: number, locale?: string): string {
-  return plain(new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(now + Math.max(0, ms)))
+  return timeOfDay(now + Math.max(0, ms), locale)
 }
 
 /** "29 min", "1 h 12 min", "2 h", rounded up to the minute; "1 min" for anything under one. */

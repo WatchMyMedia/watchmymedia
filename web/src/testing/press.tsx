@@ -16,7 +16,7 @@ import { AuthContext, type AuthContextValue } from '../authContext'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-export type Sent = { method: string; path: string; body: unknown; /** The Content-Type it was sent with, if any. */ type?: string | null; /** Sent to outlast the page, as one made while it closes is. */ keepalive?: boolean }
+export type Sent = { method: string; path: string; body: unknown; /** The Content-Type it was sent with, if any. */ type?: string | null; /** Sent to outlast the page, as one made while it closes is. */ keepalive?: boolean; /** What its address asked for, where it asked. */ query?: Record<string, string> }
 type Answer = Response | { status: number; body?: unknown } | undefined
 type Handler = (req: Sent & { params: Record<string, string> }) => Answer | Promise<Answer>
 
@@ -35,6 +35,7 @@ export function fakeServer() {
     const url = new URL(input.url)
     const text = input.method === 'GET' ? '' : await input.text()
     const req: Sent = { method: input.method, path: url.pathname, body: text ? JSON.parse(text) : undefined, type: input.headers.get('Content-Type'), keepalive: input.keepalive }
+    if (url.search) req.query = Object.fromEntries(url.searchParams)
     sent.push(req)
     const got = url.pathname.split('/')
     for (const r of routes) {
@@ -167,7 +168,51 @@ export async function type(el: HTMLInputElement, text: string) {
   await settle(1)
 }
 
+/** Leaves a field, as Tab or a press elsewhere does. */
+export async function leave(el: HTMLElement) {
+  await act(async () => {
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  })
+  await settle()
+}
+
+/** Moves a clock held with its intervals on by so long, and lets what was due run. */
+export async function pass(ms: number) {
+  await act(async () => { vi.advanceTimersByTime(ms) })
+  await settle()
+}
+
 export async function key(el: Element, k: string) {
   await act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })) })
+  await settle()
+}
+
+/** The items of the menu that is open, by their words; none when none is. */
+export const menuItems = () => [...document.querySelectorAll('[role^="menuitem"]')].map(said)
+
+/** Chooses an item of the open menu. */
+export async function choose(name: string | RegExp) {
+  const it = [...document.querySelectorAll('[role^="menuitem"]')].find((m) => matches(said(m), name))
+  if (!it) throw new Error(`No item "${String(name)}" among: ${menuItems().join(' | ')}`)
+  await press(it)
+}
+
+/** The open dialog, and the button of it whose words start so. */
+export const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+export async function answerDialog(name: RegExp) {
+  const b = [...(dialog()?.querySelectorAll('button') ?? [])].find((x) => name.test(said(x)))
+  if (!b) throw new Error(`No button "${String(name)}" in: ${dialog() ? said(dialog()!) : 'no dialog'}`)
+  await press(b)
+}
+
+/** A panel that opens in place, by the words on it: the first that has them, or a later one. */
+export const panel = (name: RegExp, nth = 0) => [...document.querySelectorAll('details')].filter((d) => name.test(said(d.querySelector('summary')!)))[nth] as HTMLDetailsElement | undefined
+export async function openPanel(name: RegExp, nth = 0) {
+  const d = panel(name, nth)
+  if (!d) throw new Error(`No panel "${String(name)}"`)
+  await act(async () => {
+    d.open = true
+    d.dispatchEvent(new Event('toggle'))
+  })
   await settle()
 }

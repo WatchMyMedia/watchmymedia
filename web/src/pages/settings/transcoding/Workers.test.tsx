@@ -586,7 +586,7 @@ describe('a worker’s page', () => {
 })
 
 describe('Activity with workers', () => {
-  it('each machine’s share, and on each play the worker converting it and how it reads the file', async () => {
+  it('each machine’s share, and on each play the worker converting it', async () => {
     qc.setQueryData(liveTVCapabilitiesQuery.queryKey, { enabled: false } as never)
     qc.setQueryData(liveActivityQuery.queryKey, {
       plays: [{
@@ -601,14 +601,10 @@ describe('Activity with workers', () => {
     } as never)
     const words = text(await draw(<NowPlaying />, { path: '/activity' }))
     expect(words).toContain('1 person is watching. The server and its workers are keeping up.')
-    expect(words).toContain('1 being converted, all on workers')
-    expect(words).toContain('Converting video: 1 of 5 at once')
-    expect(words).toContain('Each machine’s share. A paused worker isn’t counted.')
-    expect(words).toContain('Software encoder · sending the 1 play')
-    expect(words).toContain('Quick Sync · The Long Orbit')
-    expect(words).toContain('Takes no plays until you turn it back on')
-    expect(words).toContain('Converting on node-a')
-    expect(words).toContain('Converted on node-a')
-    expect(words).toContain('Reads the file Through this server')
+    expect(words).toContain('Converting the video, by node-a: this device can’t play HEVC video.')
+    expect(words).toContain('converting at 2.4× real time')
+    expect(words).toContain('Converting video 1 of 5 at once')
+    // A paused worker isn’t counted, and says so where its share would be.
+    expect(words).toContain('This server · Software encoder 0 of 2 node-a · Quick Sync 1 of 3 · The Long Orbit node-b · Quick Sync Paused')
   })
 })

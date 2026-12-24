@@ -16,7 +16,7 @@ import { usersQuery } from '../../../api/queries'
 import { Button, HrefLink, Message, Pill } from '../../../components/settings/Frame'
 import { plexHistoryStatus, plexReason, plexRunActive, plexRunStatus } from '../../../lib/plex'
 import { canRetry, cancelRunMessage, count, excludeMessage, retryMessage, skipped } from '../../../lib/plexSettings'
-import { when } from '../../activity/shared'
+import { whenShort } from '../../../lib/days'
 import { PlexNote } from './parts'
 import { plexHref, setAsideCheck, useClock } from './state'
 
@@ -25,7 +25,7 @@ export function RunSummary({ run }: { run: PlexRun }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       <span>
-        {when(run.startedAt)} · {run.counts.marked.toLocaleString()} marked watched · {skipped(run.counts).toLocaleString()} skipped
+        {whenShort(run.startedAt)} · {run.counts.marked.toLocaleString()} marked watched · {skipped(run.counts).toLocaleString()} skipped
       </span>
       {run.status !== 'complete' && <Pill tone={plexRunActive(run.status) ? 'now' : 'warn'}>{plexRunStatus(run.status)}</Pill>}
     </span>
@@ -64,7 +64,7 @@ export function RunDetails({ connection, run, anotherActive = false }: { connect
         ))}
       </dl>
       <p className="text-sm text-neutral-400">
-        {run.finishedAt ? `Finished ${when(run.finishedAt)}. ` : ''}
+        {run.finishedAt ? `Finished ${whenShort(run.finishedAt)}. ` : ''}
         {plexHistoryStatus(run.history)} · {count(run.counts.historyImported, 'earlier viewing')} added
         {run.counts.historySkipped ? ` · ${run.counts.historySkipped.toLocaleString()} left out by your history settings` : ''}.
       </p>
@@ -78,7 +78,7 @@ export function RunDetails({ connection, run, anotherActive = false }: { connect
                   {userNames.get(c.userId) ?? 'Chosen person'} · {libraryNames.get(c.sectionId) ?? 'Plex library'}
                 </strong>
                 <br />
-                {c.from.startsWith('1970-') ? 'Available earlier viewings' : `From ${when(c.from)}`} through {when(c.through)}
+                {c.from.startsWith('1970-') ? 'Available earlier viewings' : `From ${whenShort(c.from)}`} through {whenShort(c.through)}
                 <br />
                 {c.complete ? 'This range was checked.' : 'This range is still being checked. Retry the import to continue.'}
               </li>

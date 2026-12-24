@@ -1,19 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  canRevoke,
-  deviceState,
-  downloadMark,
-  downloadsSummary,
-  downloadTitle,
-  lastSync,
-  progressLine,
-  qualityChip,
-  sizeLabel,
-  timeLeft,
-  transfersSummary,
-  type OfflineDownload,
-  type OfflineTransfer,
-} from './offline'
+import { allowedWords, byDevice, canRevoke, copyWords, deviceLine, downloadsLead, partlyRevoked, revokeWords, sizeLabel, standing, timeLeft, transferFacts, type OfflineDownload, type OfflineTransfer } from './offline'
 
 const GB = 1024 ** 3
 
@@ -54,30 +40,14 @@ const transfer = (over: Partial<OfflineTransfer> = {}): OfflineTransfer => ({
   ...over,
 })
 
-describe('qualityChip', () => {
-  it('names the quality, and marks transcodes', () => {
-    expect(qualityChip('original', 'direct')).toEqual({ label: 'Original', transcode: false })
-    expect(qualityChip('original', 'remux')).toEqual({ label: 'Original', transcode: false })
-    expect(qualityChip('720', 'transcode')).toEqual({ label: '720p · Transcode', transcode: true })
-    expect(qualityChip('1080', 'audio')).toEqual({ label: '1080p', transcode: false })
-  })
-})
+const now = new Date(2026, 11, 23, 18, 0)
+const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString()
 
-describe('downloadTitle', () => {
-  it('words episodes and movies as the board does', () => {
-    expect(downloadTitle(download().item)).toEqual({ title: 'Harbor Lights', subtitle: 'S03 E06 · Slack Water' })
-    expect(downloadTitle({ type: 'movie', title: 'Dead Reckoning Bay', year: 2024 })).toEqual({ title: 'Dead Reckoning Bay', subtitle: 'Movie · 2024' })
-    expect(downloadTitle({ type: 'file', title: 'clip' }).subtitle).toBe('Not matched')
-  })
-})
-
-describe('sizes and progress', () => {
-  it('says about for estimates, and the part done in the whole’s unit', () => {
+describe('A copy', () => {
+  it('names its quality, and says about for an estimated size', () => {
+    expect([copyWords('original'), copyWords(''), copyWords('720')]).toEqual(['Original', 'Original', '720p'])
     expect(sizeLabel(8.1 * GB, false)).toBe('8.1 GB')
     expect(sizeLabel(1.7 * GB, true)).toBe('about 1.7 GB')
-    expect(progressLine(transfer())).toBe('5.0 of 8.1 GB')
-    expect(progressLine(transfer({ sizeBytes: 1.7 * GB, sizeEstimated: true, progress: 0.34 }))).toBe('0.6 of about 1.7 GB')
-    expect(progressLine(transfer({ progress: 0 }))).toBe('0.0 of 8.1 GB')
   })
 
   it('works out the time left from the rate', () => {
@@ -90,45 +60,120 @@ describe('sizes and progress', () => {
   })
 })
 
-describe('deviceState', () => {
-  it('shows the transfer’s progress while one runs', () => {
-    expect(deviceState({ deviceState: 'queued' }, { progress: 0.341 })).toBe('Downloading 34%')
-    expect(deviceState({ deviceState: 'queued' })).toBe('Queued')
-    expect(deviceState({ deviceState: 'downloading' })).toBe('Downloading')
-    expect(deviceState({ deviceState: 'downloaded' }, { progress: 1 })).toBe('Downloaded')
-    expect(deviceState({})).toBe('Downloaded')
+describe('Downloads by device', () => {
+  const items = [
+    download({ id: 'a', syncedAt: ago(50) }),
+    download({ id: 'b', deviceName: 'Kitchen iPad', user: { id: 3, name: 'Leo' }, syncedAt: ago(1) }),
+    download({ id: 'c', deviceName: 'Kitchen iPad', user: { id: 3, name: 'Leo' }, deviceState: 'downloading', syncedAt: ago(100) }),
+    // The same name on someone else's device is another device.
+    download({ id: 'd', deviceName: 'Kitchen iPad', user: { id: 4, name: 'Dana' }, sizeBytes: 1.1 * GB }),
+  ]
+
+  it('puts the one fetching something first, and what it fetches at its top', () => {
+    const devices = byDevice(items, [transfer({ downloadId: 'c', mode: 'transcode' })])
+    expect(devices.map((d) => [d.name, d.user?.name, d.rows.map((r) => r.download.id).join('')])).toEqual([
+      ['Kitchen iPad', 'Leo', 'cb'],
+      ['Sam’s phone', 'Sam', 'a'],
+      ['Kitchen iPad', 'Dana', 'd'],
+    ])
+    expect(downloadsLead(devices)).toBe('3 devices hold 3 downloads, 8.9 GB in all. One is being made now.')
+    expect(deviceLine(devices[0], now)).toBe('1 title · 3.9 GB · last seen 1 h ago')
+    expect(deviceLine(devices[1], now)).toBe('1 title · 3.9 GB · last seen on Monday')
+    expect(deviceLine(devices[2], now)).toBe('1 title · 1.1 GB · not seen yet')
+  })
+
+  it('counts only copies still on a device, though it lists the rest', () => {
+    // The server calls them revoked, deleted there, and gone from the library: only the last still plays.
+    const copies = [download({ id: 'a' }), download({ id: 'b', state: 'revoked' }), download({ id: 'c', deviceState: 'removed' }), download({ id: 'd', state: 'gone' })].map((d) => ({ ...d, sizeBytes: GB }))
+    const devices = byDevice(copies, [])
+    expect(devices[0].rows).toHaveLength(4)
+    expect(downloadsLead(devices)).toBe('1 device holds 2 downloads, 2.0 GB in all.')
+    expect(deviceLine(devices[0], now)).toMatch(/^2 titles · 2\.0 GB/)
+    const none = byDevice(copies.slice(1, 3), [])
+    expect(downloadsLead(none)).toBe('No device holds a download any more.')
+    expect(deviceLine(none[0], now)).toMatch(/^nothing left on it/)
+  })
+
+  it('says what waits for its device apart from what is there', () => {
+    const waits = (id: string, over: Partial<OfflineDownload> = {}) => download({ id, deviceState: 'queued', sizeBytes: 1.1 * GB, sizeEstimated: true, ...over })
+    const pad = { deviceName: 'Kitchen iPad', user: { id: 3, name: 'Leo' } }
+    const lead = (...items: OfflineDownload[]) => downloadsLead(byDevice(items, []))
+    const line = (...items: OfflineDownload[]) => deviceLine(byDevice(items, [])[0], now)
+    expect(lead(download({ id: 'a' }))).toBe('1 device holds 1 download, 3.9 GB in all.')
+    expect(lead(download({ id: 'a' }), waits('b'))).toBe('1 device holds 1 download, 3.9 GB in all, and one more is waiting for its device.')
+    expect(lead(download({ id: 'a' }), waits('b'), waits('c', { state: 'restart', deviceState: 'downloading' }))).toBe('1 device holds 1 download, 3.9 GB in all, and two more are waiting for their device.')
+    expect(lead(download({ id: 'a' }), waits('b'), waits('c', pad))).toBe('1 device holds 1 download, 3.9 GB in all, and two more are waiting for their devices.')
+    expect(lead(waits('b'))).toBe('No device holds a download yet, and one is waiting for its device.')
+    expect(line(download({ id: 'a' }), waits('b'))).toBe('1 title · 3.9 GB · 1 waiting · not seen yet')
+    expect(line(waits('b'))).toBe('nothing on it yet · 1 waiting · not seen yet')
+    // One whose file has gone or changed before the device came for it won't be sent.
+    for (const state of ['gone', 'replaced']) expect(line(download({ id: 'a' }), waits('b', { state }))).toBe('1 title · 3.9 GB · not seen yet')
+  })
+
+  it('tells two of a person’s devices with one name apart, once the server says which is which', () => {
+    const two = [download({ id: 'a', deviceId: 'phone-7' }), download({ id: 'b', deviceId: 'phone-8' })]
+    expect(byDevice(two, []).map((d) => d.rows.map((r) => r.download.id))).toEqual([['a'], ['b']])
+    expect(byDevice(two.map((d) => ({ ...d, deviceId: undefined })), [])).toHaveLength(1)
+  })
+
+  it('says how one being sent is going', () => {
+    const words = transferFacts(transfer({ mode: 'transcode', network: 'remote', encoder: 'h264_videotoolbox', speed: 4.2 }))
+    expect(Object.fromEntries(words)).toMatchObject({ 'Sending at': '38 Mb/s', Encoder: 'h264_videotoolbox · 4.2× real time', Network: 'Away' })
+    expect(words.map(([label]) => label)).toEqual(['Sending at', 'Encoder', 'Network', 'Started'])
+    expect(transferFacts(transfer()).map(([label]) => label)).toEqual(['Sending at', 'Network', 'Started'])
+  })
+
+  it('says when some are sent as they are', () => {
+    expect(downloadsLead(byDevice([items[2]], [transfer({ downloadId: 'c' })]))).toBe('No device holds a download yet. One is downloading now.')
+    expect(downloadsLead(byDevice([items[0]], []))).toBe('1 device holds 1 download, 3.9 GB in all.')
   })
 })
 
-describe('downloadMark', () => {
-  it('marks what the device learns at its next sync', () => {
-    expect(downloadMark(download())).toBeNull()
-    expect(downloadMark(download({ state: 'gone' }))).toEqual({ text: 'Removed from the server', tone: 'warn' })
-    expect(downloadMark(download({ state: 'replaced', replacedBy: 43 }))).toEqual({ text: 'A new version is available', tone: 'accent' })
-    expect(downloadMark(download({ state: 'revoked', revokedBy: 'access' }))?.text).toBe('Can no longer download · removed at its next sync')
-    const revoked = download({ state: 'revoked', revokedBy: 'admin', revokedByName: 'Robin', revokedAt: '2026-10-28T12:00:00Z' })
-    expect(downloadMark(revoked, 'Alex')?.text).toMatch(/^Revoked by Robin, .+ · removed at its next sync$/)
-    expect(downloadMark({ ...revoked, revokedAt: new Date().toISOString() }, 'Robin')?.text).toBe('Revoked by you, just now · removed at its next sync')
-    expect(canRevoke(revoked)).toBe(false)
+describe('Where a title stands', () => {
+  const says = (over: Partial<OfflineDownload>, viewer?: string) => standing(download(over), undefined, now, viewer)
+
+  it('is how far it has come while it is fetched', () => {
+    expect(standing(download({ deviceState: 'downloading' }), transfer({ mode: 'transcode' }), now)).toEqual({ text: 'Making a smaller copy · 62%', tone: 'plain', share: 0.62, note: 'about 12 min left' })
+    expect(standing(download({ deviceState: 'downloading' }), transfer(), now).text).toBe('Downloading · 62%')
+  })
+
+  it('is what the device has', () => {
+    expect(says({}).text).toBe('On the device')
+    expect(says({ deviceState: 'queued' }).text).toBe('Waiting for the device')
+    expect(says({ deviceState: 'removed' }).text).toBe('Deleted on the device')
+  })
+
+  it('is what the server decided, until the device hears it', () => {
+    expect(says({ state: 'gone' })).toEqual({ text: 'Removed from the server', tone: 'warn' })
+    expect(says({ state: 'replaced', replacedBy: 43 })).toEqual({ text: 'A new version is available', tone: 'accent' })
+    expect(says({ state: 'revoked', revokedBy: 'access' }).text).toBe('No longer allowed to download')
+    const revoked = { state: 'revoked', revokedBy: 'admin', revokedByName: 'Robin', revokedAt: ago(1) }
+    expect(says(revoked, 'Alex').text).toBe('Revoked by Robin, today')
+    expect(says(revoked, 'Robin').text).toBe('Revoked by you, today')
+    expect(canRevoke(download(revoked))).toBe(false)
     expect(canRevoke(download({ state: 'gone' }))).toBe(true)
   })
 })
 
-describe('summaries', () => {
-  it('counts downloads, devices and size', () => {
-    const items = [download(), download({ deviceName: 'Sam’s tablet', sizeBytes: 8.1 * GB }), download({ user: { id: 1, name: 'Robin' }, deviceName: 'Robin’s Pixel' })]
-    expect(downloadsSummary(items)).toBe('3 downloads on 3 devices · 16 GB · newest first')
-    expect(downloadsSummary([download()])).toBe('1 download on 1 device · 3.9 GB · newest first')
+describe('Revoking and allowing', () => {
+  it('asks about one or all of a device’s', () => {
+    expect(revokeWords(1, 'Kitchen iPad', 'Leo')).toEqual({
+      title: 'Revoke this download?',
+      body: 'Kitchen iPad deletes it the next time it connects to this server. Until then it still plays there.',
+      after: 'Leo can download it again while they may download.',
+    })
+    expect(revokeWords(5, 'Kitchen iPad').title).toBe('Revoke all 5 downloads?')
   })
 
-  it('splits transfers by kind and network', () => {
-    const s = transfersSummary([transfer(), transfer({ mode: 'transcode', network: 'remote', bandwidth: 12_000_000 })])
-    expect(s).toEqual({ downloading: '2 · 1 original, 1 transcode', home: 38_000_000, away: 12_000_000 })
-    expect(transfersSummary([]).downloading).toBe('None')
+  it('says how many were revoked before one couldn’t be', () => {
+    expect(partlyRevoked(2, 5, 'The connection was lost.')).toContain('2 of 5')
+    expect(partlyRevoked(0, 5, 'The connection was lost.')).toBe('The connection was lost.')
   })
 
-  it('says Now for a download being fetched', () => {
-    expect(lastSync({ syncedAt: '2020-01-01T00:00:00Z' }, true)).toBe('Now')
-    expect(lastSync({ syncedAt: new Date(Date.now() - 2 * 3600_000).toISOString() }, false)).toBe('2 h ago')
+  it('counts who may', () => {
+    const people = [{ isAdmin: true }, { isAdmin: false }, { isAdmin: false }]
+    expect(allowedWords('admins', people)).toBe('1 of 3 people is allowed to download.')
+    expect(allowedWords('everyone', people)).toBe('All 3 people are allowed to download.')
+    expect(allowedWords('none', people)).toBe('Nobody is allowed to download.')
   })
 })

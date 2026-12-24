@@ -1,4 +1,5 @@
 import type { components } from '../../../src/api/schema'
+import { clock } from '../../../src/lib/clock'
 import { resolutionLabel } from '../../../src/lib/format'
 import { bareName } from '../search/crossSearch'
 import { leftWords } from '../../ui/timeWords'
@@ -105,13 +106,6 @@ export function copyGroups(copies: readonly ServerCopy[], uses: CopyRef | undefi
   }))
 }
 
-/** "1:06:12": a place, for the panel's line about Resume. */
-export function clockWords(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000))
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60
-  return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`
-}
-
 /** "1 h 06 min in": how far in a place is, in minutes. */
 function inWords(ms: number): string {
   const min = Math.max(1, Math.round(ms / 60_000))
@@ -168,7 +162,7 @@ export function copiesView(page: CopyServer, copies: readonly ServerCopy[], chos
       leftMs: furtherElsewhere.watch.durationMs - furtherElsewhere.watch.positionMs,
     },
     resumeNote: latest && several && (!uses || uses.copy.server.id !== latest.copy.server.id || latest.copy.server.id !== page.id)
-      ? `Resume starts at ${clockWords(latest.watch.positionMs)}, where you got to on ${bareName(latest.copy.server.name)}, whichever you choose.` : undefined,
+      ? `Resume starts at ${clock(latest.watch.positionMs)}, where you got to on ${bareName(latest.copy.server.name)}, whichever you choose.` : undefined,
     groups: offered ? copyGroups(copies, ref) : [],
   }
 }

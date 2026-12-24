@@ -2,6 +2,9 @@ import type { components } from '../api/schema'
 import { resolveStep, type FlowStep } from './flowSteps'
 import { adapterChoices, adapterNamespace, hardwareState } from './transcoder'
 import { formatBytes } from './format'
+import { ENCODER_LABELS as LABEL, encoderLabel } from './workerWords'
+
+export { encoderLabel }
 
 // Settings › Server › Transcoding: which
 // encoder is in use and whether it passed its test, the Choose an encoder
@@ -12,14 +15,6 @@ type Diagnostic = components['schemas']['HardwareDiagnostic']
 type Inventory = components['schemas']['Inventory']
 type Snapshot = components['schemas']['Snapshot']
 export type Backend = components['schemas']['Settings']['hwaccel']
-
-const LABEL: Record<Backend, string> = {
-  auto: 'Automatic', software: 'Software', videotoolbox: 'VideoToolbox', nvenc: 'NVENC', qsv: 'Quick Sync', vaapi: 'VAAPI', amf: 'AMF', rkmpp: 'Rockchip',
-}
-
-export function encoderLabel(backend: string): string {
-  return LABEL[backend as Backend] ?? backend
-}
 
 /** Where each encoder works, for the line that names the ones this machine can't have. */
 const WHERE: Record<Backend, string> = {

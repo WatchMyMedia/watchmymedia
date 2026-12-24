@@ -2,6 +2,7 @@ import { withConfirm } from './withConfirm'
 import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from './client'
 import type { components } from './schema'
+import type { HistoryFilters } from './activity'
 import { invalidateWatch } from './watch'
 import { authScope } from '../lib/authScope'
 import { plexHistoryCursor, type PlexHistoryPage, type PlexHistoryPages } from '../lib/plexHistory'
@@ -223,19 +224,23 @@ export function useRebaselinePlex(id: number) {
 
 const personalHistoryKey = (userId?: number) => ['plex', 'history', userId ?? 'me', authScope()] as const
 
+/** What narrows a person's titles from Plex, meaning what they mean in History: words, movies or shows, and so many days or the first and last. */
+export type PlexHistoryFilters = Pick<HistoryFilters, 'q' | 'days' | 'from' | 'to'> & { type?: 'movie' | 'episode' }
+
 /** Only the newest page polls or reacts to imported-history notifications. */
-export const plexHistoryQuery = (userId?: number) =>
+export const plexHistoryQuery = (userId?: number, filters: PlexHistoryFilters = {}) =>
   queryOptions({
-    queryKey: [...personalHistoryKey(userId), 'head'],
-    queryFn: async ({ signal }) => unwrap(await api.GET('/api/plex-history', { params: { query: { userId, limit: 50 } }, signal })),
+    queryKey: [...personalHistoryKey(userId), 'head', filters],
+    queryFn: async ({ signal }) => unwrap(await api.GET('/api/plex-history', { params: { query: { ...filters, userId, limit: 50 } }, signal })),
     refetchInterval: 30_000,
   })
 
-export const plexHistoryPagesQuery = (userId?: number, head?: PlexHistoryPage) =>
+export const plexHistoryPagesQuery = (userId?: number, head?: PlexHistoryPage, filters: PlexHistoryFilters = {}) =>
   infiniteQueryOptions({
-    queryKey: [...personalHistoryKey(userId), 'pages'],
+    // So many days are other ones once the server's day turns: what was read for them before isn't theirs any more.
+    queryKey: [...personalHistoryKey(userId), 'pages', filters, filters.days ? head?.today : undefined],
     initialPageParam: 0,
-    queryFn: async ({ pageParam, signal }) => unwrap(await api.GET('/api/plex-history', { params: { query: { userId, before: pageParam || undefined, limit: 50 } }, signal })),
+    queryFn: async ({ pageParam, signal }) => unwrap(await api.GET('/api/plex-history', { params: { query: { ...filters, userId, before: pageParam || undefined, limit: 50 } }, signal })),
     getNextPageParam: (_last, pages, _lastParam, pageParams) => plexHistoryCursor(head, { pages, pageParams }),
     enabled: false,
     staleTime: Infinity,
@@ -256,13 +261,14 @@ export function plexHistoryEventInvalidator(qc: QueryClient) {
 }
 
 /** A complete head also proves a remote clear/retention change. Cancel any
- * older snapshot first so its pre-clear reply cannot restore removed events. */
-export async function resetPlexHistoryPages(qc: QueryClient, userId: number | undefined, scope: number) {
+ * older snapshot first so its pre-clear reply cannot restore removed events.
+ * `filters` keeps to the snapshots of that search. */
+export async function resetPlexHistoryPages(qc: QueryClient, userId: number | undefined, scope: number, filters?: PlexHistoryFilters) {
   if (scope !== authScope()) return
-  const queryKey = [...personalHistoryKey(userId), 'pages']
-  await qc.cancelQueries({ queryKey, exact: true })
+  const queryKey = [...personalHistoryKey(userId), 'pages', ...(filters ? [filters] : [])]
+  await qc.cancelQueries({ queryKey })
   if (scope !== authScope()) return
-  qc.setQueryData<PlexHistoryPages>(queryKey, { pages: [], pageParams: [] })
+  qc.setQueriesData<PlexHistoryPages>({ queryKey }, { pages: [], pageParams: [] })
 }
 
 /** Cancel stale page replies before patching every retained copy. Keep its
@@ -274,9 +280,10 @@ export async function removePlexHistoryFromCache(qc: QueryClient, userId: number
   if (scope !== authScope()) return
   const ids = historyId === undefined ? undefined : new Set(typeof historyId === 'number' ? [historyId] : historyId)
   const remove = (page: PlexHistoryPage): PlexHistoryPage => ids === undefined ? { items: [] } : { ...page, items: page.items.filter((item) => !ids.has(item.id)) }
-  qc.setQueryData<PlexHistoryPage>([...queryKey, 'head'], (page) => page && remove(page))
-  qc.setQueryData<PlexHistoryPages>([...queryKey, 'pages'], (data) => data && (historyId === undefined ? { pages: [], pageParams: [] } : { ...data, pages: data.pages.map(remove) }))
-  if (refresh) await qc.invalidateQueries({ queryKey: [...queryKey, 'head'], exact: true }, { cancelRefetch: false })
+  // Whatever each copy was searched for.
+  qc.setQueriesData<PlexHistoryPage>({ queryKey: [...queryKey, 'head'] }, (page) => page && remove(page))
+  qc.setQueriesData<PlexHistoryPages>({ queryKey: [...queryKey, 'pages'] }, (data) => data && (historyId === undefined ? { pages: [], pageParams: [] } : { ...data, pages: data.pages.map(remove) }))
+  if (refresh) await qc.invalidateQueries({ queryKey: [...queryKey, 'head'] }, { cancelRefetch: false })
 }
 
 export function useDeletePlexHistory(userId?: number) {

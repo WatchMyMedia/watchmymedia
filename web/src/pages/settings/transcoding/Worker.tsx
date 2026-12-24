@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { itemTitle } from '../../../api/activity'
 import { ApiError } from '../../../api/client'
 import { problemOf } from '../../../api/problems'
 import { serverQuery } from '../../../api/queries'
@@ -19,6 +18,7 @@ import { useNow } from '../../../components/useNow'
 import { plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { testedAt } from '../../../lib/transcodingSettings'
+import { itemWords } from '../../../lib/titles'
 import {
   canDoRows, conversionWords, folderLine, installWords, limitChoices, limitLine, isApp, playsForWords, removedWords, removeMachineWords, renameRefusal, takePlaysWords, settingsNote, speedWords, workerLede, workerLine, workerPagePoll, workerPill,
   dockerGpuOf, duplicateWords, notSeenSince, waitingToJoin, workerProblemWords, type Doing,
@@ -162,7 +162,7 @@ function ConvertingSection({ w }: { w: WorkerDetail }) {
     <Section title="Converting now" aside={<MachineLoad used={w.used} limit={w.limit} className="w-36 sm:w-44" />}>
       <Card>
         {w.plays.length ? w.plays.map((p) => {
-          const { title, subtitle } = itemTitle(p.item)
+          const { title, subtitle } = itemWords(p.item)
           const who = `${p.user.name} on ${p.device.name || 'a device'}${p.network === 'local' ? '' : ', away from home'}`
           return <ItemRow key={p.id} title={[title, subtitle].filter(Boolean).join(' · ')} detail={[who, conversionWords(p.stream.source, p.stream.stream), p.transcode ? speedWords(p.transcode.speed) : ''].filter(Boolean).join(' · ')} />
         }) : <p className="px-5 py-3.5 text-sm text-neutral-400">Nothing right now.</p>}
