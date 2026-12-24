@@ -15,3 +15,6 @@ server/internal/workers/testdata/* text eol=lf
 # The policy the web app's pages are served with, which the server's tests
 # and the web's read and compare as text, on Windows as well.
 server/internal/api/testdata/csp-default.txt text eol=lf
+
+# Run by Windows jobs too, under Git's bash: the same bytes there.
+deploy/ci/drop-replaced-caches.sh text eol=lf

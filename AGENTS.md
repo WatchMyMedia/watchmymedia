@@ -303,6 +303,29 @@ same way: restored everywhere, saved only by `main`. Its configuration cache
 is encrypted with `GRADLE_ENCRYPTION_KEY`, the only secret `ci.yml` may read
 (`security_test.py` checks); without it, as on fork PRs, that cache is skipped.
 
+GitHub keeps 10 GB of caches for the repository and, past that, removes
+whatever was read longest ago. On 2026-12-24 one set of `main`'s caches
+filled it, so each merge pushed out caches that nothing saves again until
+their pins change: the Swift packages were missing in 16 of 24 Apple jobs.
+Four rules keep the total near one set (`security_test.py` checks each):
+
+- A Go job's cache holds its build cache alone. The modules are one cache
+  for every Go job on a system, saved by the job that needs the most of
+  them (`server`, `server-macos`, `windows-server`) when `go.sum` or
+  `ci.yml` changed.
+- A job on `main` removes the cache its new one replaces
+  (`deploy/ci/drop-replaced-caches.sh`). That needs `actions: write`, which
+  only those jobs ask for and only that step uses; a fork's pull request
+  gets a read-only token whatever a job asks.
+- `contract` reads the `server` job's cache and saves none.
+- Docker's layers are saved by `main` only, like every other cache.
+
+A new cache follows them: saved by `main` only, small, and removed when it
+is replaced. `gh cache list` shows each cache and its size. The `server`
+job's build cache is the largest, about 1.7 GB when measured on 2026-12-24:
+about 0.6 GB is one commit built for three systems, and the rest is what Go
+keeps of earlier commits for five days.
+
 | Changed | Run |
 |---|---|
 | Go code | `cd server && go vet ./... && go test ./...`; `make lint` for golangci-lint |

@@ -90,6 +90,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
+    # actions: write is for one step, which only a push to main runs: it
+    # removes the cache this job's new one replaces. A pull request from a
+    # fork gets a read-only token whatever is asked here.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Keep Go caches in this runner's tool cache
@@ -109,7 +115,10 @@ jobs:
       # read and its environment). setup-go's own cache is keyed on go.sum
       # alone, so it was saved once and then restored ever staler. A new
       # pinned ffmpeg starts from nothing: Go can't see the ffmpeg its tests
-      # run.
+      # run. GitHub keeps 10 GB of caches for the repository and one set of
+      # main's filled it (2026-12-24), so each job's cache holds its build
+      # cache alone, the modules are one cache for every Go job on a system,
+      # and a job on main removes the cache its new one replaces.
       - name: Name the Go caches
         id: go-cache
         if: runner.environment == 'github-hosted'
@@ -118,25 +127,42 @@ jobs:
         env:
           FFMPEG: ${{ hashFiles('deploy/macos/fetch-ffmpeg.sh') }}
           SUMS: ${{ hashFiles('server/go.sum') }}
+          MODULES: ${{ hashFiles('server/go.sum', 'windows/go.sum', '.github/workflows/ci.yml') }}
         run: |
-          prefix="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-$FFMPEG-"
+          job="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-"
+          prefix="$job$(go env GOVERSION)-$FFMPEG-"
+          modules="go-modules-$RUNNER_OS-$RUNNER_ARCH-"
           {
             echo "build=$(go env GOCACHE)"
             echo "modules=$(go env GOMODCACHE)"
+            echo "job-prefix=$job"
             echo "ffmpeg-prefix=$prefix"
             echo "sums-prefix=$prefix$SUMS-"
             echo "key=$prefix$SUMS-$GITHUB_SHA"
+            echo "modules-prefix=$modules"
+            echo "modules-key=$modules$MODULES"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: runner.environment == 'github-hosted'
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
           restore-keys: |
             ${{ steps.go-cache.outputs.sums-prefix }}
             ${{ steps.go-cache.outputs.ffmpeg-prefix }}
+      # The modules, for every Go job on Linux: this job saves them, since
+      # its tools (sqlc, govulncheck) need the most, when go.sum or this
+      # file, which pins those tools, changed. main restores only the exact
+      # one and otherwise downloads afresh, so what it saves holds no module
+      # that is no longer used; a pull request takes main's newest and
+      # downloads the difference.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-modules
+        if: runner.environment == 'github-hosted'
+        with:
+          path: ${{ steps.go-cache.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.modules-key }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && steps.go-cache.outputs.modules-prefix || '' }}
       - name: Vet, and build for Linux and Windows
         working-directory: server
         run: |
@@ -192,10 +218,28 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: "!cancelled() && steps.go-modules.outputs.cache-hit != 'true' && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        with:
+          path: ${{ steps.go-cache.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.modules-key }}
+      # main's older caches of this job, once the new ones are there: past
+      # 10 GB GitHub removes whatever was read longest ago, which is not
+      # the cache a new one replaces (deploy/ci/drop-replaced-caches.sh).
+      - name: Remove the caches these replace
+        if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.go-cache.outputs.key }}
+          PREFIX: ${{ steps.go-cache.outputs.job-prefix }}
+          MODULES_KEY: ${{ steps.go-cache.outputs.modules-key }}
+          MODULES_PREFIX: ${{ steps.go-cache.outputs.modules-prefix }}
+        run: |
+          deploy/ci/drop-replaced-caches.sh "$KEY" "$PREFIX"
+          deploy/ci/drop-replaced-caches.sh "$MODULES_KEY" "$MODULES_PREFIX"
 
   # The server on macOS, where the Mac app runs it: vetted for macOS, and the
   # tests of the packages with code of their own for it (the library
@@ -209,6 +253,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.server == 'true' || needs.changes.outputs.mac-updater == 'true'
     runs-on: macos-26
+    # actions: write removes the cache this job's new one replaces, on main
+    # only, as in the server job.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Keep Go caches in this runner's tool cache
@@ -229,25 +278,36 @@ jobs:
         env:
           FFMPEG: ${{ hashFiles('deploy/macos/fetch-ffmpeg.sh') }}
           SUMS: ${{ hashFiles('server/go.sum') }}
+          MODULES: ${{ hashFiles('server/go.sum', 'windows/go.sum', '.github/workflows/ci.yml') }}
         run: |
-          prefix="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-$FFMPEG-"
+          job="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-"
+          prefix="$job$(go env GOVERSION)-$FFMPEG-"
+          modules="go-modules-$RUNNER_OS-$RUNNER_ARCH-"
           {
             echo "build=$(go env GOCACHE)"
             echo "modules=$(go env GOMODCACHE)"
+            echo "job-prefix=$job"
             echo "ffmpeg-prefix=$prefix"
             echo "sums-prefix=$prefix$SUMS-"
             echo "key=$prefix$SUMS-$GITHUB_SHA"
+            echo "modules-prefix=$modules"
+            echo "modules-key=$modules$MODULES"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: runner.environment == 'github-hosted'
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
           restore-keys: |
             ${{ steps.go-cache.outputs.sums-prefix }}
             ${{ steps.go-cache.outputs.ffmpeg-prefix }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-modules
+        if: runner.environment == 'github-hosted'
+        with:
+          path: ${{ steps.go-cache.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.modules-key }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && steps.go-cache.outputs.modules-prefix || '' }}
       - name: Vet for macOS
         working-directory: server
         run: go vet ./...
@@ -294,10 +354,25 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: "!cancelled() && steps.go-modules.outputs.cache-hit != 'true' && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        with:
+          path: ${{ steps.go-cache.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.modules-key }}
+      - name: Remove the caches these replace
+        if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.go-cache.outputs.key }}
+          PREFIX: ${{ steps.go-cache.outputs.job-prefix }}
+          MODULES_KEY: ${{ steps.go-cache.outputs.modules-key }}
+          MODULES_PREFIX: ${{ steps.go-cache.outputs.modules-prefix }}
+        run: |
+          deploy/ci/drop-replaced-caches.sh "$KEY" "$PREFIX"
+          deploy/ci/drop-replaced-caches.sh "$MODULES_KEY" "$MODULES_PREFIX"
 
   # The Go tests again under the race detector, on another runner so the
   # server job does not wait for it. -short skips the speed budgets, which
@@ -310,6 +385,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.race == 'true'
     runs-on: ubuntu-latest
+    # actions: write removes the cache this job's new one replaces, on main
+    # only, as in the server job.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Keep Go caches in this runner's tool cache
@@ -330,25 +410,36 @@ jobs:
         env:
           FFMPEG: ${{ hashFiles('deploy/macos/fetch-ffmpeg.sh') }}
           SUMS: ${{ hashFiles('server/go.sum') }}
+          MODULES: ${{ hashFiles('server/go.sum', 'windows/go.sum', '.github/workflows/ci.yml') }}
         run: |
-          prefix="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-$FFMPEG-"
+          job="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-"
+          prefix="$job$(go env GOVERSION)-$FFMPEG-"
+          modules="go-modules-$RUNNER_OS-$RUNNER_ARCH-"
           {
             echo "build=$(go env GOCACHE)"
             echo "modules=$(go env GOMODCACHE)"
+            echo "job-prefix=$job"
             echo "ffmpeg-prefix=$prefix"
             echo "sums-prefix=$prefix$SUMS-"
             echo "key=$prefix$SUMS-$GITHUB_SHA"
+            echo "modules-prefix=$modules"
+            echo "modules-key=$modules$MODULES"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: runner.environment == 'github-hosted'
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
           restore-keys: |
             ${{ steps.go-cache.outputs.sums-prefix }}
             ${{ steps.go-cache.outputs.ffmpeg-prefix }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-modules
+        if: runner.environment == 'github-hosted'
+        with:
+          path: ${{ steps.go-cache.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.modules-key }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && steps.go-cache.outputs.modules-prefix || '' }}
       - name: Fetch the ffmpeg build the releases ship
         env:
           FFMPEG_CACHE: ${{ runner.tool_cache }}/watchmymedia-ffmpeg
@@ -381,10 +472,16 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
+      - name: Remove the caches this one replaces
+        if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.go-cache.outputs.key }}
+          PREFIX: ${{ steps.go-cache.outputs.job-prefix }}
+        run: deploy/ci/drop-replaced-caches.sh "$KEY" "$PREFIX"
 
   web:
     needs: changes
@@ -538,7 +635,9 @@ jobs:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
           cache: false
-      # Go's caches, saved by main and restored everywhere, as in the server job.
+      # The server job's Go caches, which hold the server built for this
+      # system: all this job compiles. It saves none of its own, which was
+      # 820 MB of the 10 GB GitHub keeps, for a job of under a minute.
       - name: Name the Go caches
         id: go-cache
         if: runner.environment == 'github-hosted'
@@ -547,25 +646,36 @@ jobs:
         env:
           FFMPEG: ${{ hashFiles('deploy/macos/fetch-ffmpeg.sh') }}
           SUMS: ${{ hashFiles('server/go.sum') }}
+          MODULES: ${{ hashFiles('server/go.sum', 'windows/go.sum', '.github/workflows/ci.yml') }}
         run: |
-          prefix="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-$FFMPEG-"
+          job="go-server-$RUNNER_OS-$RUNNER_ARCH-"
+          prefix="$job$(go env GOVERSION)-$FFMPEG-"
+          modules="go-modules-$RUNNER_OS-$RUNNER_ARCH-"
           {
             echo "build=$(go env GOCACHE)"
             echo "modules=$(go env GOMODCACHE)"
+            echo "job-prefix=$job"
             echo "ffmpeg-prefix=$prefix"
             echo "sums-prefix=$prefix$SUMS-"
             echo "key=$prefix$SUMS-$GITHUB_SHA"
+            echo "modules-prefix=$modules"
+            echo "modules-key=$modules$MODULES"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: runner.environment == 'github-hosted'
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
           restore-keys: |
             ${{ steps.go-cache.outputs.sums-prefix }}
             ${{ steps.go-cache.outputs.ffmpeg-prefix }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-modules
+        if: runner.environment == 'github-hosted'
+        with:
+          path: ${{ steps.go-cache.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.modules-key }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && steps.go-cache.outputs.modules-prefix || '' }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 9
@@ -582,14 +692,6 @@ jobs:
         run: |
           make gen-api PATH="$PATH"
           git diff --exit-code -- api web/src/api
-      # Saved even when a test failed: Go keeps only passing results.
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
-        with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
-          key: ${{ steps.go-cache.outputs.key }}
 
   # The packages for Debian, Ubuntu and Fedora (deploy/linux), the server's
   # and the transcoding worker's: a .deb and an .rpm for amd64 and arm64,
@@ -753,8 +855,11 @@ jobs:
           push: false
           load: true
           tags: watchmymedia:ci
+          # Every run reads main's layers; only a push to main saves them.
+          # A pull request's layers can be read by that pull request alone,
+          # and two of them held 1 GB of the repository's 10 GB (2026-12-24).
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}
       # The image's ffmpeg, entrypoint and server, without a GPU.
       - name: Smoke test the image
         run: deploy/ci/docker-smoke.sh watchmymedia:ci
@@ -1016,6 +1121,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
+    # actions: write removes the cache this job's new one replaces, on main
+    # only, as in the server job.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -1031,25 +1141,36 @@ jobs:
         env:
           FFMPEG: ${{ hashFiles('deploy/macos/fetch-ffmpeg.sh') }}
           SUMS: ${{ hashFiles('server/go.sum', 'windows/go.sum') }}
+          MODULES: ${{ hashFiles('server/go.sum', 'windows/go.sum', '.github/workflows/ci.yml') }}
         run: |
-          prefix="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-$FFMPEG-"
+          job="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-"
+          prefix="$job$(go env GOVERSION)-$FFMPEG-"
+          modules="go-modules-$RUNNER_OS-$RUNNER_ARCH-"
           {
             echo "build=$(go env GOCACHE)"
             echo "modules=$(go env GOMODCACHE)"
+            echo "job-prefix=$job"
             echo "ffmpeg-prefix=$prefix"
             echo "sums-prefix=$prefix$SUMS-"
             echo "key=$prefix$SUMS-$GITHUB_SHA"
+            echo "modules-prefix=$modules"
+            echo "modules-key=$modules$MODULES"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: runner.environment == 'github-hosted'
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
           restore-keys: |
             ${{ steps.go-cache.outputs.sums-prefix }}
             ${{ steps.go-cache.outputs.ffmpeg-prefix }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-modules
+        if: runner.environment == 'github-hosted'
+        with:
+          path: ${{ steps.go-cache.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.modules-key }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && steps.go-cache.outputs.modules-prefix || '' }}
       - name: Fetch the ffmpeg build the Windows app will ship
         shell: bash
         run: |
@@ -1121,10 +1242,25 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: "!cancelled() && steps.go-modules.outputs.cache-hit != 'true' && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        with:
+          path: ${{ steps.go-cache.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.modules-key }}
+      - name: Remove the caches these replace
+        if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.go-cache.outputs.key }}
+          PREFIX: ${{ steps.go-cache.outputs.job-prefix }}
+          MODULES_KEY: ${{ steps.go-cache.outputs.modules-key }}
+          MODULES_PREFIX: ${{ steps.go-cache.outputs.modules-prefix }}
+        run: |
+          deploy/ci/drop-replaced-caches.sh "$KEY" "$PREFIX"
+          deploy/ci/drop-replaced-caches.sh "$MODULES_KEY" "$MODULES_PREFIX"
 
   # The Live TV qualification, the longest Windows step at about 3.75
   # minutes a pass, on a runner of its own beside windows-server and
@@ -1136,6 +1272,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
+    # actions: write removes the cache this job's new one replaces, on main
+    # only, as in the server job.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -1151,25 +1292,36 @@ jobs:
         env:
           FFMPEG: ${{ hashFiles('deploy/macos/fetch-ffmpeg.sh') }}
           SUMS: ${{ hashFiles('server/go.sum', 'windows/go.sum') }}
+          MODULES: ${{ hashFiles('server/go.sum', 'windows/go.sum', '.github/workflows/ci.yml') }}
         run: |
-          prefix="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-$FFMPEG-"
+          job="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-"
+          prefix="$job$(go env GOVERSION)-$FFMPEG-"
+          modules="go-modules-$RUNNER_OS-$RUNNER_ARCH-"
           {
             echo "build=$(go env GOCACHE)"
             echo "modules=$(go env GOMODCACHE)"
+            echo "job-prefix=$job"
             echo "ffmpeg-prefix=$prefix"
             echo "sums-prefix=$prefix$SUMS-"
             echo "key=$prefix$SUMS-$GITHUB_SHA"
+            echo "modules-prefix=$modules"
+            echo "modules-key=$modules$MODULES"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: runner.environment == 'github-hosted'
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
           restore-keys: |
             ${{ steps.go-cache.outputs.sums-prefix }}
             ${{ steps.go-cache.outputs.ffmpeg-prefix }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-modules
+        if: runner.environment == 'github-hosted'
+        with:
+          path: ${{ steps.go-cache.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.modules-key }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && steps.go-cache.outputs.modules-prefix || '' }}
       - name: Fetch the ffmpeg build the Windows app will ship
         shell: bash
         run: |
@@ -1202,10 +1354,16 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
+      - name: Remove the caches this one replaces
+        if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.go-cache.outputs.key }}
+          PREFIX: ${{ steps.go-cache.outputs.job-prefix }}
+        run: deploy/ci/drop-replaced-caches.sh "$KEY" "$PREFIX"
 
   # The Windows app beside windows-server and windows-live-tv: the tray app's
   # tests, the app and its installers built with this run's web build, and
@@ -1214,6 +1372,11 @@ jobs:
     needs: [changes, web]
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
+    # actions: write removes the cache this job's new one replaces, on main
+    # only, as in the server job.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Test Windows hardware collector helpers
@@ -1242,25 +1405,36 @@ jobs:
         env:
           FFMPEG: ${{ hashFiles('deploy/macos/fetch-ffmpeg.sh') }}
           SUMS: ${{ hashFiles('server/go.sum', 'windows/go.sum') }}
+          MODULES: ${{ hashFiles('server/go.sum', 'windows/go.sum', '.github/workflows/ci.yml') }}
         run: |
-          prefix="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)-$FFMPEG-"
+          job="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-"
+          prefix="$job$(go env GOVERSION)-$FFMPEG-"
+          modules="go-modules-$RUNNER_OS-$RUNNER_ARCH-"
           {
             echo "build=$(go env GOCACHE)"
             echo "modules=$(go env GOMODCACHE)"
+            echo "job-prefix=$job"
             echo "ffmpeg-prefix=$prefix"
             echo "sums-prefix=$prefix$SUMS-"
             echo "key=$prefix$SUMS-$GITHUB_SHA"
+            echo "modules-prefix=$modules"
+            echo "modules-key=$modules$MODULES"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: runner.environment == 'github-hosted'
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
           restore-keys: |
             ${{ steps.go-cache.outputs.sums-prefix }}
             ${{ steps.go-cache.outputs.ffmpeg-prefix }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-modules
+        if: runner.environment == 'github-hosted'
+        with:
+          path: ${{ steps.go-cache.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.modules-key }}
+          restore-keys: ${{ github.ref != 'refs/heads/main' && steps.go-cache.outputs.modules-prefix || '' }}
       - name: Fetch the ffmpeg build the Windows app will ship
         shell: bash
         run: |
@@ -1402,10 +1576,16 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
         with:
-          path: |
-            ${{ steps.go-cache.outputs.build }}
-            ${{ steps.go-cache.outputs.modules }}
+          path: ${{ steps.go-cache.outputs.build }}
           key: ${{ steps.go-cache.outputs.key }}
+      - name: Remove the caches this one replaces
+        if: "!cancelled() && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.go-cache.outputs.key }}
+          PREFIX: ${{ steps.go-cache.outputs.job-prefix }}
+        run: deploy/ci/drop-replaced-caches.sh "$KEY" "$PREFIX"
 
   # A worker's update end to end, as the scheduled task runs it as SYSTEM:
   # CI-only 3.3.0 and 3.3.1 builds, a release list served on the runner, and
