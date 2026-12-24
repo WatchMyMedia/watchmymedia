@@ -451,7 +451,18 @@ func foundFromRow(r db.LogFound) Found {
 }
 
 // worst sorts errors first, then warnings, then marks, and the newest
-// first within each.
+// first within each. Two last seen in the same instant go by their newest
+// lines: their own ids say nothing, as things found together are saved in
+// no order.
 func worst(a, b Found) int {
-	return cmp.Or(cmp.Compare(slices.Index(severities, a.Severity), slices.Index(severities, b.Severity)), b.Last.Compare(a.Last), cmp.Compare(b.ID, a.ID))
+	return cmp.Or(cmp.Compare(slices.Index(severities, a.Severity), slices.Index(severities, b.Severity)), b.Last.Compare(a.Last),
+		cmp.Compare(b.newest(), a.newest()), cmp.Compare(b.ID, a.ID))
+}
+
+// newest is the id of the thing's newest line, 0 with none.
+func (f *Found) newest() int64 {
+	if len(f.Lines) == 0 {
+		return 0
+	}
+	return f.Lines[len(f.Lines)-1]
 }

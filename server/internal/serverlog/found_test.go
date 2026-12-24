@@ -187,6 +187,22 @@ func TestFoundOrder(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("found %q, want %q", got, want)
 	}
+	// Things found in the same instant are newest first too, by their lines:
+	// they are saved together, in no order.
+	channels := []string{"1", "2", "3", "4", "5", "6", "7", "8"}
+	for _, channel := range channels {
+		e.in(logline.LiveTV).Warn("not opened", logline.CodeKey, logline.CodeRefused, "channel", channel)
+	}
+	var refused []string
+	for _, f := range e.found() {
+		if f.Kind == Refused {
+			refused = append(refused, f.Channel)
+		}
+	}
+	slices.Reverse(channels)
+	if !slices.Equal(refused, channels) {
+		t.Errorf("refused in one instant: %q, want %q", refused, channels)
+	}
 }
 
 // A thing seen all the time keeps its first lines and its newest.
