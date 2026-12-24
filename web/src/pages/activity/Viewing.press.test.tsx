@@ -51,6 +51,14 @@ describe('A viewing', () => {
     expect(p.words()).not.toMatch(/waited|Trouble/i)
   })
 
+  it('is a page of the section as its head names it: the household’s to an admin, their own to a member', async () => {
+    const start = () => document.querySelector('nav[aria-label="You are here"] a')?.textContent
+    await draw(<Viewing groupId={9} />)
+    expect(start()).toBe('Activity')
+    await draw(<Viewing groupId={9} />, { auth: person(false) })
+    expect(start()).toBe('Your activity')
+  })
+
   it('says what a viewing from before is missing, not that nothing happened', async () => {
     const p = await draw(<Viewing groupId={9} />)
     expect(p.words()).toContain('This viewing is from before the server kept jumps and waits, so all it knows is where it started and stopped.')

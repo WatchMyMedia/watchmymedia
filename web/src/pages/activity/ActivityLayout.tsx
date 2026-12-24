@@ -46,7 +46,7 @@ function SectionHead({ path, admin }: { path: string; admin: boolean }) {
   const note = !admin && tabs.some((t) => t.on && t.to !== '/activity') ? 'Only you and this server’s admins can see this.' : undefined
   return (
     <>
-      <ActivityHead title={admin ? 'Activity' : 'Your activity'} tabs={tabs} note={note} />
+      <ActivityHead tabs={tabs} note={note} />
       {/* Admins away from home read everything; the actions need home. */}
       {admin && !manage && <p className="mt-3 text-[13px] text-neutral-400">{adminAwayWording(adminLimit ?? 'network').long}</p>}
     </>
