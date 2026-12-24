@@ -57,6 +57,11 @@ the user asks in this conversation; see Authority in the root file.
   queries stay fresh as long as the app's (`src/api/queryDefaults.ts`),
   so a read that must reach the server, though the last is fresh, says
   `staleTime: 0`, and a test sees it when it doesn't.
+  `draw` takes the app's own routes too, and draws them in its frame.
+- **What the frame asks on a timer** (`src/Layout.tsx`, Activity's head) is
+  asked by every page left open, so the server keeps no line of it in the log
+  the Log tab shows. `src/Layout.press.test.tsx` fails on a route that isn't
+  marked `x-asked-often` in `src/api/openapi.json`; the mark is the server's.
 - **Activity's pages** are made from the shared parts in
   `src/components/activity/`: one row for a viewing (`ViewingRow.tsx`), one
   table, one strip of figures, one closed panel and one filter chip
