@@ -70,7 +70,8 @@ CREATE TABLE log_machines (
 -- log_found is what the server's rules found in a run's lines: one row for
 -- each kind of thing and what it is about, with how often it was seen and
 -- its lines' ids (JSON: the first and the newest of them; for a marked
--- moment, the first and the last line of the time around it).
+-- moment, the first and the last line of the time around it). A machine's
+-- name in its text, channel or recording is marked as in a line.
 CREATE TABLE log_found (
     id        INTEGER PRIMARY KEY,
     run_id    INTEGER NOT NULL REFERENCES log_runs(id) ON DELETE CASCADE,

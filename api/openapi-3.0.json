@@ -9852,6 +9852,14 @@
           "parts": {
             "description": "What it covers while on, or would when turned on with no parts chosen.",
             "items": {
+              "enum": [
+                "playback",
+                "live-tv",
+                "library",
+                "sign-in",
+                "workers",
+                "everything"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -9874,6 +9882,37 @@
         ],
         "type": "object"
       },
+      "LogEnd": {
+        "additionalProperties": false,
+        "properties": {
+          "ended": {
+            "enum": [
+              "detailed-logging-ended",
+              "key-ended",
+              "signed-out",
+              "replaced",
+              "too-slow",
+              "server-stopping",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "last": {
+            "description": "The last line it came to: ask again with after set to it to carry on, where that helps.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ended",
+          "text",
+          "last"
+        ],
+        "type": "object"
+      },
       "LogFound": {
         "additionalProperties": false,
         "properties": {
@@ -9890,7 +9929,20 @@
             "type": "integer"
           },
           "kind": {
-            "description": "part-failed, player-error, server-error, other-service, waited, slow-start, refused, slow-answers, stalled, worker, lines-lost or mark. A plain string.",
+            "enum": [
+              "part-failed",
+              "player-error",
+              "server-error",
+              "other-service",
+              "waited",
+              "slow-start",
+              "refused",
+              "slow-answers",
+              "stalled",
+              "worker",
+              "lines-lost",
+              "mark"
+            ],
             "example": "part-failed",
             "type": "string"
           },
@@ -9949,6 +10001,57 @@
           "lastAt",
           "times",
           "lines"
+        ],
+        "type": "object"
+      },
+      "LogFoundCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "more": {
+            "description": "There are more things than these.",
+            "type": "boolean"
+          },
+          "on": {
+            "description": "These are being found now; otherwise they are the last time's.",
+            "type": "boolean"
+          },
+          "things": {
+            "description": "The worst first, as getLogFound has them: 20 at most.",
+            "items": {
+              "$ref": "#/components/schemas/LogFoundLines"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "on",
+          "things",
+          "more"
+        ],
+        "type": "object"
+      },
+      "LogFoundLines": {
+        "additionalProperties": false,
+        "properties": {
+          "found": {
+            "$ref": "#/components/schemas/LogFound"
+          },
+          "lines": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/LogLine"
+            },
+            "type": "array"
+          },
+          "more": {
+            "description": "It has older lines that were left out.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "found",
+          "lines",
+          "more"
         ],
         "type": "object"
       },
@@ -10167,6 +10270,14 @@
           },
           "parts": {
             "items": {
+              "enum": [
+                "playback",
+                "live-tv",
+                "library",
+                "sign-in",
+                "workers",
+                "everything"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -34145,7 +34256,7 @@
     },
     "/api/log": {
       "get": {
-        "description": "The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line says why the reply ended: {\"ended\": reason, \"text\": in words, \"last\": the last line it came to}, where reason is detailed-logging-ended, key-ended, signed-out, replaced, too-slow, server-stopping or failed. Two readers at most: a third is answered 429, unless it comes with the log's key and so did one of the two, whose place it takes. The log's key opens this route and no other.",
+        "description": "The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line, a LogEnd, says why the reply ended. Two readers at most: a third is answered 429, unless it comes with the log's key and so did one of the two, whose place it takes. The log's key opens this route and no other.",
         "operationId": "followLog",
         "parameters": [
           {
@@ -34182,7 +34293,18 @@
         "responses": {
           "200": {
             "content": {
-              "application/x-ndjson": {}
+              "application/x-ndjson": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/LogLine"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LogEnd"
+                    }
+                  ]
+                }
+              }
             },
             "description": "Lines of JSON"
           },
@@ -34300,6 +34422,38 @@
           }
         },
         "summary": "What detailed logging found (admin)",
+        "tags": [
+          "log"
+        ]
+      }
+    },
+    "/api/log/found/copy": {
+      "get": {
+        "description": "The worst 20 things and the newest lines of each, as the log's key would read them: no person, a device by its kind and a machine by a stand-in for its name.",
+        "operationId": "copyLogFound",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogFoundCopy"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What detailed logging found, with its lines, to give to somebody else (admin)",
         "tags": [
           "log"
         ]

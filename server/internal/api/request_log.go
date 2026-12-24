@@ -148,20 +148,30 @@ func noteKnown(next http.Handler) http.Handler {
 
 // requestLog are one part's request loggers. The log shows no difference;
 // the kept log (internal/serverlog) keeps a usual request always, or a few
-// of many that ended alike, and a detailed one, an ordinary request's, only
-// while detailed logging covers its part.
-type requestLog struct{ usual, detailed *slog.Logger }
+// of many that ended alike, a detailed one, an ordinary request's, only
+// while detailed logging covers its part, and one alone never.
+type requestLog struct{ usual, detailed, alone *slog.Logger }
+
+// of is the logger of a request by how it went.
+func (l requestLog) of(method, path string, failed, slow bool) *slog.Logger {
+	switch {
+	case failed, slow:
+		return l.usual
+	case method == http.MethodGet && onlyLooks(path):
+		return l.alone
+	}
+	return l.detailed
+}
 
 // requestLogger logs every request at Info, except the media a player
 // fetches many times a minute (HLS segments and playlists, file streams,
 // artwork), which are logged at Debug unless they fail.
 func requestLogger(log *slog.Logger, routes routeTable) func(http.Handler) http.Handler {
-	logs := map[logline.Part]requestLog{}
+	logs, alone := map[logline.Part]requestLog{}, logline.Alone(log)
 	for _, p := range logline.Parts {
 		logs[p] = requestLog{logline.In(log, logline.Scope{Part: p, Area: logline.AreaRequest, Few: true}),
-			logline.In(log, logline.Scope{Part: p, Area: logline.AreaRequest, Detailed: true})}
+			logline.In(log, logline.Scope{Part: p, Area: logline.AreaRequest, Detailed: true}), alone}
 	}
-	alone := logline.Alone(log)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -176,15 +186,7 @@ func requestLogger(log *slog.Logger, routes routeTable) func(http.Handler) http.
 			if !failed && mediaRoute(path) {
 				level = slog.LevelDebug
 			}
-			part := logs[routes.part(at.pattern)]
-			log := part.detailed
-			switch {
-			case failed, slow:
-				log = part.usual
-			case r.Method == http.MethodGet && (path == logPath || strings.HasPrefix(path, logPath+"/")):
-				// Reading the kept log adds nothing to it.
-				log = alone
-			}
+			log := logs[routes.part(at.pattern)].of(r.Method, path, failed, slow)
 			if !log.Enabled(r.Context(), level) {
 				return
 			}
@@ -209,6 +211,17 @@ func requestLogger(log *slog.Logger, routes routeTable) func(http.Handler) http.
 			log.LogAttrs(r.Context(), level, "http", attrs...)
 		})
 	}
+}
+
+// askedOften are what an open page of Activity asks every few seconds, the
+// log's own page too.
+var askedOften = []string{Prefix + "/activity", Prefix + "/live-tv/activity"}
+
+// onlyLooks reports whether a GET of path adds nothing to the kept log when
+// it goes well: it reads that log, or is one of askedOften. A page left open
+// would otherwise fill the log it shows with its own questions.
+func onlyLooks(path string) bool {
+	return path == logPath || strings.HasPrefix(path, logPath+"/") || slices.Contains(askedOften, path)
 }
 
 // statusClientClosedRequest is nginx's 499: the client went away before the

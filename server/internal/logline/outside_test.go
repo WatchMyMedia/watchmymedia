@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -71,7 +72,7 @@ func TestErrorKinds(t *testing.T) {
 	if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
 		t.Fatal(err)
 	}
-	_, notThere := os.Open("/nothing/" + says)
+	_, notThere := os.Open(filepath.Join(t.TempDir(), says))
 	for _, c := range []struct {
 		err  error
 		want string

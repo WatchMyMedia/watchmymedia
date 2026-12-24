@@ -15,6 +15,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -59,12 +60,33 @@ func LogChangedPublisher(bus *events.Bus, l *serverlog.Log) func() {
 	}
 }
 
+// LogPart, LogKind and LogEnding are the log's own words as the API's types
+// have them, each with all there are: a page that has something to say of
+// every one of them no longer builds when there is another.
+type (
+	LogPart   string
+	LogKind   string
+	LogEnding string
+)
+
+func (LogPart) Schema(huma.Registry) *huma.Schema   { return oneOfWords(logline.Parts) }
+func (LogKind) Schema(huma.Registry) *huma.Schema   { return oneOfWords(serverlog.Kinds) }
+func (LogEnding) Schema(huma.Registry) *huma.Schema { return oneOfWords(serverlog.Endings) }
+
+func oneOfWords[T ~string](words []T) *huma.Schema {
+	s := &huma.Schema{Type: huma.TypeString}
+	for _, w := range words {
+		s.Enum = append(s.Enum, string(w))
+	}
+	return s
+}
+
 // LogLine is one line of the server's log.
 type LogLine struct {
 	ID        int64           `json:"id" doc:"Only goes up: carry on after the last one read."`
 	At        time.Time       `json:"at"`
 	Level     string          `json:"level" enum:"debug,info,warning,error"`
-	Part      string          `json:"part" enum:"playback,live-tv,library,sign-in,workers,everything" doc:"The part of the server it is from. everything is what belongs to no other part."`
+	Part      LogPart         `json:"part" doc:"The part of the server it is from. everything is what belongs to no other part."`
 	Area      string          `json:"area" example:"convert" doc:"What in the part wrote it: play, decide, convert, seek, serve, quality, ffmpeg, app, live-tv, recording, scan, library, sign-in, worker, request, server or marked. A plain string."`
 	Source    string          `json:"source" enum:"server,app,mark" doc:"app is a player's own event, and mark a moment an admin marked."`
 	Detailed  bool            `json:"detailed,omitempty" required:"false" doc:"Kept only because detailed logging was on."`
@@ -95,9 +117,9 @@ type LogViewing struct {
 
 // LogEnd is the last line of a reply that follows the log.
 type LogEnd struct {
-	Ended string `json:"ended"`
-	Text  string `json:"text"`
-	Last  int64  `json:"last"`
+	Ended LogEnding `json:"ended"`
+	Text  string    `json:"text"`
+	Last  int64     `json:"last" doc:"The last line it came to: ask again with after set to it to carry on, where that helps."`
 }
 
 var logEndings = map[serverlog.Ending]string{
@@ -111,18 +133,18 @@ var logEndings = map[serverlog.Ending]string{
 }
 
 type FollowLogInput struct {
-	After int64  `query:"after" required:"false" minimum:"0" doc:"The last line read, to carry on after it. Without it the reply starts with the newest 200."`
-	Part  string `query:"part" required:"false" enum:"playback,live-tv,library,sign-in,workers,everything" doc:"One part's lines, with every marked moment."`
+	After int64   `query:"after" required:"false" minimum:"0" doc:"The last line read, to carry on after it. Without it the reply starts with the newest 200."`
+	Part  LogPart `query:"part" required:"false" doc:"One part's lines, with every marked moment."`
 }
 
 type LogLinesInput struct {
-	After  int64  `query:"after" required:"false" minimum:"0" doc:"Only lines newer than this one: the newest there already is, to ask for what has come since. Still the newest of them first, so when there are more than limit the ones left out are the oldest: ask for them with before as well."`
-	Before int64  `query:"before" required:"false" minimum:"0" doc:"Only lines older than this one: the last of the page before. With after, the lines between the two."`
-	Usual  bool   `query:"usual" required:"false" doc:"Only what is kept with detailed logging off too: no line with detailed."`
-	Part   string `query:"part" required:"false" enum:"playback,live-tv,library,sign-in,workers,everything" doc:"One part's lines, with every marked moment."`
-	Level  string `query:"level" required:"false" enum:"debug,info,warning,error" doc:"The least level."`
-	Found  int64  `query:"found" required:"false" minimum:"0" doc:"Only the lines of one found thing, by its id."`
-	Limit  int    `query:"limit" required:"false" minimum:"1" maximum:"500" default:"200"`
+	After  int64   `query:"after" required:"false" minimum:"0" doc:"Only lines newer than this one: the newest there already is, to ask for what has come since. Still the newest of them first, so when there are more than limit the ones left out are the oldest: ask for them with before as well."`
+	Before int64   `query:"before" required:"false" minimum:"0" doc:"Only lines older than this one: the last of the page before. With after, the lines between the two."`
+	Usual  bool    `query:"usual" required:"false" doc:"Only what is kept with detailed logging off too: no line with detailed."`
+	Part   LogPart `query:"part" required:"false" doc:"One part's lines, with every marked moment."`
+	Level  string  `query:"level" required:"false" enum:"debug,info,warning,error" doc:"The least level."`
+	Found  int64   `query:"found" required:"false" minimum:"0" doc:"Only the lines of one found thing, by its id."`
+	Limit  int     `query:"limit" required:"false" minimum:"1" maximum:"500" default:"200"`
 }
 
 // LogLines is a page of the log.
@@ -144,7 +166,7 @@ type LogState struct {
 // LogDetailed is detailed logging now.
 type LogDetailed struct {
 	On          bool       `json:"on"`
-	Parts       []string   `json:"parts" nullable:"false" doc:"What it covers while on, or would when turned on with no parts chosen."`
+	Parts       []LogPart  `json:"parts" nullable:"false" doc:"What it covers while on, or would when turned on with no parts chosen."`
 	Since       *time.Time `json:"since,omitempty" required:"false"`
 	Until       *time.Time `json:"until,omitempty" required:"false"`
 	Lines       int64      `json:"lines" doc:"Lines kept since it was turned on."`
@@ -163,7 +185,7 @@ type LogKeyInfo struct {
 
 // LogRun is a time detailed logging was on.
 type LogRun struct {
-	Parts     []string  `json:"parts" nullable:"false"`
+	Parts     []LogPart `json:"parts" nullable:"false"`
 	StartedAt time.Time `json:"startedAt"`
 	EndedAt   time.Time `json:"endedAt"`
 	Found     int       `json:"found"`
@@ -181,8 +203,8 @@ type LogStateOutput struct{ Body LogState }
 
 type SetDetailedLogInput struct {
 	Body struct {
-		Action string   `json:"action" enum:"turnOn,addHour,turnOff" doc:"turnOn is for an hour; while it is on, it changes what is covered and leaves an hour at least. addHour goes to a day ahead at most."`
-		Parts  []string `json:"parts,omitempty" required:"false" maxItems:"6" enum:"playback,live-tv,library,sign-in,workers,everything" doc:"What turnOn covers: playback and live-tv when none are given."`
+		Action string    `json:"action" enum:"turnOn,addHour,turnOff" doc:"turnOn is for an hour; while it is on, it changes what is covered and leaves an hour at least. addHour goes to a day ahead at most."`
+		Parts  []LogPart `json:"parts,omitempty" required:"false" maxItems:"6" doc:"What turnOn covers: playback and live-tv when none are given."`
 	}
 }
 
@@ -215,7 +237,7 @@ type LogLineOutput struct{ Body LogLine }
 // marked, while detailed logging was on.
 type LogFound struct {
 	ID        int64       `json:"id" doc:"listLogLines takes it, as found."`
-	Kind      string      `json:"kind" example:"part-failed" doc:"part-failed, player-error, server-error, other-service, waited, slow-start, refused, slow-answers, stalled, worker, lines-lost or mark. A plain string."`
+	Kind      LogKind     `json:"kind" example:"part-failed"`
 	Severity  string      `json:"severity" enum:"error,warning,mark"`
 	Title     string      `json:"title" example:"A part of the video could not be made"`
 	Text      string      `json:"text" doc:"Its newest line, in short. A marked moment's note, which may be empty."`
@@ -239,6 +261,32 @@ type LogFoundList struct {
 
 type LogFoundOutput struct{ Body LogFoundList }
 
+// LogFoundCopy is what one time of detailed logging found, with the lines of
+// it, as the log's key would read them.
+type LogFoundCopy struct {
+	On     bool            `json:"on" doc:"These are being found now; otherwise they are the last time's."`
+	Things []LogFoundLines `json:"things" nullable:"false" doc:"The worst first, as getLogFound has them: 20 at most."`
+	More   bool            `json:"more" doc:"There are more things than these."`
+}
+
+// LogFoundLines is one found thing and its lines.
+type LogFoundLines struct {
+	Found LogFound  `json:"found"`
+	Lines []LogLine `json:"lines" nullable:"false" doc:"Newest first."`
+	More  bool      `json:"more" doc:"It has older lines that were left out."`
+}
+
+type LogFoundCopyOutput struct{ Body LogFoundCopy }
+
+// A copy of what was found has copiedThings things at most, and copiedLines
+// lines among them, copiedOfOne of one thing at most: it is there to be
+// pasted.
+const (
+	copiedThings = 20
+	copiedLines  = 1000
+	copiedOfOne  = 500
+)
+
 func registerServerLog(h huma.API, deps Deps) {
 	l := deps.ServerLog
 	huma.Register(h, logReaderOp(h, deps, huma.Operation{
@@ -246,9 +294,9 @@ func registerServerLog(h huma.API, deps Deps) {
 		Method:      http.MethodGet,
 		Path:        logPath,
 		Summary:     "Follow the server's log (admin, or the log's key)",
-		Description: "The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line says why the reply ended: {\"ended\": reason, \"text\": in words, \"last\": the last line it came to}, where reason is detailed-logging-ended, key-ended, signed-out, replaced, too-slow, server-stopping or failed. Two readers at most: a third is answered 429, unless it comes with the log's key and so did one of the two, whose place it takes. The log's key opens this route and no other.",
+		Description: "The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line, a LogEnd, says why the reply ended. Two readers at most: a third is answered 429, unless it comes with the log's key and so did one of the two, whose place it takes. The log's key opens this route and no other.",
 		Tags:        []string{"log"},
-		Responses:   map[string]*huma.Response{"200": {Description: "Lines of JSON", Content: map[string]*huma.MediaType{"application/x-ndjson": {}}}},
+		Responses:   map[string]*huma.Response{"200": {Description: "Lines of JSON", Content: map[string]*huma.MediaType{"application/x-ndjson": {Schema: followed(h)}}}},
 	}), func(ctx context.Context, in *FollowLogInput) (*huma.StreamResponse, error) {
 		if l == nil {
 			return nil, logErr(serverlog.ErrStopped)
@@ -432,24 +480,52 @@ func registerServerLog(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		var plays []string
-		for _, t := range things {
-			plays = append(plays, t.Play)
-		}
-		viewings, err := logPlays(ctx, deps, plays)
+		found, err := adminReader(deps).found(ctx, things)
 		if err != nil {
 			return nil, err
 		}
-		out := LogFoundList{On: on, Found: make([]LogFound, 0, len(things))}
-		for _, t := range things {
-			f := LogFound{ID: t.ID, Kind: string(t.Kind), Severity: string(t.Severity), Title: t.Title, Text: t.Text, FirstAt: t.First, LastAt: t.Last,
-				Times: t.Times, Lines: t.Count(), Play: t.Play, Session: t.Session, Channel: t.Channel, Recording: t.Recording, Machine: t.Machine}
-			if p, ok := viewings[t.Play]; ok {
-				f.Viewing = logViewing(p)
-			}
-			out.Found = append(out.Found, f)
+		return &LogFoundOutput{Body: LogFoundList{On: on, Found: found}}, nil
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID: "copyLogFound",
+		Method:      http.MethodGet,
+		Path:        logPath + "/found/copy",
+		Summary:     "What detailed logging found, with its lines, to give to somebody else (admin)",
+		Description: "The worst 20 things and the newest lines of each, as the log's key would read them: no person, a device by its kind and a machine by a stand-in for its name.",
+		Tags:        []string{"log"},
+	}), func(ctx context.Context, _ *struct{}) (*LogFoundCopyOutput, error) {
+		if l == nil {
+			return nil, logErr(serverlog.ErrStopped)
 		}
-		return &LogFoundOutput{Body: out}, nil
+		reader, err := keyReader(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
+		things, on, err := l.Found(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := LogFoundCopy{On: on, Things: []LogFoundLines{}, More: len(things) > copiedThings}
+		things = things[:min(len(things), copiedThings)]
+		found, err := reader.found(ctx, things)
+		if err != nil {
+			return nil, err
+		}
+		for i, t := range things {
+			// One more than there is room for says whether any are left out.
+			room := min(copiedLines/len(things), copiedOfOne)
+			lines, err := l.LinesOf(ctx, t, room+1)
+			if err != nil {
+				return nil, err
+			}
+			read, err := reader.lines(ctx, lines[:min(len(lines), room)])
+			if err != nil {
+				return nil, err
+			}
+			out.Things = append(out.Things, LogFoundLines{Found: found[i], Lines: read, More: len(lines) > room})
+		}
+		return &LogFoundCopyOutput{Body: out}, nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
@@ -552,12 +628,18 @@ func levelName(l slog.Level) string {
 	return "debug"
 }
 
-func partNames(parts []logline.Part) []string {
-	names := make([]string, len(parts))
+func partNames(parts []logline.Part) []LogPart {
+	names := make([]LogPart, len(parts))
 	for i, p := range parts {
-		names[i] = string(p)
+		names[i] = LogPart(p)
 	}
 	return names
+}
+
+// followed is a line of the reply that follows the log.
+func followed(h huma.API) *huma.Schema {
+	schemas := h.OpenAPI().Components.Schemas
+	return &huma.Schema{OneOf: []*huma.Schema{schemas.Schema(reflect.TypeFor[LogLine](), true, ""), schemas.Schema(reflect.TypeFor[LogEnd](), true, "")}}
 }
 
 func logState(ctx context.Context, deps Deps) (*LogStateOutput, error) {
@@ -676,7 +758,7 @@ func follow(ctx context.Context, hctx huma.Context, deps Deps, reader *serverlog
 	}
 	why, last := reader.Follow(ctx, f)
 	_ = send(func(enc *json.Encoder) error {
-		return enc.Encode(LogEnd{Ended: string(why), Text: logEndings[why], Last: last})
+		return enc.Encode(LogEnd{Ended: LogEnding(why), Text: logEndings[why], Last: last})
 	})
 }
 
@@ -748,14 +830,11 @@ func (r logReader) lines(ctx context.Context, lines []serverlog.Line) ([]LogLine
 			names[p.ID] = p.Name
 		}
 	}
-	var machine func(name string) string // what a machine is called here
-	if r.key {
-		machine = r.standIn
-	}
+	machine := r.machine()
 	out := make([]LogLine, len(lines))
 	for i := range lines {
 		l := &lines[i]
-		o := LogLine{ID: l.ID, At: l.At, Level: levelName(l.Level), Part: string(l.Part), Area: l.Area, Source: l.Source, Detailed: l.Detailed,
+		o := LogLine{ID: l.ID, At: l.At, Level: levelName(l.Level), Part: LogPart(l.Part), Area: l.Area, Source: l.Source, Detailed: l.Detailed,
 			Play: l.Play, Session: l.Session, Channel: logline.Marked(l.Channel, machine), Recording: logline.Marked(l.Recording, machine), Machine: l.Machine,
 			Text: logline.Marked(l.Text, machine), Person: names[l.User]}
 		if l.Data != "" {
@@ -773,6 +852,45 @@ func (r logReader) lines(ctx context.Context, lines []serverlog.Line) ([]LogLine
 		out[i] = o
 	}
 	return out, nil
+}
+
+// found is what was found as r's reader is given it.
+func (r logReader) found(ctx context.Context, things []serverlog.Found) ([]LogFound, error) {
+	var viewings map[string]db.ListLogPlaysRow
+	if !r.key {
+		plays := make([]string, len(things))
+		for i := range things {
+			plays[i] = things[i].Play
+		}
+		var err error
+		if viewings, err = logPlays(ctx, r.deps, plays); err != nil {
+			return nil, err
+		}
+	}
+	machine := r.machine()
+	out := make([]LogFound, len(things))
+	for i := range things {
+		t := &things[i]
+		out[i] = LogFound{ID: t.ID, Kind: LogKind(t.Kind), Severity: string(t.Severity), Title: t.Title, Text: logline.Marked(t.Text, machine),
+			FirstAt: t.First, LastAt: t.Last, Times: t.Times, Lines: t.Count(), Play: t.Play, Session: t.Session,
+			Channel: logline.Marked(t.Channel, machine), Recording: logline.Marked(t.Recording, machine), Machine: t.Machine}
+		if p, ok := viewings[t.Play]; ok {
+			out[i].Viewing = logViewing(p)
+		}
+		if r.key && t.Machine != "" {
+			out[i].Machine = r.standIn(t.Machine)
+		}
+	}
+	return out, nil
+}
+
+// machine is what a machine whose name is marked in a text is called there,
+// nil for its name.
+func (r logReader) machine() func(name string) string {
+	if r.key {
+		return r.standIn
+	}
+	return nil
 }
 
 // standIn tells a machine from another without its name.

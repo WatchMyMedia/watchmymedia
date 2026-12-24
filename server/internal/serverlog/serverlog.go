@@ -444,17 +444,23 @@ func (l *Log) keep(lines []*logline.Line) []Line {
 	}
 	l.newest.Store(kept[len(kept)-1].ID)
 	l.written += len(kept)
+	m := l.mode.Load()
+	finds := m != nil && l.finder != nil
+	var marked []Line
+	if finds {
+		marked = slices.Clone(kept)
+	}
 	for i := range kept {
 		if l.counts != nil {
 			l.counts[kept[i].under()]++
 		}
-		kept[i].plain() // for the rules, and whoever marked a moment
+		kept[i].plain() // for the rules, and whoever marks a moment
 	}
 	for _, m := range noted {
 		l.machines[m] = l.o.Now()
 	}
-	if m := l.mode.Load(); m != nil && l.finder != nil {
-		l.look(m, kept)
+	if finds {
+		l.look(m, kept, marked)
 	}
 	l.tell()
 	return kept

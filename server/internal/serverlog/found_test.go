@@ -143,6 +143,10 @@ func TestRules(t *testing.T) {
 			if ids == 0 {
 				ids = int(c.times)
 			}
+			if hidden := logline.Marked(f.Text, func(string) string { return "?" }); f.Machine != "" && strings.Contains(hidden, f.Machine) {
+				t.Errorf("a machine's name isn't marked in %q", hidden)
+			}
+			f.Text = logline.Marked(f.Text, nil)
 			if f.Kind != c.kind || f.Text != c.text || f.Times != c.times || len(f.Lines) != ids || f.Title == "" || f.Severity == "" || f.First.After(f.Last) {
 				t.Errorf("found %+v", f)
 			}
