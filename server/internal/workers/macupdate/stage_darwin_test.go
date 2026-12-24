@@ -36,7 +36,7 @@ func newStageCase(t *testing.T, src string) stageCase {
 		makeApp(t, src, testID, "3.3.1")
 	}
 	dmg := filepath.Join(t.TempDir(), "image.dmg")
-	sh(t, "hdiutil", "create", "-quiet", "-volname", "WatchMyMedia", "-srcfolder", src, "-format", "UDZO", "-ov", dmg)
+	createImage(t, dmg, "-volname", "WatchMyMedia", "-srcfolder", src, "-format", "UDZO")
 	dir, err := Private(filepath.Join(t.TempDir(), "update"))
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +61,21 @@ func (c stageCase) detached(t *testing.T) {
 	}
 	if _, err := os.Lstat(c.mnt); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the mount point stays: %v", err)
+	}
+}
+
+// An image's disks are found by its path, and no other's.
+func TestDisksOf(t *testing.T) {
+	const line = "================================================\n"
+	info := "framework       : 710.60.3\nimages          : 3\n" +
+		line + "image-path      : /private/var/a/image.dmg\nimage-alias     : /private/var/a/image.dmg\nprocess ID      : 1\n/dev/disk6\tGUID_partition_scheme\t\n/dev/disk6s1\tApple_HFS\t/m\n" +
+		line + "image-path      : /private/var/b/image.dmg\nprocess ID      : 2\n/dev/disk7\tGUID_partition_scheme\t\n" +
+		line + "image-path      : /private/var/a/image.dmg\nprocess ID      : 3\n/dev/disk18\t\t\n" +
+		line + "image-path      : /private/var/c/image.dmg\nprocess ID      : 4\n"
+	for path, want := range map[string][]string{"/var/a/image.dmg": {"/dev/disk6", "/dev/disk18"}, "/var/b/image.dmg": {"/dev/disk7"}, "/var/c/image.dmg": nil, "/var/d/image.dmg": nil} {
+		if got := disksOf(info, path); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", path, got, want)
+		}
 	}
 }
 
@@ -173,8 +188,9 @@ func TestStageDetachesOnEveryWayOut(t *testing.T) {
 		// the volume went, and an app was put in the folder.
 		c := newStageCase(t, "")
 		hook(t, func(mnt string) {
-			tool, args := detachCommand(Mac{}.OS(), mnt, true)
-			sh(t, tool, args...)
+			if err := eject(mnt); err != nil {
+				t.Error(err)
+			}
 			if err := os.MkdirAll(filepath.Join(mnt, AppName, "Contents"), 0o700); err != nil {
 				t.Error(err)
 			}
@@ -265,8 +281,7 @@ func TestAnImageThatCantBeEjectedIsSaid(t *testing.T) {
 	waits(t, func(n int) { tries = n })
 	err := (Mac{}).Stage(context.Background(), c.dmg, c.mnt, c.dest)
 	_ = held.Close()
-	tool, args := detachCommand(Mac{}.OS(), disk, false)
-	sh(t, tool, args...)
+	ejectDisk(t, disk)
 	if CodeOf(err) != CodeFailed || !strings.Contains(err.Error(), "detaching image.dmg") {
 		t.Errorf("%v", err)
 	}
@@ -669,7 +684,7 @@ func TestWritableNeedsTheSameDisk(t *testing.T) {
 		t.Skip("mounts disk images")
 	}
 	img := filepath.Join(t.TempDir(), "rw.dmg")
-	sh(t, "hdiutil", "create", "-quiet", "-size", "8m", "-fs", "HFS+", "-volname", "Other", "-ov", img)
+	createImage(t, img, "-size", "8m", "-fs", "HFS+", "-volname", "Other")
 	vol, _ := filepath.EvalSymlinks(t.TempDir())
 	vol = filepath.Join(vol, "vol")
 	if err := os.Mkdir(vol, 0o700); err != nil {

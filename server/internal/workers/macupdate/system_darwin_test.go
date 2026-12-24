@@ -141,12 +141,67 @@ func makeImageWith(t *testing.T, id, version string, service func(app string)) [
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "image.dmg")
-	sh(t, "hdiutil", "create", "-quiet", "-volname", "WatchMyMedia", "-srcfolder", src, "-format", "UDZO", "-ov", out)
+	createImage(t, out, "-volname", "WatchMyMedia", "-srcfolder", src, "-format", "UDZO")
 	b, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// createImage has hdiutil make a disk image at path. It does so on a disk of
+// its own, attached under the same path, and on a busy Mac it can fail
+// because something has that disk open, or leave it attached, which looks
+// like an update that didn't let go of its image: so it is let go of here,
+// and a failure is tried again.
+func createImage(t *testing.T, path string, args ...string) {
+	t.Helper()
+	args = append(append([]string{"create", "-quiet", "-ov"}, args...), path)
+	for try := 1; ; try++ {
+		out, err := tool("hdiutil", args...)
+		for _, disk := range disksOf(attached(t), path) {
+			ejectDisk(t, disk)
+		}
+		if err == nil {
+			return
+		}
+		if try == 5 {
+			t.Fatalf("hdiutil %v: %v\n%s", args, err, out)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// disksOf are the disks that info, what hdiutil info says, has for the
+// image at path.
+func disksOf(info, path string) (disks []string) {
+	for image := range strings.SplitSeq(info, "================================================") {
+		_, of, _ := strings.Cut(image, "image-path")
+		of, rest, _ := strings.Cut(of, "\n")
+		if !strings.HasSuffix(strings.TrimSpace(of), path) {
+			continue
+		}
+		if _, disk, ok := strings.Cut(rest, "\n/dev/"); ok {
+			disks = append(disks, "/dev/"+strings.Fields(disk)[0])
+		}
+	}
+	return disks
+}
+
+// ejectDisk ejects an image by its disk, trying again as eject does: the
+// system's services may have it open besides whoever just let go of it.
+func ejectDisk(t *testing.T, disk string) {
+	t.Helper()
+	command, args := detachCommand(Mac{}.OS(), disk, false)
+	var out []byte
+	var err error
+	for range 30 {
+		if out, err = tool(command, args...); err == nil {
+			return
+		}
+		time.Sleep(time.Second)
+	}
+	t.Fatalf("%s %v: %v\n%s", command, args, err, out)
 }
 
 // toolTime bounds each system tool a test runs itself. Disk images can
@@ -400,7 +455,7 @@ func TestAnImageWithoutTheAppIsDetached(t *testing.T) {
 		t.Fatal(err)
 	}
 	dmg := filepath.Join(t.TempDir(), "x.dmg")
-	sh(t, "hdiutil", "create", "-quiet", "-volname", "Other", "-srcfolder", src, "-format", "UDZO", "-ov", dmg)
+	createImage(t, dmg, "-volname", "Other", "-srcfolder", src, "-format", "UDZO")
 	dir, err := Private(filepath.Join(t.TempDir(), "update"))
 	if err != nil {
 		t.Fatal(err)
