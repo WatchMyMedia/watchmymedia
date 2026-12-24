@@ -49,6 +49,33 @@ describe('Start it on a Mac', () => {
   })
 })
 
+describe('Start it with a command', () => {
+  it('copies it at a plain http address too, where the browser has no clipboard for a page, and says when it couldn’t', async () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    // happy-dom has no execCommand; a browser copies what is selected in the field put there.
+    const copied: string[] = []
+    let allowed = true
+    document.execCommand = vi.fn(() => {
+      if (allowed) copied.push((document.activeElement as HTMLTextAreaElement).value)
+      return allowed
+    })
+    const h = hub({ version: VERSION })
+    qc.setQueryData(workersHubQuery.queryKey, h)
+    const page = await draw(<JoinStartStep place="linux" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={() => {}} onPlace={() => {}} />, { path: '/settings/transcoding/workers/add/start', qc })
+    await press(page.button('Copy'))
+    expect(copied).toEqual([document.querySelector('pre')!.textContent])
+    expect(copied[0]).toMatch(/^curl /)
+    expect(page.button('Copied')).toBeTruthy()
+    allowed = false
+    await press(page.button('Copied'))
+    expect(page.button('Couldn’t copy')).toBeTruthy()
+    Reflect.deleteProperty(document, 'execCommand')
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  })
+})
+
 /** The flow at its own address, as the router gives it the step. */
 function Flow() {
   const path = useRouterState({ select: (s) => s.location.pathname })

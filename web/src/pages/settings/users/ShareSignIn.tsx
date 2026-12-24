@@ -8,8 +8,8 @@ import { QrCode } from '../../../components/QrCode'
 import { LeaveCheck } from '../../../components/settings/Dialogs'
 import { Button, Field, GuardedCaption, LoadingRows, Message, fieldInput } from '../../../components/settings/Frame'
 import { errorText } from '../../../components/settings/hooks'
+import { useCopy } from '../../../components/useCopy'
 import { connectLink, connectMessage } from '../../../lib/connectLink'
-import { copyText } from '../../../lib/copyText'
 import { ADDRESS_MISTAKE, addressNote, isHomeOnly, isThisComputerOnly, pageOrigin, readAddress, typedForm } from '../../../lib/serverAddress'
 
 /**
@@ -28,9 +28,7 @@ export function ShareSignIn({ name }: { name: string }) {
   const link = connectLink(origin, name)
   const message = connectMessage(link, name)
   const texts = { message: [message.before, message.link, message.after].join('\n'), link }
-  // The text last copied: a link that changes since is there to copy again.
-  const [copied, setCopied] = useState('')
-  const [refused, setRefused] = useState(false)
+  const { copied, refused, copy: put } = useCopy()
   // The address saved here: the button that saved it has gone, so focus goes on to what it was for.
   const [saved, setSaved] = useState('')
   const box = useRef<HTMLParagraphElement>(null)
@@ -49,9 +47,7 @@ export function ShareSignIn({ name }: { name: string }) {
   const savedText = saved && !homeOnly ? `Saved. The link uses ${typedForm(kept)} now.` : ''
   const copy = async (what: 'message' | 'link', button: HTMLElement) => {
     const text = texts[what]
-    const done = await copyText(text, button)
-    setCopied(done ? text : '')
-    setRefused(!done)
+    const done = await put(text, button)
     const shown = what === 'link' ? linkText.current : box.current
     if (!done && shown) window.getSelection()?.selectAllChildren(shown)
   }
