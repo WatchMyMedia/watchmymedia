@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.PlayerEvent
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -37,6 +38,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param positionMs
  * @param bufferedMs How far ahead of the position the player has buffered.
  * @param durationMs
+ * @param events API level 51: the player's events since the last report, oldest first and 20 at most; the rest go with the next. Send it only after an answer whose wants has events, and then with every report, empty when there are none, until an answer comes without. An older server refuses a report that has it.
  * @param playId The playId the playback decision returned.
  * @param renditionBitrate
  * @param renditionHeight
@@ -62,6 +64,10 @@ data class ProgressInputBody (
 
     @SerialName(value = "durationMs")
     val durationMs: kotlin.Long? = null,
+
+    /* API level 51: the player's events since the last report, oldest first and 20 at most; the rest go with the next. Send it only after an answer whose wants has events, and then with every report, empty when there are none, until an answer comes without. An older server refuses a report that has it. */
+    @SerialName(value = "events")
+    val events: kotlin.collections.List<PlayerEvent>? = null,
 
     /* The playId the playback decision returned. */
     @SerialName(value = "playId")

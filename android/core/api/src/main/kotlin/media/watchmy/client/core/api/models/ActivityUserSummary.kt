@@ -24,7 +24,9 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.ActivityHistoryRow
+import media.watchmy.client.core.api.models.ActivityStatItem
 import media.watchmy.client.core.api.models.ActivityUserRef
+import media.watchmy.client.core.api.models.ActivityWindow
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -43,8 +45,11 @@ import kotlinx.serialization.encoding.Encoder
  * @param plays All time.
  * @param recordHistory
  * @param user
+ * @param last30Days
  * @param lastPlayed
  * @param lastSeenAt
+ * @param topDevice
+ * @param topTitles The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then.
  */
 @Serializable
 
@@ -74,11 +79,21 @@ data class ActivityUserSummary (
     @SerialName(value = "user")
     val user: ActivityUserRef,
 
+    @SerialName(value = "last30Days")
+    val last30Days: ActivityWindow? = null,
+
     @SerialName(value = "lastPlayed")
     val lastPlayed: ActivityHistoryRow? = null,
 
     @SerialName(value = "lastSeenAt")
-    val lastSeenAt: kotlin.String? = null
+    val lastSeenAt: kotlin.String? = null,
+
+    @SerialName(value = "topDevice")
+    val topDevice: ActivityStatItem? = null,
+
+    /* The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then. */
+    @SerialName(value = "topTitles")
+    val topTitles: kotlin.collections.List<ActivityStatItem>? = null
 
 ) {
 

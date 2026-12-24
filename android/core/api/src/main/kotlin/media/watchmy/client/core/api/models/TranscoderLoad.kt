@@ -24,6 +24,7 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.PlaybackCacheLoad
+import media.watchmy.client.core.api.models.WorkerLoad
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -40,6 +41,8 @@ import kotlinx.serialization.encoding.Encoder
  * @param sessions Video conversions running or reserved, for plays, downloads and Live TV: what max limits. Remuxes and audio-only conversions don't count.
  * @param cache
  * @param downloads Of the sessions, how many are offline downloads' transcodes (they give way to plays).
+ * @param serverTakesPlays Admins, with workers joined: whether this server takes plays that convert video (false while the placement is workers_only).
+ * @param workers Admins, while transcoding workers are joined: each one's share in use. sessions and max are then this server's own.
  */
 @Serializable
 
@@ -61,7 +64,15 @@ data class TranscoderLoad (
 
     /* Of the sessions, how many are offline downloads' transcodes (they give way to plays). */
     @SerialName(value = "downloads")
-    val downloads: kotlin.Long? = null
+    val downloads: kotlin.Long? = null,
+
+    /* Admins, with workers joined: whether this server takes plays that convert video (false while the placement is workers_only). */
+    @SerialName(value = "serverTakesPlays")
+    val serverTakesPlays: kotlin.Boolean? = null,
+
+    /* Admins, while transcoding workers are joined: each one's share in use. sessions and max are then this server's own. */
+    @SerialName(value = "workers")
+    val workers: kotlin.collections.List<WorkerLoad>? = null
 
 ) {
 

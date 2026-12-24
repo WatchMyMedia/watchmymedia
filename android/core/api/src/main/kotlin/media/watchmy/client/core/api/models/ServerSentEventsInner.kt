@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.Changed
 import media.watchmy.client.core.api.models.EventActivityStarted
 import media.watchmy.client.core.api.models.EventActivityStartedId
 import media.watchmy.client.core.api.models.EventActivityStopped
@@ -34,6 +35,7 @@ import media.watchmy.client.core.api.models.EventListsChanged
 import media.watchmy.client.core.api.models.EventLiveFavouritesChanged
 import media.watchmy.client.core.api.models.EventLiveRecordingsChanged
 import media.watchmy.client.core.api.models.EventLiveRemindersChanged
+import media.watchmy.client.core.api.models.EventLogChanged
 import media.watchmy.client.core.api.models.EventMatchFinished
 import media.watchmy.client.core.api.models.EventMatchProgress
 import media.watchmy.client.core.api.models.EventMatchRunChanged
@@ -54,7 +56,7 @@ import media.watchmy.client.core.api.models.EventScanStarted
 import media.watchmy.client.core.api.models.EventTonightChanged
 import media.watchmy.client.core.api.models.EventTrickplayReady
 import media.watchmy.client.core.api.models.EventWatchChanged
-import media.watchmy.client.core.api.models.WatchChanged
+import media.watchmy.client.core.api.models.EventWorkersChanged
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -76,7 +78,7 @@ import kotlinx.serialization.encoding.Encoder
 data class ServerSentEventsInner (
 
     @SerialName(value = "data")
-    val `data`: WatchChanged,
+    val `data`: Changed,
 
     /* The event name. */
     @SerialName(value = "event")
@@ -94,11 +96,11 @@ data class ServerSentEventsInner (
     /**
      * The event name.
      *
-     * Values: watchPeriodChanged,unknown_default_open_api
+     * Values: workersPeriodChanged,unknown_default_open_api
      */
     @Serializable(with = EventSerializer::class)
     enum class Event(val value: kotlin.String) {
-        @SerialName(value = "watch.changed") watchPeriodChanged("watch.changed"),
+        @SerialName(value = "workers.changed") workersPeriodChanged("workers.changed"),
         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
     }
 

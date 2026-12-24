@@ -27,6 +27,7 @@ import media.watchmy.client.core.api.models.ActivityConversions
 import media.watchmy.client.core.api.models.ActivityHistoryRow
 import media.watchmy.client.core.api.models.ActivityPeaks
 import media.watchmy.client.core.api.models.ActivityStatItem
+import media.watchmy.client.core.api.models.ActivityTotals
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -49,6 +50,11 @@ import kotlinx.serialization.encoding.Encoder
  * @param topShows
  * @param topUsers
  * @param conversions
+ * @param originalMs Of playedMs, the time those played.
+ * @param originalPlays Of plays, those sent as the file is: played directly, or only repackaged.
+ * @param people How many people have an account, for watchers out of them; absent for one person's cards.
+ * @param previous
+ * @param watchers Different people who watched.
  */
 @Serializable
 
@@ -85,7 +91,26 @@ data class ActivityCards (
     val topUsers: kotlin.collections.List<ActivityStatItem>,
 
     @SerialName(value = "conversions")
-    val conversions: ActivityConversions? = null
+    val conversions: ActivityConversions? = null,
+
+    /* Of playedMs, the time those played. */
+    @SerialName(value = "originalMs")
+    val originalMs: kotlin.Long? = null,
+
+    /* Of plays, those sent as the file is: played directly, or only repackaged. */
+    @SerialName(value = "originalPlays")
+    val originalPlays: kotlin.Long? = null,
+
+    /* How many people have an account, for watchers out of them; absent for one person's cards. */
+    @SerialName(value = "people")
+    val people: kotlin.Long? = null,
+
+    @SerialName(value = "previous")
+    val previous: ActivityTotals? = null,
+
+    /* Different people who watched. */
+    @SerialName(value = "watchers")
+    val watchers: kotlin.Long? = null
 
 ) {
 

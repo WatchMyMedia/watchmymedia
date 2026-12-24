@@ -1118,9 +1118,33 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     }
 
     /**
+     * enum for parameter type
+     */
+     enum class TypeListPlexHistory(val value: kotlin.String) {
+         @SerialName(value = "") none(""),
+         @SerialName(value = "movie") movie("movie"),
+         @SerialName(value = "episode") episode("episode"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
      * GET /api/plex-history
      * Read imported Plex history separately from WatchMyMedia playback
      * 
+     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
+     * @param to Last day, inclusive. (optional)
+     * @param days Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. (optional)
+     * @param q Words of a title or its show&#39;s, or SxxEyy. (optional)
+     * @param type  (optional)
      * @param userId Omit for your own history; another account requires an admin on an allowed admin network. (optional)
      * @param limit  (optional, default to 50L)
      * @param before  (optional)
@@ -1133,8 +1157,8 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun listPlexHistory(userId: kotlin.Long? = null, limit: kotlin.Long? = 50L, before: kotlin.Long? = null) : PlexHistoryList = withContext(Dispatchers.IO) {
-        val localVarResponse = listPlexHistoryWithHttpInfo(userId = userId, limit = limit, before = before)
+    suspend fun listPlexHistory(from: kotlin.String? = null, to: kotlin.String? = null, days: kotlin.Long? = null, q: kotlin.String? = null, type: TypeListPlexHistory? = null, userId: kotlin.Long? = null, limit: kotlin.Long? = 50L, before: kotlin.Long? = null) : PlexHistoryList = withContext(Dispatchers.IO) {
+        val localVarResponse = listPlexHistoryWithHttpInfo(from = from, to = to, days = days, q = q, type = type, userId = userId, limit = limit, before = before)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as PlexHistoryList
@@ -1155,6 +1179,11 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
      * GET /api/plex-history
      * Read imported Plex history separately from WatchMyMedia playback
      * 
+     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
+     * @param to Last day, inclusive. (optional)
+     * @param days Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. (optional)
+     * @param q Words of a title or its show&#39;s, or SxxEyy. (optional)
+     * @param type  (optional)
      * @param userId Omit for your own history; another account requires an admin on an allowed admin network. (optional)
      * @param limit  (optional, default to 50L)
      * @param before  (optional)
@@ -1164,8 +1193,8 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun listPlexHistoryWithHttpInfo(userId: kotlin.Long?, limit: kotlin.Long?, before: kotlin.Long?) : ApiResponse<PlexHistoryList?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = listPlexHistoryRequestConfig(userId = userId, limit = limit, before = before)
+    suspend fun listPlexHistoryWithHttpInfo(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, type: TypeListPlexHistory?, userId: kotlin.Long?, limit: kotlin.Long?, before: kotlin.Long?) : ApiResponse<PlexHistoryList?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = listPlexHistoryRequestConfig(from = from, to = to, days = days, q = q, type = type, userId = userId, limit = limit, before = before)
 
         return@withContext request<Unit, PlexHistoryList>(
             localVariableConfig
@@ -1175,15 +1204,35 @@ open class PlexApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * To obtain the request config of the operation listPlexHistory
      *
+     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
+     * @param to Last day, inclusive. (optional)
+     * @param days Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. (optional)
+     * @param q Words of a title or its show&#39;s, or SxxEyy. (optional)
+     * @param type  (optional)
      * @param userId Omit for your own history; another account requires an admin on an allowed admin network. (optional)
      * @param limit  (optional, default to 50L)
      * @param before  (optional)
      * @return RequestConfig
      */
-    fun listPlexHistoryRequestConfig(userId: kotlin.Long?, limit: kotlin.Long?, before: kotlin.Long?) : RequestConfig<Unit> {
+    fun listPlexHistoryRequestConfig(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, type: TypeListPlexHistory?, userId: kotlin.Long?, limit: kotlin.Long?, before: kotlin.Long?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
+                if (from != null) {
+                    put("from", listOf(from.toString()))
+                }
+                if (to != null) {
+                    put("to", listOf(to.toString()))
+                }
+                if (days != null) {
+                    put("days", listOf(days.toString()))
+                }
+                if (q != null) {
+                    put("q", listOf(q.toString()))
+                }
+                if (type != null) {
+                    put("type", listOf(type.value))
+                }
                 if (userId != null) {
                     put("userId", listOf(userId.toString()))
                 }

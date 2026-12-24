@@ -37,6 +37,9 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param items
  * @param next
+ * @param today The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by.
+ * @param total Matching events, counted up to 10,000. On the first page only.
+ * @param totalCapped There are more than total.
  */
 @Serializable
 
@@ -46,7 +49,19 @@ data class PlexHistoryList (
     val items: kotlin.collections.List<PlexHistoryItem>,
 
     @SerialName(value = "next")
-    val next: kotlin.Long? = null
+    val next: kotlin.Long? = null,
+
+    /* The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by. */
+    @SerialName(value = "today")
+    val today: kotlin.String? = null,
+
+    /* Matching events, counted up to 10,000. On the first page only. */
+    @SerialName(value = "total")
+    val total: kotlin.Long? = null,
+
+    /* There are more than total. */
+    @SerialName(value = "totalCapped")
+    val totalCapped: kotlin.Boolean? = null
 
 ) {
 

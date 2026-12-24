@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.ShareState
 import media.watchmy.client.core.api.models.WatchStatus
 
 import kotlinx.serialization.Serializable
@@ -41,6 +42,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param lastScanError Why the last scan of this folder failed, such as a drive that is not mounted. Its files stay as they were, and the library's other folders are scanned all the same.
  * @param lastScanErrorAt
  * @param lastScannedAt When a whole scan of this folder last finished.
+ * @param share
  * @param watch
  */
 @Serializable
@@ -69,6 +71,9 @@ data class LibraryFolder (
     /* When a whole scan of this folder last finished. */
     @SerialName(value = "lastScannedAt")
     val lastScannedAt: kotlin.String? = null,
+
+    @SerialName(value = "share")
+    val share: ShareState? = null,
 
     @SerialName(value = "watch")
     val watch: WatchStatus? = null

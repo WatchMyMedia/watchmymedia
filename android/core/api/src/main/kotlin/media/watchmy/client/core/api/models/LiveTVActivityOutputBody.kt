@@ -25,6 +25,7 @@ package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.LiveTVRecording
 import media.watchmy.client.core.api.models.LiveTVSessionView
+import media.watchmy.client.core.api.models.LiveTVTuners
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -38,6 +39,7 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param items
  * @param recordings
+ * @param tuners
  */
 @Serializable
 
@@ -47,7 +49,10 @@ data class LiveTVActivityOutputBody (
     val items: kotlin.collections.List<LiveTVSessionView>,
 
     @SerialName(value = "recordings")
-    val recordings: kotlin.collections.List<LiveTVRecording>? = null
+    val recordings: kotlin.collections.List<LiveTVRecording>? = null,
+
+    @SerialName(value = "tuners")
+    val tuners: LiveTVTuners? = null
 
 ) {
 

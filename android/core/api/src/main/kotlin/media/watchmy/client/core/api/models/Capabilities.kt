@@ -46,6 +46,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param toneMap HDR sources can be mapped to SDR (zscale and tonemap filters, or on the GPU).
  * @param device Selected adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent uses the backend default.
  * @param doviToneMap Dolby Vision profile 5 is converted to SDR through its RPU, so its colours come out right; without it, its transcodes play with the wrong colours. From apiLevel 8.
+ * @param hardwareUnreachable The hardware encoder (such as h264_nvenc) the server used before it ran as a Windows service and can't reach as one: converting uses the processor. Absent otherwise.
  * @param hevcEncoder
  * @param speed4k Frames per second of the 4K HEVC Main 10 HDR-to-SDR decode/filter/encode benchmark; 0 when unavailable or failed.
  */
@@ -96,6 +97,10 @@ data class Capabilities (
     @SerialName(value = "doviToneMap")
     val doviToneMap: kotlin.Boolean? = null,
 
+    /* The hardware encoder (such as h264_nvenc) the server used before it ran as a Windows service and can't reach as one: converting uses the processor. Absent otherwise. */
+    @SerialName(value = "hardwareUnreachable")
+    val hardwareUnreachable: kotlin.String? = null,
+
     @SerialName(value = "hevcEncoder")
     val hevcEncoder: kotlin.String? = null,
 
@@ -106,7 +111,7 @@ data class Capabilities (
 ) {
 
     /**
-     * Values: software,videotoolbox,nvenc,qsv,vaapi,amf,unknown_default_open_api
+     * Values: software,videotoolbox,nvenc,qsv,vaapi,amf,rkmpp,unknown_default_open_api
      */
     @Serializable(with = HwaccelSerializer::class)
     enum class Hwaccel(val value: kotlin.String) {
@@ -116,6 +121,7 @@ data class Capabilities (
         @SerialName(value = "qsv") qsv("qsv"),
         @SerialName(value = "vaapi") vaapi("vaapi"),
         @SerialName(value = "amf") amf("amf"),
+        @SerialName(value = "rkmpp") rkmpp("rkmpp"),
         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
     }
 

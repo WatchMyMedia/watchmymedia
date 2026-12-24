@@ -36,7 +36,10 @@ import media.watchmy.client.core.api.models.PathCheck
 import media.watchmy.client.core.api.models.PathInputBody
 import media.watchmy.client.core.api.models.PlaysOlderThan
 import media.watchmy.client.core.api.models.RatingsOverview
+import media.watchmy.client.core.api.models.SaveShareSignInInputBody
 import media.watchmy.client.core.api.models.Settings
+import media.watchmy.client.core.api.models.ShareSignInResult
+import media.watchmy.client.core.api.models.ShareSignIns
 import media.watchmy.client.core.api.models.TestResult
 import media.watchmy.client.core.api.models.TestTMDBInputBody
 import media.watchmy.client.core.api.models.TrickplayStatus
@@ -936,6 +939,76 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     }
 
     /**
+     * GET /api/settings/share-sign-ins
+     * Network sign-ins (admin)
+     * The NAS or computers a server running as a Windows service signs in to, with the user each sign-in uses and the libraries reading from it. Empty, with service false, on any other server.
+     * @return ShareSignIns
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun listShareSignIns() : ShareSignIns = withContext(Dispatchers.IO) {
+        val localVarResponse = listShareSignInsWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ShareSignIns
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/settings/share-sign-ins
+     * Network sign-ins (admin)
+     * The NAS or computers a server running as a Windows service signs in to, with the user each sign-in uses and the libraries reading from it. Empty, with service false, on any other server.
+     * @return ApiResponse<ShareSignIns?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun listShareSignInsWithHttpInfo() : ApiResponse<ShareSignIns?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = listShareSignInsRequestConfig()
+
+        return@withContext request<Unit, ShareSignIns>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation listShareSignIns
+     *
+     * @return RequestConfig
+     */
+    fun listShareSignInsRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/settings/share-sign-ins",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * POST /api/backups/download
      * Check password confirmation before navigating to the backup download
      * 
@@ -1138,6 +1211,151 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/api/shows/{id}/ratings/refresh".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * DELETE /api/settings/share-sign-ins/{host}
+     * Forget a network sign-in (admin)
+     * The server stops signing in to the computer, and its folders there can&#39;t be read until it has a sign-in again; their titles stay. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password).
+     * @param host The computer, as its sign-in names it.
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun removeShareSignIn(host: kotlin.String) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = removeShareSignInWithHttpInfo(host = host)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /api/settings/share-sign-ins/{host}
+     * Forget a network sign-in (admin)
+     * The server stops signing in to the computer, and its folders there can&#39;t be read until it has a sign-in again; their titles stay. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password).
+     * @param host The computer, as its sign-in names it.
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun removeShareSignInWithHttpInfo(host: kotlin.String) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = removeShareSignInRequestConfig(host = host)
+
+        return@withContext request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation removeShareSignIn
+     *
+     * @param host The computer, as its sign-in names it.
+     * @return RequestConfig
+     */
+    fun removeShareSignInRequestConfig(host: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/api/settings/share-sign-ins/{host}".replace("{"+"host"+"}", encodeURIComponent(host.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /api/settings/share-sign-ins
+     * Sign in to a NAS or computer (admin)
+     * Tries the user and password on the share the path names, and keeps them for every share on that computer when it takes them, in place of the one kept before. A refusal, a computer that doesn&#39;t answer and the rest are ok false with a problem (200). 409 when the server isn&#39;t a Windows service. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password).
+     * @param saveShareSignInInputBody 
+     * @return ShareSignInResult
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun saveShareSignIn(saveShareSignInInputBody: SaveShareSignInInputBody) : ShareSignInResult = withContext(Dispatchers.IO) {
+        val localVarResponse = saveShareSignInWithHttpInfo(saveShareSignInInputBody = saveShareSignInInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ShareSignInResult
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /api/settings/share-sign-ins
+     * Sign in to a NAS or computer (admin)
+     * Tries the user and password on the share the path names, and keeps them for every share on that computer when it takes them, in place of the one kept before. A refusal, a computer that doesn&#39;t answer and the rest are ok false with a problem (200). 409 when the server isn&#39;t a Windows service. Away from trusted networks requires HTTPS and password confirmation (403 confirm-password).
+     * @param saveShareSignInInputBody 
+     * @return ApiResponse<ShareSignInResult?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun saveShareSignInWithHttpInfo(saveShareSignInInputBody: SaveShareSignInInputBody) : ApiResponse<ShareSignInResult?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = saveShareSignInRequestConfig(saveShareSignInInputBody = saveShareSignInInputBody)
+
+        return@withContext request<SaveShareSignInInputBody, ShareSignInResult>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation saveShareSignIn
+     *
+     * @param saveShareSignInInputBody 
+     * @return RequestConfig
+     */
+    fun saveShareSignInRequestConfig(saveShareSignInInputBody: SaveShareSignInInputBody) : RequestConfig<SaveShareSignInInputBody> {
+        val localVariableBody = saveShareSignInInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/api/settings/share-sign-ins",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

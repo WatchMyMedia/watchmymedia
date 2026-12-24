@@ -68,6 +68,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param takeoverCanCancel
  * @param takeoverRecordingId
  * @param takeoverTitle
+ * @param wants API level 51: in the answer to a heartbeat, what the server wants with the next ones, as Progress.wants. Absent when it wants nothing, and in every other answer.
  */
 @Serializable
 
@@ -173,7 +174,11 @@ data class LiveTVSessionView (
     val takeoverRecordingId: kotlin.String? = null,
 
     @SerialName(value = "takeoverTitle")
-    val takeoverTitle: kotlin.String? = null
+    val takeoverTitle: kotlin.String? = null,
+
+    /* API level 51: in the answer to a heartbeat, what the server wants with the next ones, as Progress.wants. Absent when it wants nothing, and in every other answer. */
+    @SerialName(value = "wants")
+    val wants: kotlin.collections.List<kotlin.String>? = null
 
 ) {
 

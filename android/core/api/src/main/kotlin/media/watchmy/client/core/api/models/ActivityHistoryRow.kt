@@ -56,9 +56,14 @@ import kotlinx.serialization.encoding.Encoder
  * @param startedAt
  * @param stoppedAt
  * @param user
+ * @param day The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play.
  * @param detail
  * @param device
  * @param fileId
+ * @param startupMs From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.
+ * @param trouble It waited long or often enough to say so.
+ * @param waitedMs How long those waits lasted together.
+ * @param waits How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble.
  */
 @Serializable
 
@@ -123,6 +128,10 @@ data class ActivityHistoryRow (
     @SerialName(value = "user")
     val user: ActivityUserRef,
 
+    /* The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play. */
+    @SerialName(value = "day")
+    val day: kotlin.String? = null,
+
     @SerialName(value = "detail")
     val detail: ActivityPlayExtra? = null,
 
@@ -130,7 +139,23 @@ data class ActivityHistoryRow (
     val device: ActivityDevice? = null,
 
     @SerialName(value = "fileId")
-    val fileId: kotlin.Long? = null
+    val fileId: kotlin.Long? = null,
+
+    /* From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them. */
+    @SerialName(value = "startupMs")
+    val startupMs: kotlin.Long? = null,
+
+    /* It waited long or often enough to say so. */
+    @SerialName(value = "trouble")
+    val trouble: kotlin.Boolean? = null,
+
+    /* How long those waits lasted together. */
+    @SerialName(value = "waitedMs")
+    val waitedMs: kotlin.Long? = null,
+
+    /* How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble. */
+    @SerialName(value = "waits")
+    val waits: kotlin.Long? = null
 
 ) {
 

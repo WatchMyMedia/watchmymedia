@@ -35,14 +35,14 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param plays Plays not played directly, counted as plays are.
+ * @param plays Plays with their sound or picture converted, counted as plays are. Not those only repackaged, which play the file as it is.
  * @param reasons How many of them had each reason, most first; a play counts once under each of its reasons, so these can add up to more than plays.
  */
 @Serializable
 
 data class ActivityConversions (
 
-    /* Plays not played directly, counted as plays are. */
+    /* Plays with their sound or picture converted, counted as plays are. Not those only repackaged, which play the file as it is. */
     @SerialName(value = "plays")
     val plays: kotlin.Long,
 

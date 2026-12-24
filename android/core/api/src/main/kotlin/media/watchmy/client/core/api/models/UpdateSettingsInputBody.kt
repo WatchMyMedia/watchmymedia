@@ -45,6 +45,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param hwDevice Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.
  * @param hwaccel
  * @param listsMdblistKey New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22).
+ * @param outsideAddress The address that reaches this server from anywhere, for the links people are sent. Typed as in an app: a path, a query and a trailing dot are dropped; a name with dots and no https:// means https; an IP address, a .local name or a name without dots means http at port 27587; a typed port or scheme is kept. What names no server is refused with 422. Empty string forgets it. Changing it away from home asks for the password again (API level 49).
  * @param ratingsEnabled Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43).
  * @param ratingsSources The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43).
  * @param remoteAdmin
@@ -82,6 +83,10 @@ data class UpdateSettingsInputBody (
     /* New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22). */
     @SerialName(value = "listsMdblistKey")
     val listsMdblistKey: kotlin.String? = null,
+
+    /* The address that reaches this server from anywhere, for the links people are sent. Typed as in an app: a path, a query and a trailing dot are dropped; a name with dots and no https:// means https; an IP address, a .local name or a name without dots means http at port 27587; a typed port or scheme is kept. What names no server is refused with 422. Empty string forgets it. Changing it away from home asks for the password again (API level 49). */
+    @SerialName(value = "outsideAddress")
+    val outsideAddress: kotlin.String? = null,
 
     /* Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43). */
     @SerialName(value = "ratingsEnabled")
@@ -133,7 +138,7 @@ data class UpdateSettingsInputBody (
 ) {
 
     /**
-     * Values: auto,software,videotoolbox,nvenc,qsv,vaapi,amf,unknown_default_open_api
+     * Values: auto,software,videotoolbox,nvenc,qsv,vaapi,amf,rkmpp,unknown_default_open_api
      */
     @Serializable(with = HwaccelSerializer::class)
     enum class Hwaccel(val value: kotlin.String) {
@@ -144,6 +149,7 @@ data class UpdateSettingsInputBody (
         @SerialName(value = "qsv") qsv("qsv"),
         @SerialName(value = "vaapi") vaapi("vaapi"),
         @SerialName(value = "amf") amf("amf"),
+        @SerialName(value = "rkmpp") rkmpp("rkmpp"),
         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
     }
 

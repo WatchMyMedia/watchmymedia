@@ -298,9 +298,40 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      }
 
     /**
+     * enum for parameter reason
+     */
+     enum class ReasonExportHistory(val value: kotlin.String) {
+         @SerialName(value = "") none(""),
+         @SerialName(value = "video-format") videoMinusFormat("video-format"),
+         @SerialName(value = "resolution") resolution("resolution"),
+         @SerialName(value = "bitrate") bitrate("bitrate"),
+         @SerialName(value = "smaller") smaller("smaller"),
+         @SerialName(value = "audio-format") audioMinusFormat("audio-format"),
+         @SerialName(value = "audio-channels") audioMinusChannels("audio-channels"),
+         @SerialName(value = "audio-track") audioMinusTrack("audio-track"),
+         @SerialName(value = "container") container("container"),
+         @SerialName(value = "subtitles") subtitles("subtitles"),
+         @SerialName(value = "sound-settings") soundMinusSettings("sound-settings"),
+         @SerialName(value = "other") other("other"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
      * GET /api/history.csv
      * Export history as CSV
      * The same filters as the history list, every matching row up to 100,000.
+     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
+     * @param to Last day, inclusive. (optional)
+     * @param days Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. (optional)
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
@@ -308,12 +339,13 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param library  (optional)
      * @param mode  (optional)
      * @param network  (optional)
-     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
-     * @param to Last day, inclusive. (optional)
      * @param completed  (optional)
      * @param movie  (optional)
      * @param show  (optional)
      * @param episode  (optional)
+     * @param trouble Only what has trouble set. (optional)
+     * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
+     * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
      * @param cursor  (optional)
      * @param limit  (optional, default to 50L)
@@ -325,8 +357,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @throws ServerException If the API returns a server error response
      */
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun exportHistory(q: kotlin.String? = null, user: kotlin.Long? = null, device: kotlin.Long? = null, type: TypeExportHistory? = null, library: kotlin.Long? = null, mode: ModeExportHistory? = null, network: NetworkExportHistory? = null, from: kotlin.String? = null, to: kotlin.String? = null, completed: CompletedExportHistory? = null, movie: kotlin.Long? = null, show: kotlin.Long? = null, episode: kotlin.Long? = null, grouped: kotlin.Boolean? = true, cursor: kotlin.String? = null, limit: kotlin.Long? = 50L) : Unit = withContext(Dispatchers.IO) {
-        val localVarResponse = exportHistoryWithHttpInfo(q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, from = from, to = to, completed = completed, movie = movie, show = show, episode = episode, grouped = grouped, cursor = cursor, limit = limit)
+    suspend fun exportHistory(from: kotlin.String? = null, to: kotlin.String? = null, days: kotlin.Long? = null, q: kotlin.String? = null, user: kotlin.Long? = null, device: kotlin.Long? = null, type: TypeExportHistory? = null, library: kotlin.Long? = null, mode: ModeExportHistory? = null, network: NetworkExportHistory? = null, completed: CompletedExportHistory? = null, movie: kotlin.Long? = null, show: kotlin.Long? = null, episode: kotlin.Long? = null, trouble: kotlin.Boolean? = null, reason: ReasonExportHistory? = null, dayTotals: kotlin.Boolean? = null, grouped: kotlin.Boolean? = true, cursor: kotlin.String? = null, limit: kotlin.Long? = 50L) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = exportHistoryWithHttpInfo(from = from, to = to, days = days, q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> Unit
@@ -347,6 +379,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * GET /api/history.csv
      * Export history as CSV
      * The same filters as the history list, every matching row up to 100,000.
+     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
+     * @param to Last day, inclusive. (optional)
+     * @param days Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. (optional)
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
@@ -354,12 +389,13 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param library  (optional)
      * @param mode  (optional)
      * @param network  (optional)
-     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
-     * @param to Last day, inclusive. (optional)
      * @param completed  (optional)
      * @param movie  (optional)
      * @param show  (optional)
      * @param episode  (optional)
+     * @param trouble Only what has trouble set. (optional)
+     * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
+     * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
      * @param cursor  (optional)
      * @param limit  (optional, default to 50L)
@@ -368,8 +404,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun exportHistoryWithHttpInfo(q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeExportHistory?, library: kotlin.Long?, mode: ModeExportHistory?, network: NetworkExportHistory?, from: kotlin.String?, to: kotlin.String?, completed: CompletedExportHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = exportHistoryRequestConfig(q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, from = from, to = to, completed = completed, movie = movie, show = show, episode = episode, grouped = grouped, cursor = cursor, limit = limit)
+    suspend fun exportHistoryWithHttpInfo(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeExportHistory?, library: kotlin.Long?, mode: ModeExportHistory?, network: NetworkExportHistory?, completed: CompletedExportHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, reason: ReasonExportHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = exportHistoryRequestConfig(from = from, to = to, days = days, q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
 
         return@withContext request<Unit, Unit>(
             localVariableConfig
@@ -379,6 +415,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * To obtain the request config of the operation exportHistory
      *
+     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
+     * @param to Last day, inclusive. (optional)
+     * @param days Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. (optional)
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
@@ -386,21 +425,31 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param library  (optional)
      * @param mode  (optional)
      * @param network  (optional)
-     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
-     * @param to Last day, inclusive. (optional)
      * @param completed  (optional)
      * @param movie  (optional)
      * @param show  (optional)
      * @param episode  (optional)
+     * @param trouble Only what has trouble set. (optional)
+     * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
+     * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
      * @param cursor  (optional)
      * @param limit  (optional, default to 50L)
      * @return RequestConfig
      */
-    fun exportHistoryRequestConfig(q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeExportHistory?, library: kotlin.Long?, mode: ModeExportHistory?, network: NetworkExportHistory?, from: kotlin.String?, to: kotlin.String?, completed: CompletedExportHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : RequestConfig<Unit> {
+    fun exportHistoryRequestConfig(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeExportHistory?, library: kotlin.Long?, mode: ModeExportHistory?, network: NetworkExportHistory?, completed: CompletedExportHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, reason: ReasonExportHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
+                if (from != null) {
+                    put("from", listOf(from.toString()))
+                }
+                if (to != null) {
+                    put("to", listOf(to.toString()))
+                }
+                if (days != null) {
+                    put("days", listOf(days.toString()))
+                }
                 if (q != null) {
                     put("q", listOf(q.toString()))
                 }
@@ -422,12 +471,6 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 if (network != null) {
                     put("network", listOf(network.value))
                 }
-                if (from != null) {
-                    put("from", listOf(from.toString()))
-                }
-                if (to != null) {
-                    put("to", listOf(to.toString()))
-                }
                 if (completed != null) {
                     put("completed", listOf(completed.value))
                 }
@@ -439,6 +482,15 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 }
                 if (episode != null) {
                     put("episode", listOf(episode.toString()))
+                }
+                if (trouble != null) {
+                    put("trouble", listOf(trouble.toString()))
+                }
+                if (reason != null) {
+                    put("reason", listOf(reason.value))
+                }
+                if (dayTotals != null) {
+                    put("dayTotals", listOf(dayTotals.toString()))
                 }
                 if (grouped != null) {
                     put("grouped", listOf(grouped.toString()))
@@ -609,7 +661,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * GET /api/history/{groupId}
      * Every play of a history row, with stream detail
-     * 
+     * The plays the row groups, oldest first, and what happened along them (events): for each play its start and stop, and up to 500 jumps, waits and changes of stream in between, the first ones when there were more (eventsCut).
      * @param groupId 
      * @return GroupOutputBody
      * @throws IllegalStateException If the request is not correctly configured
@@ -641,7 +693,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * GET /api/history/{groupId}
      * Every play of a history row, with stream detail
-     * 
+     * The plays the row groups, oldest first, and what happened along them (events): for each play its start and stop, and up to 500 jumps, waits and changes of stream in between, the first ones when there were more (eventsCut).
      * @param groupId 
      * @return ApiResponse<GroupOutputBody?>
      * @throws IllegalStateException If the request is not correctly configured
@@ -782,11 +834,12 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * GET /api/stats/cards
      * Top shows, movies, users and devices, peak streams and recent plays
      * 
-     * @param days 0 is all time. (optional, default to 30L)
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
      * @param by  (optional, default to By.plays)
      * @param user Admins only; others always see their own. (optional)
      * @param library  (optional)
      * @param conversions Also count why the period&#39;s plays were converted (conversions). From API level 34. (optional)
+     * @param compare Also total the same number of days straight before the period (previous). (optional)
      * @return ActivityCards
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -796,8 +849,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun getStatsCards(days: kotlin.Long? = 30L, by: ByGetStatsCards? = ByGetStatsCards.plays, user: kotlin.Long? = null, library: kotlin.Long? = null, conversions: kotlin.Boolean? = null) : ActivityCards = withContext(Dispatchers.IO) {
-        val localVarResponse = getStatsCardsWithHttpInfo(days = days, by = by, user = user, library = library, conversions = conversions)
+    suspend fun getStatsCards(days: kotlin.Long? = 30L, by: ByGetStatsCards? = ByGetStatsCards.plays, user: kotlin.Long? = null, library: kotlin.Long? = null, conversions: kotlin.Boolean? = null, compare: kotlin.Boolean? = null) : ActivityCards = withContext(Dispatchers.IO) {
+        val localVarResponse = getStatsCardsWithHttpInfo(days = days, by = by, user = user, library = library, conversions = conversions, compare = compare)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityCards
@@ -818,19 +871,20 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * GET /api/stats/cards
      * Top shows, movies, users and devices, peak streams and recent plays
      * 
-     * @param days 0 is all time. (optional, default to 30L)
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
      * @param by  (optional, default to By.plays)
      * @param user Admins only; others always see their own. (optional)
      * @param library  (optional)
      * @param conversions Also count why the period&#39;s plays were converted (conversions). From API level 34. (optional)
+     * @param compare Also total the same number of days straight before the period (previous). (optional)
      * @return ApiResponse<ActivityCards?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun getStatsCardsWithHttpInfo(days: kotlin.Long?, by: ByGetStatsCards?, user: kotlin.Long?, library: kotlin.Long?, conversions: kotlin.Boolean?) : ApiResponse<ActivityCards?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = getStatsCardsRequestConfig(days = days, by = by, user = user, library = library, conversions = conversions)
+    suspend fun getStatsCardsWithHttpInfo(days: kotlin.Long?, by: ByGetStatsCards?, user: kotlin.Long?, library: kotlin.Long?, conversions: kotlin.Boolean?, compare: kotlin.Boolean?) : ApiResponse<ActivityCards?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getStatsCardsRequestConfig(days = days, by = by, user = user, library = library, conversions = conversions, compare = compare)
 
         return@withContext request<Unit, ActivityCards>(
             localVariableConfig
@@ -840,14 +894,15 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * To obtain the request config of the operation getStatsCards
      *
-     * @param days 0 is all time. (optional, default to 30L)
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
      * @param by  (optional, default to By.plays)
      * @param user Admins only; others always see their own. (optional)
      * @param library  (optional)
      * @param conversions Also count why the period&#39;s plays were converted (conversions). From API level 34. (optional)
+     * @param compare Also total the same number of days straight before the period (previous). (optional)
      * @return RequestConfig
      */
-    fun getStatsCardsRequestConfig(days: kotlin.Long?, by: ByGetStatsCards?, user: kotlin.Long?, library: kotlin.Long?, conversions: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun getStatsCardsRequestConfig(days: kotlin.Long?, by: ByGetStatsCards?, user: kotlin.Long?, library: kotlin.Long?, conversions: kotlin.Boolean?, compare: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -865,6 +920,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 }
                 if (conversions != null) {
                     put("conversions", listOf(conversions.toString()))
+                }
+                if (compare != null) {
+                    put("compare", listOf(compare.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
@@ -902,7 +960,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * GET /api/stats/heatmap
      * Plays or time by weekday and hour
      * 
-     * @param days 0 is all time. (optional, default to 90L)
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 90L)
      * @param by  (optional, default to By.plays)
      * @param user Admins only; others always see their own. (optional)
      * @return ActivityHeatmap
@@ -936,7 +994,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * GET /api/stats/heatmap
      * Plays or time by weekday and hour
      * 
-     * @param days 0 is all time. (optional, default to 90L)
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 90L)
      * @param by  (optional, default to By.plays)
      * @param user Admins only; others always see their own. (optional)
      * @return ApiResponse<ActivityHeatmap?>
@@ -956,7 +1014,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * To obtain the request config of the operation getStatsHeatmap
      *
-     * @param days 0 is all time. (optional, default to 90L)
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 90L)
      * @param by  (optional, default to By.plays)
      * @param user Admins only; others always see their own. (optional)
      * @return RequestConfig
@@ -1048,7 +1106,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * GET /api/stats/series
      * Plays or time per day or month, split by type, mode, user or network
      * 
-     * @param days 0 is all time. (optional, default to 30L)
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
      * @param by  (optional, default to By.plays)
      * @param split  (optional, default to Split.type)
      * @param bucket  (optional, default to Bucket.day)
@@ -1084,7 +1142,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * GET /api/stats/series
      * Plays or time per day or month, split by type, mode, user or network
      * 
-     * @param days 0 is all time. (optional, default to 30L)
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
      * @param by  (optional, default to By.plays)
      * @param split  (optional, default to Split.type)
      * @param bucket  (optional, default to Bucket.day)
@@ -1106,7 +1164,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * To obtain the request config of the operation getStatsSeries
      *
-     * @param days 0 is all time. (optional, default to 30L)
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
      * @param by  (optional, default to By.plays)
      * @param split  (optional, default to Split.type)
      * @param bucket  (optional, default to Bucket.day)
@@ -1297,9 +1355,40 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      }
 
     /**
+     * enum for parameter reason
+     */
+     enum class ReasonListHistory(val value: kotlin.String) {
+         @SerialName(value = "") none(""),
+         @SerialName(value = "video-format") videoMinusFormat("video-format"),
+         @SerialName(value = "resolution") resolution("resolution"),
+         @SerialName(value = "bitrate") bitrate("bitrate"),
+         @SerialName(value = "smaller") smaller("smaller"),
+         @SerialName(value = "audio-format") audioMinusFormat("audio-format"),
+         @SerialName(value = "audio-channels") audioMinusChannels("audio-channels"),
+         @SerialName(value = "audio-track") audioMinusTrack("audio-track"),
+         @SerialName(value = "container") container("container"),
+         @SerialName(value = "subtitles") subtitles("subtitles"),
+         @SerialName(value = "sound-settings") soundMinusSettings("sound-settings"),
+         @SerialName(value = "other") other("other"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
      * GET /api/history
      * Search and page through play history
      * Newest first, one row per group of resumed plays unless grouped&#x3D;false. Pass nextCursor back as cursor for the next page. The first page carries the total, counted up to 10,000.
+     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
+     * @param to Last day, inclusive. (optional)
+     * @param days Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. (optional)
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
@@ -1307,12 +1396,13 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param library  (optional)
      * @param mode  (optional)
      * @param network  (optional)
-     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
-     * @param to Last day, inclusive. (optional)
      * @param completed  (optional)
      * @param movie  (optional)
      * @param show  (optional)
      * @param episode  (optional)
+     * @param trouble Only what has trouble set. (optional)
+     * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
+     * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
      * @param cursor  (optional)
      * @param limit  (optional, default to 50L)
@@ -1325,8 +1415,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun listHistory(q: kotlin.String? = null, user: kotlin.Long? = null, device: kotlin.Long? = null, type: TypeListHistory? = null, library: kotlin.Long? = null, mode: ModeListHistory? = null, network: NetworkListHistory? = null, from: kotlin.String? = null, to: kotlin.String? = null, completed: CompletedListHistory? = null, movie: kotlin.Long? = null, show: kotlin.Long? = null, episode: kotlin.Long? = null, grouped: kotlin.Boolean? = true, cursor: kotlin.String? = null, limit: kotlin.Long? = 50L) : ActivityPage = withContext(Dispatchers.IO) {
-        val localVarResponse = listHistoryWithHttpInfo(q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, from = from, to = to, completed = completed, movie = movie, show = show, episode = episode, grouped = grouped, cursor = cursor, limit = limit)
+    suspend fun listHistory(from: kotlin.String? = null, to: kotlin.String? = null, days: kotlin.Long? = null, q: kotlin.String? = null, user: kotlin.Long? = null, device: kotlin.Long? = null, type: TypeListHistory? = null, library: kotlin.Long? = null, mode: ModeListHistory? = null, network: NetworkListHistory? = null, completed: CompletedListHistory? = null, movie: kotlin.Long? = null, show: kotlin.Long? = null, episode: kotlin.Long? = null, trouble: kotlin.Boolean? = null, reason: ReasonListHistory? = null, dayTotals: kotlin.Boolean? = null, grouped: kotlin.Boolean? = true, cursor: kotlin.String? = null, limit: kotlin.Long? = 50L) : ActivityPage = withContext(Dispatchers.IO) {
+        val localVarResponse = listHistoryWithHttpInfo(from = from, to = to, days = days, q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityPage
@@ -1347,6 +1437,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * GET /api/history
      * Search and page through play history
      * Newest first, one row per group of resumed plays unless grouped&#x3D;false. Pass nextCursor back as cursor for the next page. The first page carries the total, counted up to 10,000.
+     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
+     * @param to Last day, inclusive. (optional)
+     * @param days Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. (optional)
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
@@ -1354,12 +1447,13 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param library  (optional)
      * @param mode  (optional)
      * @param network  (optional)
-     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
-     * @param to Last day, inclusive. (optional)
      * @param completed  (optional)
      * @param movie  (optional)
      * @param show  (optional)
      * @param episode  (optional)
+     * @param trouble Only what has trouble set. (optional)
+     * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
+     * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
      * @param cursor  (optional)
      * @param limit  (optional, default to 50L)
@@ -1369,8 +1463,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun listHistoryWithHttpInfo(q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeListHistory?, library: kotlin.Long?, mode: ModeListHistory?, network: NetworkListHistory?, from: kotlin.String?, to: kotlin.String?, completed: CompletedListHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : ApiResponse<ActivityPage?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = listHistoryRequestConfig(q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, from = from, to = to, completed = completed, movie = movie, show = show, episode = episode, grouped = grouped, cursor = cursor, limit = limit)
+    suspend fun listHistoryWithHttpInfo(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeListHistory?, library: kotlin.Long?, mode: ModeListHistory?, network: NetworkListHistory?, completed: CompletedListHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, reason: ReasonListHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : ApiResponse<ActivityPage?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = listHistoryRequestConfig(from = from, to = to, days = days, q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
 
         return@withContext request<Unit, ActivityPage>(
             localVariableConfig
@@ -1380,6 +1474,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * To obtain the request config of the operation listHistory
      *
+     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
+     * @param to Last day, inclusive. (optional)
+     * @param days Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. (optional)
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
@@ -1387,21 +1484,31 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param library  (optional)
      * @param mode  (optional)
      * @param network  (optional)
-     * @param from First day, YYYY-MM-DD in the server&#39;s time zone. (optional)
-     * @param to Last day, inclusive. (optional)
      * @param completed  (optional)
      * @param movie  (optional)
      * @param show  (optional)
      * @param episode  (optional)
+     * @param trouble Only what has trouble set. (optional)
+     * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
+     * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
      * @param cursor  (optional)
      * @param limit  (optional, default to 50L)
      * @return RequestConfig
      */
-    fun listHistoryRequestConfig(q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeListHistory?, library: kotlin.Long?, mode: ModeListHistory?, network: NetworkListHistory?, from: kotlin.String?, to: kotlin.String?, completed: CompletedListHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : RequestConfig<Unit> {
+    fun listHistoryRequestConfig(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeListHistory?, library: kotlin.Long?, mode: ModeListHistory?, network: NetworkListHistory?, completed: CompletedListHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, reason: ReasonListHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
+                if (from != null) {
+                    put("from", listOf(from.toString()))
+                }
+                if (to != null) {
+                    put("to", listOf(to.toString()))
+                }
+                if (days != null) {
+                    put("days", listOf(days.toString()))
+                }
                 if (q != null) {
                     put("q", listOf(q.toString()))
                 }
@@ -1423,12 +1530,6 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 if (network != null) {
                     put("network", listOf(network.value))
                 }
-                if (from != null) {
-                    put("from", listOf(from.toString()))
-                }
-                if (to != null) {
-                    put("to", listOf(to.toString()))
-                }
                 if (completed != null) {
                     put("completed", listOf(completed.value))
                 }
@@ -1440,6 +1541,15 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 }
                 if (episode != null) {
                     put("episode", listOf(episode.toString()))
+                }
+                if (trouble != null) {
+                    put("trouble", listOf(trouble.toString()))
+                }
+                if (reason != null) {
+                    put("reason", listOf(reason.value))
+                }
+                if (dayTotals != null) {
+                    put("dayTotals", listOf(dayTotals.toString()))
                 }
                 if (grouped != null) {
                     put("grouped", listOf(grouped.toString()))

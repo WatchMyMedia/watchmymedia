@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.ShareState
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -39,6 +40,9 @@ import kotlinx.serialization.encoding.Encoder
  * @param readable
  * @param sample A few entry names, to confirm it is the right folder.
  * @param videoFiles Video files found down to three levels (Show/Season 1/episode).
+ * @param account The Windows account the server runs as when it is a Windows service (NT SERVICE\\WatchMyMedia): a folder it can't read needs read access for that account. Absent otherwise.
+ * @param mappedDrive The path is on a drive letter the server doesn't have, as one mapped in someone's own Windows account is to a service: type the \\\\computer\\share path it stands for.
+ * @param share
  * @param truncated The count stopped after the first thousand folders; the folder holds more.
  */
 @Serializable
@@ -61,6 +65,17 @@ data class PathCheck (
     /* Video files found down to three levels (Show/Season 1/episode). */
     @SerialName(value = "videoFiles")
     val videoFiles: kotlin.Long,
+
+    /* The Windows account the server runs as when it is a Windows service (NT SERVICE\\WatchMyMedia): a folder it can't read needs read access for that account. Absent otherwise. */
+    @SerialName(value = "account")
+    val account: kotlin.String? = null,
+
+    /* The path is on a drive letter the server doesn't have, as one mapped in someone's own Windows account is to a service: type the \\\\computer\\share path it stands for. */
+    @SerialName(value = "mappedDrive")
+    val mappedDrive: kotlin.Boolean? = null,
+
+    @SerialName(value = "share")
+    val share: ShareState? = null,
 
     /* The count stopped after the first thousand folders; the folder holds more. */
     @SerialName(value = "truncated")

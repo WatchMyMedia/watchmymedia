@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.ActivityDayTotal
 import media.watchmy.client.core.api.models.ActivityHistoryRow
 
 import kotlinx.serialization.Serializable
@@ -39,7 +40,9 @@ import kotlinx.serialization.encoding.Encoder
  * @param playedMs Time played across the matching rows; 0 when the total is capped.
  * @param total Matching rows, counted up to 10,000.
  * @param totalCapped
+ * @param days With dayTotals=true: each day this page has rows of, newest first, with everything that day has under the same filters, on this page or not.
  * @param nextCursor Pass back as cursor for the next page; absent on the last page.
+ * @param today The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by.
  */
 @Serializable
 
@@ -59,9 +62,17 @@ data class ActivityPage (
     @SerialName(value = "totalCapped")
     val totalCapped: kotlin.Boolean,
 
+    /* With dayTotals=true: each day this page has rows of, newest first, with everything that day has under the same filters, on this page or not. */
+    @SerialName(value = "days")
+    val days: kotlin.collections.List<ActivityDayTotal>? = null,
+
     /* Pass back as cursor for the next page; absent on the last page. */
     @SerialName(value = "nextCursor")
-    val nextCursor: kotlin.String? = null
+    val nextCursor: kotlin.String? = null,
+
+    /* The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by. */
+    @SerialName(value = "today")
+    val today: kotlin.String? = null
 
 ) {
 

@@ -24,6 +24,7 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.ActivityDeviceSummary
+import media.watchmy.client.core.api.models.ActivityHeldDownloads
 import media.watchmy.client.core.api.models.ActivityHistoryRow
 import media.watchmy.client.core.api.models.ActivityStatItem
 import media.watchmy.client.core.api.models.ActivityUserRef
@@ -46,13 +47,17 @@ import kotlinx.serialization.encoding.Encoder
  * @param playing Plays running now.
  * @param plays All time.
  * @param recordHistory
- * @param topMovies
- * @param topShows
+ * @param topMovies The movies watched longest, all time.
+ * @param topShows The shows watched longest, all time.
  * @param user
  * @param windows
+ * @param downloads
  * @param firstPlayAt When the person's first play in the history started; absent with none (API level 34).
+ * @param last30Days
  * @param lastPlayed
  * @param lastSeenAt
+ * @param topDevice
+ * @param topTitles The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then.
  */
 @Serializable
 
@@ -82,9 +87,11 @@ data class ActivityUserDetail (
     @SerialName(value = "recordHistory")
     val recordHistory: kotlin.Boolean,
 
+    /* The movies watched longest, all time. */
     @SerialName(value = "topMovies")
     val topMovies: kotlin.collections.List<ActivityStatItem>,
 
+    /* The shows watched longest, all time. */
     @SerialName(value = "topShows")
     val topShows: kotlin.collections.List<ActivityStatItem>,
 
@@ -94,15 +101,28 @@ data class ActivityUserDetail (
     @SerialName(value = "windows")
     val windows: kotlin.collections.List<ActivityWindow>,
 
+    @SerialName(value = "downloads")
+    val downloads: ActivityHeldDownloads? = null,
+
     /* When the person's first play in the history started; absent with none (API level 34). */
     @SerialName(value = "firstPlayAt")
     val firstPlayAt: kotlin.String? = null,
+
+    @SerialName(value = "last30Days")
+    val last30Days: ActivityWindow? = null,
 
     @SerialName(value = "lastPlayed")
     val lastPlayed: ActivityHistoryRow? = null,
 
     @SerialName(value = "lastSeenAt")
-    val lastSeenAt: kotlin.String? = null
+    val lastSeenAt: kotlin.String? = null,
+
+    @SerialName(value = "topDevice")
+    val topDevice: ActivityStatItem? = null,
+
+    /* The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then. */
+    @SerialName(value = "topTitles")
+    val topTitles: kotlin.collections.List<ActivityStatItem>? = null
 
 ) {
 

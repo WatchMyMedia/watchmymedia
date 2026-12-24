@@ -43,6 +43,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param challenge
  * @param confirmedUntil For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out.
  * @param confirmedWith How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password.
+ * @param forApproval The ID of the machine's request this sign-in was made only to approve (login's forApproval): it ends with the request. Absent for any other sign-in, while signed out, and on servers below API level 48. Once it ends, a route that needs a sign-in answers 401 approval-ended with how the request ended (ApprovalEnded).
  * @param onAdminNetwork
  * @param passkeys Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
  * @param passkeysHere For a signed-in person: how many of their passkeys work at this address. Absent when none.
@@ -80,6 +81,10 @@ data class AuthStatus (
     /* How confirmedUntil's confirmation was made. A passkey's lets changePassword go without the current password. */
     @SerialName(value = "confirmedWith")
     val confirmedWith: AuthStatus.ConfirmedWith? = null,
+
+    /* The ID of the machine's request this sign-in was made only to approve (login's forApproval): it ends with the request. Absent for any other sign-in, while signed out, and on servers below API level 48. Once it ends, a route that needs a sign-in answers 401 approval-ended with how the request ended (ApprovalEnded). */
+    @SerialName(value = "forApproval")
+    val forApproval: kotlin.String? = null,
 
     @SerialName(value = "onAdminNetwork")
     val onAdminNetwork: kotlin.Boolean? = null,
