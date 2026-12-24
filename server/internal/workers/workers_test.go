@@ -447,10 +447,27 @@ func aheadOf(m *playback.Manager, ahead time.Duration) {
 }
 
 // waitPaused waits until s's run has stopped: ahead of the player, or at
-// the end of the file.
+// the end of the file. That is as long as converting takes, which on a busy
+// machine can be a while for a minute of film: it gives up on a run that has
+// made nothing for 30 s.
 func waitPaused(t *testing.T, s *playback.Session) {
 	t.Helper()
-	eventually(t, "the run did not stop ahead of the player", func() bool { return s.Preparation().Paused })
+	for made, since := int64(-1), time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		p := s.Preparation()
+		if p.Paused {
+			return
+		}
+		var ms int64
+		for _, r := range p.Ranges {
+			ms += r.EndMs - r.StartMs
+		}
+		if ms != made {
+			made, since = ms, time.Now()
+		}
+		if time.Since(since) > 30*time.Second {
+			t.Fatalf("the run did not stop ahead of the player: it has made %d ms, and nothing more for 30 s", made)
+		}
+	}
 }
 
 // checkContinuous fails unless the segments, joined after the init
@@ -656,10 +673,13 @@ func TestWorkerReads(t *testing.T) {
 	caps := softwareCaps(ffmpeg)
 	for _, ext := range []string{".mkv", ".mp4"} {
 		src := filepath.Join(t.TempDir(), "film"+ext)
+		// A file many times what is read ahead, whose small picture is
+		// quick to convert: it is converted a dozen times, and only how it
+		// is read matters.
 		cmd := exec.Command(ffmpeg, "-v", "error", "-y",
-			"-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24:duration=60",
+			"-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=60",
 			"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=60",
-			"-c:v", "mpeg4", "-q:v", "3", "-g", "48", "-c:a", "aac", src)
+			"-c:v", "mpeg4", "-q:v", "1", "-g", "1", "-c:a", "aac", src)
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("ffmpeg: %v\n%s", err, b)
 		}
