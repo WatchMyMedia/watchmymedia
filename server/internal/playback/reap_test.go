@@ -97,6 +97,21 @@ func eventuallyWithin(t *testing.T, limit time.Duration, what string, ok func() 
 	}
 }
 
+// eventuallyWhile is eventually for what takes as long as converting does,
+// which on a busy machine has no fixed limit: it waits for as long as made
+// grows, and fails once made has stood still for eventuallyLimit. So a slow
+// run passes and a stuck one fails, saying how far it got.
+func eventuallyWhile(t *testing.T, what string, made func() int64, ok func() bool) {
+	t.Helper()
+	for last, since := int64(-1), time.Now(); !ok(); time.Sleep(10 * time.Millisecond) {
+		if now := made(); now != last {
+			last, since = now, time.Now()
+		} else if time.Since(since) > eventuallyLimit {
+			t.Fatalf("%s: it made %d ms, and nothing more for %v", what, last, eventuallyLimit)
+		}
+	}
+}
+
 func TestReapOnce(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
