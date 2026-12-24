@@ -2,6 +2,16 @@ import org.gradle.api.specs.Specs
 import org.openapitools.generator.gradle.plugin.tasks.GenerateTask
 import java.io.File as JavaFile
 
+// Patched versions of what the generator brings (AGENTS.md, "Patched versions").
+buildscript {
+    dependencies {
+        constraints {
+            classpath(libs.guava)
+            classpath(libs.handlebars)
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.wmm.android.library)
     alias(libs.plugins.kotlin.serialization)

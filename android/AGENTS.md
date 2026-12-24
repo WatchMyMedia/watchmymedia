@@ -260,6 +260,22 @@ Lint warnings that were already on `main` are not yours to fix in passing.
      stops rebasing a branch once someone else has pushed to it.
   5. Merge once the `android` job has passed, with a merge commit
      (Validation in the root `AGENTS.md` says why).
+- **Patched versions.** A few libraries that others bring are raised past
+  known vulnerabilities by constraints, which add nothing by themselves.
+  The catalog marks each version "patched", with the advisory and who asks
+  for the older one. Guava is the only one in the app (Media3 brings it):
+  it and lint's are in `usePatchedVersions` in `AndroidConventions.kt`, the
+  Android plugin's and the Play publisher's in `build.gradle.kts`, the
+  OpenAPI generator's in `core/api/build.gradle.kts` and the benchmark
+  library's in `baselineprofile/build.gradle.kts`. After updating one of
+  those, take its constraints out if it now asks for as new a version:
+  `./gradlew :app:dependencyInsight --configuration releaseRuntimeClasspath
+  --dependency com.google.guava:guava` shows who asks for what (`./gradlew
+  buildEnvironment` for the plugins'). To look for others, ask
+  [OSV](https://osv.dev) about the components in
+  `gradle/verification-metadata.xml`. One listed there with only a POM or a
+  `.module` was asked for and replaced by a newer one, so it is never run:
+  Okio 2.10.0 and the Kotlin Gradle plugin 2.2.10 are such.
 - **Don't change `gradle.properties`, the wrapper or the toolchain** as part
   of another change; those are their own change.
 - **The fakes' artwork** is fictional and lives in `core/fake/src/fakes/assets`,
