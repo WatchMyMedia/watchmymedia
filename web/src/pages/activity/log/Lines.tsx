@@ -1,16 +1,20 @@
 import { Fragment, memo, useState, type ReactNode, type Ref } from 'react'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { ApiError } from '../../../api/client'
 import { logFoundLinesQuery, logTailQuery, useMarkMoment, useOlderLines, type LogFilter } from '../../../api/serverLog'
 import { AskedLine, AskFirst } from '../../../components/activity/AskFirst'
+import { takesFocus } from '../../../components/activity/focus'
 import { Failed } from '../../../components/activity/Parts'
 import { smallButton } from '../../../components/activity/styles'
 import { Icon } from '../../../components/Icon'
 import { ReadArea } from '../../../components/ReadArea'
 import { errorText } from '../../../components/settings/hooks'
 import { thumb } from '../../../components/thumb'
-import { dayHeading, dayKey } from '../../../lib/days'
-import { areaWords, foundTitle, levelWords, lineAbout, linesWords, lineText, lineTime, partName, PARTS, sinceWords, type LogFound, type LogLine, type LogPart, type LogState } from '../../../lib/logWords'
+import { dayHeading, dayKey, noonOn } from '../../../lib/days'
+import { areaWords, type LogPart } from '../../../lib/logParts'
+import type { LogTail } from '../../../lib/logTail'
+import { foundTitle, levelWords, lineAbout, linesWords, lineText, lineTime, partName, PARTS, sinceWords, type LogFound, type LogLine, type LogState } from '../../../lib/logWords'
 import { timeOfDay } from '../../../lib/timeOfDay'
 import { showToast } from '../../../lib/toast'
 import { SeverityIcon } from './SeverityIcon'
@@ -27,12 +31,11 @@ export function LatestLines({ detailed: { on, lines: written, since }, part, hea
   const paused = pausedAt !== undefined
   // Another part's lines are read once even so: there would be none to look at.
   const tail = useQuery({ ...logTailQuery(filter), enabled: (q) => !paused || q.state.data === undefined })
-  const older = useOlderLines(filter)
   return (
     <Shell
       title={on ? 'As it happens' : 'The usual log'}
-      // The count is read twice a minute: right after it was turned on there is none yet.
-      note={paused ? `Paused at ${timeOfDay(pausedAt)}: newer lines wait` : on ? [written > 0 && linesWords(written), since && `since ${sinceWords(since, now)}`].filter(Boolean).join(' ') : 'what started, stopped and failed'}
+      // The count is of every part's lines, read twice a minute: right after it was turned on there is none yet.
+      note={paused ? `Paused at ${timeOfDay(pausedAt)}: newer lines wait` : on ? [!part && written > 0 && linesWords(written), since && `since ${sinceWords(since, now)}`].filter(Boolean).join(' ') : 'what started, stopped and failed'}
       heading={heading}
       bar={
         <>
@@ -63,10 +66,10 @@ export function LatestLines({ detailed: { on, lines: written, since }, part, hea
     >
       {tail.data ? (
         <>
-          <Panel key={`${part}${on}`} lines={tail.data.lines} now={now} older={tail.data.more ? older : undefined} none={part ? `Nothing about ${partName(part)} yet.` : 'Nothing yet. Lines show here as the server writes them.'} />
-          {tail.isError && (
+          <Lines key={`${part}${on}`} of={filter} tail={tail.data} now={now} none={part ? `Nothing about ${partName(part)} yet.` : 'Nothing yet. Lines show here as the server writes them.'} />
+          {tail.isError && !paused && (
             <p role="status" className="mt-2.5 text-[13px] text-warn">
-              The server didn’t answer. Asking again…
+              {tail.error instanceof ApiError && tail.error.status < 500 ? errorText(tail.error, 'Couldn’t read newer lines.') : 'The server didn’t answer. Asking again…'}
             </p>
           )}
         </>
@@ -78,11 +81,9 @@ export function LatestLines({ detailed: { on, lines: written, since }, part, hea
   )
 }
 
-/** One found thing's lines alone. They come with it, so they are read again only when what was found changes. */
+/** One found thing's lines alone. They come with it, so they are read again only when what was found changes, or while a moment marked gathers them. */
 export function FoundLines({ id, thing, heading, now }: Headed & { id: number; thing?: LogFound }) {
-  const lines = useInfiniteQuery(logFoundLinesQuery(id))
-  const all = lines.data?.pages.flatMap((p) => p.lines)
-  const older = lines.hasNextPage ? { mutate: () => void lines.fetchNextPage(), isPending: lines.isFetchingNextPage, isError: lines.isFetchNextPageError } : undefined
+  const lines = useQuery(logFoundLinesQuery(id, thing))
   return (
     <Shell
       title={thing ? foundTitle(thing) : 'The lines of what was found'}
@@ -94,7 +95,7 @@ export function FoundLines({ id, thing, heading, now }: Headed & { id: number; t
         </Link>
       }
     >
-      {all ? <Panel lines={all} now={now} older={older} none="Its lines are no longer kept." /> : <Reading of={lines} what="Couldn’t read its lines." gone="This is no longer in the log." />}
+      {lines.data ? <Lines of={{ found: id }} tail={lines.data} now={now} none="Its lines are no longer kept." /> : <Reading of={lines} what="Couldn’t read its lines." gone="This is no longer in the log." />}
     </Shell>
   )
 }
@@ -110,7 +111,7 @@ function Shell({ title, note, heading, bar, children }: { title: string; note?: 
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">{bar}</div>
       {children}
-      <p className="mt-2.5 text-[13px] text-neutral-400">Addresses, file paths, passwords and tokens are taken out before a line is kept. A line names a person only where the play, the request or the mark is theirs.</p>
+      <p className="mt-2.5 text-[13px] text-neutral-400">Addresses, folders, passwords and tokens are taken out before a line is kept. File names stay, and so can the names of people without an account here.</p>
     </section>
   )
 }
@@ -120,29 +121,20 @@ function Reading({ of, what, gone }: { of: Parameters<typeof Failed>[0]['of']; w
   return of.isError ? <Failed of={of} message={errorText(of.error, what)} gone={gone} /> : <p className="mt-3.5 text-sm text-neutral-400">Loading…</p>
 }
 
-/** What asks for older lines, and how that is going. */
-type Older = { mutate: () => void; isPending: boolean; isError: boolean }
-
 /**
  * The lines, newest first, in a panel that scrolls on its own: hundreds of
- * them would put what is beside them out of reach on a phone. Several a second
- * can come, so a screen reader isn't told of each.
+ * them would put what is beside them out of reach on a phone.
  */
-function Panel({ lines, now, older, none }: { lines: readonly LogLine[]; now: Date; older?: Older; none: string }) {
+function Lines({ of, tail: { lines, more }, now, none }: { of: LogFilter; tail: LogTail; now: Date; none: string }) {
+  const older = useOlderLines(of)
   if (!lines.length) return <p className="panel mt-3 px-4 py-3.5 text-[13.5px] text-neutral-400">{none}</p>
-  const today = dayKey(now)
-  const dayOf = (l?: LogLine) => (l ? dayKey(new Date(l.at)) : today)
+  // The clock here is read once a minute, and the server's can be a little ahead: a newer line is of today too.
+  const today = [dayKey(now), dayKey(new Date(lines[0].at))].sort()[1]
   return (
     <ReadArea labelledBy="h-lines" className="panel @container mt-3 max-h-[70vh] overflow-hidden [&>.read-view]:overscroll-auto">
-      <div role="log" aria-live="off" aria-labelledby="h-lines" className="divide-y divide-line font-mono text-[12.5px]">
-        {lines.map((l, i) => (
-          <Fragment key={l.id}>
-            {dayOf(l) !== dayOf(lines[i - 1]) && <p className="bg-ground px-3.5 py-1.5 font-sans text-xs font-semibold text-neutral-400">{dayHeading(l.at, now)}</p>}
-            <Line line={l} />
-          </Fragment>
-        ))}
-      </div>
-      {older && (
+      {/* The last older lines take their button with them: focus goes on to the first of them. */}
+      <Rows lines={lines} today={today} came={more ? undefined : older.data} />
+      {more && (
         <div className="flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-3">
           <button type="button" aria-busy={older.isPending} onClick={() => !older.isPending && older.mutate()} className={smallButton}>
             {older.isPending ? 'Loading…' : 'Older lines'}
@@ -158,13 +150,29 @@ function Panel({ lines, now, older, none }: { lines: readonly LogLine[]; now: Da
   )
 }
 
-/** When, what wrote it, what it is about, and its words. Drawn once: a line doesn't change. */
-const Line = memo(function Line({ line }: { line: LogLine }) {
+/** Every line under the day it is of. Drawn again only when a line comes or goes, for there can be a thousand. Several a second can come, so a screen reader isn't told of each. */
+const Rows = memo(function Rows({ lines, today, came }: { lines: readonly LogLine[]; today: string; came?: number }) {
+  const now = new Date(noonOn(today))
+  const dayOf = (l?: LogLine) => (l ? dayKey(new Date(l.at)) : today)
+  return (
+    <div role="log" aria-live="off" aria-labelledby="h-lines" className="divide-y divide-line font-mono text-[12.5px]">
+      {lines.map((l, i) => (
+        <Fragment key={l.id}>
+          {dayOf(l) !== dayOf(lines[i - 1]) && <p className="bg-ground px-3.5 py-1.5 font-sans text-xs font-semibold text-neutral-400">{dayHeading(l.at, now)}</p>}
+          <Line line={l} came={l.id === came} />
+        </Fragment>
+      ))}
+    </div>
+  )
+})
+
+/** When, what wrote it, what it is about, and its words. Drawn once: a line doesn't change. `came` is the one a press brought to the top of the rest. */
+const Line = memo(function Line({ line, came }: { line: LogLine; came: boolean }) {
   const level = levelWords(line)
   const { said, more } = lineAbout(line)
   const tone = level === 'Error' ? 'text-red-400' : level === 'Warning' ? 'text-warn' : level === 'Marked' ? 'text-accent' : 'text-neutral-400'
   return (
-    <div className={`flex items-baseline gap-x-3 gap-y-1 px-3.5 py-[7px] text-neutral-300 @max-[720px]:flex-wrap @max-[720px]:px-3 @max-[720px]:py-[9px] ${level === 'Marked' ? 'bg-accent/[.07]' : ''}`}>
+    <div ref={came ? takesFocus : undefined} tabIndex={came ? -1 : undefined} className={`flex items-baseline gap-x-3 gap-y-1 px-3.5 py-[7px] text-neutral-300 outline-none @max-[720px]:flex-wrap @max-[720px]:px-3 @max-[720px]:py-[9px] ${level === 'Marked' ? 'bg-accent/[.07]' : ''}`}>
       <time dateTime={line.at} className="w-[84px] shrink-0 whitespace-nowrap text-dim">
         {lineTime(line.at)}
       </time>

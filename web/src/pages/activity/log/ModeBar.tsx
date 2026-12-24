@@ -5,7 +5,8 @@ import { useTakesFocus } from '../../../components/activity/focus'
 import { FilterChip } from '../../../components/activity/Parts'
 import { askedText, smallButton } from '../../../components/activity/styles'
 import { errorText } from '../../../components/settings/hooks'
-import { modeWords, PARTS, partsWords, untilWords, withPart, type LogPart, type LogState } from '../../../lib/logWords'
+import type { LogPart } from '../../../lib/logParts'
+import { modeWords, PARTS, partsWords, untilWords, withPart, type LogState } from '../../../lib/logWords'
 
 /** The parts as they are offered to turn on: Everything last, apart from the others. */
 const OFFERED = [...PARTS.slice(1), PARTS[0]]
@@ -26,6 +27,9 @@ export function ModeBar({ detailed, keyName, now }: { detailed: LogState['detail
     setAsking(false)
     setTurned(false)
   }
+  // It ended by itself, or the key it asks about did: there is nothing left to ask.
+  if (asking && !on) turnedOff()
+  else if (asking && !keyName) setAsking(false)
   return (
     <section aria-labelledby="h-mode" className="panel flex flex-wrap items-center gap-x-4 gap-y-3 px-[18px] py-4">
       <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${on ? 'bg-accent shadow-[0_0_0_4px_rgba(255,182,18,.16)]' : 'bg-line-3'}`} />

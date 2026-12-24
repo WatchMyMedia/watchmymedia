@@ -247,9 +247,10 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
 - **Log**, for admins where server settings open: the log the server keeps, newest first and read
   on while the page is in sight, for everything or one part of the server, with Pause. Turning
   detailed logging on for an hour adds every step, and lists what the server found going wrong,
-  each with its own lines, a way to its viewing, and a copy to paste to an assistant. Mark this
-  moment puts your note among the lines. A key lets an assistant or a script
-  [follow the log](server-log.md#follow-it-with-a-key) while you use the apps; it is shown once.
+  each with its own lines and a way to its viewing. One button copies the worst 20 of them with
+  their lines, to paste to an assistant. Mark this moment puts your note among the lines. A key lets
+  an assistant or a script [follow the log](server-log.md#follow-it-with-a-key) while you use the
+  apps; it is shown once.
 
 Each play keeps its own lines from the server's log, cleaned of addresses, paths and names, for
 as long as Activity keeps the play; with AI on, an admin can ask why it played as it did

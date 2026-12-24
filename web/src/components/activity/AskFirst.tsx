@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { visibleConfirmationError } from '../../api/withConfirm'
 import { Dialog } from '../Dialog'
+import { errorText } from '../settings/hooks'
 
 /**
  * Asks before something that can't be taken back: what it does, Cancel and the
@@ -22,7 +23,7 @@ export function AskFirst({ title, subtitle, confirm, doing = confirm, act, onDon
         {children}
         {acting.error && visibleConfirmationError(acting.error) && (
           <p role="alert" className="text-sm text-red-400">
-            {acting.error.message}
+            {errorText(acting.error)}
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">

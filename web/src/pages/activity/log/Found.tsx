@@ -23,10 +23,11 @@ const LOOK = {
 
 /** What the server's rules found in the lines, the worst first. `reading` is the one whose lines are shown under it, and `pressed` that a press brought the list. */
 export function Found({ title, asked, things, on, reading, pressed }: { title: string; asked: Asked; things?: readonly LogFound[]; on: boolean; reading?: number; pressed: boolean }) {
-  const [all, setAll] = useState(false)
+  // The first of the rest, once they were asked for: the button goes with the press, and focus goes on to it.
+  const [rest, setRest] = useState<number>()
   // As the section's head has them: a play has no page of its own until it ends.
   const { plays } = useLiveNow()
-  const shown = all ? things : things?.slice(0, FIRST)
+  const shown = rest === undefined ? things?.slice(0, FIRST) : things
   return (
     <section aria-labelledby="h-found">
       <div className="rowh">
@@ -43,11 +44,11 @@ export function Found({ title, asked, things, on, reading, pressed }: { title: s
       ) : (
         <ul className="panel mt-3.5 divide-y divide-line">
           {shown!.map((f) => (
-            <Thing key={f.id} thing={f} reading={f.id === reading} playing={plays.some((p) => p.id === f.play)} />
+            <Thing key={f.id} thing={f} reading={f.id === reading} came={f.id === rest} playing={plays.some((p) => p.id === f.play)} />
           ))}
           {things.length > shown!.length && (
             <li className="px-4 py-3">
-              <button type="button" onClick={() => setAll(true)} className={smallButton}>
+              <button type="button" onClick={() => setRest(things[FIRST].id)} className={smallButton}>
                 Show the other {things.length - FIRST}
               </button>
             </li>
@@ -58,7 +59,7 @@ export function Found({ title, asked, things, on, reading, pressed }: { title: s
   )
 }
 
-function Thing({ thing: f, reading, playing }: { thing: LogFound; reading: boolean; playing: boolean }) {
+function Thing({ thing: f, reading, came, playing }: { thing: LogFound; reading: boolean; came: boolean; playing: boolean }) {
   const { said, tile } = LOOK[f.severity]
   const title = foundTitle(f)
   return (
@@ -67,7 +68,7 @@ function Thing({ thing: f, reading, playing }: { thing: LogFound; reading: boole
         <SeverityIcon severity={f.severity} size={16} />
       </span>
       <div className="min-w-0 flex-[1_1_300px] max-md:flex-[1_1_0]">
-        <h3 className="text-[14.5px] font-semibold leading-[1.35] [overflow-wrap:anywhere]">
+        <h3 ref={came ? takesFocus : undefined} tabIndex={came ? -1 : undefined} className="text-[14.5px] outline-none font-semibold leading-[1.35] [overflow-wrap:anywhere]">
           {said && <span className="sr-only">{said}</span>}
           {title}
         </h3>
@@ -98,14 +99,24 @@ function Thing({ thing: f, reading, playing }: { thing: LogFound; reading: boole
 function CopyThem({ things }: { things: readonly LogFound[] }) {
   const qc = useQueryClient()
   const { copied, refused, copy } = useCopy()
-  const read = useMutation({ mutationFn: async () => foundCopy(await readFound(qc, things.slice(0, COPIED))) })
+  const worst = things.slice(0, COPIED)
+  // What was copied, by its things as they were then: more of them, or more to one, and there is something to copy again.
+  const present = worst.map((f) => `${f.id} ${f.lastAt} ${f.lines}`).join()
+  const [last, setLast] = useState<string>()
+  const read = useMutation({ mutationFn: async () => foundCopy(await readFound(qc, worst)) })
   const press = async (button: HTMLElement) => {
     const text = await read.mutateAsync().catch(() => undefined)
-    if (text !== undefined) await copy(text, button)
+    if (text !== undefined && (await copy(text, button))) setLast(present)
   }
+  const done = !!copied && last === present
   return (
-    <button type="button" aria-busy={read.isPending} onClick={(e) => !read.isPending && void press(e.currentTarget)} className="more cursor-pointer max-md:min-h-11">
-      {read.isPending ? 'Reading their lines…' : read.isError ? 'Couldn’t read their lines. Try again' : refused ? 'Press again to copy them' : copied ? <span><DoneTick />Copied</span> : copyFoundLabel(things.length)}
-    </button>
+    <>
+      <button type="button" aria-busy={read.isPending} onClick={(e) => !read.isPending && void press(e.currentTarget)} className="more cursor-pointer max-md:min-h-11">
+        {read.isPending ? 'Reading their lines…' : read.isError ? 'Couldn’t read their lines. Try again' : refused ? 'Press again to copy them' : done ? <span><DoneTick />Copied</span> : copyFoundLabel(things.length)}
+      </button>
+      <span role="status" className="sr-only">
+        {done && 'Copied with their lines.'}
+      </span>
+    </>
   )
 }

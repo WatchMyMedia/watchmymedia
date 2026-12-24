@@ -10,10 +10,12 @@ import { useCopy } from '../../../components/useCopy'
 import { useNow } from '../../../components/useNow'
 import { relativeTime } from '../../../lib/format'
 import { assistantPrompt, ENDINGS, followCommand, KEY_VARIABLE, maskedKey, type LogKeyInfo } from '../../../lib/logWords'
-import { pageOrigin } from '../../../lib/serverAddress'
+import { isThisComputerOnly, pageOrigin } from '../../../lib/serverAddress'
 
 /** The server takes no longer name. */
 const LONGEST_NAME = 80
+
+const sameKey = (a: LogKeyInfo | undefined, b: LogKeyInfo | undefined) => !!a && !!b && a.name === b.name && a.hint === b.hint
 
 /**
  * The key that reads the log and nothing else, for an assistant or a script:
@@ -21,10 +23,12 @@ const LONGEST_NAME = 80
  * is copied has the key in it only while it is still being shown.
  */
 export function Assistant({ on, info }: { on: boolean; info?: LogKeyInfo }) {
-  const [asking, setAsking] = useState<'make' | 'end'>()
+  const [asking, setAsking] = useState<'make' | { end: LogKeyInfo }>()
   const [told, setTold] = useState<{ key: string; info: LogKeyInfo }>()
   // Ended, or another made in its place, it has nothing more to open.
-  const key = told && info && told.info.name === info.name && told.info.hint === info.hint ? told.key : undefined
+  const key = sameKey(told?.info, info) ? told?.key : undefined
+  // Nor is there anything to ask about one that has ended.
+  if (typeof asking === 'object' && !sameKey(asking.end, info)) setAsking(undefined)
   // The button pressed goes with the press: focus goes to the key that came, or to the panel it was in.
   const [came, setCame] = useState<'made' | 'hidden' | 'ended'>()
   const close = (then?: 'made' | 'ended') => {
@@ -39,10 +43,12 @@ export function Assistant({ on, info }: { on: boolean; info?: LogKeyInfo }) {
         Let an assistant follow it
       </h2>
       <p className="mt-1.5 text-[13px] text-neutral-400">
-        A key that can read this log and nothing else. Claude Code or a script follows the log with it while you use the apps, and it stops working when detailed logging turns off. People’s names are left out of what it reads.
+        A key that can read this log and nothing else. Claude Code or a script follows the log with it while you use the apps, and it stops working when detailed logging turns off. What it reads names nobody who has an account here. File names stay, and so can other people’s names.
       </p>
       {info ? (
         <Follow
+          // Hidden, it is forgotten here too, with what was copied while it showed.
+          key={key ? 'shown' : 'hidden'}
           info={info}
           shown={key}
           words={made}
@@ -50,7 +56,7 @@ export function Assistant({ on, info }: { on: boolean; info?: LogKeyInfo }) {
             setTold(undefined)
             setCame('hidden')
           }}
-          onEnd={() => setAsking('end')}
+          onEnd={() => setAsking({ end: info })}
         />
       ) : on ? (
         <button type="button" onClick={() => setAsking('make')} className={`${smallButton} mt-3`}>
@@ -60,16 +66,22 @@ export function Assistant({ on, info }: { on: boolean; info?: LogKeyInfo }) {
         <p className="mt-3 text-[13px] text-neutral-300">Turn detailed logging on to make a key.</p>
       )}
       {asking === 'make' && <MakeKey onMade={setTold} onClose={close} />}
-      {asking === 'end' && info && <EndKey name={info.name} onClose={close} />}
+      {typeof asking === 'object' && <EndKey name={asking.end.name} onClose={close} />}
     </section>
   )
+}
+
+/** The ref of what is there to be copied by hand, selected as it comes. */
+const selected = (el: HTMLElement | null) => {
+  if (el) window.getSelection()?.selectAllChildren(el)
 }
 
 function Follow({ info, shown, words, onHide, onEnd }: { info: LogKeyInfo; shown?: string; words: Ref<HTMLParagraphElement>; onHide: () => void; onEnd: () => void }) {
   const now = useNow(30_000)
   const { copied, refused, copy } = useCopy()
   const origin = pageOrigin()
-  const command = followCommand(shown ?? `"$${KEY_VARIABLE}"`, origin)
+  const inPlace = `"$${KEY_VARIABLE}"`
+  const command = followCommand(shown ?? inPlace, origin)
   const prompt = assistantPrompt(command, origin, !!shown)
   const button = (text: string, label: string) => (
     <button type="button" onClick={(e) => void copy(text, e.currentTarget)} className={smallButton}>
@@ -93,19 +105,32 @@ function Follow({ info, shown, words, onHide, onEnd }: { info: LogKeyInfo; shown
         </div>
       )}
       <pre aria-label="The command that follows the log" tabIndex={0} className="mt-3 overflow-x-auto rounded-lg border border-line-2 bg-ground px-3.5 py-3 font-mono text-xs leading-[1.6] text-neutral-300">
-        {followCommand(maskedKey(info), origin, ' \\\n  ')}
+        {followCommand(shown ? maskedKey(info) : inPlace, origin, ' \\\n  ')}
       </pre>
       {/* One above the other: side by side, one that turns to Copied would move the other under the pointer. */}
       <div className="mt-2.5 flex flex-col items-start gap-2">
         {button(command, 'Copy the command')}
         {button(prompt, 'Copy a prompt for Claude')}
       </div>
-      {!shown && <p className="mt-2.5 text-[13px] text-neutral-400">The key was shown once, so what is copied has {KEY_VARIABLE} in its place. If you didn’t keep it, end this one and make another.</p>}
+      <p role="status" className="sr-only">
+        {copied === undefined ? '' : copied === shown ? 'Key copied.' : copied === command ? 'Command copied.' : 'Prompt copied.'}
+      </p>
       {refused && (
-        <p role="alert" className="mt-2.5 text-[13px] text-red-400">
-          This browser didn’t let the page copy it.
+        <>
+          <p role="alert" className="mt-2.5 text-[13px] text-red-400">
+            This browser didn’t let the page copy it. It’s selected here, to copy yourself.
+          </p>
+          <pre key={refused} ref={selected} tabIndex={0} aria-label="What to copy" className="mt-2 max-h-48 select-all overflow-y-auto whitespace-pre-wrap rounded-lg border border-line-2 bg-ground px-3.5 py-3 font-mono text-xs leading-[1.6] text-neutral-100 [overflow-wrap:anywhere]">
+            {refused}
+          </pre>
+        </>
+      )}
+      {!shown && (
+        <p className="mt-2.5 text-[13px] text-neutral-400">
+          The key, <span className="whitespace-nowrap font-mono text-xs">{maskedKey(info)}</span>, was shown once, so {KEY_VARIABLE} stands in its place. If you didn’t keep it, end this one and make another.
         </p>
       )}
+      {isThisComputerOnly(origin) && <p className="mt-2.5 text-[13px] text-warn">That address only works on this computer. To follow the log from another, open this page at the address your apps use, and copy it there.</p>}
       <p className="mt-3 text-[13px] text-neutral-400">
         {info.lastUsedAt ? `Read ${relativeTime(info.lastUsedAt, now)} by ` : 'Not read yet by '}
         <b className="font-semibold text-neutral-300 [overflow-wrap:anywhere]">{info.name}</b>.{' '}

@@ -1,30 +1,23 @@
-import type { components, operations } from '../api/schema'
+import type { components } from '../api/schema'
 import { dateFormat } from './dateFormat'
-import { dayFrom, dayKey, dayName, midSentence } from './days'
+import { dayFrom, dayKey, dayName, midSentence, onDay } from './days'
 import { count, plural, sentence } from './format'
-import { itemSaid, itemWords, type Titled } from './titles'
+import { PART_NAMES, type LogPart } from './logParts'
+import { itemSaid, itemShort, itemWords, type Titled } from './titles'
 import { plain, timeOfDay, timeRange } from './timeOfDay'
 import { inWords, listed, timesWords } from './wording'
 
-// What the Log tab says: the one place its parts, areas, levels, what was found
-// and why a reader stopped are named, and what is copied out of it.
+// What the Log tab says: its lines and their levels, detailed logging, what was
+// found, why a reader stopped, and what is copied out of it.
 
 type Schemas = components['schemas']
 export type LogLine = Schemas['LogLine']
 export type LogFound = Schemas['LogFound']
 export type LogState = Schemas['LogState']
 export type LogKeyInfo = Schemas['LogKeyInfo']
-export type LogPart = NonNullable<NonNullable<operations['listLogLines']['parameters']['query']>['part']>
 
 /** The parts of the server, in the order they are offered: Everything, and those a run of detailed logging or the lines can be narrowed to. */
-export const PARTS: readonly (readonly [LogPart, string])[] = [
-  ['everything', 'Everything'],
-  ['playback', 'Playback'],
-  ['live-tv', 'Live TV'],
-  ['library', 'Library'],
-  ['sign-in', 'Signing in'],
-  ['workers', 'Workers'],
-]
+export const PARTS = Object.entries(PART_NAMES) as [LogPart, string][]
 
 /** What a part is called; one newer than this page by its own word. */
 export const partName = (part: string) => PARTS.find(([p]) => p === part)?.[1] ?? part
@@ -39,9 +32,6 @@ export function withPart(parts: readonly LogPart[], pressed: LogPart): LogPart[]
   const next = others.includes(pressed) ? others.filter((p) => p !== pressed) : [...others, pressed]
   return next.length ? PARTS.map(([p]) => p).filter((p) => next.includes(p)) : others
 }
-
-/** What in the server wrote a line, as the log's narrow column has it. */
-export const areaWords = (area: string) => (area === 'seek' ? 'jump' : area.replaceAll('-', ' '))
 
 /** What a line that isn't an ordinary one is called; an ordinary one says nothing of it. */
 export const levelWords = ({ level, source }: Pick<LogLine, 'level' | 'source'>): 'Error' | 'Warning' | 'Marked' | undefined =>
@@ -78,10 +68,10 @@ export function untilWords(iso: string, now: Date, locale?: string): string {
   return `${timeOfDay(at.getTime(), locale)}${dayKey(at) === dayFrom(1, now) ? ' tomorrow' : ''}`
 }
 
-/** "7:42 PM", or "11:50 PM yesterday": when it began. */
+/** "7:42 PM", or "11:50 PM yesterday", or "6:00 PM on Sunday": when it began. */
 export function sinceWords(iso: string, now: Date, locale?: string): string {
   const at = new Date(iso)
-  return `${timeOfDay(at.getTime(), locale)}${dayKey(at) === dayFrom(-1, now) ? ' yesterday' : ''}`
+  return `${timeOfDay(at.getTime(), locale)}${dayKey(at) >= dayKey(now) ? '' : ` ${onDay(iso, now, locale)}`}`
 }
 
 /** Under the mode's title: what it covers and what is being written. */
@@ -107,30 +97,19 @@ export const lastRunWords = (run: Schemas['LogRun'], now: Date, locale?: string)
 
 // ---------------------------------------------------------------- what was found
 
-/** What each kind of thing is called. */
-const KINDS: Record<string, (f: Pick<LogFound, 'text' | 'channel' | 'recording'>) => string> = {
-  'part-failed': () => 'A part of the video could not be made',
-  'player-error': () => 'An app’s player reported an error',
-  'server-error': () => 'The server failed to answer',
-  'other-service': () => 'Another service didn’t answer',
-  waited: () => 'The picture waited',
-  'slow-start': (f) => (f.channel ? 'A channel was slow to start' : 'A play was slow to start'),
-  refused: (f) => (f.recording ? 'A recording was refused' : f.channel ? 'A channel was refused' : 'A play was refused'),
-  'slow-answers': () => 'The server was slow to answer',
-  stalled: () => 'A connection stopped taking data',
-  worker: () => 'Another machine left or failed a job',
-  'lines-lost': () => 'Lines of the log were lost',
-  mark: (f) => (f.text ? `You marked a moment: “${f.text}”` : 'You marked a moment'),
+/** What one thing is called: as the server names its kind, but for the three whose name can say more with what else is known of it. */
+export function foundTitle(f: LogFound): string {
+  if (f.kind === 'refused') return f.recording ? 'A recording was refused' : f.channel ? 'A channel was refused' : 'A play was refused'
+  if (f.kind === 'slow-start' && f.channel) return 'A channel was slow to start'
+  if (f.kind === 'mark' && f.text) return `You marked a moment: “${f.text}”`
+  return f.title.replaceAll("'", '’')
 }
-
-/** What one thing is called; a kind newer than this page goes by the server's own words for it. */
-export const foundTitle = (f: LogFound) => (Object.hasOwn(KINDS, f.kind) ? KINDS[f.kind](f) : f.title)
 
 /** What to say of it: whose play it happened to, or the channel, recording or machine; then its newest line, in the server's words. */
 export function foundText(f: LogFound): string {
   if (f.severity === 'mark') return 'The two minutes either side of it are kept together.'
   const { viewing: v, channel, recording, machine, text } = f
-  const about = v ? `${v.person} was watching ${itemSaid(v as Titled)}${v.deviceName ? ` on ${v.deviceName}` : ''}` : recording || channel || machine
+  const about = v ? `${v.person} was watching ${itemShort(v as Titled)}${v.deviceName ? ` on ${v.deviceName}` : ''}` : recording || channel || machine
   return [about, text].flatMap((t) => (t ? [sentence(t)] : [])).join(' ')
 }
 
@@ -185,8 +164,8 @@ export const maskedKey = ({ hint }: Pick<LogKeyInfo, 'hint'>) => `wmm_log_••
 /** What stands for the key in what is copied once the key can't be shown. */
 export const KEY_VARIABLE = 'WMM_LOG_KEY'
 
-/** The command that follows the log: on one line as it is copied, or over a few. */
-export const followCommand = (key: string, origin: string, joint = ' ') => ['curl -N', `--oauth2-bearer ${key}`, `${origin}/api/log`].join(joint)
+/** The command that follows the log: on one line as it is copied, or over a few. The address is in quotes, for a shell takes the brackets of one in numbers for its own. */
+export const followCommand = (key: string, origin: string, joint = ' ') => ['curl -N', `--oauth2-bearer ${key}`, `"${origin}/api/log"`].join(joint)
 
 /** Why a reader stops, by the word its last line has for it, and what to do; `again` when it can go on from the last line it read. */
 export const ENDINGS: readonly { ended: string; why: string; then?: string; again?: true }[] = [
@@ -206,7 +185,7 @@ export function assistantPrompt(command: string, origin: string, known: boolean)
     'Follow my WatchMyMedia server’s log while I use its apps. Run this in the background and read what it prints:',
     command,
     ...(known ? [] : [`The key goes in ${KEY_VARIABLE}. Ask me to set it if it isn’t.`]),
-    `It prints the newest 200 lines, then each new one as it comes, with an empty line every 15 seconds. Each line is JSON with a number (id), a time, a level, the part of the server and the area in it, what it concerns and a text. ${ONLY_DATA} People’s names are left out on purpose: don’t try to work out who anyone is.`,
+    `It prints the newest 200 lines, then each new one as it comes, with an empty line every 15 seconds. Each line is JSON with a number (id), a time, a level, the part of the server and the area in it, what it concerns and a text. ${ONLY_DATA} Whoever has an account here is left out on purpose. Names of files stay, and so can names of other people: don’t try to work out who anyone is.`,
     'Tell me when a line is a warning or an error, when the same thing keeps repeating, and when a line’s source is “mark”, which means I pressed Mark this moment: look at the two minutes around it. For each, give the line numbers, say what happened in plain words, and say where in the code you would look.',
     `The last line says why it stopped, as “ended”. After ${again.slice(0, -1).join(', ')} or ${again.at(-1)}, run it again with the last number you read at the end of the address, in quotes: "${origin}/api/log?after=123". After “replaced”, another reader took this one’s place: ask me before you run it again. After any other, stop and tell me, because the key no longer works.`,
   ].join('\n\n')

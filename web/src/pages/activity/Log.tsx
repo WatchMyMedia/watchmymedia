@@ -31,7 +31,8 @@ function TheLog({ search }: { search: LogSearch }) {
   return <Page state={state.data} search={search} />
 }
 
-function Page({ state: { detailed, key, lastRun, kept }, search }: { state: LogState; search: LogSearch }) {
+function Page({ state, search }: { state: LogState; search: LogSearch }) {
+  const { detailed, key, lastRun, kept } = state
   const { on, since } = detailed
   const now = new Date(useNow(60_000))
   // What was found is listed while it is on, and stays when it ends under the page; the last time's waits to be asked for.
@@ -40,7 +41,7 @@ function Page({ state: { detailed, key, lastRun, kept }, search }: { state: LogS
   // See the lines and Show every line are elsewhere on the page than the lines they bring.
   const heading = useFocusOnChange<HTMLHeadingElement>(search.found)
   const lists = !!listed || on || search.found !== undefined
-  const found = useQuery({ ...logFoundQuery(on), enabled: lists })
+  const found = useQuery({ ...logFoundQuery(state), enabled: lists })
   return (
     <div className="pt-5">
       <ModeBar detailed={detailed} keyName={key?.name} now={now} />
@@ -78,7 +79,7 @@ function Page({ state: { detailed, key, lastRun, kept }, search }: { state: LogS
 /** With detailed logging off, what turning it on is for, and when it was last on. */
 function WhatItDoes({ days, last, onSee }: { days: number; last?: string; onSee?: () => void }) {
   const does = [
-    ['The server writes down every step', 'Each decision, conversion, jump and part of the video it sends, not only what starts and what fails.'],
+    ['The server writes down every step', 'Every request it answers and each part of a video it sends, how each conversion is run, and what the apps’ players see.'],
     ['The server points at what went wrong', 'Waits, parts that could not be made, refused channels and slow answers are listed here with their lines.'],
     ['It turns itself off', `After an hour, unless you add more. What it wrote is kept for ${days} days and then deleted.`],
   ]

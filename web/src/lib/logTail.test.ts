@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { askAgainIn, MOST_LINES, withNewer, withOlder, type LogTail } from './logTail'
+import { askAgainIn, gathersAgainIn, MOST_LINES, withNewer, withOlder, type LogTail } from './logTail'
 import type { LogLine } from './logWords'
 
 const lines = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => ({ id: from - i }) as LogLine)
@@ -39,17 +39,35 @@ describe('The lines a page keeps', () => {
 
   it('puts older lines under them, and keeps as many from then on', () => {
     const full = withNewer(undefined, { lines: lines(2000, 1001), more: true })
-    const deeper = withOlder(full, { lines: lines(1000, 801), more: true })
+    const deeper = withOlder(full, { lines: lines(1000, 801), more: true }, 1001)!
     expect(deeper.lines).toHaveLength(1200)
     expect(ids(deeper).at(-1)).toBe(801)
     const next = withNewer(deeper, { lines: lines(2005, 2001), more: false })
     expect(next.lines).toHaveLength(1200)
     expect(ids(next).at(-1)).toBe(806)
-    expect(withOlder(next, { lines: lines(805, 1), more: false }).more).toBe(false)
+    expect(withOlder(next, { lines: lines(805, 1), more: false }, 806)!.more).toBe(false)
+  })
+
+  it('takes no older lines that aren’t the next ones, as when newer ones moved the oldest on meanwhile', () => {
+    const full = withNewer(undefined, { lines: lines(2000, 1001), more: true })
+    const moved = withNewer(full, { lines: lines(2030, 2001), more: false })
+    expect(withOlder(moved, { lines: lines(1000, 801), more: true }, 1001)).toBeUndefined()
+    expect(ids(withOlder(moved, { lines: lines(1030, 831), more: true }, 1031)!)).toEqual(lines(2030, 831).map((l) => l.id))
   })
 })
 
 describe('How soon it asks again', () => {
+  it('is every few seconds while a marked moment gathers the lines after it', () => {
+    const at = Date.parse('2026-12-23T20:31:20Z')
+    const mark = { severity: 'mark', firstAt: '2026-12-23T20:31:20Z' } as const
+    expect(gathersAgainIn(undefined)).toBe(false)
+    expect(gathersAgainIn([{ severity: 'error', firstAt: mark.firstAt }], at + 1000)).toBe(false)
+    expect(gathersAgainIn([{ severity: 'error', firstAt: mark.firstAt }, mark], at + 1000)).toBe(5000)
+    // A little past the two minutes, for the last of them and for clocks that differ.
+    expect(gathersAgainIn([mark], at + 125_000)).toBe(5000)
+    expect(gathersAgainIn([mark], at + 180_000)).toBe(false)
+  })
+
   it('slows down while nothing comes, to a few times a minute', () => {
     expect([0, 1, 2, 3, 4, 5, 50, Infinity].map(askAgainIn)).toEqual([2000, 2000, 2000, 4000, 8000, 15000, 15000, 15000])
   })
