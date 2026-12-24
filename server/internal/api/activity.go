@@ -528,14 +528,14 @@ func scopeUser(ctx context.Context, v activity.Viewer, asked int64) int64 {
 }
 
 func registerActivity(h huma.API, deps Deps) {
-	huma.Register(h, huma.Operation{
+	huma.Register(h, oftenAsked(huma.Operation{
 		OperationID: "getActivity",
 		Method:      http.MethodGet,
 		Path:        Prefix + "/activity",
 		Summary:     "What is playing now",
 		Description: "Admins see every play; other users see their own, or everyone's (without addresses) when the household setting is on.",
 		Tags:        []string{"activity"},
-	}, func(ctx context.Context, _ *struct{}) (*LiveActivityOutput, error) {
+	}), func(ctx context.Context, _ *struct{}) (*LiveActivityOutput, error) {
 		v, err := viewer(ctx)
 		if err != nil {
 			return nil, err

@@ -123,7 +123,7 @@ func registerLiveTV(h huma.API, deps Deps) {
 		}
 		return nil
 	}
-	huma.Register(h, op("getLiveTVCapabilities", "GET", "/live-tv/capabilities", "Live TV access and capabilities", false), func(ctx context.Context, _ *struct{}) (*LiveTVCapabilitiesOutput, error) {
+	huma.Register(h, oftenAsked(op("getLiveTVCapabilities", "GET", "/live-tv/capabilities", "Live TV access and capabilities", false)), func(ctx context.Context, _ *struct{}) (*LiveTVCapabilitiesOutput, error) {
 		u, err := currentUser(ctx)
 		if err != nil {
 			return nil, err
@@ -239,7 +239,7 @@ func registerLiveTV(h huma.API, deps Deps) {
 		}
 		return nil, liveError(deps.LiveTV.EnableChannel(ctx, in.ID, in.Body.Enabled))
 	})
-	huma.Register(h, op("listLiveTVChannels", http.MethodGet, "/live-tv/channels", "Channels available to this viewer", false), func(ctx context.Context, _ *struct{}) (*LiveTVChannelsOutput, error) {
+	huma.Register(h, oftenAsked(op("listLiveTVChannels", http.MethodGet, "/live-tv/channels", "Channels available to this viewer", false)), func(ctx context.Context, _ *struct{}) (*LiveTVChannelsOutput, error) {
 		u, err := currentUser(ctx)
 		if err != nil {
 			return nil, err

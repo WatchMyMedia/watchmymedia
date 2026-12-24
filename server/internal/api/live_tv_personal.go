@@ -188,7 +188,7 @@ func registerLiveTVPersonal(h huma.API, deps Deps) {
 		}
 		return &out, nil
 	}
-	huma.Register(h, op("listLiveTVReminders", http.MethodGet, "/live-tv/reminders", "The signed-in viewer's reminders that haven't ended"), func(ctx context.Context, _ *struct{}) (*LiveTVRemindersOutput, error) {
+	huma.Register(h, oftenAsked(op("listLiveTVReminders", http.MethodGet, "/live-tv/reminders", "The signed-in viewer's reminders that haven't ended")), func(ctx context.Context, _ *struct{}) (*LiveTVRemindersOutput, error) {
 		userID, err := viewer(ctx)
 		if err != nil {
 			return nil, err

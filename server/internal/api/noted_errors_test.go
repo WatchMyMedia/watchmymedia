@@ -288,7 +288,7 @@ func TestWhoARequestIsKnownBy(t *testing.T) {
 	}{
 		{srv.client, "GET", "/api/libraries", "", "", false},
 		{nobody, "GET", "/api/libraries", "", "", true},
-		{nobody, "GET", "/api/health", "", "", true},
+		{nobody, "GET", "/api/server", "", "", true},
 		{nobody, "GET", "/api/libraries", "", "Bearer " + auth.CookieName, true},
 		{nobody, "POST", "/api/auth/login", `{"name":"admin","password":"wrong"}`, "", true},
 		{srv.client, "GET", "/api/auth/status", "", "", false}, // needs no sign-in, and has one

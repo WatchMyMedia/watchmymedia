@@ -15,6 +15,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,6 +32,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/livetv"
+	"watchmymedia/server/internal/livetv/guide"
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
 	"watchmymedia/server/internal/logline"
@@ -914,15 +917,19 @@ func TestStrangersSayNothing(t *testing.T) {
 	// And every route there is, with it in each place its path has for
 	// something and as what is asked. One that takes something from whoever
 	// isn't signed in is tried above with that too.
-	routes := 0
+	routes, often := 0, askedOftenPaths(e.api)
 	if err := chi.Walk(e.Config.Handler.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if method == http.MethodConnect || method == http.MethodOptions || method == http.MethodTrace {
 			return nil
 		}
+		escaped, at := url.PathEscape(says(" ")), pathParam.ReplaceAllString(route, "1")
+		q := sent{method: method, path: strings.ReplaceAll(pathParam.ReplaceAllString(route, escaped), "*", escaped) + "?" + escaped + "=" + escaped}
+		if method == http.MethodGet && exemptPath(at) && slices.Contains(often, route) {
+			send(q) // answered, so there is no line of it
+			return nil
+		}
 		routes++
-		escaped := url.PathEscape(says(" "))
-		status, _ := try(route, sent{method: method, path: strings.ReplaceAll(pathParam.ReplaceAllString(route, escaped), "*", escaped) + "?" + escaped + "=" + escaped})
-		at := pathParam.ReplaceAllString(route, "1")
+		status, _ := try(route, q)
 		if exemptPath(at) && method != http.MethodGet && method != http.MethodHead && !tried[method+" "+at] {
 			t.Errorf("%s %s needs no sign-in (%d): send it the sentence in what it takes", method, route, status)
 		}
@@ -1287,7 +1294,7 @@ func TestRequestLines(t *testing.T) {
 		"/api/libraries/1/files":  {"library", "/api/libraries/1/files"},
 		"/api/home":               {"library", "/api/home"},
 		"/api/history":            {"playback", "/api/history"},
-		"/api/live-tv/channels":   {"live-tv", "/api/live-tv/channels"},
+		"/api/live-tv/recordings": {"live-tv", "/api/live-tv/recordings"},
 		"/api/auth/sessions":      {"sign-in", "/api/auth/sessions"},
 		"/api/settings/workers":   {"workers", "/api/settings/workers"},
 		"/api/settings":           {"everything", "/api/settings"},
@@ -1307,13 +1314,14 @@ func TestRequestLines(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", path, l, want)
 		}
 	}
-	// Reading the log adds nothing to it, and nor does what a page of
-	// Activity asks as long as it is open, unless that fails.
+	// Reading the log adds nothing to it, and nor does what a page asks as
+	// long as it is open, unless that fails.
 	n := e.lines("?limit=1")[0].ID
 	e.do(200, "GET", "/state", "", nil)
 	e.do(200, "GET", "/found", "", nil)
 	e.do(200, "GET", "/found/copy", "", nil)
-	for _, path := range askedOften {
+	often := askedOftenPaths(e.api)
+	for _, path := range often {
 		if r := doJSON(t, e.client, "GET", e.URL+path, "", nil); r.StatusCode != http.StatusOK {
 			t.Errorf("%s: %d %s", path, r.StatusCode, r.Body)
 		}
@@ -1321,11 +1329,13 @@ func TestRequestLines(t *testing.T) {
 	if now := e.lines("?limit=1")[0].ID; now != n {
 		t.Errorf("looking added %d lines: %+v", now-n, e.lines(fmt.Sprintf("?after=%d", n)))
 	}
-	for _, path := range append([]string{"/api/log/state"}, askedOften...) {
+	for _, path := range append([]string{"/api/log/state"}, often...) {
 		if !strings.Contains(e.file.String(), " path="+path+" ") {
 			t.Errorf("the log itself lost %s", path)
 		}
-		doJSON(t, &http.Client{}, "GET", e.URL+path, "", nil)
+		if r := doJSON(t, &http.Client{}, "GET", e.URL+path, "", nil); r.StatusCode == http.StatusOK && path == "/api/health" {
+			continue // anyone may ask it
+		}
 		if l := e.lines("?limit=1")[0]; !strings.Contains(l.Text, " path="+path+" status=401 ") {
 			t.Errorf("a refused %s is kept as %q", path, l.Text)
 		}
@@ -1337,6 +1347,9 @@ func TestRequestLines(t *testing.T) {
 func TestWhichRequestsAreKept(t *testing.T) {
 	t.Parallel()
 	log := requestLog{slog.New(slog.DiscardHandler), slog.New(slog.DiscardHandler), slog.New(slog.DiscardHandler)}
+	r, h := New(Deps{})
+	routes := routeTable{}
+	routes.add(r, h, logline.Everything)
 	for _, c := range []struct {
 		method, path string
 		failed, slow bool
@@ -1351,12 +1364,73 @@ func TestWhichRequestsAreKept(t *testing.T) {
 		{"GET", "/api/log/lines", false, true, log.usual},
 		{"POST", "/api/activity", false, false, log.detailed},
 		{"PUT", "/api/log/detailed", false, false, log.detailed},
-		{"GET", "/api/activity/summary", false, false, log.detailed},
-		{"GET", "/api/logs", false, false, log.detailed},
+		{"PUT", "/api/live-tv/reminders", false, false, log.detailed},
+		{"GET", "/api/live-tv/guide", false, false, log.detailed},
+		{"GET", "/api/libraries", false, false, log.detailed},
+		{"GET", "", false, false, log.detailed}, // no such route
 	} {
-		if log.of(c.method, c.path, c.failed, c.slow) != c.want {
+		if log.of(routes.onlyLooks(c.method, c.path), c.failed, c.slow) != c.want {
 			t.Errorf("%s %s, failed %v, slow %v", c.method, c.path, c.failed, c.slow)
 		}
+	}
+}
+
+// askedOftenPaths are the paths of the operations marked askedOften, as the
+// API's description has them.
+func askedOftenPaths(h huma.API) (paths []string) {
+	for path, item := range h.OpenAPI().Paths {
+		if item.Get != nil && item.Get.Extensions[askedOften] == true {
+			paths = append(paths, path)
+		}
+	}
+	slices.Sort(paths)
+	return paths
+}
+
+// What a page asks often is marked in the API's description as it is served,
+// on GETs only, and the docs list the same.
+func TestAskedOftenIsSaid(t *testing.T) {
+	t.Parallel()
+	_, h := New(Deps{})
+	raw, err := json.Marshal(h.OpenAPI())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for path, item := range doc.Paths {
+		for method, op := range item {
+			var marks map[string]json.RawMessage
+			if json.Unmarshal(op, &marks) != nil || marks[askedOften] == nil { // not an operation, as a path's parameters
+				continue
+			}
+			if said = append(said, path); method != "get" || string(marks[askedOften]) != "true" {
+				t.Errorf("%s %s is marked %s", method, path, marks[askedOften])
+			}
+		}
+	}
+	slices.Sort(said)
+	if want := askedOftenPaths(h); len(said) == 0 || !slices.Equal(said, want) {
+		t.Errorf("the description marks %q, want %q", said, want)
+	}
+	docs, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "server-log.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(docs), "These are:\n")
+	list, _, _ = strings.Cut(list, "The API's description marks them")
+	var listed []string
+	for _, m := range regexp.MustCompile("`(/api/[^`]+)`").FindAllStringSubmatch(list, -1) {
+		listed = append(listed, m[1])
+	}
+	slices.Sort(listed)
+	if !slices.Equal(listed, said) {
+		t.Errorf("docs/server-log.md lists %q, want %q", listed, said)
 	}
 }
 
@@ -1705,6 +1779,7 @@ func withTuner(t *testing.T) func(*Deps) {
 		d.LiveTV = livetv.New(d.Queries, d.Settings, func(a string) (*hdhomerun.Client, error) { return hdhomerun.New(a, hdhrtest.Transport(tuner.URL)) })
 		d.Playback = playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 4, slog.New(slog.DiscardHandler))
 		d.LiveSessions = livetv.NewSessions(d.LiveTV, d.Playback, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), Validate: LiveSignIn(d.Auth)})
+		d.Guide = guide.New(d.Queries, d.Settings, d.LiveTV, guide.Options{ArtDir: t.TempDir()})
 		t.Cleanup(d.LiveSessions.Close)
 	}
 }
