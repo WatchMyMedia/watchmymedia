@@ -135,7 +135,8 @@ to keep both working.
    fix needs a different reviewer, could hold the rest back, or is on
    another platform. Small direct commits to `main` have also been normal;
    ask when unsure whether the user wants a PR. Bring a branch up to date by
-   merging `origin/main` into it.
+   merging `origin/main` into it, and only when it needs to be
+   ([Pushing to a pull request](#pushing-to-a-pull-request)).
 3. **Validate by what changed** (next section), and say plainly what was not
    checked, such as real devices or a Chromecast.
 4. **Update the docs in the same change**: the page in `docs/` or the folder
@@ -161,6 +162,38 @@ Several agent sessions use this repository at once.
 - Ports 27587 and 27588 and the default emulators and simulators are usually
   in use. Give throwaway servers, emulators and simulators their own port or
   name, and delete them afterwards (see Test environments).
+
+### Pushing to a pull request
+
+Every push to an open pull request runs every CI job the pull request touches
+from the start, and cancels the run before it. From 1 to 24 December 2026 the
+first runs of all pull requests took about 9,800 job-minutes and the runs for
+later pushes about 18,100; 5,568 of those minutes were in jobs a newer push
+cut short, which gave no result, most of them on GitHub's Macs, of which
+every pull request and release share five. So:
+
+- **Push a batch at once, not commit by commit.** Commit as you go, run the
+  checks for what changed on this machine first (Validation), and push when
+  the batch is done: all of a review's fixes together, and a reworded comment
+  or message with the next real change, not by itself.
+- **Look at what the push will run**: `python3 -I deploy/ci/changes.py`. A
+  regenerated Swift client (`apple/Kit/Sources/WMMAPI/`) runs both Apple apps'
+  builds and the Apple TV remote tests, about 80 minutes of Macs for each
+  push; a change under `server/cmd/server/` or `server/internal/config/`
+  runs the Linux packages' thirteen jobs; any change under `server/` runs
+  four Windows jobs.
+- **Merge `origin/main` into the branch only when it is needed**: a conflict,
+  the same code changed on `main` (the Apple rule under Validation), or the
+  branch below it in a chain. Not to keep a branch current: 37 such pushes
+  cost 2,470 job-minutes.
+- **Use CI as the test bench only for what this machine can't run.** From a
+  Mac that is the Windows jobs; the Go tests, the web's, Android's, the Apple
+  apps' and the Mac app's run here first. A branch that has to try Windows
+  many times keeps to Windows files, so each try runs the Windows jobs and
+  nothing else.
+- **Read a failure, then re-run only the failed jobs**
+  (`gh run rerun <run> --failed`). A test that passes the second time on the
+  same code fails now and then: say so in the pull request, so it gets fixed.
 
 ### Commits and pull requests
 
