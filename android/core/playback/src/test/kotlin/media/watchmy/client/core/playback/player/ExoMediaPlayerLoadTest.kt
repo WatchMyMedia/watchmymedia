@@ -198,6 +198,20 @@ class ExoMediaPlayerLoadTest {
     }
 
     @Test
+    fun `an error told before a report is got past after it, as the reports' answers go on asking`() {
+        // The player's third try is a second after its second.
+        val asked = busyPlaylist(refusals = 2)
+        val told = Told()
+        player.watchLoads(told)
+        player.load(source(server.url("/api/playback/s1/index.m3u8").toString(), hls = true, live = true, playWhenReady = false))
+        until("the refusal") { told.faults.isNotEmpty() }
+        assertEquals(emptyList<String>(), told.past)
+        player.watchLoads(told)
+        until("the playlist, asked again as an event's is") { asked() >= 5 }
+        assertEquals(listOf("ERROR_CODE_IO_BAD_HTTP_STATUS"), told.past)
+    }
+
+    @Test
     fun `a file that breaks off again further on got past the first time, and one that breaks off where it did hasn't`() {
         val file = checkNotNull(javaClass.classLoader?.getResourceAsStream("h264-320x240.mp4")).use { it.readBytes() }
         // How much of the file each request in turn gets before the connection goes: all of it before the player knows its tracks.

@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ParserException
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlaybackException
@@ -16,9 +17,32 @@ import java.io.IOException
 @OptIn(UnstableApi::class)
 internal fun faultOf(error: PlaybackException): PlayerFault {
     val cause = error.cause
-    // "Source error" says nothing; what the load met does. A renderer's own words name the format it failed on.
-    val source = (error as? ExoPlaybackException)?.type.let { it == null || it == ExoPlaybackException.TYPE_SOURCE }
-    return PlayerFault(error.errorCodeName, if (source && cause is IOException) wordsOf(cause) else error.message)
+    val words = when ((error as? ExoPlaybackException)?.type) {
+        ExoPlaybackException.TYPE_RENDERER -> wordsOf(error)
+        // "Source error" says nothing; what the load met does.
+        ExoPlaybackException.TYPE_SOURCE, null -> if (cause is IOException) wordsOf(cause) else error.message
+        else -> error.message
+    }
+    return PlayerFault(error.errorCodeName, words)
+}
+
+/**
+ * The renderer that failed, what it was playing and whether the device says
+ * it can. Media3's own message has the whole format, and with it the name
+ * the file gives the track, which is often the release's or a person's.
+ */
+@OptIn(UnstableApi::class)
+private fun wordsOf(error: ExoPlaybackException): String {
+    val format = error.rendererFormat
+    return listOfNotNull(
+        error.rendererName,
+        format?.sampleMimeType,
+        format?.codecs,
+        format?.takeIf { it.width > 0 && it.height > 0 }?.let { "${it.width}x${it.height}" },
+        format?.channelCount?.takeIf { it > 0 }?.let { "$it channels" },
+        format?.sampleRate?.takeIf { it > 0 }?.let { "$it Hz" },
+        format?.let { "format_supported=${Util.getFormatSupportString(error.rendererFormatSupport)}" },
+    ).joinToString()
 }
 
 /** A load's error, with the code the player gives when it stops on the same one. */
@@ -43,7 +67,8 @@ private fun codeOf(error: IOException): Int = when {
 @OptIn(UnstableApi::class)
 private fun wordsOf(error: IOException): String? = when (error) {
     is HttpDataSource.InvalidResponseCodeException -> "HTTP ${error.responseCode}"
-    is ParserException -> error.message
+    // Media3 quotes the playlist's line it couldn't read, and the addresses in it carry the media token.
+    is ParserException -> if (error.dataType == C.DATA_TYPE_MANIFEST) error.message?.substringBefore(" in #") else error.message
     else -> {
         val names = generateSequence<Throwable>(error) { it.cause }.map { it.javaClass }.filter { it.name.startsWith("java") }
         // The first that says more than IOException: under a SocketTimeoutException is only the socket that it closed.

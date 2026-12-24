@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import media.watchmy.client.core.playback.player.PlayerFailure
 import media.watchmy.client.core.playback.player.PlayerFault
 import media.watchmy.client.core.playback.player.PlayerPhase
@@ -1473,6 +1474,210 @@ class LivePlaybackTest {
             assertEquals(listOf(Kind.Started to 500L, Kind.Waited to 1_000L), h.told("session-0"))
             assertEquals("timed from the pick, and nothing of the one before", listOf(Kind.Started to 3_000L), h.told("session-1"))
             assertTrue(h.gateway.beats.filter { it.id == "session-1" }.none { it.events == null })
+            h.close()
+        }
+    }
+
+    @Test fun `a heartbeat of the channel left that fails takes nothing from the one that follows`() = runTest {
+        for (changes in listOf(false, true)) for (inFlight in listOf(false, true)) {
+            val h = harness()
+            h.gateway.changes = changes
+            asked(h)
+            val gone = CompletableDeferred<Unit>()
+            h.gateway.beforeHeartbeat = {
+                if (h.gateway.beats.last().id == "session-0") {
+                    gone.await()
+                    throw ApiException(404, "session_not_found")
+                }
+                // The next one's first is still out when it fails: nothing but the ask passed on lets that be told.
+                if (h.gateway.beats.count { it.id == "session-1" } == 1) CompletableDeferred<Unit>().await()
+            }
+            // Either the heartbeat that was due is still out at the change, or the change itself sends its last events.
+            if (inFlight) advance(9_500) else h.media.loadLog!!.loadFailed(PlayerFault("ERROR_CODE_IO_BAD_HTTP_STATUS", "HTTP 503"))
+            h.controller.start(TWO)
+            runCurrent()
+            val left = h.gateway.beats.last()
+            gone.complete(Unit)
+            advance(500)
+            h.media.ready()
+            advance(500)
+            val firsts = h.gateway.beats.count { it.id == "session-1" }
+            h.media.fail(failure())
+            advance(1_000)
+            h.close()
+            val case = "changes=$changes inFlight=$inFlight"
+            assertEquals(case, "session-0" to (if (inFlight) emptyList() else listOf(Kind.Error)), left.id to left.events?.map { it.kind })
+            assertEquals(case, 1, firsts)
+            val told = h.gateway.beats.filter { it.id == "session-1" }.flatMap { it.events.orEmpty() }
+            assertEquals(case, listOf(Kind.Started to null, Kind.Error to false), told.map { it.kind to it.recovered })
+        }
+    }
+
+    @Test fun `a channel with nothing more to tell sends no last heartbeat when another follows`() = runTest {
+        for (changes in listOf(false, true)) {
+            val h = harness()
+            h.gateway.changes = changes
+            asked(h)
+            val beats = h.gateway.beats.count { it.id == "session-0" }
+            h.controller.start(TWO)
+            advance(500)
+            assertEquals("session-1", h.controller.state.value.session?.id)
+            assertEquals(beats, h.gateway.beats.count { it.id == "session-0" })
+            h.close()
+        }
+    }
+
+    @Test fun `a last heartbeat says the channel was paused, and is nobody's press`() = runTest {
+        for (paused in listOf(false, true)) {
+            val h = harness()
+            asked(h)
+            if (paused) h.controller.pause()
+            advance(1_000)
+            h.media.loadLog!!.loadFailed(PlayerFault("ERROR_CODE_IO_BAD_HTTP_STATUS", "HTTP 503"))
+            h.controller.start(TWO)
+            runCurrent()
+            val last = h.gateway.beats.last { it.id == "session-0" }
+            assertEquals(listOf(Kind.Error), last.events?.map { it.kind })
+            assertEquals(paused to false, last.paused to last.interacted)
+            h.close()
+        }
+    }
+
+    @Test fun `a status read while the next channel tunes takes none of its events`() = runTest {
+        val h = harness()
+        asked(h)
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(TWO)
+        advance(1_000)
+        val reads = h.gateway.statusCalls
+        // The server settles on another step while it tunes.
+        h.gateway.allocated.replaceAll { _, s -> s.copy(actualQuality = StreamQuality.FullHd) }
+        advance(1_000)
+        h.gateway.allocated.replaceAll { _, s -> s.copy(actualQuality = StreamQuality.Hd) }
+        advance(3_000)
+        assertTrue("Read, and with no heartbeat since", h.gateway.statusCalls > reads + 2)
+        assertEquals(emptyList<Pair<Kind, Long?>>(), h.told("session-1"))
+        h.gateway.allocated.replaceAll { _, s -> s.copy(state = LiveSessionState.Playing) }
+        advance(1_000)
+        h.media.ready()
+        advance(10_500)
+        assertEquals(listOf(Kind.Quality, Kind.Started), h.told("session-1").map { it.first })
+        h.close()
+    }
+
+    @Test fun `a channel picked while another is asked for keeps what there is to tell`() = runTest {
+        val h = harness()
+        asked(h)
+        val hold = CompletableDeferred<Unit>()
+        h.gateway.beforeStart = { hold.await() }
+        h.controller.selectQuality(StreamQuality.Hd)
+        advance(500)
+        val before = h.controller.state.value.session
+        h.controller.start(TWO)
+        hold.complete(Unit)
+        advance(500)
+        h.media.ready()
+        advance(10_500)
+        val after = h.controller.state.value.session
+        h.close()
+        assertNull("The server hadn't answered yet", before)
+        assertEquals("two", after?.channel?.id)
+        assertEquals(listOf(Kind.Quality, Kind.Started), h.told.drop(1).map { it.kind })
+    }
+
+    @Test fun `a channel stopped for a recording is no error of the player's`() = runTest {
+        val h = harness()
+        h.gateway.asks = true
+        warnOfTakeover(h, atMs = 25_000)
+        advance(15_000)
+        // Its playlist and segments went with the tuner.
+        h.media.fail(failure(PlayerFailure.Kind.Http, "ERROR_CODE_IO_BAD_HTTP_STATUS"))
+        advance(1_000)
+        assertEquals("recording", h.controller.state.value.reason)
+        assertNotNull(h.gateway.beats.last().events)
+        assertEquals(emptyList<LogEvent>(), h.told.filter { it.kind == Kind.Error })
+        h.close()
+    }
+
+    @Test fun `a channel that ends while its stream is loaded again stopped on the error that was for`() = runTest {
+        val h = harness()
+        asked(h)
+        h.media.fail(failure(PlayerFailure.Kind.BehindLiveWindow, "ERROR_CODE_BEHIND_LIVE_WINDOW"))
+        h.media.buffer()
+        advance(11_000)
+        assertEquals(listOf(null), h.told.filter { it.kind == Kind.Error }.map { it.recovered })
+        h.media.end()
+        advance(1_000)
+        assertEquals("signal_lost", h.controller.state.value.reason)
+        assertEquals(listOf("ERROR_CODE_BEHIND_LIVE_WINDOW" to null, "ERROR_CODE_BEHIND_LIVE_WINDOW" to false), h.told.filter { it.kind == Kind.Error }.map { it.code to it.recovered })
+        h.close()
+    }
+
+    @Test fun `a frame of the channel before isn't the next one's first picture, whenever it comes`() = runTest {
+        for (changes in listOf(false, true)) {
+            // Each turn later, the old channel's frame comes a step further into what the next one's answer sets off, to after its load.
+            val drawn = (0..40).count { turns ->
+                val h = harness()
+                h.gateway.changes = changes
+                h.gateway.statusWaits = true
+                asked(h)
+                h.gateway.initialState = LiveSessionState.Starting
+                h.controller.start(TWO)
+                advance(3_000)
+                h.gateway.allocated.replaceAll { _, s -> s.copy(state = LiveSessionState.Playing) }
+                val loads = h.media.loads.size
+                h.gateway.played.complete(Unit)
+                val drew = async {
+                    repeat(turns) { yield() }
+                    (h.media.loads.size == loads).also { if (it) h.media.renderFrame() }
+                }
+                runCurrent()
+                assertEquals(loads + 1, h.media.loads.size)
+                advance(2_000)
+                h.media.ready()
+                advance(10_500)
+                h.close()
+                assertEquals("changes=$changes turns=$turns", listOf(Kind.Started to 5_000L), h.told("session-1"))
+                drew.await()
+            }
+            assertTrue("$drawn", drawn in 1..40)
+        }
+    }
+
+    @Test fun `a channel begins with its first frame, and waits until there is enough to play`() = runTest {
+        val h = harness()
+        h.gateway.asks = true
+        h.media.readyOnLoad = false
+        h.controller.start(ONE)
+        advance(500)
+        h.media.renderFrame()
+        advance(750)
+        h.media.ready()
+        advance(20_000)
+        h.close()
+        assertEquals(listOf(Kind.Started to 500L, Kind.Waited to 750L), h.told.map { it.kind to it.tookMs })
+    }
+
+    @Test fun `a channel that never shows a frame begins when the player plays it`() = runTest {
+        val h = harness()
+        h.media.renderOnReady = false
+        asked(h)
+        advance(10_000)
+        assertEquals(listOf(Kind.Started to 500L), h.told.map { it.kind to it.tookMs })
+        h.close()
+    }
+
+    @Test fun `the next channel's loads are followed from the first, and the last one's no more`() = runTest {
+        for (changes in listOf(false, true)) {
+            val h = harness()
+            h.gateway.changes = changes
+            asked(h)
+            val before = h.media.loadLogs.size
+            h.controller.start(TWO)
+            advance(500)
+            assertEquals(before + 1, h.media.loadLogs.size)
+            assertNotNull("Known to the player as it loads", h.media.loadLogs.last())
+            assertSame(h.media.loadLog, h.media.loadLogs.last())
             h.close()
         }
     }

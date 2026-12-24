@@ -107,7 +107,7 @@ internal class LogEvents(
         if (showing) return
         showing = true
         started(tookMs)
-        gotPastAll()
+        movedPast(tried.values)
         sees(status)
     }
 
@@ -131,8 +131,10 @@ internal class LogEvents(
         }
         moving = true
         resting = false
-        // It stood still, or was loaded again, and moves: what was wrong here was got past. Playing on after a pause says nothing of it.
-        if (waitSince != null || standing || reloading != null) gotPastAll()
+        // It stood still by itself and moves: what was wrong here was got past. After a jump or a pause only a stream loaded
+        // again is known to be; any other error stays as it was told, and the same one from here on is another.
+        val stood = (waitSince != null || standing) && jumpedAt == null
+        movedPast(if (stood) tried.values else tried.values.filter { it === reloading })
         endWait()
         jumpedAt = null
     }
@@ -243,8 +245,9 @@ internal class LogEvents(
         tried.remove(code.take(CODE_CHARS))?.recovered()
     }
 
-    private fun gotPastAll() {
-        tried.values.forEach { it.recovered() }
+    /** The picture moves on: past [errors], and with nothing left to get past. */
+    private fun movedPast(errors: Collection<Kept>) {
+        errors.forEach { it.recovered() }
         tried.clear()
         reloading = null
     }

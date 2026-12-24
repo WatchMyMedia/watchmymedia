@@ -175,7 +175,7 @@ class RealPlaybackController(
         /** What the player tells the server's log, while the answers to this play's reports ask for it. */
         var log: LogEvents? = null
 
-        /** When the play was asked for; null once it has waited for the viewer, who left before its first picture. */
+        /** When the play was asked for; null once it has waited for the viewer ([waitsForViewer]). */
         var beganAt: Long? = null
 
         /** When its first picture came, and how long that took from [beganAt]. The first load it can come from is [firstLoad]. */
@@ -281,7 +281,13 @@ class RealPlaybackController(
         var exited = false
         var adminStopped = false
         var stopMessage: String? = null
+
+        /** The message in the picture's place, which stays until the viewer does something. */
         var error: String? = null
+            set(value) {
+                field = value
+                if (value != null) waitsForViewer()
+            }
         var lastReported: PlayState? = null
         var lastBeatAt = 0L
 
@@ -322,6 +328,11 @@ class RealPlaybackController(
         var note: String? = null
         var noteUntil = 0L
         var floorNoted = false
+
+        /** It stands still until the viewer does something: how long its first picture takes from here on is theirs. */
+        fun waitsForViewer() {
+            if (shownAt == null) beganAt = null
+        }
     }
 
     init {
@@ -1287,8 +1298,7 @@ class RealPlaybackController(
         if (backgrounded) return
         backgrounded = true
         val v = active() ?: return
-        // How long the first picture takes from here on is the viewer's doing.
-        if (v.shownAt == null) v.beganAt = null
+        v.waitsForViewer()
         // Away with the scrubber held: as a drag cancelled, back to where it began.
         if (v.scrubFromMs != null) cancelScrub()
         val d = v.decision ?: return

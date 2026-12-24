@@ -456,15 +456,23 @@ class LogEventsTest {
     }
 
     @Test
-    fun `playing on after a pause gets past nothing, unless the app had loaded the stream again`() {
+    fun `playing on after a pause forgets an error without calling it got past, unless the app had loaded the stream again`() {
         val log = asked()
         log.plays()
         log.loadFailed(fault("BAD_STATUS"))
         log.paused()
         now += 5_000
         log.plays()
-        assertFalse("The player still tries the same one", log.loadFailed(fault("BAD_STATUS")))
-        assertEquals(listOf("BAD_STATUS" to null), log.errors())
+        assertTrue("The same one from here on is another", log.loadFailed(fault("BAD_STATUS")))
+        assertEquals(listOf("BAD_STATUS" to null, "BAD_STATUS" to null), log.errors())
+        log.paused()
+        log.plays()
+        log.loadFailed(fault("BAD_STATUS"))
+        log.paused()
+        log.plays()
+        log.error(fault("BAD_STATUS"), AfterError.Stopped)
+        assertEquals("and so is the one playback stops on", listOf("BAD_STATUS" to null, "BAD_STATUS" to false), log.errors())
+        log.plays()
         log.error(fault("DECODING_FAILED"), AfterError.Reloaded)
         now += 100
         log.paused()
@@ -490,6 +498,37 @@ class LogEventsTest {
         at = 90_000
         log.loadFailed(fault("BAD_STATUS"))
         assertEquals(listOf(Kind.Error to 60_000L, Kind.Jumped to 5_000L, Kind.Error to 90_000L), log.told(last = true).map { it.kind to it.positionMs })
+    }
+
+    @Test
+    fun `a wait that a jump explains gets past no error but the one the app loaded the stream again for`() {
+        val waits = listOf<Pair<String, LogEvents.() -> Unit>>(
+            "for where it went" to { jumped(60_000, 90_000); waiting() },
+            "that it ended" to { waiting(); jumped(60_000, 90_000) },
+        )
+        for ((wait, begin) in waits) for (log in listOf(asked(), asked(status = PlayerStatus.Buffering))) {
+            log.begin()
+            log.loadFailed(fault("BAD_STATUS"))
+            now += 2_000
+            log.plays()
+            assertTrue("What failed in a wait $wait may still be to come", log.loadFailed(fault("BAD_STATUS")))
+            assertEquals(wait, listOf("BAD_STATUS" to null, "BAD_STATUS" to null), log.errors())
+            log.waiting()
+            now += 2_000
+            log.plays()
+            log.begin()
+            log.loadFailed(fault("BAD_STATUS"))
+            log.error(fault("TIMEOUT"), AfterError.Reloaded)
+            now += 2_000
+            log.plays()
+            assertEquals(wait, listOf("BAD_STATUS" to null, "TIMEOUT" to true), log.errors())
+            // The picture has moved since: the next wait is one as any other.
+            log.loadFailed(fault("BAD_STATUS"))
+            log.waiting()
+            now += 2_000
+            log.plays()
+            assertEquals(wait, listOf("BAD_STATUS" to true), log.errors())
+        }
     }
 
     @Test
@@ -525,11 +564,22 @@ class LogEventsTest {
 
     @Test
     fun `the first picture coming is getting past an error before it`() {
-        val log = asked(shownAt = null)
-        log.error(fault("TIMEOUT"), AfterError.Reloaded)
+        for (then in listOf(AfterError.Retried, AfterError.Reloaded)) for (status in listOf(PlayerStatus.Playing, PlayerStatus.Loading)) {
+            val log = asked(shownAt = null)
+            log.error(fault("TIMEOUT"), then)
+            now += 1_000
+            log.showed(4_000, status)
+            assertEquals("$then $status", listOf(Kind.Error to true, Kind.Started to null), log.told().map { it.kind to it.recovered })
+        }
+    }
+
+    @Test
+    fun `a wait already under way when the server first asks gets past an error in it as any other does`() {
+        val log = asked(status = PlayerStatus.Buffering)
+        log.loadFailed(fault("TIMEOUT"))
         now += 1_000
-        log.showed(4_000, PlayerStatus.Playing)
-        assertEquals(listOf(Kind.Error to true, Kind.Started to null), log.told().map { it.kind to it.recovered })
+        log.plays()
+        assertEquals(listOf(LogEvent(Kind.Error, agoMs = 1_000, positionMs = 60_000, code = "TIMEOUT", recovered = true)), log.told())
     }
 
     @Test
@@ -574,5 +624,37 @@ class LogEventsTest {
         val (first, second) = log.told()
         assertEquals("word ".repeat(98).trim(), first.message)
         assertEquals(100 to 500, second.code?.length to second.message?.length)
+    }
+
+    @Test
+    fun `an error with a long code is got past by that code`() {
+        val log = asked()
+        log.loadFailed(fault("y".repeat(300)))
+        log.gotPast("y".repeat(300))
+        assertEquals(listOf("y".repeat(100) to true), log.errors())
+    }
+
+    @Test
+    fun `no place is before the start, and nothing is said in blank words`() {
+        val log = asked()
+        at = -40
+        log.error(fault("x", "  "), AfterError.Stopped)
+        log.quality(StreamQuality.Auto, StreamQuality.Hd, " ")
+        log.jumped(-40, 30_000)
+        now += 5_000
+        log.jumped(30_000, -400)
+        log.waiting()
+        now += 2_000
+        log.plays()
+        assertEquals(
+            listOf(
+                LogEvent(Kind.Error, positionMs = 0, code = "x", recovered = false),
+                LogEvent(Kind.Quality, from = "Automatic", to = "720p"),
+                LogEvent(Kind.Jumped, positionMs = 0, toMs = 30_000),
+                LogEvent(Kind.Jumped, positionMs = 30_000, toMs = 0),
+                LogEvent(Kind.Waited, tookMs = 2_000, positionMs = 0, afterJump = true),
+            ),
+            log.told().map { it.copy(agoMs = 0) },
+        )
     }
 }

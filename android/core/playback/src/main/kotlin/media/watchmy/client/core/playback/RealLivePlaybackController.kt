@@ -591,8 +591,9 @@ class RealLivePlaybackController(
             // The new channel replaces the one a change was leaving: the server ends that one once this one is read.
             kept = null
             keptUrl = null
-            host.load(liveSource(session, url))
+            // Before its stream is loaded, so what the last one still says of its loads isn't taken for this one's.
             watchLoads()
+            host.load(liveSource(session, url))
         }
         if (session.state == LiveSessionState.Playing && session.automatic && !paused) prepareOutput(session)
         refresh()
@@ -713,6 +714,7 @@ class RealLivePlaybackController(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    // Once another channel follows, this one's session is gone: failing then is no refusal of events.
                     if (beat && playing(currentGeneration, session.id)) onAnswer(null, told)
                     lostControl(e, session, currentGeneration)
                 }
@@ -950,7 +952,7 @@ class RealLivePlaybackController(
 
         override fun onFirstFrame(load: Int) {
             if (released) return
-            if (loadedSession != null && load >= firstLoad) showed()
+            if (load >= firstLoad) showed()
             // The frame names its load, taken when it rendered: the first source can render
             // before a directive's source loads, and must not acknowledge that one.
             if (state.value.session?.automatic != true) return

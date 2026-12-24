@@ -1,8 +1,10 @@
 package media.watchmy.client.core.playback
 
 import kotlinx.coroutines.CompletableDeferred
+import media.watchmy.client.core.playback.player.FailedVideo
 import media.watchmy.client.core.playback.player.PlayerFailure
 import media.watchmy.client.core.playback.player.PlayerFault
+import media.watchmy.client.core.playback.profile.ProfileProvider
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.DecisionRequest
 import media.watchmy.client.model.LogEvent
@@ -245,6 +247,68 @@ class PlayerLogTest {
         h.player.ready()
         h.advance(20_000)
         assertEquals(emptyList<LogEvent>(), h.gateway.reports.flatMap { it.events.orEmpty() })
+    }
+
+    @Test
+    fun `a play that stopped on an error before its first picture isn't timed when it is tried again`() {
+        // From the notification, the lock screen or a headset, which go on with the same play; and by another choice of the viewer's.
+        for (again in listOf<Harness.() -> Unit>({ controller.play() }, { controller.selectQuality(StreamQuality.Hd) })) {
+            val h = Harness()
+            h.gateway.reply = { answer(asks = true) }
+            h.player.readyOnLoad = false
+            h.start(request, decision())
+            h.advance(1_000)
+            h.player.fail(failure(PlayerFailure.Kind.Source, "ERROR_CODE_PARSING_CONTAINER_MALFORMED"))
+            h.advance(120_000)
+            assertEquals(PlayerStatus.Error, h.state.status)
+            h.again()
+            h.advance(400)
+            h.player.ready()
+            h.advance(20_000)
+            assertEquals(PlayerStatus.Playing, h.state.status)
+            assertEquals("The minutes under the message were the viewer's", emptyList<LogEvent>(), h.told.filter { it.kind == Kind.Started })
+            assertEquals("and the error is told all the same", listOf(false), h.told.filter { it.kind == Kind.Error }.map { it.recovered })
+            h.release()
+        }
+    }
+
+    @Test
+    fun `a play the server refused at first isn't timed when it is tried again`() {
+        h.gateway.reply = { answer(asks = true) }
+        h.start(request) { throw ApiException(503, "Busy") }
+        h.advance(42_000)
+        assertEquals(PlayerStatus.Error, h.state.status)
+        h.gateway.decide = { decision() }
+        h.controller.play()
+        h.advance(500)
+        h.controller.play()
+        h.advance(20_000)
+        assertEquals(PlayerStatus.Playing, h.state.status)
+        assertEquals(emptyList<LogEvent>(), told)
+    }
+
+    @Test
+    fun `a play that never shows a frame begins when the player plays it`() {
+        h.gateway.reply = { answer(asks = true) }
+        h.player.renderOnReady = false
+        startSlowly()
+        h.advance(20_000)
+        assertEquals(listOf(Kind.Started to 500L), told.map { it.kind to it.tookMs })
+    }
+
+    @Test
+    fun `a frame of the play before isn't the next one's first picture`() {
+        h.gateway.reply = { answer(asks = true) }
+        h.start(request, decision())
+        h.advance(1_000)
+        // Shown just as the next play begins, and heard of after.
+        h.player.renderFrame()
+        h.player.readyOnLoad = false
+        h.start(PlayRequest(2, 0, "Lantern Bay"), decision(playId = "b2", sessionId = "s2"))
+        h.advance(1_500)
+        h.player.ready()
+        h.advance(20_000)
+        assertEquals(listOf(Kind.Started to 1_500L), h.gateway.reports.filter { it.fileId == 2L }.flatMap { it.events.orEmpty() }.map { it.kind to it.tookMs })
     }
 
     // --- waits and jumps ---
@@ -538,6 +602,55 @@ class PlayerLogTest {
         report()
         assertEquals("the one on its way is its next try", 2, h.gateway.decisions.size)
         assertEquals(listOf(Kind.Track to null, Kind.Error to true, Kind.Waited to null), told.map { it.kind to it.recovered })
+    }
+
+    @Test
+    fun `an error of a decoder the app then asks around is told as any other it loads the stream again for`() {
+        val provider = object : ProfileProvider {
+            override fun current() = TV_PROFILE
+
+            override fun videoLimit(mimeType: String) = null
+
+            override fun decoderFailed(codec: String) = true
+        }
+        val failed = failure(PlayerFailure.Kind.Decoder, "ERROR_CODE_DECODING_FAILED")
+        for (failure in listOf(failed.copy(video = FailedVideo("video/hevc", 1280, 720)), failed.copy(audioMimeType = "audio/eac3"))) {
+            val h = Harness(profileProvider = provider)
+            asked(h)
+            h.player.readyOnLoad = false
+            h.player.fail(failure)
+            h.advance(1_000)
+            h.player.ready()
+            h.advance(10_250)
+            assertEquals("asked again, around it", 2, h.gateway.decisions.size)
+            assertEquals(listOf(Triple(Kind.Error, "ERROR_CODE_DECODING_FAILED", 20_000L), Triple(Kind.Waited, null, 20_000L)), h.told.map { Triple(it.kind, it.code, it.positionMs) })
+            assertTrue(h.told.none { it.recovered == false })
+            h.release()
+        }
+    }
+
+    @Test
+    fun `playback stops on the error the stream was loaded again for when that never gets going`() {
+        asked()
+        // Loaded each time while it is paused, and stuck from the moment it is to play.
+        h.controller.pause()
+        h.player.fail(failure(PlayerFailure.Kind.Network, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"))
+        h.run()
+        h.player.buffer()
+        h.controller.play()
+        h.gateway.hold = CompletableDeferred()
+        h.advance(2 * (STUCK_MS + 500))
+        assertEquals("The app has tried a seek, and loads it again", 3, h.gateway.decisions.size)
+        h.controller.pause()
+        h.gateway.hold!!.complete(Unit)
+        h.run()
+        h.player.buffer()
+        h.controller.play()
+        h.advance(STUCK_MS + 500)
+        assertEquals(PlayerStatus.Error, h.state.status)
+        report()
+        assertEquals(listOf(null, false), told.filter { it.kind == Kind.Error }.map { it.recovered })
+        assertEquals(setOf("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"), told.mapNotNull { it.code }.toSet())
     }
 
     @Test

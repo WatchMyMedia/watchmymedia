@@ -280,6 +280,9 @@ class FakeMediaPlayer(private val clock: Clock) : MediaPlayer {
     var loadLog: LoadLog? = null
         private set
 
+    /** Who that was as each load began. */
+    val loadLogs = mutableListOf<LoadLog?>()
+
     override fun watchLoads(log: LoadLog?) {
         onItsThread()
         loadLog = log
@@ -295,6 +298,7 @@ class FakeMediaPlayer(private val clock: Clock) : MediaPlayer {
             throw failure
         }
         loads += source
+        loadLogs += loadLog
         scrubbing = false
         text = source.text
         timings.clear()
