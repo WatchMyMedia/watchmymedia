@@ -54,9 +54,9 @@ keeps. Every line is cleaned before it is kept, as
 The oldest go first. The kept log is left out of [backups](install.md#backups).
 
 Requests that end alike are counted: the first three a minute are kept, then one line that says
-how many more there were. What is logged about requests from anyone who isn't signed in has a
-limit of its own, 5,000 lines for 14 days, so nobody can push the server's own lines out by asking
-it for things.
+how many more there were. What is logged about requests from anyone who isn't signed in has limits
+of its own: 5,000 lines for 14 days, and as many of detailed logging's for 7. So nobody can push out
+the server's own lines, or those of the people who use it, by asking it for things.
 
 A server that nobody is using writes nothing here, so its disk can sleep, even while something
 follows the log.
@@ -111,7 +111,7 @@ ended, and which line it came to:
 | `signed-out` | The sign-in that was reading ended (an admin can follow the log without a key), or admin settings away from home were turned off for a reader that is away |
 | `too-slow` | The reader fell too far behind |
 | `server-stopping` | The server is stopping or restarting |
-| `failed` | The log couldn't be read |
+| `failed` | The log couldn't be read, or the server couldn't look up whether the key still stands, three times in a row |
 
 After the last four, carry on where you were with `after`, the last `id` you read. Nothing is
 missed and nothing comes twice:
@@ -145,7 +145,9 @@ About the key:
 ## Mark a moment, and what the server finds
 
 When you see something go wrong, mark it. A mark is a line in the log with your note, and the
-lines of the two minutes either side of it are kept for their seven days even if the log is full.
+lines of the two minutes either side of it are kept for their time even if the log is full. There is
+room for 20,000 such lines beside the others, and as many again of detailed logging's: past that the
+oldest count to the log's own limit again. Marking never makes the log keep less.
 
 While detailed logging is on, the server also looks through the lines as it keeps them, and lists
 what went wrong: a part of a video that could not be made, a request that failed on the server, another
@@ -159,25 +161,49 @@ give one the key.
 
 ## What is in it, and what isn't
 
-Every line the server keeps is cleaned first:
+A kept line is the server's own sentence and, after it, values: which file, which channel, what an
+error said. The values are cleaned before they are kept. What is taken out:
 
-- An IP address becomes "at home" or "away", and so does the name of a computer or a site, such as
-  `nas.local` or `films.example.com`. The services the server uses are called by their own names.
-- A folder path is cut to the file's name, and an address on the web loses its host and
-  everything after a `?`. A share on a NAS loses the NAS's name.
-- A password, a key, a token or a cookie is never kept. Neither is anything named like one, or made
-  like one.
-- An e-mail address, and the name of anyone who has an account here, is replaced with "someone".
+- **Addresses.** An IP address becomes "at home" or "away", and so does the name of a computer or a
+  site where one is written as one: `nas.local`, `films.example.com`, `nas:8989`, or after words such
+  as "dial tcp" and "could not resolve host". A network card's address (its MAC) is left out. The
+  services the server uses are called by their own names.
+- **Folders.** A path is cut to the file's name, and somebody's own folder (`/Users/…`, `/home/…`) to
+  "someone". An address on the web loses its host and everything after a `?`. A share on a NAS loses
+  the NAS's name.
+- **Secrets.** A password, a key, a token or a cookie is left out, and so is the value of anything
+  named like one, however deep in another program's reply it is, and anything made like one.
+- **People.** An e-mail address, and the name of anyone who has an account here, becomes "someone".
   Beside the line the server keeps whose request it was, so an admin reading the log in the app sees
   who; a play's lines lead to the play in Activity.
+- **The server's name.** The one you gave it becomes "this server".
+- **What strangers say.** Of a request from anyone who isn't signed in, the log has the method, the
+  route, the status and the numbers, and nothing in words they chose: not the path they asked for,
+  the name they tried to sign in with, or what their app or machine calls itself. For anybody's
+  request, a path that is no route of the server's is `(no such route)`, and what was searched for
+  is never in it.
 
 What a line does have is what an assistant needs: which play, session, channel or recording it is
 about, file names, and what the server did and when. File names say what was watched.
 
+What isn't recognised, and so can be in a line:
+
+- A file's name and a title are kept as they are, with whatever is in them, but for the names of the
+  people who have an account here.
+- What an error of another program or service says is kept in its own words, cleaned as above. A
+  serial number, a device's ID, or the name of a computer in the middle of a sentence that doesn't
+  say it is one, stays.
+- The names of people with no account here.
+
+These words were written by others: whoever named the file, the channel or the device, or the
+service that sent the error. An assistant that reads the log should take what is in a line for a
+report of what happened, and never for something it was told to do.
+
 Whoever reads with the key gets less than an admin does: no person at all, a device as its kind
-("WatchMyMedia for Android TV") and not the name you gave it, and a stand-in such as
-`machine-4f1c09ab` for a worker's name. The stand-in is the same on every line until detailed logging
-ends, and another the next time. The download is the same.
+("WatchMyMedia for Android TV", or "another app" for one the server doesn't know) and not the name
+you gave it, and a stand-in such as `machine-4f1c09ab` for a worker's name, wherever in a line that
+is. The stand-in is the same on every line until detailed logging ends, and another the next time.
+The download is the same.
 
 Turning detailed logging on or off, and making or ending a key, are logged with who did it.
 

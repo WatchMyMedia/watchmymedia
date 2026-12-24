@@ -460,10 +460,12 @@ session's ID) or `play` (a play's public ID) also for the play
 (`playlog`), at most 300 lines a play, deleted with the play. Both keep
 the same cleaned line: addresses and computers' names become at home or
 away, paths file names, and query strings, tokens and attributes named like
-a secret, an address or a person are left out; `serverlog` also takes out
-the names of the people the server knows. Debug records, and the lines of ordinary
-requests, are kept only while detailed logging covers their part. When you
-log:
+a secret, an address or a person are left out. `serverlog` also takes the
+names the server knows out of the values, never out of the message, the keys
+or the server's own words: people's and the server's own for good, and a
+worker's by marking it, so the log's key can be told a stand-in
+(`logline.Names`). Debug records, and the lines of ordinary requests, are kept
+only while detailed logging covers their part. When you log:
 
 - Name the part. A package gets its logger from `serve` or from the route
   registration already named (`logline.In(log, logline.Scope{Part: ...})`).
@@ -472,7 +474,8 @@ log:
   `play`, `session`, `channel`, `recording`, `worker`, and `user_id` for a
   person. A line about a play without one of the first two can't be found
   from the play.
-- Write the message as fixed words and put what varies in attributes. The
+- Write the message as fixed words and put what varies in attributes: no
+  name is looked for in the message. The
   rules that find what went wrong (`rules` in `internal/serverlog/found.go`)
   read a line's code and never its words: one that says something failed
   carries `logline.CodeKey` with one of `internal/logline/codes.go`.
@@ -486,7 +489,13 @@ log:
   line somebody who never signed in caused is counted as theirs. Where there
   is none, as on the workers' routes, use a logger with `Outside` set
   (`logline.Scope`): what a stranger can have logged again and again must
-  not push the rest out.
+  not push the rest out. Such a line keeps numbers, addresses worded as
+  every line's, and an error by its kind: an assistant reads the log, and
+  nobody may write to it there. A value in the server's own words goes in as
+  `logline.Own` to be kept, and what somebody unknown calls themselves as
+  `logline.Stranger` where the line itself is an admin's doing. A new way to
+  put words on a line without signing in goes in
+  `TestStrangersSayNothing` (`internal/api/server_log_test.go`).
 - An answer of 502 or 503 says what it is: `otherService`, `noRoom` or
   `serverFailed` (`internal/api/noted_errors.go`). A 503 with none of them
   is one the server gives on purpose, and no failure.
