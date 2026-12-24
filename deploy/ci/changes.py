@@ -17,6 +17,9 @@ its answer (`needs.changes.outputs.<area>`). A job runs when:
 On main, a pull request's merge does not build the Apple apps again (ONCE):
 the pull request's own run just did. Any other push there builds them.
 
+An area can be one step of a job: mac-updater is the Mac updater's tests in
+server-macos, which the rest of that job runs without.
+
 The scripts job is not here: it takes seconds, its tests read files across
 the repository, and it runs for every change.
 
@@ -113,6 +116,14 @@ AREAS = {
     # program says (the sample statuses, the floor, Plays at once's
     # choices) and of what its service runs (the launch constraint).
     'macos-app': ['macos/', 'server/internal/workers/testdata/', 'server/internal/workers/macupdate/testdata/'],
+    # server-macos's step for the Mac updater: its package and the one
+    # package of the server its code is built from. Its tests attach real
+    # disk images, which takes minutes of a Mac, and macOS's own services can
+    # hold a disk they have only just been shown; nearly every package of the
+    # server is beneath the tests' own imports, so Go's cache kept no result
+    # for them and every server change ran them again. What calls the updater
+    # (server/cmd/server) is not here: its tests run with the server's.
+    'mac-updater': ['server/internal/workers/macupdate/', 'server/internal/workers/floor/'],
 }
 
 # What an area's folders hold that its job neither builds nor tests.
