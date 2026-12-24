@@ -45,7 +45,7 @@ jobs:
           case $GITHUB_REF_NAME in *-*) prerelease=true ;; *) prerelease=false ;; esac
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           name: WatchMyMedia ${{ steps.tag.outputs.version }}
           body_path: ${{ runner.temp }}/notes.md
@@ -75,7 +75,7 @@ jobs:
       - run: make release VERSION=${GITHUB_REF_NAME} PATH="$PATH"
         env:
           OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           files: dist/*
       # The web app make release embedded, for the windows job's app, so every
@@ -152,7 +152,7 @@ jobs:
       - name: Remove the signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/linux-packages.key"
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           files: build/linux-release/*
           fail_on_unmatched_files: true
@@ -249,7 +249,7 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
           # Drop it from the search list too, in case deleting it failed.
           security list-keychains -d user -s $(security list-keychains -d user | tr -d '"' | grep -v signing.keychain-db)
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           files: dist/*.dmg
 
@@ -451,7 +451,7 @@ jobs:
           fi
           code=$(grep -o 'android:versionCode="[0-9]*"' "$manifest" | head -1 | tr -dc 0-9)
           { echo; echo "Android TV bundle (for Play's Android TV track): leanback required, version code $code."; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         if: env.HAS_KEYSTORE == 'true'
         with:
           files: android/build/dist/*.apk
@@ -538,7 +538,7 @@ jobs:
           cp -R dist-tizen "$RUNNER_TEMP/samsung/WatchMyMedia-$version-samsung-tv"
           (cd "$RUNNER_TEMP/samsung" && zip -qrX "$out/WatchMyMedia-$version-samsung-tv-unsigned.zip" "WatchMyMedia-$version-samsung-tv")
           { echo "### TV apps $version"; echo; echo '```'; ls -l "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           files: build/tv-release/*
           fail_on_unmatched_files: true
@@ -602,7 +602,7 @@ jobs:
       # Sign in through GitHub's OIDC token: no client secret exists. The token
       # lasts minutes, so signing follows at once; the first step takes the
       # signing service's access token, which the Azure CLI then reuses.
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -639,7 +639,7 @@ jobs:
           $env:WATCHMYMEDIA_INSTALLER = "$env:GITHUB_WORKSPACE\build\windows-installer\WatchMyMedia-$($env:WATCHMYMEDIA_INSTALLER_VERSION)-x64-setup.exe"
           go test ./internal/release -run '^TestTheInstallerPassesTheAppsOwnCheck$' -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           files: build/windows-installer/WatchMyMedia-*-x64-setup.exe
           fail_on_unmatched_files: true
