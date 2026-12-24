@@ -14,6 +14,7 @@ extension RealPlaybackController {
         v.switches.fail(pending.generation)
         v.pendingPositionMs = pending.atMs
         v.stepMessage = nil
+        v.stepWhy = showFailureNote ? PlayerLog.failedStream : nil
         apply(v, pending.previous, requestedStartMs: pending.atMs)
         if showFailureNote {
             showNote(v, "Still playing at \(pending.previous.autoStep?.shortLabel ?? "Original"). Quality will retry later.")

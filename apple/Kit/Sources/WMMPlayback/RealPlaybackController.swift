@@ -51,7 +51,6 @@ public final class RealPlaybackController: PlaybackController {
     @ObservationIgnored var viewing: Viewing?
     /// After the subtitle in the system's title view: Apple TV's "Ends at 9:41 PM" (``describeEnd(_:)``).
     @ObservationIgnored var endLine: String?
-    @ObservationIgnored var generation = 0
     /// The viewer's pick; ``asked`` is what this server is asked for.
     @ObservationIgnored var quality: StreamQuality
     @ObservationIgnored let tokens: TokenKeeper
@@ -200,6 +199,7 @@ public final class RealPlaybackController: PlaybackController {
     /// Episode card again, and a segment it lands in is never skipped by itself.
     func noteSeek(_ v: Viewing, _ d: PlaybackDecision, to target: Int) {
         v.measure.excuse(at: clock.elapsedMs)
+        v.playerLog?.jumped(from: state.positionMs, to: target)
         if d.upNextMs > 0 && target < d.upNextMs { v.creditsDismissed = false }
         for s in d.segments where target >= s.startMs && target < s.end(or: duration(v, d)) { v.seekedInto.insert(s) }
     }
@@ -255,12 +255,14 @@ public final class RealPlaybackController: PlaybackController {
     /// Automatic for the play, or starts it.
     public func selectQuality(_ quality: StreamQuality) {
         stillWatching.noteInput()
-        guard quality != asked else { return }
+        let before = asked
+        guard quality != before else { return }
         self.quality = quality
         preferences.setQuality(quality)
         state.quality = asked
         guard let v = active(), v.decision != nil else { return }
         v.qualityNote = nil
+        v.playerLog?.quality(from: before.shortLabel, to: asked.shortLabel, why: PlayerLog.picked)
         reload(v, at: position(v))
     }
 
@@ -326,7 +328,6 @@ public final class RealPlaybackController: PlaybackController {
             var generation: Int64
         }
         var request: PlayRequest
-        let generation: Int
         var decision: PlaybackDecision?
         /// The decision's next episode, with what the lookups added.
         var next: UpNext?
@@ -402,6 +403,10 @@ public final class RealPlaybackController: PlaybackController {
         var recoveredAt = 0
         /// The latest decision's start and stalls.
         var measure: StreamMeasure
+        /// The play's first picture, from pressing Play.
+        var first: FirstPicture
+        /// What the player tells the server's log, while the server asks.
+        var playerLog: PlayerLog?
         /// What Automatic last said over the video, and until when.
         var qualityNote: String?
         var qualityNoteUntil = 0
@@ -418,6 +423,8 @@ public final class RealPlaybackController: PlaybackController {
         /// A switch whose new stream hasn't shown a frame yet.
         var awaitingFrameGeneration: Int64?
         var stepMessage: String?
+        /// Why the next stream is at another step, for the server's log.
+        var stepWhy: String?
         /// A sound setting saved and being applied: its row is busy until the
         /// play reloaded with it (`soundReloading`) is ready again.
         var soundBusy: SoundSetting?
@@ -432,10 +439,10 @@ public final class RealPlaybackController: PlaybackController {
         /// A track's timing waiting to be saved, a second after its last change.
         var timingSaves: [String: TimerHandle] = [:]
 
-        init(request: PlayRequest, generation: Int, at now: Int) {
+        init(request: PlayRequest, at now: Int) {
             self.request = request
-            self.generation = generation
             measure = StreamMeasure(requestedAt: now)
+            first = FirstPicture(askedAt: now)
         }
     }
 
@@ -445,10 +452,9 @@ public final class RealPlaybackController: PlaybackController {
     }
 
     func begin(_ request: PlayRequest) {
-        generation += 1
         // Another play ends at another time: the screen says when once it knows.
         endLine = nil
-        let v = Viewing(request: request, generation: generation, at: clock.elapsedMs)
+        let v = Viewing(request: request, at: clock.elapsedMs)
         // A play handed over from another device keeps its tracks.
         v.selectedAudio = request.audioIndex
         v.audioManuallyChosen = request.audioIndex != nil
@@ -693,6 +699,8 @@ public final class RealPlaybackController: PlaybackController {
                 v.awaitingFrameGeneration = generation
             } else { endReplacedSession(previous, d) }
         }
+        if asked == .auto { v.playerLog?.quality(from: previous?.autoStep?.shortLabel, to: d.autoStep?.shortLabel, why: v.stepWhy) }
+        v.stepWhy = nil
         // A seek while an event session was being fetched went somewhere else: fetch one there.
         if streamClock.event && seekedWhileLoading && abs(start - d.startMs) > eventStartToleranceMs {
             if let pending = v.pendingSwitch {
@@ -745,6 +753,7 @@ public final class RealPlaybackController: PlaybackController {
         log.warning("Playback request failed: \(error.localizedDescription, privacy: .public)")
         v.loading = false
         let message = error.displayMessage
+        v.playerLog?.gaveUp()
         // Asked again without a codec this device couldn't decode, and that failed too: the decoder's message stands.
         v.error = v.codecFailure.map(errorMessage) ?? (message.isEmpty ? "Could not start playback." : message)
         refresh(0)
@@ -764,6 +773,7 @@ public final class RealPlaybackController: PlaybackController {
         }
         v.stopped = true
         stopTicker()
+        if v.playerLog != nil { media?.onRetries(nil) }
         media?.stop()
     }
 
@@ -811,6 +821,7 @@ public final class RealPlaybackController: PlaybackController {
         guard let d = v.decision else { return }
         let end = segment.end(or: duration(v, d))
         if end < duration(v, d) - endSlackMs {
+            v.playerLog?.jumped(from: state.positionMs, to: end)
             seekWithin(v, end)
             return
         }
@@ -862,6 +873,7 @@ public final class RealPlaybackController: PlaybackController {
         guard let v = active(), v.decision != nil, !v.loading else { return }
         log.warning("Player error: \(failure.detail, privacy: .public)")
         if let pending = v.pendingSwitch {
+            v.playerLog?.error(failure.fault, .reloaded)
             restorePrevious(v, pending)
             return
         }
@@ -878,15 +890,18 @@ public final class RealPlaybackController: PlaybackController {
             log.warning("Asking again without \(codec, privacy: .public)")
             v.refusedVideoCodecs.insert(codec)
             v.codecFailure = failure
+            v.playerLog?.error(failure.fault, .reloaded)
             reload(v, at: position(v))
             return
         }
         if failure.recoverable && v.recoveries < maxRecoveries {
             v.recoveries += 1
             v.recoveredAt = clock.elapsedMs
+            v.playerLog?.error(failure.fault, .reloaded)
             reload(v, at: position(v), newToken: failure.httpStatus == 401 || failure.httpStatus == 403)
             return
         }
+        v.playerLog?.error(failure.fault, .stopped)
         v.error = errorMessage(failure)
         refresh(0)
     }
@@ -948,6 +963,7 @@ public final class RealPlaybackController: PlaybackController {
             // Stopped, so it can't start by itself behind the message. A
             // stopped player forgets where it was: Play's new load starts here.
             v.pendingPositionMs = position(v)
+            v.playerLog?.gaveUp()
             p.stop()
             v.error = stuckMessage
             refresh(0)
@@ -999,6 +1015,7 @@ public final class RealPlaybackController: PlaybackController {
             else if !p.playWhenReady { .paused }
             else if phase == .buffering { waiting }
             else { .playing }
+        if status == .paused && v.first.at == nil { v.first.waitedForSomebody() }
         let stalled = !v.loading && v.measure.observe(status, ready: phase == .ready, at: now)
         if stalled && asked == .auto && d.autoStep == .lowest && !v.floorNoted {
             v.floorNoted = true
@@ -1074,6 +1091,7 @@ public final class RealPlaybackController: PlaybackController {
         s.reasons = d.reasons
         s.stopMessage = nil
         s.error = v.error
+        if let log = v.playerLog { tell(log, s, wantsPlay: p.playWhenReady) }
         publish(s)
         session?.update(NowPlayingInfo(title: s.title, subtitle: s.subtitle, durationMs: duration(v, d), positionMs: pos, playing: status == .playing, artwork: artwork))
 
@@ -1143,9 +1161,12 @@ public final class RealPlaybackController: PlaybackController {
             else if step == .original { v.stepMessage = "Connection recovered; playing the original file." }
             else if (StreamQuality.allCases.firstIndex(of: step) ?? 0) > (StreamQuality.allCases.firstIndex(of: d.autoStep ?? .original) ?? 0) { v.stepMessage = "Lowered to \(step.shortLabel) for your connection." }
             else { v.stepMessage = "Raised to \(step.shortLabel) for your connection." }
+            v.stepWhy = v.stepMessage
             reload(v, at: position(v), subtitleID: v.selectedSubtitle, burnIn: burnsIn(v, v.selectedSubtitle), qualitySwitch: reply)
         } else {
-            showNote(v, reply.lowerMessage ?? "Lowered to \(step.shortLabel) for your connection.")
+            let message = reply.lowerMessage ?? "Lowered to \(step.shortLabel) for your connection."
+            v.stepWhy = message
+            showNote(v, message)
             reload(v, at: position(v))
         }
     }
@@ -1163,12 +1184,7 @@ public final class RealPlaybackController: PlaybackController {
             time: { [weak self] in self?.updateCues() },
             firstFrame: { [weak self] in
                 PerformanceSignposts.shared.playShowedFirstFrame()
-                self?.launch {
-                    guard let v = self?.active(), let generation = v.awaitingFrameGeneration else { return }
-                    v.awaitingFrameGeneration = nil
-                    v.switches.accept(generation)
-                    self?.refresh(0)
-                }
+                self?.launch { self?.showedFrame() }
             },
             audioUnmatched: { [weak self] in self?.launch { self?.audioUnmatched() } }
         ))
@@ -1183,6 +1199,19 @@ public final class RealPlaybackController: PlaybackController {
             routeLost: { [weak self] in self?.media?.pause() },
             foreground: { [weak self] in self?.foreground() }
         ))
+    }
+
+    /// The stream loaded shows: the play's first picture, or the proof that a change of step played.
+    func showedFrame() {
+        guard let v = active(), v.decision != nil else { return }
+        if v.first.at == nil {
+            v.first.came(at: clock.elapsedMs)
+            v.playerLog?.started(v.first)
+        }
+        guard let generation = v.awaitingFrameGeneration else { return }
+        v.awaitingFrameGeneration = nil
+        v.switches.accept(generation)
+        refresh(0)
     }
 
     /// A call pauses; when it ends the system says whether to carry on.

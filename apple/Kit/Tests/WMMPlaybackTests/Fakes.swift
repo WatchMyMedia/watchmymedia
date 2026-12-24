@@ -44,7 +44,8 @@ final class FakeGateway: PlaybackGateway {
     var decisions: [DecisionRequest] = []
     var answer: (DecisionRequest) throws -> PlaybackDecision = { _ in throw APIError(status: nil, message: "no decision set") }
     var reports: [ProgressReport] = []
-    var reply: (ProgressReport) -> ProgressReply = { _ in ProgressReply(completed: false) }
+    /// The answer to a report; throwing fails it.
+    var reply: (ProgressReport) throws -> ProgressReply = { _ in ProgressReply(completed: false) }
     var tokenLifetimeMs = 6 * 3_600_000
     var tokens = 0
     var stoppedSessions: [String] = []
@@ -100,7 +101,7 @@ final class FakeGateway: PlaybackGateway {
     func reportProgress(_ report: ProgressReport) async throws -> ProgressReply {
         reports.append(report)
         if holdReports { await withCheckedContinuation { heldReports.append($0) } }
-        return reply(report)
+        return try reply(report)
     }
 
     func releaseReports() {
@@ -295,7 +296,22 @@ final class FakeMediaPlayer: MediaPlayer {
     /// The video goes to an Apple TV over AirPlay, or comes back.
     func airPlay(_ on: Bool) { change { externalPlaybackActive = on } }
 
-    func fail(_ failure: PlayerFailure) { listener?.failed(failure) }
+    /// As AVMediaPlayer's: idle where it was, and the failure heard before the change.
+    func fail(_ failure: PlayerFailure) {
+        anchorPos = positionMs
+        phase = .idle
+        listener?.failed(failure)
+        listener?.changed()
+    }
+
+    /// Who hears the errors it tries again after by itself, and how often that changed.
+    private(set) var retries: (@MainActor (PlayerFault) -> Void)?
+    private(set) var retriesAsked = 0
+
+    func onRetries(_ heard: (@MainActor (PlayerFault) -> Void)?) {
+        retries = heard
+        retriesAsked += 1
+    }
 
     /// The file's audio options didn't line up with the source's ``PlayerSource/audio``.
     func unmatchAudio() { listener?.audioUnmatched() }

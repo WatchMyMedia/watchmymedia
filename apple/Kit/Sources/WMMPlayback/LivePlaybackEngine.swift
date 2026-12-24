@@ -76,6 +76,31 @@ private struct Leaving {
     var lastNativePlaying: Bool
 }
 
+/// The last of what a channel's player told the server's log, on its way
+/// before the channel's session is stopped: over once it is sent, once its
+/// time is up, or when somebody leaves meanwhile.
+@MainActor
+private final class LastBeat {
+    static let limitMs = 1_000
+    private var over = false
+    private var waiting: CheckedContinuation<Void, Never>?
+    private var limit: TimerHandle?
+
+    init(clock: any PlaybackClock) {
+        limit = clock.after(ms: Self.limitMs) { [weak self] in self?.end() }
+    }
+
+    func end() {
+        limit?.cancel(); limit = nil
+        over = true
+        waiting?.resume(); waiting = nil
+    }
+
+    func ended() async {
+        if !over { await withCheckedContinuation { waiting = $0 } }
+    }
+}
+
 /// Independent of file playback: all server calls are live-session operations.
 @MainActor @Observable
 public final class RealLivePlaybackController: LivePlaybackController {
@@ -150,6 +175,12 @@ public final class RealLivePlaybackController: LivePlaybackController {
     /// as the file player's recoveries, counted afresh after a minute of playing.
     @ObservationIgnored private var tokenRenewals = 0
     @ObservationIgnored private var renewedAt = 0
+    /// The channel's first picture, from the pick.
+    @ObservationIgnored private var first = FirstPicture(askedAt: 0)
+    /// What the wanted channel's player tells the server's log, while the server asks.
+    @ObservationIgnored private var playerLog: PlayerLog?
+    /// A failed channel's last events, which its session waits for before it is stopped.
+    @ObservationIgnored private var lastBeatOut: LastBeat?
     /// Now Playing and the remote commands (iPhone and iPad), from the first start until release.
     @ObservationIgnored private let system: (any PlaybackSystem)?
     @ObservationIgnored private var systemSession: (any SystemSession)?
@@ -190,6 +221,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
     private func readSubtitles() {
         if state.subtitles != media.subtitles { state.subtitles = media.subtitles }
         if subtitleLines != media.subtitleLines { subtitleLines = media.subtitleLines }
+        tellSubtitles()
     }
 
     public func start(_ request: LivePlayRequest) {
@@ -199,11 +231,17 @@ public final class RealLivePlaybackController: LivePlaybackController {
         begin(request)
     }
 
-    private func begin(_ request: LivePlayRequest) {
+    /// - Parameter why: why the channel starts again at another quality, for the server's log.
+    private func begin(_ request: LivePlayRequest, why: String? = nil) {
         var request = request
         if request.quality == .auto && repository.capabilities?.automatic != true { request.quality = .p1080 }
         request.quality = request.quality.cappedForCellular(cellular())
         let from = leaving ?? changeSource(to: request)
+        tellLast(waits: false)
+        first = FirstPicture(askedAt: clock.elapsedMs)
+        playerLog = playerLog?.next(first: first)
+        // Another quality is another session of the same channel, whose first event this is.
+        if let last = lastRequest, last.channel.id == request.channel.id { playerLog?.quality(from: last.quality.title, to: request.quality.title, why: why) }
         generation += 1; desired = request; lastRequest = request; staying = false; settled = false
         loaded = false; wantsPlay = true; pausedAt = nil; pauseBudget = 300_000
         loadedURL = nil; switches = SwitchGenerations(); pendingOutput = nil
@@ -219,6 +257,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
             leaving = nil; shown = nil
             media.stop()
         }
+        listen()
         state = LivePlayerState(); state.channel = request.channel; state.quality = request.quality
         state.status = .tuning
         state.changingFrom = from?.request.channel
@@ -239,7 +278,8 @@ public final class RealLivePlaybackController: LivePlaybackController {
             if let request = lastRequest { start(request) }; return
         }
         if let pausedAt, clock.elapsedMs - pausedAt >= state.bufferSeconds * 1000 || positionHasExpired {
-            media.goLive(); state.message = "The pause passed the live buffer. Resumed at live TV."
+            if media.goLive() { playerLog?.jumped() }
+            state.message = "The pause passed the live buffer. Resumed at live TV."
         }
         pausedAt = nil; wantsPlay = true; media.play(); lastNativePlaying = true
         state.status = loaded ? .playing : .tuning
@@ -249,6 +289,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
     public func pause() {
         guard activeSession != nil, !released, leaving == nil else { return }
         noteUserInput(); wantsPlay = false
+        first.waitedForSomebody()
         if pendingOutput != nil { rejectOutput() }
         media.pause(); lastNativePlaying = false
         if pausedAt == nil { pausedAt = clock.elapsedMs; pauseBudget = 300_000 }
@@ -260,7 +301,9 @@ public final class RealLivePlaybackController: LivePlaybackController {
     public func goLive() {
         guard leaving == nil else { return }
         guard activeSession != nil, !released else { play(); return }
-        noteUserInput(); media.goLive(); media.play(); wantsPlay = true; pausedAt = nil; lastNativePlaying = true
+        noteUserInput()
+        if media.goLive() { playerLog?.jumped() }
+        media.play(); wantsPlay = true; pausedAt = nil; lastNativePlaying = true
         state.isAtLiveEdge = true; state.status = .playing; state.message = "Returned to live TV."
         sendHeartbeat(force: true)
     }
@@ -269,8 +312,8 @@ public final class RealLivePlaybackController: LivePlaybackController {
         guard quality != .auto || repository.capabilities?.automatic == true else { return }
         guard var request = lastRequest else { return }
         request.quality = quality.cappedForCellular(cellular())
-        guard request.quality != state.quality else { return }
-        start(request)
+        guard request.quality != state.quality, !released, identityMatches else { return }
+        begin(request, why: PlayerLog.picked)
     }
     public func noteUserInput() {
         lastInput = clock.elapsedMs; inputVersion += 1
@@ -281,6 +324,14 @@ public final class RealLivePlaybackController: LivePlaybackController {
         else { finish(reason: "inactive") }
     }
     public func stop() {
+        // Somebody leaves: the tuner goes back at once, and nothing more is told.
+        lastBeatOut?.end()
+        halt()
+    }
+
+    private func halt() {
+        // The next channel begins with nobody asking for what this one saw.
+        playerLog = nil; listen()
         generation += 1; desired = nil; loaded = false; staying = false; settled = false
         loadedURL = nil; pendingOutput = nil; switches = SwitchGenerations(handled: switches.handled)
         leaving = nil; shown = nil; dropIncoming()
@@ -294,6 +345,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
     public func stay() {
         guard !released, let leaving else { return }
         noteUserInput()
+        tellLast(waits: false)
         generation += 1
         dropIncoming()
         if let kept {
@@ -348,6 +400,11 @@ public final class RealLivePlaybackController: LivePlaybackController {
                     try await beforeStart?()
                     beforeStart = nil
                     await beats.drained()
+                    if let last = lastBeatOut {
+                        // Told of its end before its session ends.
+                        await last.ended()
+                        if lastBeatOut === last { lastBeatOut = nil }
+                    }
                     retireExpiredOwnership()
                     let bound = try gateway.get()
                     if let uncertain = uncertainStart {
@@ -440,6 +497,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
                         if leaving != nil && desired != nil {
                             changeFailed(reason: reason, error: error.displayMessage)
                         } else {
+                            playerLog = nil; listen()
                             desired = nil; state.status = .error; state.error = error.displayMessage
                             // Why, for a screen that words it (Apple TV's problem sheet); a new start clears it.
                             state.stopReason = reason
@@ -491,6 +549,10 @@ public final class RealLivePlaybackController: LivePlaybackController {
     private func restore(_ leaving: Leaving, session: LiveSession) {
         self.leaving = nil
         dropIncoming()
+        // Its picture never went, so there is no first one to tell of.
+        first = FirstPicture(onAt: clock.elapsedMs)
+        playerLog = playerLog?.next(first: first)
+        listen()
         activeSession = session; shown = session; settled = true
         desired = leaving.request; lastRequest = leaving.request
         loaded = true; loadedURL = leaving.loadedURL; startedProfile = leaving.startedProfile
@@ -513,6 +575,8 @@ public final class RealLivePlaybackController: LivePlaybackController {
     private func changeFailed(reason: String?, error: String?, stopNew: Bool = false) {
         guard let leaving else { return }
         let failed = state.channel ?? lastRequest?.channel ?? leaving.request.channel
+        if stopNew { tellLast(waits: true) }
+        playerLog = nil; listen()
         dropIncoming()
         if stopNew, let session = activeSession, session.id != kept?.id {
             stale.append(session); activeSession = nil
@@ -545,6 +609,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
         next.setMuted(false)
         shown = activeSession
         changed()
+        firstPicture()
     }
 
     /// The picture is the new channel's from here.
@@ -556,7 +621,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
     }
 
     private func dropIncoming() {
-        incoming?.stop(); incoming = nil
+        incoming?.listen(nil); incoming?.stop(); incoming = nil
     }
 
     private func liveProfile() -> PlaybackProfile {
@@ -600,6 +665,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
     }
 
     private func apply(_ session: LiveSession) {
+        if let before = activeSession, before.id == session.id { playerLog?.quality(from: before.outputTitle, to: session.outputTitle) }
         activeSession = session
         if leaving != nil {
             if session.state.terminal || session.state == .stopping {
@@ -614,6 +680,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
         state.actualOutput = session.actualOutput
         state.switchStatus = session.switchStatus
         if session.state.terminal || session.state == .stopping {
+            tellLast(waits: true)
             finish(reason: session.reason ?? "stopped"); return
         }
         guard session.state == .playing else { state.status = .tuning; return }
@@ -627,6 +694,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
                 next.setMuted(true)
                 next.load(url: token.apply(to: url), title: session.channel.title, play: true)
                 incoming = next
+                listen()
             } else {
                 media.load(url: token.apply(to: url), title: session.channel.title, play: wantsPlay)
                 shown = session
@@ -685,7 +753,10 @@ public final class RealLivePlaybackController: LivePlaybackController {
         }
         updateNetworkState()
         if pendingOutput != nil {
-            if media.failed { rejectOutput() }
+            if media.failed {
+                if let fault = media.failure?.fault { playerLog?.error(fault, .reloaded) }
+                rejectOutput()
+            }
             else if media.firstFrameRendered, let pending = pendingOutput {
                 pendingOutput = nil
                 switches.accept(pending.generation)
@@ -709,10 +780,14 @@ public final class RealLivePlaybackController: LivePlaybackController {
             state.pauseRemainingSeconds = max(0, (pauseBudget - (clock.elapsedMs - pausedAt) + 999) / 1000)
             if state.pauseRemainingSeconds == 0 { finish(reason: "pause_expired"); return }
         }
+        if loaded, first.at == nil, media.firstFrameRendered { firstPicture() }
+        if playerLog != nil { tellPicture(began: false) }
         if tokenRenewals > 0, media.playing, !media.buffering, clock.elapsedMs - renewedAt >= recoveryResetMs { tokenRenewals = 0 }
         updateNowPlaying()
         if media.failed && !renewingToken {
-            if media.failure?.refusedToken == true, tokenRenewals < maxRecoveries { renewToken() }
+            let renews = media.failure?.refusedToken == true && tokenRenewals < maxRecoveries
+            if let fault = media.failure?.fault { playerLog?.error(fault, renews ? .reloaded : .stopped) }
+            if renews { renewToken() }
             else { finish(reason: "signal_lost", failure: true); return }
         }
         sendHeartbeat(force: false)
@@ -725,6 +800,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
             if next.failed {
                 // The server ended the old channel when the player read the new one.
                 kept = nil
+                if let fault = next.failure?.fault { playerLog?.error(fault, .stopped) }
                 changeFailed(reason: "signal_lost", error: nil, stopNew: true); return
             }
             if next.firstFrameRendered {
@@ -829,14 +905,18 @@ public final class RealLivePlaybackController: LivePlaybackController {
         let accepted = switches.accepted, failed = switches.failed
         let measures = session.automatic && leaving == nil
         let transfer = measures ? media.transfer : nil
+        let told = playerLog?.take()
+        var answered = false
         let measurement: LiveMeasurement? = measures ? .init(
             state: paused ? .paused : media.ready && media.playing && !media.buffering ? .playing : .buffering,
             bufferedMs: media.bufferedMs, throughputBps: transfer?.bps, throughputAgeMs: transfer?.ageMs,
             stalls: media.stalls, switchGeneration: accepted, switchFailedGeneration: failed) : nil
         do {
             let bound = try gateway.get()
-            let updated = try await bound.heartbeat(sessionID: session.id, paused: paused, interacted: input != acknowledgedInput, measurement: measurement)
+            let updated = try await bound.heartbeat(sessionID: session.id, paused: paused, interacted: input != acknowledgedInput, measurement: measurement, events: told?.events)
             guard version == generation, activeSession?.id == session.id, !released else { return }
+            answered = true
+            hear(updated.wantsEvents, told)
             lastSuccessfulBeat = clock.elapsedMs; acknowledgedInput = input
             switches.acknowledge(accepted: accepted)
             switches.acknowledge(failed: failed)
@@ -853,6 +933,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
             }
         } catch {
             guard version == generation, !released else { return }
+            if !answered { hear(nil, told) }
             if error is SignedOutError || (error as? APIError)?.status == 403 || (error as? LiveTVError)?.reason == "access_revoked" {
                 finish(reason: "access_revoked")
             } else if (error as? APIError)?.status == 404 {
@@ -863,10 +944,71 @@ public final class RealLivePlaybackController: LivePlaybackController {
         }
     }
     private func finish(reason: String, failure: Bool = false) {
-        stop()
+        if failure { tellLast(waits: true) }
+        halt()
         state.status = failure ? .error : .stopped
         state.stopReason = reason
         state.message = LiveTVError.message(reason)
         if failure { state.error = state.message }
+    }
+
+    // MARK: - The server's log
+
+    /// Whether the server's log wants what the player sees, by its answer to a heartbeat; nil for none.
+    private func hear(_ wanted: Bool?, _ told: PlayerLog.Told?) {
+        let listened = playerLog != nil
+        playerLog = PlayerLog.heard(playerLog, wanted: wanted, told: told) { PlayerLog(clock: clock, first: first) }
+        guard (playerLog != nil) != listened else { return }
+        listen()
+        tellSubtitles()
+    }
+
+    /// Listens to the player the log is of, and to no other: during a change
+    /// that is the new channel's. To none while nobody asks.
+    private func listen() {
+        let teller = playerLog == nil ? nil : leaving == nil ? media : incoming
+        for player in [media, incoming].compactMap({ $0 }) {
+            guard player === teller else { player.listen(nil); continue }
+            player.listen(LivePlayerListener(
+                changed: { [weak self] in self?.tellPicture(began: true) },
+                retried: { [weak self] fault in self?.playerLog?.error(fault, .retried) }))
+        }
+    }
+
+    /// Tells the log how the picture is. `began`: the player has just
+    /// changed, so a wait begins here; one from before the log asked isn't told.
+    private func tellPicture(began: Bool) {
+        guard let playerLog, leaving == nil, !media.failed else { return }
+        if !wantsPlay || (media.ready && !media.playing) { playerLog.paused() }
+        else if media.playing && !media.buffering { playerLog.playing() }
+        else if began { playerLog.waiting() }
+    }
+
+    /// The subtitles now, once the player shows what it was asked to; nothing
+    /// where the system chooses them (``subtitleChoice``).
+    private func tellSubtitles() {
+        guard let playerLog, let subtitleChoice, state.subtitles.known, state.subtitles.resolve(subtitleChoice) == state.subtitles.shown else { return }
+        playerLog.track(.subtitles, now: state.subtitles.shown == nil ? "off" : LiveSubtitles.rows(state.subtitles).first(where: \.chosen)?.label)
+    }
+
+    private func firstPicture() {
+        first.came(at: clock.elapsedMs)
+        playerLog?.started(first)
+    }
+
+    /// The session is over, or another follows: what its player told goes
+    /// with a heartbeat of its own, as no other will come. `waits`: it
+    /// failed, and its session isn't stopped before this is sent
+    /// (``LastBeat``). None when nothing is left to tell.
+    private func tellLast(waits: Bool) {
+        if waits { playerLog?.gaveUp() }
+        guard let session = activeSession, let told = playerLog?.take(last: true), !told.events.isEmpty, let bound = try? gateway.get() else { return }
+        let paused = !wantsPlay
+        let last = waits ? LastBeat(clock: clock) : nil
+        if let last { lastBeatOut = last }
+        Task {
+            _ = try? await bound.heartbeat(sessionID: session.id, paused: paused, interacted: false, measurement: nil, events: told.events)
+            last?.end()
+        }
     }
 }

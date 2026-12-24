@@ -2,6 +2,7 @@
 import AVFoundation
 import CoreVideo
 import Foundation
+import Network
 import Testing
 @testable import WMMPlayback
 
@@ -131,6 +132,83 @@ import Testing
         try await until { !failures.isEmpty }
         #expect(p.phase == .idle)
         p.release()
+    }
+
+    #if os(macOS) // The iOS test runner has no app, and so no say in loading over plain HTTP.
+    @Test func theErrorsItTriesAgainAfterAreHeardOnlyWhileSomebodyAsks() async throws {
+        // A playlist whose segments aren't there: AVPlayer asks for them again before it gives up.
+        let server = try await TinyServer(files: ["/live.m3u8": Self.playlist])
+        defer { server.stop() }
+        let p = AVMediaPlayer()
+        var failures: [PlayerFailure] = []
+        var heard: [PlayerFault] = []
+        p.setListener(MediaPlayerListener(changed: {}, failed: { failures.append($0) }, time: {}))
+        func fail(_ times: Int) async throws {
+            p.load(PlayerSource(url: server.url("live.m3u8"), mimeType: "application/vnd.apple.mpegurl", hls: true, live: false, startPositionMs: 0, playWhenReady: true, title: "Test"))
+            try await until { failures.count == times }
+        }
+        try await fail(1)
+        #expect(p.core.errorNotice == nil)
+        // What went wrong before anybody asked isn't told.
+        p.onRetries { heard.append($0) }
+        #expect(p.core.errorNotice != nil)
+        let item = try #require(p.core.item)
+        #expect(item.errorLog()?.events.isEmpty == false)
+        NotificationCenter.default.post(name: AVPlayerItem.newErrorLogEntryNotification, object: item)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(heard.isEmpty)
+        // An item loaded after is listened to as well.
+        try await fail(2)
+        try await until { !heard.isEmpty }
+        #expect(heard.count <= 2, "and not what went wrong with the one before")
+        #expect(heard.first?.code == "CoreMediaErrorDomain -12938")
+        #expect(heard.first?.message?.contains("HTTP 404") == true)
+        // Its words, and nothing of the address.
+        #expect(!heard.contains { "\($0)".contains("127.0.0.1") || "\($0)".contains("segment") })
+        // The failure is the same error, so it is told as one with it.
+        #expect(failures.last?.fault == heard.first)
+
+        p.onRetries(nil)
+        #expect(p.core.errorNotice == nil)
+        heard = []
+        try await fail(3)
+        #expect(p.core.errorNotice == nil)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(heard.isEmpty)
+        p.release()
+    }
+
+    private static let playlist = """
+        #EXTM3U
+        #EXT-X-VERSION:3
+        #EXT-X-TARGETDURATION:4
+        #EXT-X-PLAYLIST-TYPE:VOD
+        #EXTINF:4,
+        segment0.ts
+        #EXTINF:4,
+        segment1.ts
+        #EXT-X-ENDLIST
+
+        """
+    #endif
+
+    @Test func aLivePlayerTellsHowItPlaysOnlyWhileListenedTo() async throws {
+        let movie = try await Self.movie()
+        let p = AVLiveMediaPlayer()
+        p.load(url: movie, title: "Test", play: false)
+        try await until { p.ready }
+        var changes = 0
+        p.listen(LivePlayerListener(changed: { changes += 1 }, retried: { _ in }))
+        #expect(changes == 0, "how it was already is no change")
+        p.play()
+        try await until { changes > 0 && p.playing }
+        p.listen(nil)
+        changes = 0
+        p.pause()
+        try await until { !p.playing }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(changes == 0)
+        p.stop()
     }
 
     @Test func aDirectPlayStartsOnTheDecidedAudioTrack() async throws {
@@ -269,4 +347,48 @@ import Testing
         return sample
     }
 }
+
+#if os(macOS)
+/// A web server on this Mac's own address, for a player that loads over HTTP: the files given, and 404 for the rest.
+@MainActor
+private final class TinyServer {
+    private let listener: NWListener
+    private let files: [String: String]
+
+    init(files: [String: String]) async throws {
+        self.files = files
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in
+            connection.start(queue: .main)
+            MainActor.assumeIsolated { self?.answer(connection) }
+        }
+        await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
+            listener.stateUpdateHandler = { [listener] in
+                guard case .ready = $0 else { return }
+                listener.stateUpdateHandler = nil
+                ready.resume()
+            }
+            listener.start(queue: .main)
+        }
+    }
+
+    func url(_ file: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port?.rawValue ?? 0)/\(file)")! }
+
+    func stop() { listener.cancel() }
+
+    private func answer(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, _ in
+            MainActor.assumeIsolated {
+                guard let self, let data else { connection.cancel(); return }
+                let path = String(decoding: data, as: UTF8.self).split(separator: " ").dropFirst().first.map(String.init) ?? ""
+                let body = self.files[path]
+                let reply = "HTTP/1.1 \(body == nil ? "404 Not Found" : "200 OK")\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: \(body?.utf8.count ?? 0)\r\nConnection: close\r\n\r\n\(body ?? "")"
+                connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+    }
+}
+#endif
 #endif

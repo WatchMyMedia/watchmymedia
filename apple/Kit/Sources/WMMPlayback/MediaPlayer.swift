@@ -115,6 +115,18 @@ public struct AudioStart: Hashable, Sendable {
     }
 }
 
+/// An error in the player's own words, for the server's log: its code
+/// ("CoreMediaErrorDomain -12660") and what it says ("HTTP 403: Forbidden").
+public struct PlayerFault: Hashable, Sendable {
+    public var code: String
+    public var message: String?
+
+    public init(code: String, message: String? = nil) {
+        self.code = code
+        self.message = message.flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
 /// Why the player stopped. `detail` is for logs and the fallback message.
 public struct PlayerFailure: Error, Hashable, Sendable {
     public enum Kind: Hashable, Sendable { case network, http, decoder, source, other }
@@ -122,11 +134,14 @@ public struct PlayerFailure: Error, Hashable, Sendable {
     public var kind: Kind
     public var detail: String
     public var httpStatus: Int?
+    /// The same error as the player reported it.
+    public var fault: PlayerFault
 
-    public init(kind: Kind, detail: String, httpStatus: Int? = nil) {
+    public init(kind: Kind, detail: String, httpStatus: Int? = nil, fault: PlayerFault? = nil) {
         self.kind = kind
         self.detail = detail
         self.httpStatus = httpStatus
+        self.fault = fault ?? PlayerFault(code: detail)
     }
 }
 
@@ -184,6 +199,11 @@ public protocol MediaPlayer: AnyObject {
 
     func setListener(_ listener: MediaPlayerListener?)
 
+    /// Tells `heard` of each error the player tries again after by itself, on
+    /// this item and those loaded after, until told nil. Only while the
+    /// server's log asks: nothing listens for them otherwise.
+    func onRetries(_ heard: (@MainActor (PlayerFault) -> Void)?)
+
     func load(_ source: PlayerSource)
 
     func play()
@@ -222,6 +242,8 @@ public protocol MediaPlayer: AnyObject {
 }
 
 extension MediaPlayer {
+    public func onRetries(_ heard: (@MainActor (PlayerFault) -> Void)?) {}
+
     public func retitle(_ title: String, subtitle: String?) {}
 
     public func describe(_ details: ItemDetails) {}

@@ -298,8 +298,12 @@ public struct ProgressReport: Hashable, Sendable {
     public var stallMs: Int?
     /// From asking for this decision to its first frame; sent once.
     public var startupMs: Int?
+    /// What the player saw since the last report, only while the server asks
+    /// (``ProgressReply/wantsEvents``), and then empty when nothing happened.
+    /// A server that didn't ask may refuse a report that has any.
+    public var events: [PlayerLogEvent]?
 
-    public init(fileID: Int, positionMs: Int, durationMs: Int, playID: String?, state: PlayState, bufferedMs: Int, throughputBps: Int? = nil, throughputAgeMs: Int? = nil, switchGeneration: Int64? = nil, switchFailedGeneration: Int64? = nil, stalls: Int? = nil, stallMs: Int? = nil, startupMs: Int? = nil, recordingID: String? = nil) {
+    public init(fileID: Int, positionMs: Int, durationMs: Int, playID: String?, state: PlayState, bufferedMs: Int, throughputBps: Int? = nil, throughputAgeMs: Int? = nil, switchGeneration: Int64? = nil, switchFailedGeneration: Int64? = nil, stalls: Int? = nil, stallMs: Int? = nil, startupMs: Int? = nil, recordingID: String? = nil, events: [PlayerLogEvent]? = nil) {
         self.fileID = fileID
         self.positionMs = positionMs
         self.durationMs = durationMs
@@ -314,6 +318,7 @@ public struct ProgressReport: Hashable, Sendable {
         self.stallMs = stallMs
         self.startupMs = startupMs
         self.recordingID = recordingID
+        self.events = events
     }
 }
 
@@ -329,14 +334,17 @@ public struct ProgressReply: Hashable, Sendable {
     /// What to tell the viewer after the new stream succeeds.
     public var lowerMessage: String?
     public var switchGeneration: Int64?
+    /// The server's log wants the player's events with the next reports.
+    public var wantsEvents: Bool
 
-    public init(completed: Bool, stopMessage: String? = nil, newPlayID: String? = nil, lowerTo: StreamQuality? = nil, lowerMessage: String? = nil, switchGeneration: Int64? = nil) {
+    public init(completed: Bool, stopMessage: String? = nil, newPlayID: String? = nil, lowerTo: StreamQuality? = nil, lowerMessage: String? = nil, switchGeneration: Int64? = nil, wantsEvents: Bool = false) {
         self.completed = completed
         self.stopMessage = stopMessage
         self.newPlayID = newPlayID
         self.lowerTo = lowerTo
         self.lowerMessage = lowerMessage
         self.switchGeneration = switchGeneration
+        self.wantsEvents = wantsEvents
     }
 }
 

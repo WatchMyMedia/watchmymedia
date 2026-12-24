@@ -10,7 +10,7 @@ private let log = Logger(subsystem: "media.watchmy.client", category: "Playback"
 
 extension RealPlaybackController {
     enum Outgoing {
-        case report(ProgressReport, generation: Int)
+        case report(ProgressReport, of: Viewing)
         case endSession(String)
     }
 
@@ -29,6 +29,8 @@ extension RealPlaybackController {
         v.lastReported = playState
         v.lastBeatAt = clock.elapsedMs
         v.seekLanded = false
+        // The play's last: a wait ends here, and not once the reports before this one are through.
+        if playState == .closed || playState == .stopped { v.playerLog?.paused() }
         let position = v.finished ? duration(v, d) : pos
         let now = clock.elapsedMs
         let transfer = media?.transfer
@@ -39,7 +41,7 @@ extension RealPlaybackController {
             switchGeneration: playState == .playing ? v.switches.accepted : nil,
             switchFailedGeneration: v.switches.failed,
             stalls: v.measure.stalls, stallMs: v.measure.stallMs(at: now), startupMs: v.measure.takeStartup(), recordingID: v.request.recordingID
-        ), generation: v.generation))
+        ), of: v))
         return true
     }
 
@@ -57,33 +59,56 @@ extension RealPlaybackController {
     /// refuse a quality switch are never dropped, and the rest keep their
     /// order. A dropped report's startup time goes with its replacement.
     static func enqueue(_ message: Outgoing, into outbox: inout [Outgoing], behindDelivery: Bool = true) {
-        guard behindDelivery, case .report(var new, let generation) = message, new.isProgress else {
+        guard behindDelivery, case .report(var new, let viewing) = message, new.isProgress else {
             outbox.append(message)
             return
         }
         outbox.removeAll { queued in
-            guard case let .report(old, g) = queued, g == generation, old.isProgress,
+            guard case let .report(old, of) = queued, of === viewing, old.isProgress,
                   old.switchGeneration == nil || old.switchGeneration == new.switchGeneration,
                   old.switchFailedGeneration == nil || old.switchFailedGeneration == new.switchFailedGeneration
             else { return false }
             if new.startupMs == nil { new.startupMs = old.startupMs }
             return true
         }
-        outbox.append(.report(new, generation: generation))
+        outbox.append(.report(new, of: viewing))
     }
 
     func deliver(_ message: Outgoing) async {
         switch message {
-        case let .report(report, generation):
-            guard let reply = await attempt("send a heartbeat", { try await gateway.reportProgress(report) }) else { return }
-            onReply(generation, report, reply)
+        case .report(var report, let v):
+            // Taken as it is sent: a newer report may have replaced the one
+            // that was due, and one that waited its turn says how long ago it all was.
+            let told = v.playerLog?.take(last: !report.isProgress)
+            report.events = told?.events
+            let reply = await attempt("send a heartbeat", { [report] in try await gateway.reportProgress(report) })
+            hear(v, reply, told)
+            if let reply { onReply(v, report, reply) }
         case let .endSession(id):
             _ = await attempt("stop the session") { try await gateway.stopSession(id) }
         }
     }
 
-    func onReply(_ generation: Int, _ report: ProgressReport, _ reply: ProgressReply) {
-        guard let v = viewing, v.generation == generation else { return }
+    /// Whether the server's log wants what the player sees, by its answer to
+    /// a report; nil for none. A play that has stopped listens too: its last
+    /// report may still wait behind this one.
+    func hear(_ v: Viewing, _ reply: ProgressReply?, _ told: PlayerLog.Told?) {
+        let listened = v.playerLog != nil
+        v.playerLog = PlayerLog.heard(v.playerLog, wanted: reply?.wantsEvents, told: told) {
+            let log = PlayerLog(clock: clock, first: v.first, position: { [weak self, weak v] in v.flatMap { self?.position($0) } }, failed: { [weak v] in v?.error != nil })
+            tellTracks(log, state)
+            return log
+        }
+        guard (v.playerLog != nil) != listened, viewing === v, !v.stopped else { return }
+        guard v.playerLog != nil else { media?.onRetries(nil); return }
+        media?.onRetries { [weak self, weak v] fault in
+            guard let self, let v, active() === v, v.error == nil else { return }
+            v.playerLog?.error(fault, .retried)
+        }
+    }
+
+    func onReply(_ v: Viewing, _ report: ProgressReport, _ reply: ProgressReply) {
+        guard viewing === v else { return }
         if v.switches.acknowledge(accepted: report.switchGeneration) {
             if let pending = v.pendingSwitch, let current = v.decision { endReplacedSession(pending.previous, current) }
             v.pendingSwitch = nil
@@ -101,6 +126,26 @@ extension RealPlaybackController {
         } else if let step = reply.lowerTo {
             changeStep(v, to: step, reply: reply)
         }
+    }
+
+    /// Tells the server's log how the picture is and which tracks play, as `s` is about to follow ``state``.
+    func tell(_ log: PlayerLog, _ s: PlayerState, wantsPlay: Bool) {
+        switch s.status {
+        case .playing: log.playing()
+        // Only as it begins: one from before the log asked isn't told.
+        case .buffering where wantsPlay && state.status != .buffering: log.waiting()
+        case .paused, .ended: log.paused()
+        default: break
+        }
+        tellTracks(log, s)
+    }
+
+    func tellTracks(_ log: PlayerLog, _ s: PlayerState) {
+        log.track(.sound, now: s.audio.first { $0.index == s.selectedAudio }?.label)
+        // A track just downloaded has its words once the next stream lists it.
+        log.track(.subtitles, now: s.selectedSubtitle.map { id in
+            s.subtitles.first { $0.id == id }.map { [$0.label, $0.format].compactMap { $0 }.joined(separator: " · ") } ?? ""
+        } ?? "off")
     }
 
     /// Ends `d`'s server session unless the viewing plays it, or keeps it to go back to.

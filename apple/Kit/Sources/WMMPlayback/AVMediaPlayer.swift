@@ -23,7 +23,7 @@ public final class AVMediaPlayer: MediaPlayer {
     public private(set) var playWhenReady = false
 
     /// The item, its first frame and its transfers, as the Live TV player has them.
-    private let core: PlayerCore
+    let core: PlayerCore
     private var listener: MediaPlayerListener?
     private var item: AVPlayerItem? { core.item }
     /// Counts loads, so a callback for an item since replaced is ignored.
@@ -130,6 +130,8 @@ public final class AVMediaPlayer: MediaPlayer {
     public func setListener(_ listener: MediaPlayerListener?) {
         self.listener = listener
     }
+
+    public func onRetries(_ heard: (@MainActor (PlayerFault) -> Void)?) { core.retried = heard }
 
     public func load(_ source: PlayerSource) {
         clearItem()
