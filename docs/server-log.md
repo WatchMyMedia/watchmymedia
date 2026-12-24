@@ -98,8 +98,8 @@ log itself stays as it was: only the kept copy has the extra lines.
 The server's lines say what it did for a play, and not what the person saw. So while detailed
 logging covers Playback, the server asks the apps that are playing a film or an episode for what
 their players see, and while it covers Live TV, those that are playing a channel or a recording. The
-web app, the Samsung and LG TV app and the iPhone, iPad and Apple TV apps answer; the Android app
-doesn't yet. An app tells six things:
+web app, the Samsung and LG TV app, the Android app and the iPhone, iPad and Apple TV apps all
+answer. An app tells six things:
 
 | What | What its line has |
 |---|---|
