@@ -376,7 +376,9 @@ func (m *Sessions) prepareAutoOutput(s *session, change playback.StepChange) {
 		Adaptive: child.Adaptive, Reason: change.Reason, URL: child.URL, Mode: child.Mode, ModeReason: child.ModeReason}
 	s.view.State = "playing" // the prepared URL must be loadable before its first-frame acknowledgement
 	s.view.SwitchStatus = "ready"
+	session, channel := s.view.ID, s.view.Channel.Name
 	m.mu.Unlock()
+	m.opts.Log.Info("Automatic changes the quality", "session", session, "channel", channel, "from", change.From, "to", change.To, "why", change.Reason)
 }
 
 func (m *Sessions) rejectAutoOutput(s *session, to, status string) {

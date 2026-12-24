@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"watchmymedia/server/internal/ffexec"
+	"watchmymedia/server/internal/logline"
 )
 
 // Event runs stop at a finite preparation window. A viewer fetching the end
@@ -274,7 +276,9 @@ func (e *eventState) startRun(caller context.Context) error {
 	e.runNextUs = nextUs
 	e.active.Store(true)
 	e.mu.Unlock()
-	e.m.log.Debug("ffmpeg event run", "session", e.s.ID, "from_ms", spec.StartMs, "args", strings.Join(args, " "))
+	if e.m.log.Enabled(runCtx, slog.LevelDebug) {
+		e.m.log.Debug("ffmpeg event run", "session", e.s.ID, "from_ms", spec.StartMs, "args", strings.Join(args, " "))
+	}
 	go e.wait(runCtx, cmd, input, copied, release, cancel, done, startMs)
 	return nil
 }
@@ -358,6 +362,9 @@ func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, input io.Read
 	}
 	final, failed := e.final, e.s.err != nil
 	e.mu.Unlock()
+	if err != nil && runCtx.Err() == nil {
+		e.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", e.s.ID, "err", err)
+	}
 	close(done)
 	cancel()
 	if final {
@@ -366,6 +373,7 @@ func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, input io.Read
 				e.mu.Lock()
 				e.s.err = finishErr
 				e.mu.Unlock()
+				e.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", e.s.ID, "err", finishErr)
 			}
 		}
 		e.closed.Do(func() { close(e.s.done) })
@@ -390,6 +398,7 @@ func (e *eventState) resumeRun() {
 		e.s.err = err
 		e.final = true
 		e.mu.Unlock()
+		e.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", e.s.ID, "err", err)
 		e.closed.Do(func() { close(e.s.done) })
 	}
 }

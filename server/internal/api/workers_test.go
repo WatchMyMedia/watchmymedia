@@ -19,6 +19,7 @@ import (
 
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/db/dbtest"
+	"watchmymedia/server/internal/logline/linetest"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/workers"
@@ -43,7 +44,7 @@ type workersEnv struct {
 func newWorkersServer(t *testing.T, configKey string, placement workers.Placement, adjust func(*Deps)) *workersEnv {
 	t.Helper()
 	env := &workersEnv{log: &syncBuffer{}}
-	log := slog.New(slog.NewTextHandler(env.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	log := linetest.Both(env.log)
 	env.testEnv = newTestServerWith(t, func(d *Deps) {
 		d.Version, d.Log = "v3.3.0", log
 		keys, err := workers.NewKeyring(t.Context(), d.Queries, configKey)

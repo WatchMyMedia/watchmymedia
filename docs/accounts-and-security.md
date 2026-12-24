@@ -226,7 +226,8 @@ settings away from home off; adding or removing a library, changing its folder, 
 adding, moving or removing one of its folders; changing the address for people away from
 home; signing in to Plex or connecting or disconnecting a Plex server; adding, testing,
 moving or removing a tuner; connecting, changing, testing or removing Radarr, Sonarr or
-Seerr; making or revoking a [transcoding workers](workers.md) key; and turning
+Seerr; making or revoking a [transcoding workers](workers.md) key; making a
+[key that reads the server's log](server-log.md#follow-it-with-a-key); and turning
 [AI features](ai.md) on, or saving or removing the server's AI key. **Settings ›
 Security** lists the same while admin settings away from home are on.
 
@@ -247,6 +248,15 @@ address; password confirmations (including failures and throttling); and changes
 switch. Logs contain no passwords, API keys or tokens. Read the terminal/service output,
 `docker compose logs`, `journalctl`, or `~/Library/Logs/WatchMyMedia/server.log` for the
 Mac app.
+
+The server also keeps a cleaned copy of its log for admins to read: 14 days of it at most, or 7
+for the extra lines of detailed logging, without the names of the people who have an account, with no
+addresses, with file names in place of folders, and with nothing in the words of anyone who isn't
+signed in. An admin can make a key that reads that copy and nothing else, for an assistant or a
+script, for as long as detailed logging is on. It ends sooner if that admin's password changes, or
+they are signed out everywhere. Whoever has the key learns which films and episodes were played, from
+their file names, and what the server did for them, but not who watched or where from.
+[The server's log](server-log.md) has what is taken out and what isn't, and how the key works.
 
 ## Security
 

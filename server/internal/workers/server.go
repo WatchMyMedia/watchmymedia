@@ -26,6 +26,7 @@ import (
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/replace"
@@ -79,9 +80,12 @@ type Server struct {
 	configured bool
 	// id is the server's ID (settings.ServerID), which workers follow it
 	// by; "" without Settings.
-	id        string
-	version   string
-	log       *slog.Logger
+	id      string
+	version string
+	log     *slog.Logger
+	// outside is for what a machine nobody approved can have logged as often
+	// as it asks (logline.Scope).
+	outside   *slog.Logger
 	local     func(*http.Request) bool
 	lostAfter time.Duration
 	mux       *http.ServeMux
@@ -137,6 +141,7 @@ func NewServer(ctx context.Context, o Options) (*Server, error) {
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
+	s.outside = logline.In(s.log, logline.Scope{Part: logline.Workers, Outside: true})
 	if s.keys == nil {
 		s.keys = noKeys()
 	}
@@ -249,7 +254,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) Close() {
 	s.mu.Lock()
 	for _, wk := range s.workers {
-		s.dropLocked(wk, "the server is stopping")
+		s.dropLocked(wk, leftStopping)
 	}
 	s.mu.Unlock()
 	s.bg.close()
@@ -498,6 +503,14 @@ func (wk *worker) queueLocked(o orders) {
 	wk.wake = make(chan struct{})
 }
 
+// Why a worker leaves when this server or its admin has it go.
+const (
+	leftStopping = "the server is stopping"
+	leftToRejoin = "it joined again"
+	leftRemoved  = "an admin removed it"
+	leftRevoked  = "its key was revoked"
+)
+
 // dropLocked forgets wk: its runs end, and its places are given back as
 // their sessions end.
 func (s *Server) dropLocked(wk *worker, why string) {
@@ -508,7 +521,13 @@ func (s *Server) dropLocked(wk *worker, why string) {
 	wk.lost.Stop()
 	close(wk.gone)
 	delete(s.workers, wk.token)
-	s.log.Info("worker left", "worker", wk.Name(), "reason", why)
+	line := []any{"worker", wk.Name(), "reason", why}
+	switch why {
+	case leftStopping, leftToRejoin, leftRemoved, leftRevoked:
+	default:
+		line = append(line, logline.CodeKey, logline.CodeWorkerLeft)
+	}
+	s.log.Info("worker left", line...)
 	s.changed()
 	// Its record notes it was seen only every few minutes while joined; it
 	// says when it left, for the admin's "last heard".
@@ -557,7 +576,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		id, bind, ok := s.keys.Admit(req.Key)
 		if !ok {
 			s.wrong.add(from, s.now())
-			s.log.Warn("worker refused: not a key this server takes", "worker", name, "from", from)
+			s.outside.Warn("worker refused: not a key this server takes", "worker", name, "from", from)
 			http.Error(w, "not a key this server takes", http.StatusUnauthorized)
 			return
 		}
@@ -590,7 +609,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		other, wait := s.duplicate(keyID, from)
 		switch {
 		case other != "":
-			s.log.Warn("worker refused: its key is joined from another address", "worker", name, "from", from, "joined_from", other)
+			s.outside.Warn("worker refused: its key is joined from another address", "worker", logline.Own(name), "from", from, "joined_from", other)
 			refuseAsk(w, http.StatusConflict, askRefusal{Error: refusedDuplicate, DuplicateFrom: other,
 				Message: fmt.Sprintf("another copy of this machine is joined as %s from %s: remove one of them on the server", name, other)})
 			return
@@ -635,7 +654,7 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, old := range s.workers {
 		if old.Name() == name {
-			s.dropLocked(old, "it joined again")
+			s.dropLocked(old, leftToRejoin)
 		}
 	}
 	s.workers[wk.token] = wk

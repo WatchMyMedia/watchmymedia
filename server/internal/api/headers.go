@@ -111,9 +111,10 @@ func securityHeaders(hsts bool, gate *challenge.Gate, cast bool, youtube func() 
 }
 
 // unbuffered lists responses a reverse proxy should pass through as they
-// are written: the event stream, file streams and HLS sessions.
+// are written: the event stream, the log as it is followed, file streams
+// and HLS sessions.
 func unbuffered(p string) bool {
-	return p == Prefix+"/events" || strings.HasSuffix(p, "/stream") || strings.HasPrefix(p, Prefix+"/playback/")
+	return p == Prefix+"/events" || p == logPath || strings.HasSuffix(p, "/stream") || strings.HasPrefix(p, Prefix+"/playback/")
 }
 
 // compressedTypes are the responses worth gzipping: API JSON and the web

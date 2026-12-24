@@ -123,6 +123,7 @@ func registerRecap(h huma.API, deps Deps) {
 		Summary:     "Make a show's recap up to the person's place",
 		Description: "Returns the one kept for the show, episode and language when there is one; else sends what the server has of the show up to the person's place to a model (the show's description and cast, the episode summaries, and the subtitles of the last episode they finished when it can read them), on the key the person's calls use, and waits for the answer, a few seconds. A call that fails is state failed with the failure, not an error. A person who left the page gets recap.changed when it ends. 403 ai-unavailable while the person has no Recap; 404 for a show they can't see; 409 when they have finished no episode of it. From API level 44.",
 		Tags:        []string{aiTag},
+		Metadata:    map[string]any{asksAI: true},
 	}, func(ctx context.Context, in *ShowRecapInput) (*ShowRecapOutput, error) {
 		p, err := aiPerson(ctx)
 		if err != nil {

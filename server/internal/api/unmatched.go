@@ -155,7 +155,7 @@ func registerUnmatched(h huma.API, deps Deps) {
 		}
 		lu, err := deps.Matcher.LineUp(ctx, lib, files, in.Body.TMDBID)
 		if err != nil {
-			return nil, huma.Error502BadGateway(err.Error())
+			return nil, otherService("TMDB", huma.Error502BadGateway(err.Error()))
 		}
 		return &LineUpOutput{Body: lu}, nil
 	})
@@ -174,7 +174,7 @@ func registerUnmatched(h huma.API, deps Deps) {
 		}
 		res, err := deps.Matcher.ApplyGroup(ctx, lib, files, in.Body.TMDBID, in.Body.Remember)
 		if err != nil {
-			return nil, huma.Error502BadGateway(err.Error())
+			return nil, otherService("TMDB", huma.Error502BadGateway(err.Error()))
 		}
 		publishChanged(deps, lib)
 		return &MatchFilesOutput{Body: res}, nil

@@ -2790,6 +2790,164 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow the server's log (admin, or the log's key)
+         * @description The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line says why the reply ended: {"ended": reason, "text": in words, "last": the last line it came to}, where reason is detailed-logging-ended, key-ended, signed-out, replaced, too-slow, server-stopping or failed. Two readers at most: a third is answered 429, unless it comes with the log's key and so did one of the two, whose place it takes. The log's key opens this route and no other.
+         */
+        get: operations["followLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/log/detailed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Turn detailed logging on or off, or add an hour (admin)
+         * @description Detailed logging keeps debug lines and every request's line for the parts it covers, and finds what went wrong in them. It ends by itself. addHour while it is off is 409, with the problem type detailed-logging-off.
+         */
+        put: operations["setDetailedLog"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/log/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The log's last hour as a text file (admin)
+         * @description The lines as the log's key would read them: nobody is named in it.
+         */
+        get: operations["downloadLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/log/found": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What detailed logging found (admin)
+         * @description What the server's rules found in the log while detailed logging is on, or the last time it was. No AI reads the log.
+         */
+        get: operations["getLogFound"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/log/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the key that follows the log (admin)
+         * @description The key opens followLog and nothing else. It ends with detailed logging, when an admin ends it, and when the admin who made it stops being one, gets a new password or is signed out everywhere. There is one at a time: a new one takes the last one's place. Away from home it asks for the password (problem type confirm-password). While detailed logging is off: 409, with the problem type detailed-logging-off.
+         */
+        post: operations["makeLogKey"];
+        /**
+         * End the key that follows the log (admin)
+         * @description Whoever follows the log with it is told so and stops reading. Nothing happens when there is none.
+         */
+        delete: operations["endLogKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/log/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lines of the server's log (admin) */
+        get: operations["listLogLines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/log/marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark this moment in the log (admin)
+         * @description Adds a line that says so, with the note if there is one, and keeps the lines of the two minutes either side however many there are. While detailed logging is off: 409, with the problem type detailed-logging-off.
+         */
+        post: operations["markLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/log/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detailed logging, the log's key and what is kept (admin) */
+        get: operations["getLogState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/match-changes/{id}/undo": {
         parameters: {
             query?: never;
@@ -9823,11 +9981,204 @@ export interface components {
             /** Format: int64 */
             positionMs: number;
         };
+        LogChanged: {
+            /** @description Whether detailed logging is on now. */
+            detailed: boolean;
+        };
+        LogDetailed: {
+            /**
+             * Format: int64
+             * @description Apps sending their players' events now.
+             */
+            appsSending: number;
+            /**
+             * Format: int64
+             * @description Things found since.
+             */
+            found: number;
+            /**
+             * Format: int64
+             * @description Lines kept since it was turned on.
+             */
+            lines: number;
+            on: boolean;
+            /** @description What it covers while on, or would when turned on with no parts chosen. */
+            parts: string[];
+            /** Format: date-time */
+            since?: string;
+            /** Format: date-time */
+            until?: string;
+        };
+        LogFound: {
+            channel?: string;
+            /** Format: date-time */
+            firstAt: string;
+            /**
+             * Format: int64
+             * @description listLogLines takes it, as found.
+             */
+            id: number;
+            /**
+             * @description part-failed, player-error, server-error, other-service, waited, slow-start, refused, slow-answers, stalled, worker, lines-lost or mark. A plain string.
+             * @example part-failed
+             */
+            kind: string;
+            /** Format: date-time */
+            lastAt: string;
+            /**
+             * Format: int64
+             * @description How many lines it has.
+             */
+            lines: number;
+            machine?: string;
+            play?: string;
+            recording?: string;
+            session?: string;
+            /** @enum {string} */
+            severity: "error" | "warning" | "mark";
+            /** @description Its newest line, in short. A marked moment's note, which may be empty. */
+            text: string;
+            /** Format: int64 */
+            times: number;
+            /** @example A part of the video could not be made */
+            title: string;
+            viewing?: components["schemas"]["LogViewing"];
+        };
+        LogFoundList: {
+            /** @description Errors, then warnings, then marks; the newest first within each. */
+            found: components["schemas"]["LogFound"][];
+            /** @description These are being found now; otherwise they are the last time's. */
+            on: boolean;
+        };
+        LogKept: {
+            /** Format: int64 */
+            detailedDays: number;
+            /** Format: int64 */
+            detailedLines: number;
+            /** Format: int64 */
+            usualDays: number;
+            /** Format: int64 */
+            usualLines: number;
+        };
+        LogKeyInfo: {
+            /** @description The key's last characters. */
+            hint: string;
+            /**
+             * Format: date-time
+             * @description Right to a minute. Absent until it is used.
+             */
+            lastUsedAt?: string;
+            /** Format: date-time */
+            madeAt: string;
+            madeBy: string;
+            name: string;
+        };
+        LogLine: {
+            /**
+             * @description What in the part wrote it: play, decide, convert, seek, serve, quality, ffmpeg, app, live-tv, recording, scan, library, sign-in, worker, request, server or marked. A plain string.
+             * @example convert
+             */
+            area: string;
+            /** Format: date-time */
+            at: string;
+            channel?: string;
+            /** @description What the line carries beside its text, as an object. */
+            data?: unknown;
+            /** @description Kept only because detailed logging was on. */
+            detailed?: boolean;
+            /**
+             * @description The kind of device its play is on.
+             * @example WatchMyMedia for Android TV
+             */
+            device?: string;
+            /**
+             * Format: int64
+             * @description Only goes up: carry on after the last one read.
+             */
+            id: number;
+            /** @enum {string} */
+            level: "debug" | "info" | "warning" | "error";
+            /** @description The other machine that converts it is about. Through the log's key, a stand-in for its name. */
+            machine?: string;
+            /**
+             * @description The part of the server it is from. everything is what belongs to no other part.
+             * @enum {string}
+             */
+            part: "playback" | "live-tv" | "library" | "sign-in" | "workers" | "everything";
+            /** @description Whose request or mark it is. Never through the log's key. */
+            person?: string;
+            /** @description The play it is about, by its public ID: the same for each of its lines. */
+            play?: string;
+            recording?: string;
+            /** @description The playback or Live TV session it is about. */
+            session?: string;
+            /**
+             * @description app is a player's own event, and mark a moment an admin marked.
+             * @enum {string}
+             */
+            source: "server" | "app" | "mark";
+            /** @description With addresses as at home or away and paths cut to file names, and no person's name. */
+            text: string;
+            /** @description Its play as Activity has it, while Activity keeps it. Never through the log's key. */
+            viewing?: components["schemas"]["LogViewing"];
+        };
+        LogLines: {
+            /** @description Newest first. */
+            lines: components["schemas"]["LogLine"][];
+            /** @description There are older ones that were asked for: the next page is the same request with before as the last line's id. */
+            more: boolean;
+        };
+        LogRun: {
+            /** Format: date-time */
+            endedAt: string;
+            /** Format: int64 */
+            found: number;
+            parts: string[];
+            /** Format: date-time */
+            startedAt: string;
+        };
+        LogState: {
+            detailed: components["schemas"]["LogDetailed"];
+            kept: components["schemas"]["LogKept"];
+            /** @description The key that reads the log. Absent when there is none. */
+            key?: components["schemas"]["LogKeyInfo"];
+            /** @description The last time detailed logging was on and ended. */
+            lastRun?: components["schemas"]["LogRun"];
+        };
+        LogViewing: {
+            deviceName?: string;
+            /** Format: int64 */
+            episodeNumber?: number;
+            /**
+             * Format: int64
+             * @description The viewing, as HistoryRow.groupId: getHistoryViewing takes it.
+             */
+            groupId: number;
+            person: string;
+            /**
+             * Format: int64
+             * @description The play, as HistoryRow.id.
+             */
+            playId: number;
+            /** Format: int64 */
+            seasonNumber?: number;
+            showTitle?: string;
+            title: string;
+            /** @enum {string} */
+            type: "movie" | "episode" | "file";
+        };
         MadeWorkerKey: {
             file: components["schemas"]["WorkerFile"];
             info: components["schemas"]["WorkerKey"];
             /** @description The key, shown this once: the server keeps only its hash. */
             key: string;
+        };
+        MakeLogKeyInputBody: {
+            /**
+             * @description Where it will be used.
+             * @example Robin's MacBook
+             */
+            name: string;
         };
         MakeWorkerKeyInputBody: {
             /**
@@ -9866,6 +10217,9 @@ export interface components {
             kind: "intro" | "recap" | "credits" | "preview" | "commercial";
             /** Format: int64 */
             startMs: number;
+        };
+        MarkLogInputBody: {
+            note?: string;
         };
         MatchApplied: {
             /** @description Proposals that couldn't be applied, a line each, such as one whose files changed since it was made. */
@@ -11105,6 +11459,11 @@ export interface components {
             cursor: string;
             /** @description One a show, the show with the newest arrival first; at most 50. */
             shows: components["schemas"]["NewEpisodeGroup"][];
+        };
+        NewLogKey: {
+            info: components["schemas"]["LogKeyInfo"];
+            /** @description Shown this once: the server keeps only its hash. */
+            key: string;
         };
         NewWebPushSubscription: {
             /** @description The push service's https address for this browser. It must lead to an address on the internet. */
@@ -13811,6 +14170,15 @@ export interface components {
         };
         SessionList: {
             items: components["schemas"]["Session"][];
+        };
+        SetDetailedLogInputBody: {
+            /**
+             * @description turnOn is for an hour; while it is on, it changes what is covered and leaves an hour at least. addHour goes to a day ahead at most.
+             * @enum {string}
+             */
+            action: "turnOn" | "addHour" | "turnOff";
+            /** @description What turnOn covers: playback and live-tv when none are given. */
+            parts?: ("playback" | "live-tv" | "library" | "sign-in" | "workers" | "everything")[] | null;
         };
         SetPosterInputBody: {
             /** @description One of the paths the posters route listed. */
@@ -17015,6 +17383,17 @@ export interface operations {
                          * @constant
                          */
                         event: "live.reminders.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["LogChanged"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "log.changed";
                         /** @description The event ID. */
                         id?: number | string;
                         /** @description The retry time in milliseconds. */
@@ -21834,6 +22213,297 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    followLog: {
+        parameters: {
+            query?: {
+                /** @description The last line read, to carry on after it. Without it the reply starts with the newest 200. */
+                after?: number;
+                /** @description One part's lines, with every marked moment. */
+                part?: "playback" | "live-tv" | "library" | "sign-in" | "workers" | "everything";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lines of JSON */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setDetailedLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDetailedLogInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    downloadLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getLogFound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogFoundList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    makeLogKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakeLogKeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewLogKey"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    endLogKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listLogLines: {
+        parameters: {
+            query?: {
+                /** @description Only lines newer than this one: the newest there already is, to ask for what has come since. Still the newest of them first, so when there are more than limit the ones left out are the oldest: ask for them with before as well. */
+                after?: number;
+                /** @description Only lines older than this one: the last of the page before. With after, the lines between the two. */
+                before?: number;
+                /** @description Only what is kept with detailed logging off too: no line with detailed. */
+                usual?: boolean;
+                /** @description One part's lines, with every marked moment. */
+                part?: "playback" | "live-tv" | "library" | "sign-in" | "workers" | "everything";
+                /** @description The least level. */
+                level?: "debug" | "info" | "warning" | "error";
+                /** @description Only the lines of one found thing, by its id. */
+                found?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogLines"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    markLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkLogInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogLine"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getLogState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogState"];
+                };
             };
             /** @description Error */
             default: {

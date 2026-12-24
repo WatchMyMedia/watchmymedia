@@ -75,7 +75,7 @@ func liveError(err error) error {
 		return nil
 	case errors.Is(err, livetv.ErrAccessCheck):
 		// The words only: what failed underneath is the server's.
-		return huma.Error503ServiceUnavailable(livetv.ErrAccessCheck.Error())
+		return serverFailed(huma.Error503ServiceUnavailable(livetv.ErrAccessCheck.Error()))
 	case errors.Is(err, livetv.ErrOwner):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, livetv.ErrRequest):
@@ -89,9 +89,9 @@ func liveError(err error) error {
 	case errors.Is(err, upload.ErrLimit):
 		return huma.Error429TooManyRequests("remote upload limit is full; stop another stream or choose a lower Live TV quality")
 	case errors.Is(err, playback.ErrTooManySessions):
-		return huma.Error503ServiceUnavailable("server_busy")
+		return noRoom("too many plays", huma.Error503ServiceUnavailable("server_busy"))
 	case errors.Is(err, playback.ErrStorageBudget):
-		return huma.Error503ServiceUnavailable("storage_busy")
+		return noRoom("no room for its files", huma.Error503ServiceUnavailable("storage_busy"))
 	case errors.Is(err, hdhomerun.Busy):
 		return huma.Error409Conflict("tuners_busy")
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, livetv.ErrMissing):
@@ -101,7 +101,7 @@ func liveError(err error) error {
 	case errors.Is(err, livetv.ErrDisabled):
 		return huma.Error403Forbidden(err.Error())
 	case errors.Is(err, hdhomerun.ErrOffline):
-		return huma.Error503ServiceUnavailable(err.Error())
+		return otherService("the tuner", huma.Error503ServiceUnavailable(err.Error()))
 	case errors.Is(err, hdhomerun.ErrAddress), errors.Is(err, hdhomerun.ErrDevice), errors.Is(err, hdhomerun.ErrLineup):
 		return huma.Error422UnprocessableEntity(err.Error())
 	default:

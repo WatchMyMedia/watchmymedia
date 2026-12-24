@@ -111,6 +111,7 @@ func registerAsk(h huma.API, deps Deps) {
 		Summary:     "Ask the library a question in plain words",
 		Description: "Sends the question, with the library's genres and content ratings, to a model on the key the person's calls use, and answers with what it was read as and the titles that fit, from what the person can see. Search offers it once a few words are typed; nothing is sent until the person presses it. A call that fails is outcome unclear with the failure and plain title matches, not an error. 403 ai-unavailable while the person has no Ask the library. From API level 44.",
 		Tags:        []string{aiTag},
+		Metadata:    map[string]any{asksAI: true},
 	}, func(ctx context.Context, in *AskLibraryInput) (*AskAnswerOutput, error) {
 		p, err := aiPerson(ctx)
 		if err != nil {

@@ -13,6 +13,8 @@ import (
 
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/livetv"
+	"watchmymedia/server/internal/livetv/hdhomerun"
+	"watchmymedia/server/internal/logline"
 )
 
 type output struct {
@@ -742,7 +744,7 @@ func (s *Service) copy(p *pipeline) {
 			return true
 		}
 	}
-	release := p.reserved
+	release, waiting := p.reserved, false
 	for release == nil && p.ctx.Err() == nil {
 		var err error
 		p.mu.Lock()
@@ -758,6 +760,10 @@ func (s *Service) copy(p *pipeline) {
 		release, err = s.live.ReserveRecording(p.ctx, p.id, p.key.source, warning)
 		if err == nil {
 			break
+		}
+		if !waiting && errors.Is(err, hdhomerun.Busy) {
+			waiting = true // it asks again every 30 seconds
+			s.opts.Log.Warn(livetv.EveryTunerBusy, logline.CodeKey, logline.CodeRefused, "recording", warning.Title, "recording_id", warning.ID)
 		}
 		lost("tuners_busy")
 		if !wait() {

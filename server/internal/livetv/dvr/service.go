@@ -19,6 +19,7 @@ import (
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/guide"
 	"watchmymedia/server/internal/livetv/guide/art"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/settings"
 )
 
@@ -560,7 +561,9 @@ func (s *Service) plan(ctx context.Context) error {
 		intervals = append(intervals, Interval{ID: r.ID, Source: r.SourceID, Channel: r.ChannelID, Start: r.from(), End: r.until(), Priority: r.Priority, Running: r.State == "recording"})
 	}
 	plan := Plan(intervals, capacity)
-	return s.q.Transaction(ctx, func(q *db.Queries) error {
+	var refused []record
+	err = s.q.Transaction(ctx, func(q *db.Queries) error {
+		refused = refused[:0]
 		for _, r := range records {
 			if r.State == "recording" {
 				continue
@@ -576,6 +579,9 @@ func (s *Service) plan(ctx context.Context) error {
 				holders = blockers(r, records, plan)
 			}
 			if r.State != state || r.Reason != reason || !sameRefs(r.ConflictsWith, holders) {
+				if state == "conflict" && r.State != state {
+					refused = append(refused, r)
+				}
 				r.State = state
 				r.Reason = reason
 				r.ConflictsWith = holders
@@ -586,6 +592,13 @@ func (s *Service) plan(ctx context.Context) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	for _, r := range refused {
+		s.opts.Log.Warn(livetv.EveryTunerBusy, logline.CodeKey, logline.CodeRefused, "recording", r.Title, "recording_id", r.ID, "at", r.from())
+	}
+	return nil
 }
 
 // blockers are the recordings ranked ahead of r that hold a tuner on its

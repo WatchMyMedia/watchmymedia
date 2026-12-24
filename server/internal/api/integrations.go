@@ -307,11 +307,11 @@ func integrationError(err error) error {
 	case integrations.IsNotFound(err), errors.Is(err, sql.ErrNoRows):
 		return huma.Error404NotFound("integration not found")
 	case errors.As(err, &ae) && ae.App == "Seerr":
-		return huma.Error502BadGateway("Seerr said: " + ae.Error())
+		return otherService("Seerr", huma.Error502BadGateway("Seerr said: "+ae.Error()))
 	case errors.As(err, &ae):
-		return huma.Error502BadGateway("the app said: " + ae.Error())
+		return otherService(ae.App, huma.Error502BadGateway("the app said: "+ae.Error()))
 	case errors.As(err, &ne):
-		return huma.Error502BadGateway("could not reach the app: " + err.Error())
+		return otherService("Radarr, Sonarr or Seerr", huma.Error502BadGateway("could not reach the app: "+err.Error()))
 	}
 	return err
 }

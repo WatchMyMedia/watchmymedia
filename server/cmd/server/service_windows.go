@@ -110,7 +110,8 @@ func (serverService) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- sv
 			case svc.Stop, svc.Shutdown:
 				slog.Info("service stop requested", "cmd", c.Cmd)
 				cancel()
-				// serve gives its shutdown 15 seconds. Report progress so the
+				// serve gives its shutdown 15 seconds, and its last writes 12
+				// more (lastWithin). Report progress so the
 				// manager doesn't take a slow stop for a hung one.
 				tick := time.NewTicker(3 * time.Second)
 				for cp := uint32(1); ; cp++ {

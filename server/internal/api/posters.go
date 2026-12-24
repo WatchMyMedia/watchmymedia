@@ -293,7 +293,7 @@ func pictureError(err error) error {
 	case errors.As(err, &fetch) && fetch.Blocked:
 		return huma.Error422UnprocessableEntity("That link points to this network, which isn't allowed. Upload the picture instead.")
 	case errors.As(err, &fetch):
-		return huma.Error502BadGateway("We couldn't get a picture from that link.", err)
+		return otherService("a picture's site", huma.Error502BadGateway("We couldn't get a picture from that link.", err))
 	}
 	return err
 }
@@ -338,7 +338,7 @@ func (s *posterService) set(ctx context.Context, kind string, in *SetPosterInput
 		listed := func(p tmdb.Poster) bool { return p.FilePath == tmdbPath }
 		if !slices.ContainsFunc(own, listed) && !slices.ContainsFunc(show, listed) {
 			if err != nil {
-				return "", huma.Error502BadGateway(err.Error())
+				return "", otherService("TMDB", huma.Error502BadGateway(err.Error()))
 			}
 			return "", huma.Error422UnprocessableEntity("not one of TMDB's posters for this")
 		}

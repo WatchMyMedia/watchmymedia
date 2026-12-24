@@ -16,7 +16,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -38,6 +37,7 @@ import (
 	"watchmymedia/server/internal/livetv/guide"
 	"watchmymedia/server/internal/livetv/guide/art"
 	"watchmymedia/server/internal/livetv/hdhomerun"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/metadata"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/offline"
@@ -47,6 +47,7 @@ import (
 	"watchmymedia/server/internal/ratings"
 	"watchmymedia/server/internal/related"
 	"watchmymedia/server/internal/scanner"
+	"watchmymedia/server/internal/serverlog"
 	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/shares"
 	"watchmymedia/server/internal/sidecars"
@@ -185,6 +186,9 @@ type Deps struct {
 	// AI is the AI features' services (ai.go); the zero value is AI off,
 	// with every feature's routes answering as on a server without it.
 	AI AIDeps
+	// ServerLog is the server's kept log, which admins read and the log's
+	// key follows; nil keeps none, and its routes answer 503.
+	ServerLog *serverlog.Log
 	// listsState keeps the list routes' caches.
 	listsState *listsState
 	// automaticSubtitles binds opt-in work to the exact sign-in and play.
@@ -194,16 +198,12 @@ type Deps struct {
 	approvals *approvalSignIns
 }
 
-// statusClientClosedRequest is nginx's 499: the client went away before the
-// answer, so nobody reads it. The request log shows it in place of a 500.
-const statusClientClosedRequest = 499
-
 // clientGone reports whether a request failed because its client went away:
 // its context ended (an app closing a page or moving on cancels what it had
 // asked), or the client stopped partway through sending its body, which
 // huma reports as "cannot read request body".
 func clientGone(ctx context.Context, msg string, errs []error) bool {
-	if ctx != nil && ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return true
 	}
 	return msg == "cannot read request body" && errors.Is(errors.Join(errs...), io.ErrUnexpectedEOF)
@@ -217,17 +217,17 @@ func init() {
 	// at debug level and answered 499.
 	huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
 		if status >= http.StatusInternalServerError && len(errs) > 0 {
-			path, reqID := "", ""
-			var reqCtx context.Context
+			path, reqID, reqCtx := slog.StringValue(""), "", context.Background()
 			if ctx != nil {
+				u := ctx.URL()
 				reqCtx = ctx.Context()
-				path, reqID = ctx.URL().Path, middleware.GetReqID(reqCtx)
+				path, reqID = routeOf(reqCtx, ctx.Method(), u.Path).value(), middleware.GetReqID(reqCtx)
 			}
 			if clientGone(reqCtx, msg, errs) {
-				slog.Debug("request ended by its client", "path", path, "err", errors.Join(errs...), "req_id", reqID)
+				slog.DebugContext(reqCtx, "request ended by its client", "path", path, "err", errors.Join(errs...), "req_id", reqID)
 				status, msg = statusClientClosedRequest, "client closed request"
 			} else {
-				slog.Error("request failed", "path", path, "err", errors.Join(errs...), "req_id", reqID)
+				slog.ErrorContext(reqCtx, "request failed", logline.CodeKey, logline.CodeAnswerWhy, "path", path, "err", errors.Join(errs...), "req_id", reqID)
 			}
 			errs = nil
 		}
@@ -290,7 +290,9 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		deps.Recordings = dvr.New(deps.Queries, deps.Settings, deps.LiveTV, deps.LiveSessions, dvr.Options{Scanner: deps.Scanner, Bus: deps.Bus, Watch: deps.Watch})
 	}
 	r := chi.NewMux()
+	routes := routeTable{}
 	r.Use(middleware.RequestID)
+	r.Use(noteRequest(deps.Auth == nil))
 	r.Use(logPanics(deps.Log))
 	r.Use(middleware.Recoverer)
 	r.Use(deps.Net.Middleware)
@@ -298,8 +300,8 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	r.Use(apiCORS(deps.Cast))
 	r.Use(sameOrigin(castTrusted(deps.Cast)))
 	r.Use(securityHeaders(deps.HSTS, deps.Challenge, deps.Cast.Enabled && deps.Cast.AppID != "", deps.Trailers.YouTube))
-	r.Use(requestLogger(deps.Log))
-	r.Use(adminAuditLogger(deps.Log))
+	r.Use(requestLogger(deps.Log, routes))
+	r.Use(adminAuditLogger(logline.In(deps.Log, logline.Scope{Part: logline.SignIn})))
 	r.Use(compress)
 	r.Use(withRequest)
 	if deps.Auth != nil {
@@ -311,7 +313,8 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		if deps.Workers != nil {
 			refused = deps.approvals.refused(deps)
 		}
-		r.Use(deps.Auth.Middleware(exemptPath, mediaPath, cast, offlineRoute, refused))
+		r.Use(deps.Auth.Middleware(exemptPath, mediaPath, cast, offlineRoute, logRoute, refused))
+		r.Use(noteKnown)
 		r.Use(viewerMiddleware(deps))
 	}
 	if deps.Upload != nil {
@@ -324,6 +327,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	cfg.SchemasPath = Prefix + "/schemas"
 	cfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaName)
 	cfg.CreateHooks = nil // no $schema field injected into every response
+	cfg.Transformers = append(cfg.Transformers, noteAnswer)
 	// DefaultConfig hands out huma's package-wide format map: delete from
 	// a copy, or two routers built at once race on it.
 	cfg.Formats = maps.Clone(cfg.Formats)
@@ -331,65 +335,85 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	delete(cfg.Formats, "cbor")
 
 	h := humachi.New(r, cfg)
-	registerSystem(h, deps)
-	registerAuth(h, deps)
-	registerLimits(h, deps)
-	registerPasskeys(h, deps)
-	registerRestoreKeys(h, deps)
-	registerCast(h, deps)
-	registerPairing(h, deps)
-	registerWatch(h, deps)
-	registerSearch(h, deps)
-	registerEvents(h, deps)
-	registerLibraries(h, deps)
-	registerLibraryFolders(h, deps)
-	registerFiles(h, deps)
-	registerUnmatched(h, deps)
-	registerRematch(h, deps)
-	registerIgnore(h, deps)
-	registerSeasonLineUps(h, deps)
-	registerPreferences(h, deps)
-	registerSegments(h, deps)
-	registerBrowse(h, deps)
-	registerRows(h, deps)
-	registerScreenRows(h, deps)
-	registerFollows(h, deps)
-	registerWebPush(h, deps)
-	registerShowTracks(h, deps)
-	registerRelated(h, deps)
-	registerRatings(h, deps)
-	registerPeople(h, deps)
-	registerCollections(h, deps)
-	registerTitlesByTMDB(h, deps)
-	registerMediaLists(h, deps)
-	registerWatchlists(h, deps)
-	registerPlayback(h, r, deps)
-	registerSubtitles(h, deps)
-	registerSubtitleTiming(h, deps)
-	registerPlans(h, deps)
-	registerActivity(h, deps)
-	registerWorkers(h, deps)
-	registerSettings(h, r, deps)
-	registerShares(h, deps)
-	registerRemovalCounts(h, deps)
-	registerUpdates(h, deps)
-	registerIntegrations(h, r, deps)
-	registerPlex(h, deps)
-	registerRequests(h, deps)
-	registerDelete(h, deps)
-	registerPosters(h, deps)
-	registerSortTitles(h, deps)
-	registerTrickplay(h, r, deps)
-	registerOffline(h, r, deps)
-	registerLiveTV(h, deps)
-	registerLiveTVSessions(h, r, deps)
-	registerLiveTVGuide(h, r, deps)
-	registerLiveTVPersonal(h, deps)
-	registerLiveTVRecordings(h, deps)
-	registerAI(h, r, deps)
-	if deps.Images != nil {
-		r.Get(Prefix+"/images/{size}/{file}", deps.Images.ServeHTTP)
+	// Each part of the server registers its routes with a logger that names
+	// it, and the request log takes a route's part from here too.
+	in := func(p logline.Part, register func(Deps)) {
+		d := deps
+		d.Log = logline.In(deps.Log, logline.Scope{Part: p})
+		register(d)
+		routes.add(r, h, p)
 	}
+	in(logline.Everything, func(deps Deps) {
+		registerSystem(h, deps)
+		registerEvents(h, deps)
+		registerServerLog(h, deps)
+		registerWebPush(h, deps)
+		registerShares(h, deps)
+		registerUpdates(h, deps)
+		registerAI(h, r, deps)
+	})
+	in(logline.SignIn, func(deps Deps) {
+		registerAuth(h, deps)
+		registerLimits(h, deps)
+		registerPasskeys(h, deps)
+		registerRestoreKeys(h, deps)
+		registerPairing(h, deps)
+	})
+	in(logline.Playback, func(deps Deps) {
+		registerCast(h, deps)
+		registerWatch(h, deps)
+		registerPreferences(h, deps)
+		registerSegments(h, deps)
+		registerShowTracks(h, deps)
+		registerPlayback(h, r, deps)
+		registerSubtitles(h, deps)
+		registerSubtitleTiming(h, deps)
+		registerPlans(h, deps)
+		registerActivity(h, deps)
+		registerTrickplay(h, r, deps)
+		registerOffline(h, r, deps)
+	})
+	in(logline.LiveTV, func(deps Deps) {
+		registerLiveTV(h, deps)
+		registerLiveTVSessions(h, r, deps)
+		registerLiveTVGuide(h, r, deps)
+		registerLiveTVPersonal(h, deps)
+		registerLiveTVRecordings(h, deps)
+	})
+	in(logline.Workers, func(deps Deps) { registerWorkers(h, deps) })
+	in(logline.Library, func(deps Deps) {
+		registerSearch(h, deps)
+		registerLibraries(h, deps)
+		registerLibraryFolders(h, deps)
+		registerFiles(h, deps)
+		registerUnmatched(h, deps)
+		registerRematch(h, deps)
+		registerIgnore(h, deps)
+		registerSeasonLineUps(h, deps)
+		registerBrowse(h, deps)
+		registerRows(h, deps)
+		registerScreenRows(h, deps)
+		registerFollows(h, deps)
+		registerRelated(h, deps)
+		registerRatings(h, deps)
+		registerPeople(h, deps)
+		registerCollections(h, deps)
+		registerTitlesByTMDB(h, deps)
+		registerMediaLists(h, deps)
+		registerWatchlists(h, deps)
+		registerRemovalCounts(h, deps)
+		registerIntegrations(h, r, deps)
+		registerPlex(h, deps)
+		registerRequests(h, deps)
+		registerDelete(h, deps)
+		registerPosters(h, deps)
+		registerSortTitles(h, deps)
+		if deps.Images != nil {
+			r.Get(Prefix+"/images/{size}/{file}", deps.Images.ServeHTTP)
+		}
+	})
+	// After the library's, whose folders it also changes.
+	in(logline.Everything, func(deps Deps) { registerSettings(h, r, deps) })
 	return r, h
 }
 
@@ -706,32 +730,6 @@ func castTrusted(c CastOptions) []string {
 		return nil
 	}
 	return c.ReceiverOrigins
-}
-
-// requestLogger logs every request at Info, except the media a player
-// fetches many times a minute (HLS segments and playlists, file streams,
-// artwork), which are logged at Debug unless they fail.
-func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			start := time.Now()
-			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-			next.ServeHTTP(ww, r)
-			level := slog.LevelInfo
-			if mediaRoute(r.URL.Path) && ww.Status() < http.StatusBadRequest {
-				level = slog.LevelDebug
-			}
-			log.Log(r.Context(), level, "http",
-				"method", r.Method,
-				"path", r.URL.Path,
-				"ip", clientIP(r),
-				"status", ww.Status(),
-				"bytes", ww.BytesWritten(),
-				"dur", time.Since(start).Round(time.Microsecond),
-				"req_id", middleware.GetReqID(r.Context()),
-			)
-		})
-	}
 }
 
 // mediaRoute lists the routes players and downloaders fetch over and over.

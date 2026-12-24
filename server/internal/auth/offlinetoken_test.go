@@ -79,7 +79,7 @@ func TestMiddlewareOfflineTokens(t *testing.T) {
 	}
 	castRoute := func(_, p string) bool { return mediaPath(p) }
 	var seen Offline
-	h := s.Middleware(exempt, mediaPath, castRoute, offlineRoute, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := s.Middleware(exempt, mediaPath, castRoute, offlineRoute, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen, _ = OfflineFromContext(r.Context())
 	}))
 	do := func(method, path, bearer string) int {

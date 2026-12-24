@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 	"watchmymedia/server/internal/growing"
+	"watchmymedia/server/internal/livetv"
+	"watchmymedia/server/internal/logline/linetest"
 	"watchmymedia/server/internal/parser"
 )
 
@@ -322,6 +325,8 @@ func TestAClashNamesItsHoldersAndOneGivesWay(t *testing.T) {
 	if err = f.s.SetSettings(ctx, config); err != nil {
 		t.Fatal(err)
 	}
+	var logged *linetest.Lines
+	f.s.opts.Log, logged = linetest.New()
 	f.programme(t, "news", 0, 3600, "", true)
 	f.programme(t, "arts", 1, 3600, "", true)
 	news, err := f.s.Create(ctx, f.actor, Create{ProgrammeID: "news", Scope: "once"})
@@ -332,6 +337,12 @@ func TestAClashNamesItsHoldersAndOneGivesWay(t *testing.T) {
 	arts, err := f.s.Create(ctx, f.actor, Create{ProgrammeID: "arts", Scope: "once"})
 	if err != nil || arts.State != "conflict" || len(arts.ConflictsWith) != 1 || arts.ConflictsWith[0].ID != news.ID || arts.ConflictsWith[0].Running {
 		t.Fatalf("the clash should name the news: %+v %v", arts, err)
+	}
+	if err := f.s.plan(ctx); err != nil { // nothing changed, so nothing is said again
+		t.Fatal(err)
+	}
+	if of := logged.Of(livetv.EveryTunerBusy); len(of) != 1 || of[0].Recording != arts.Title || of[0].Level != slog.LevelWarn {
+		t.Fatalf("logged %q", logged.Texts())
 	}
 	marks, err := f.s.Marks(ctx, []string{"arts"}, f.actor)
 	if err != nil || marks["arts"].State != "conflict" || marks["arts"].Reason != "tuners_busy" {

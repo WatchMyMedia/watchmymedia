@@ -23,6 +23,7 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/httpx"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/memo"
 )
 
@@ -164,6 +165,7 @@ func (c *Cache) Handler() http.HandlerFunc {
 		case errors.Is(err, errNotFound), errors.Is(err, errRefused), errors.Is(err, errGone):
 			http.NotFound(w, r)
 		default:
+			logline.BecauseOf(ctx, logline.CodeServiceFailed, "the guide's pictures")
 			http.Error(w, "picture unavailable", http.StatusBadGateway)
 		}
 	}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/cookiejar"
@@ -18,6 +17,7 @@ import (
 
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/logline/linetest"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/passkey/passkeytest"
 )
@@ -58,7 +58,7 @@ func newPasskeyServer(t *testing.T, adjust func(*Deps)) *pkEnv {
 	env := &pkEnv{log: &syncBuffer{}}
 	env.testEnv = newTestServerWith(t, func(d *Deps) {
 		env.auth = d.Auth
-		d.Log = slog.New(slog.NewTextHandler(env.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		d.Log = linetest.Both(env.log)
 		if adjust != nil {
 			adjust(d)
 		}

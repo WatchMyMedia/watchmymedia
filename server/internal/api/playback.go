@@ -25,6 +25,7 @@ import (
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/livetv"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/probe"
@@ -603,7 +604,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 					if d.SessionID != "" {
 						deps.Playback.Stop(d.SessionID)
 					}
-					return nil, huma.Error503ServiceUnavailable("playback accounting is unavailable; try again")
+					return nil, serverFailed(huma.Error503ServiceUnavailable("playback accounting is unavailable; try again"))
 				}
 			}
 		}
@@ -716,8 +717,10 @@ func placesConversion(deps Deps, d playback.Decision, req playback.Request, info
 func startError(err error) error {
 	switch {
 	case errors.Is(err, playback.ErrStorageBudget):
-		return huma.ErrorWithHeaders(huma.Error503ServiceUnavailable("could not start playback: temporary storage unavailable"), http.Header{"Retry-After": {"10"}})
-	case errors.Is(err, playback.ErrTooManySessions), errors.Is(err, playback.ErrRenditionBusy), errors.Is(err, playback.ErrLadderNotReady):
+		return huma.ErrorWithHeaders(noRoom("no room for its files", huma.Error503ServiceUnavailable("could not start playback: temporary storage unavailable")), http.Header{"Retry-After": {"10"}})
+	case errors.Is(err, playback.ErrTooManySessions):
+		return huma.ErrorWithHeaders(noRoom("too many plays", huma.Error503ServiceUnavailable("could not start playback: "+err.Error())), http.Header{"Retry-After": {"5"}})
+	case errors.Is(err, playback.ErrRenditionBusy), errors.Is(err, playback.ErrLadderNotReady):
 		return huma.ErrorWithHeaders(huma.Error503ServiceUnavailable("could not start playback: "+err.Error()), http.Header{"Retry-After": {"5"}})
 	case errors.Is(err, playback.ErrStopped):
 		return huma.Error409Conflict("a newer request for this play replaced this one")
@@ -952,6 +955,7 @@ func writeSubtitle(w http.ResponseWriter, r *http.Request, deps Deps, row db.Med
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
+		logline.BecauseOf(r.Context(), logline.CodeAnswerFailed, "") // the server's own, whatever a 502 says
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -997,6 +1001,7 @@ func serveVOD(w http.ResponseWriter, r *http.Request, s *playback.Session, name 
 		if r.Context().Err() == nil {
 			slog.Default().Warn("vod file", "session", s.ID, "name", name, "err", err)
 		}
+		logline.BecauseOf(r.Context(), logline.CodeAnswerFailed, "")
 		http.Error(w, "playback failed: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}

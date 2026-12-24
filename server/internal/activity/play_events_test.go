@@ -578,3 +578,28 @@ func TestAutomaticsOwnChangeIsAWait(t *testing.T) {
 		t.Errorf("%d waits of %d ms, and events %q", *r.Waits, *r.WaitedMs, kinds)
 	}
 }
+
+// A running play is in trouble when the database will say that it was.
+func TestTroubleIsOneRule(t *testing.T) {
+	t.Parallel()
+	_, _, conn := newTracker(t, noMin())
+	edge := troubleWaited.Milliseconds()
+	yes := 0
+	for waits := range int64(troubleWaits + 2) {
+		for _, ms := range []int64{0, 1, edge - 1, edge, edge + 1} {
+			var kept bool
+			if err := conn.QueryRowContext(t.Context(), "SELECT "+troubled("n", "ms")+" FROM (SELECT ? AS n, ? AS ms)", waits, ms).Scan(&kept); err != nil {
+				t.Fatal(err)
+			}
+			if a := (&along{waits: waits, waitedMs: ms}); a.inTrouble() != kept {
+				t.Errorf("%d waits of %d ms are trouble: %v running, %v kept", waits, ms, a.inTrouble(), kept)
+			}
+			if kept {
+				yes++
+			}
+		}
+	}
+	if yes == 0 {
+		t.Error("nothing is trouble")
+	}
+}

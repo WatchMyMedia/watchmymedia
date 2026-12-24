@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -175,7 +176,7 @@ func registerPairing(h huma.API, deps Deps) {
 		}
 		if st.ApproverEnded {
 			publishSessionsChanged(deps, st.User.ID)
-			deps.Log.InfoContext(ctx, "device signed in; the browser that approved it signed out", "user", st.User.Name, "user_id", st.User.ID, "session", st.Grant.SessionID)
+			logBy(ctx, deps.Log, slog.LevelInfo, "device signed in; the browser that approved it signed out", st.User, "session", st.Grant.SessionID)
 		}
 		exp := st.Grant.ExpiresAt.UTC().Truncate(time.Second)
 		u := st.User
@@ -221,8 +222,7 @@ func registerPairing(h huma.API, deps Deps) {
 			return nil, pairingError(err)
 		}
 		if end {
-			ip, network := clientForLog(ctx)
-			deps.Log.InfoContext(ctx, "device approved; this browser signs out once it is signed in", "user", u.Name, "user_id", u.ID, "device", p.Client.Name, "ip", ip, "network", network)
+			logBy(ctx, deps.Log, slog.LevelInfo, "device approved; this browser signs out once it is signed in", u, "device", p.Client.Name)
 		}
 		return &PairingInfoOutput{Body: pairingInfo(p)}, nil
 	})

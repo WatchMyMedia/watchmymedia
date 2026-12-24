@@ -218,7 +218,7 @@ func (s *Server) rename(ctx context.Context, name, to string, tell bool) error {
 			wk.tellLocked(unsent{name: true})
 		}
 	})
-	s.log.Info("worker renamed", "worker", name, "to", to)
+	s.log.Info("worker renamed", "worker", name, "new_worker", to)
 	s.changed()
 	return nil
 }

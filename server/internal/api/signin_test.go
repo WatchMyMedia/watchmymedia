@@ -77,6 +77,20 @@ func newTurnstileServer(t *testing.T, adjust func(*Deps)) (*testEnv, *challenge.
 
 func newChallengeServer(t *testing.T, adjust func(*Deps)) (*testEnv, *challenge.Gate, *fakeSiteverify, *fakeGoogle) {
 	t.Helper()
+	gate, fake, google := newChallenge(t)
+	srv := newTestServerWith(t, func(d *Deps) {
+		d.Challenge = gate
+		d.Auth.SetChallenge(gate)
+		if adjust != nil {
+			adjust(d)
+		}
+	})
+	return srv, gate, fake, google
+}
+
+// newChallenge is the check alone, off, with the fakes it asks.
+func newChallenge(t *testing.T) (*challenge.Gate, *fakeSiteverify, *fakeGoogle) {
+	t.Helper()
 	fake := &fakeSiteverify{}
 	cf := httptest.NewServer(fake)
 	t.Cleanup(cf.Close)
@@ -87,15 +101,7 @@ func newChallengeServer(t *testing.T, adjust func(*Deps)) (*testEnv, *challenge.
 	t.Cleanup(gs.Close)
 	rc := recaptcha.New(challenge.NewMeter(recaptcha.FreeChecks, "auth.recaptcha.checks", nil))
 	rc.URL = gs.URL
-	gate := challenge.NewGate(ts, rc)
-	srv := newTestServerWith(t, func(d *Deps) {
-		d.Challenge = gate
-		d.Auth.SetChallenge(gate)
-		if adjust != nil {
-			adjust(d)
-		}
-	})
-	return srv, gate, fake, google
+	return challenge.NewGate(ts, rc), fake, google
 }
 
 // useTurnstile turns Cloudflare Turnstile on with the test site key.

@@ -402,6 +402,9 @@ func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID i
 		p.lastPublish = now
 	}
 	t.mu.Unlock()
+	if dir != nil && stepped { // not when it is sent again
+		t.log.Info("Automatic changes the quality", "play", playID, "to", dir.Quality, "why", dir.Message)
+	}
 	if retireSession != "" && t.sessions != nil {
 		t.sessions.Stop(retireSession)
 	}
@@ -856,6 +859,9 @@ type ActivityEvent struct {
 	// Along is what happened since the last event, for the play's log on
 	// this server; clients aren't sent it.
 	Along []PlayEvent `json:"-"`
+	// StartupMs is how long the player says its start took, 0 until it has,
+	// for the same log.
+	StartupMs int64 `json:"-"`
 }
 
 // The event stream names each event by its payload's type.
@@ -877,7 +883,7 @@ func (t *Tracker) publish(kind string, p *live) {
 		return
 	}
 	t.mu.Lock()
-	e := ActivityEvent{PlayID: p.id, UserID: p.userID, State: p.state, PositionMs: p.pos, Along: p.along.untold}
+	e := ActivityEvent{PlayID: p.id, UserID: p.userID, State: p.state, PositionMs: p.pos, Along: p.along.untold, StartupMs: p.auto.startupMs}
 	p.along.untold = nil
 	t.mu.Unlock()
 	var data any = Updated(e)
@@ -893,7 +899,7 @@ func (t *Tracker) publishStop(p *live, reason, message string) {
 		return
 	}
 	t.mu.Lock()
-	e := Stopped{PlayID: p.id, UserID: p.userID, State: StateStopped, PositionMs: p.pos, Reason: reason, Message: message, Along: p.along.untold}
+	e := Stopped{PlayID: p.id, UserID: p.userID, State: StateStopped, PositionMs: p.pos, Reason: reason, Message: message, Along: p.along.untold, StartupMs: p.auto.startupMs}
 	p.along.untold = nil
 	t.mu.Unlock()
 	t.bus.Publish(events.Event{Type: "activity.stopped", Data: e, To: t.audience(p.userID)})

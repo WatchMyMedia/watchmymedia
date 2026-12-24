@@ -99,23 +99,26 @@ type Error struct {
 	Err   error
 }
 
+// Error names the computer as Windows writes one, which the lines kept of
+// the log know to leave out (logline.Clean), and never the user.
 func (e *Error) Error() string {
+	computer := `\\` + e.Host
 	switch e.Kind {
 	case KindSignIn:
-		return e.Host + " didn't let the server in"
+		return computer + " didn't let the server in"
 	case KindRefused:
-		return e.Host + " refused " + e.User + "'s password"
+		return computer + " refused the server's password"
 	case KindOffline:
-		return e.Host + " didn't answer"
+		return computer + " didn't answer"
 	case KindNoShare:
-		return e.Host + " has no share named " + e.Share
+		return computer + " has no share named " + e.Share
 	case KindConflict:
-		return "Windows is already signed in to " + e.Host + " as another user"
+		return "Windows is already signed in to " + computer + " as another user"
 	}
 	if e.Err != nil {
-		return e.Host + ": " + e.Err.Error()
+		return computer + ": " + e.Err.Error()
 	}
-	return e.Host + " couldn't be reached"
+	return computer + " couldn't be reached"
 }
 
 func (e *Error) Unwrap() error { return e.Err }

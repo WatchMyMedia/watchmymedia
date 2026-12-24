@@ -324,5 +324,5 @@ func plexError(err error) error {
 	case plexsync.Conflict:
 		return huma.Error409Conflict(e.Code)
 	}
-	return huma.Error502BadGateway(e.Code)
+	return otherService("Plex", huma.Error502BadGateway(e.Code))
 }

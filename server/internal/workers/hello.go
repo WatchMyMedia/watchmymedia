@@ -307,7 +307,7 @@ func (s *Server) sayHello(w http.ResponseWriter, r *http.Request) {
 		id, machine, ok := s.keys.Own(public)
 		switch {
 		case !ok && s.keys.Removed(public):
-			s.log.Info("worker refused: an admin removed it", "from", from)
+			s.outside.Info("worker refused: an admin removed it", "from", from)
 			s.refuseSigned(w, key, nonceW, h.nonceS, public, http.StatusGone, outcomeRemoved, msgRemoved)
 			return
 		case !ok:
@@ -323,7 +323,7 @@ func (s *Server) sayHello(w http.ResponseWriter, r *http.Request) {
 		why := ""
 		switch {
 		case !ok:
-			s.log.Warn("worker refused: not a key this server takes", "from", from)
+			s.outside.Warn("worker refused: not a key this server takes", "from", from)
 		case sk.public != nil && !bytes.Equal(sk.public, public):
 			// Bound to another key pair: whoever has the key's hash, as an
 			// old copy of the database held it, binds nothing more.
@@ -332,7 +332,7 @@ func (s *Server) sayHello(w http.ResponseWriter, r *http.Request) {
 			why = "the key was made before keys stood for key pairs, and was not bound to one in time: make a new key"
 		}
 		if why != "" {
-			s.log.Warn("worker refused: "+why, "key", sk.name, "key_id", sk.id, "from", from)
+			s.outside.Warn("worker refused: "+why, "key", sk.name, "key_id", sk.id, "from", from)
 		}
 		if !ok || why != "" {
 			s.wrong.add(from, now)
@@ -361,7 +361,7 @@ func (s *Server) bind(ctx context.Context, w http.ResponseWriter, keyID int64, n
 		http.Error(w, "the server could not keep the key", http.StatusInternalServerError)
 		return false
 	case !bound:
-		s.log.Warn("worker refused: the key is bound to another key pair, or revoked", "key", name, "key_id", keyID, "from", from)
+		s.outside.Warn("worker refused: the key is bound to another key pair, or revoked", "key", name, "key_id", keyID, "from", from)
 		http.Error(w, "not a key this server takes", http.StatusUnauthorized)
 		return false
 	}
@@ -408,7 +408,7 @@ func (s *Server) helloFrom(ctx context.Context, w http.ResponseWriter, req joinR
 	bind, err2 := base64.RawURLEncoding.DecodeString(req.BindProof)
 	if err != nil || err2 != nil || !h.proves(proof, bind, publicOf(key)) {
 		s.wrong.add(from, now)
-		s.log.Warn("worker refused: its proof is not its key's", "worker", req.Name, "from", from)
+		s.outside.Warn("worker refused: its proof is not its key's", "worker", req.Name, "from", from)
 		http.Error(w, "not a key this server takes", http.StatusUnauthorized)
 		return nil
 	}

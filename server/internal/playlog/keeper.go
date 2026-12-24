@@ -2,12 +2,12 @@
 // for as long as Activity keeps the play, and explains a play from them
 // through a model on an admin's request.
 //
-// The server's logger is wrapped by Handler: every record goes on to the
-// log as before, and a copy of each one at Info or above that names a
-// playback session or a play is queued for the Keeper, which writes it in
-// the background. The handler never waits and never reads the database:
-// the playback manager logs while holding its own lock, so a session is
-// told apart from its play in the keeper's goroutine.
+// The Keeper is a sink of the server's cleaned lines (internal/logline):
+// each one at Info or above that names a playback session or a play is
+// queued, and written in the background. Taking a line never waits and
+// never reads the database: the playback manager logs while holding its
+// own lock, so a session is told apart from its play in the keeper's
+// goroutine.
 package playlog
 
 import (
@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,30 +24,17 @@ import (
 	"watchmymedia/server/internal/ai"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
-)
-
-// The areas of a line.
-const (
-	AreaPlay    = "play"
-	AreaDecide  = "decide"
-	AreaConvert = "convert"
-	AreaSeek    = "seek"
-	AreaServe   = "serve"
-	AreaQuality = "quality"
-	AreaFFmpeg  = "ffmpeg"
+	"watchmymedia/server/internal/logline"
 )
 
 const (
 	// MaxLines is the most lines a play keeps: its first keepFirst, and
 	// the newest after them.
-	MaxLines  = 300
-	keepFirst = 100
-	// ffmpegLines is how many lines of the converter's own output a
-	// record keeps.
-	ffmpegLines = 12
-	queueSize   = 4096
-	batchSize   = 200
-	batchEvery  = 500 * time.Millisecond
+	MaxLines   = 300
+	keepFirst  = 100
+	queueSize  = 4096
+	batchSize  = 200
+	batchEvery = 500 * time.Millisecond
 	// orphanAge is how long lines of a play Activity never kept stay.
 	orphanAge = 24 * time.Hour
 )
@@ -62,6 +48,7 @@ type entry struct {
 	data    string
 	session string
 	play    string
+	code    string // for the kept log (logline.Line.Code)
 }
 
 // Options are what the keeper works with once the database is open.
@@ -74,6 +61,8 @@ type Options struct {
 	Gateway ai.Gateway
 	Log     *slog.Logger
 	Now     func() time.Time
+	// Also is given the lines the keeper writes itself; nil for nobody.
+	Also func(*logline.Line)
 }
 
 // Keeper writes a play's lines and reads them back.
@@ -88,6 +77,7 @@ type Keeper struct {
 	flushed  chan struct{}
 	kick     chan struct{}
 	pending  atomic.Int64
+	dropped  atomic.Int64
 }
 
 // NewKeeper makes a keeper that drops lines until Start.
@@ -137,8 +127,9 @@ func (k *Keeper) Start(ctx context.Context, o Options) <-chan struct{} {
 	return done
 }
 
-// queue hands a line to the writer without waiting; a full queue drops it.
-func (k *Keeper) queue(e entry) {
+// put hands a line to the writer without waiting; a full queue drops it
+// and counts it.
+func (k *Keeper) put(e entry) {
 	if !k.attached.Load() {
 		return
 	}
@@ -147,6 +138,7 @@ func (k *Keeper) queue(e entry) {
 	case k.ch <- e:
 	default:
 		k.pending.Add(-1)
+		k.dropped.Add(1)
 	}
 }
 
@@ -173,6 +165,9 @@ func (k *Keeper) write(ctx context.Context) {
 	defer prune.Stop()
 	var batch []entry
 	flush := func() {
+		if n := k.dropped.Swap(0); n > 0 {
+			k.o.Log.Warn("lines of plays were lost: the server logged faster than they could be kept", logline.CodeKey, logline.CodeLinesLost, "lines", n)
+		}
 		if len(batch) == 0 {
 			return
 		}
@@ -329,11 +324,11 @@ func (k *Keeper) activity(ev events.Event) {
 	if e.PlayID == "" {
 		return
 	}
-	add := func(at time.Time, level slog.Level, area, line, data string) {
-		k.queue(entry{at: at, level: level, area: area, line: line, data: data, play: e.PlayID})
+	add := func(at time.Time, level slog.Level, area, code, line, data string) {
+		k.queue(entry{at: at, level: level, area: area, line: line, data: data, play: e.PlayID, code: code})
 	}
 	if ev.Type == "activity.started" {
-		add(k.o.Now(), slog.LevelInfo, AreaPlay, "play started at "+position(e.PositionMs), "")
+		add(k.o.Now(), slog.LevelInfo, AreaPlay, "", "play started at "+position(e.PositionMs), "")
 	}
 	// Activity tells of these within seconds, so each says when it was: a
 	// wait when it was over.
@@ -341,22 +336,36 @@ func (k *Keeper) activity(ev events.Event) {
 		over := a.At.Add(time.Duration(a.WaitedMs) * time.Millisecond)
 		switch a.Kind {
 		case activity.PlayJumped:
-			add(a.At, slog.LevelInfo, AreaSeek, fmt.Sprintf("jumped from %s to %s", position(a.PositionMs), position(*a.ToMs)), "")
+			add(a.At, slog.LevelInfo, AreaSeek, "", fmt.Sprintf("jumped from %s to %s", position(a.PositionMs), position(*a.ToMs)), "")
 			continue
 		case activity.PlaySwitched:
 			line := "the viewer changed the stream at " + position(a.PositionMs)
 			if a.WaitedMs > 0 {
 				line += fmt.Sprintf(", which took %s", seconds(a.WaitedMs))
 			}
-			add(over, slog.LevelInfo, AreaPlay, line, "")
+			add(over, slog.LevelInfo, AreaPlay, "", line, "")
 			continue
 		}
 		line := fmt.Sprintf("waited %s at %s", seconds(a.WaitedMs), position(a.PositionMs))
 		if a.AfterJumpMs != nil {
 			line += ", after a jump to " + position(*a.AfterJumpMs)
 		}
-		data, _ := json.Marshal(wait{PositionMs: a.PositionMs, WaitedMs: a.WaitedMs, AfterSeekMs: a.AfterJumpMs})
-		add(over, slog.LevelWarn, AreaPlay, line, string(data))
+		// Activity says which waits count, and when they are trouble.
+		code, startupMs := "", int64(0)
+		switch {
+		case a.Kind == activity.PlayStarted:
+			code, startupMs = logline.CodeFirstPicture, e.StartupMs
+		case a.Trouble:
+			code = logline.CodeTrouble
+		case a.Counted:
+			code = logline.CodeWaited
+		}
+		data, _ := json.Marshal(struct {
+			wait
+			// StartupMs is how long the player says the start took.
+			StartupMs int64 `json:"startupMs,omitempty"`
+		}{wait{PositionMs: a.PositionMs, WaitedMs: a.WaitedMs, AfterSeekMs: a.AfterJumpMs}, startupMs})
+		add(over, slog.LevelWarn, AreaPlay, code, line, string(data))
 	}
 	if ev.Type == "activity.stopped" {
 		line := "play stopped at " + position(e.PositionMs)
@@ -364,9 +373,9 @@ func (k *Keeper) activity(ev events.Event) {
 			line += ": " + e.Reason
 		}
 		if e.Message != "" {
-			line += " (" + cleanText(e.Message) + ")"
+			line += " (" + logline.Clean(e.Message) + ")"
 		}
-		add(k.o.Now(), slog.LevelInfo, AreaPlay, line, "")
+		add(k.o.Now(), slog.LevelInfo, AreaPlay, "", line, "")
 	}
 }
 
@@ -388,22 +397,4 @@ func position(ms int64) string {
 
 func seconds(ms int64) string {
 	return fmt.Sprintf("%.1f s", float64(ms)/1000)
-}
-
-// areaOf says what wrote a line, from its message.
-func areaOf(msg string) string {
-	m := strings.ToLower(msg)
-	switch {
-	case strings.Contains(m, "seek"):
-		return AreaSeek
-	case strings.Contains(m, "ladder"), strings.Contains(m, "quality"), strings.Contains(m, "rung"):
-		return AreaQuality
-	case strings.Contains(m, "segment"), strings.Contains(m, "playlist"), strings.Contains(m, "stalled"), strings.Contains(m, "connection"):
-		return AreaServe
-	case strings.Contains(m, "session started"), strings.Contains(m, "decision"), strings.Contains(m, "playback start"):
-		return AreaDecide
-	case strings.Contains(m, "run"), strings.Contains(m, "ffmpeg"), strings.Contains(m, "transcod"), strings.Contains(m, "encoder"), strings.Contains(m, "init"):
-		return AreaConvert
-	}
-	return AreaPlay
 }

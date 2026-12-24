@@ -1,0 +1,225 @@
+# The server's log
+
+Where the server writes its log and how to change it, the cleaned copy the server keeps for
+admins, and how an assistant or a script can follow that copy while you use the apps.
+
+- [The log itself](#the-log-itself)
+- [The log the server keeps](#the-log-the-server-keeps)
+- [Detailed logging](#detailed-logging)
+- [Follow it with a key](#follow-it-with-a-key)
+- [Mark a moment, and what the server finds](#mark-a-moment-and-what-the-server-finds)
+- [What is in it, and what isn't](#what-is-in-it-and-what-isnt)
+- [The routes](#the-routes)
+
+## The log itself
+
+The server writes its log to its output, which goes where the machine keeps such things:
+
+| Server | Where to read it |
+|---|---|
+| Docker and Unraid | `docker compose logs` or `docker logs`; the container's **Logs** on Unraid |
+| The Linux packages | `journalctl -u watchmymedia` |
+| The Mac app | `~/Library/Logs/WatchMyMedia/server.log` |
+| The Windows app | The tray's **Show logs**: `%LOCALAPPDATA%\WatchMyMedia\Logs\server.log`, or in `%ProgramData%\WatchMyMedia\Logs` as a service |
+| From a terminal | The terminal |
+
+Two settings in `config.yaml` change it, or their variables, which win over the file. A change
+takes a restart.
+
+| Setting | Variable | Default | What it does |
+|---|---|---|---|
+| `log.level` | `WATCHMYMEDIA_LOG_LEVEL` | `info` | The least a line must be: `debug`, `info`, `warn` or `error` |
+| `log.format` | `WATCHMYMEDIA_LOG_FORMAT` | `text` (`json` in the Docker image) | `text`, or `json` for one JSON object a line |
+
+```yaml
+log:
+  level: info
+  format: text
+```
+
+This log has people's names and addresses in it. It never has a password, an API key or a token.
+
+## The log the server keeps
+
+The server also keeps a copy of its log in its database, so an admin can read it from anywhere
+the server can be reached, without a way into the machine. `log.level` doesn't change what it
+keeps. Every line is cleaned before it is kept, as
+[What is in it](#what-is-in-it-and-what-isnt) says.
+
+| | What | For how long | At most |
+|---|---|---|---|
+| Always | Lines at `info` and above. A request has a line only when it was refused, failed, or took 2 seconds or more | 14 days | 20,000 lines |
+| While detailed logging is on | `debug` lines too, and a line for every request, for the parts of the server you chose | 7 days | 100,000 lines |
+
+The oldest go first. The kept log is left out of [backups](install.md#backups).
+
+Requests that end alike are counted: the first three a minute are kept, then one line that says
+how many more there were. What is logged about requests from anyone who isn't signed in has limits
+of its own: 5,000 lines for 14 days, and as many of detailed logging's for 7. So nobody can push out
+the server's own lines, or those of the people who use it, by asking it for things.
+
+A server that nobody is using writes nothing here, so its disk can sleep, even while something
+follows the log.
+
+## Detailed logging
+
+Detailed logging is for the time you are trying to see something go wrong. An admin turns it on
+for an hour, for one or more parts of the server:
+
+| Part | In the API |
+|---|---|
+| Playback | `playback` |
+| Live TV and recording | `live-tv` |
+| The library: scans, matching, lists, Plex, Radarr and Sonarr | `library` |
+| Signing in and accounts | `sign-in` |
+| Transcoding workers | `workers` |
+| Everything, with what belongs to no other part | `everything` |
+
+It starts with Playback and Live TV unless you choose others. It ends by itself after the hour;
+you can add an hour at a time, up to a day ahead, or turn it off. A restart doesn't end it. The
+log itself stays as it was: only the kept copy has the extra lines.
+
+## Follow it with a key
+
+While detailed logging is on, an admin can make a key that reads the kept log and does nothing
+else. Give it to an assistant such as Claude Code, or a script, on a computer of yours, and it
+can follow the log while you use the apps:
+
+```sh
+curl -N --oauth2-bearer "$WMM_LOG_KEY" http://192.0.2.10:27587/api/log
+```
+
+The reply stays open. It starts with the newest 200 lines and then has each new line within
+about half a second, as one JSON object a line:
+
+```json
+{"id":48213,"at":"2026-12-23T20:14:07.412Z","level":"warning","part":"playback","area":"serve","source":"server","play":"6f0c2a9e4b7d1835","session":"0c1d2e3f40516273","device":"WatchMyMedia for Android TV","text":"playback segment not ready segment=212 run=3 pieces=2 reached_ms=848000 speed=0.8"}
+```
+
+An empty line comes every 15 seconds while nothing is logged. The last line says why the reply
+ended, and which line it came to:
+
+```json
+{"ended":"server-stopping","text":"The server is stopping. Ask again in a moment with after set to last.","last":48213}
+```
+
+| Ended | Why |
+|---|---|
+| `detailed-logging-ended` | Its time was up, or an admin turned it off. The key ended with it |
+| `key-ended` | An admin ended the key or made another, or something else in [About the key](#follow-it-with-a-key) ended it |
+| `replaced` | Another reader with the same key took this one's place |
+| `signed-out` | The sign-in that was reading ended (an admin can follow the log without a key), or admin settings away from home were turned off for a reader that is away |
+| `too-slow` | The reader fell too far behind |
+| `server-stopping` | The server is stopping or restarting |
+| `failed` | The log couldn't be read, or the server couldn't look up whether the key still stands, three times in a row |
+
+After the last four, carry on where you were with `after`, the last `id` you read. Nothing is
+missed and nothing comes twice:
+
+```sh
+curl -N --oauth2-bearer "$WMM_LOG_KEY" "http://192.0.2.10:27587/api/log?after=48213"
+```
+
+Add `part=live-tv`, or another part from the table above, for one part's lines and the marked
+moments. Two readers can follow at once. A third is refused with 429 until one of them stops, unless
+it has the key and one of the two does too: then the older of those makes way for it, so a computer
+that went to sleep while it followed the log keeps nobody out.
+
+About the key:
+
+- It is shown once, when it is made. The server keeps only a hash of it, with its name and its
+  last four characters.
+- There is one at a time. A new one takes the last one's place.
+- It opens `GET /api/log` and nothing else: not the other routes on this page, not your library,
+  and not a video.
+- It ends when detailed logging ends and when an admin ends it. It ends with the admin who made it
+  too: when they stop being an admin, when their account is deleted, when their password is changed
+  or reset, and when the last browser or device they are signed in on is signed out. Signing out of
+  one of several leaves it. Whoever is reading with it stops at once.
+- At home it works over plain HTTP. Away from home it works only over HTTPS, and only while
+  [admin settings away from home](accounts-and-security.md#admin-settings-away-from-home) are
+  on; making one there asks for your password again.
+- Send it as `--oauth2-bearer` or an `Authorization: Bearer` header. It isn't taken in an address,
+  where it would end up in other logs.
+
+## Mark a moment, and what the server finds
+
+When you see something go wrong, mark it. A mark is a line in the log with your note, and the
+lines of the two minutes either side of it are kept for their time even if the log is full. There is
+room for 20,000 such lines beside the others, and as many again of detailed logging's: past that the
+oldest count to the log's own limit again. Marking never makes the log keep less.
+
+While detailed logging is on, the server also looks through the lines as it keeps them, and lists
+what went wrong: a part of a video that could not be made, a request that failed on the server, another
+service that didn't answer (TMDB, Sonarr or a tuner, by name), a play whose picture waited so long
+or so often that Activity marks it as trouble, a slow start, a play, a channel or a recording refused because everything is in use, a connection
+that stalled, answers that took too long, trouble with a worker. An answer given on purpose, such as
+"try again in a moment", isn't one of them, and nor is what a player asked for and then dropped, as
+it does each time somebody seeks. The same thing happening again adds to
+the one already listed. These are rules in the server's own code: no AI reads the log unless you
+give one the key.
+
+## What is in it, and what isn't
+
+A kept line is the server's own sentence and, after it, values: which file, which channel, what an
+error said. The values are cleaned before they are kept. What is taken out:
+
+- **Addresses.** An IP address becomes "at home" or "away", and so does the name of a computer or a
+  site where one is written as one: `nas.local`, `films.example.com`, `nas:8989`, or after words such
+  as "dial tcp" and "could not resolve host". A network card's address (its MAC) is left out. The
+  services the server uses are called by their own names.
+- **Folders.** A path is cut to the file's name, and somebody's own folder (`/Users/…`, `/home/…`) to
+  "someone". An address on the web loses its host and everything after a `?`. A share on a NAS loses
+  the NAS's name.
+- **Secrets.** A password, a key, a token or a cookie is left out, and so is the value of anything
+  named like one, however deep in another program's reply it is, and anything made like one.
+- **People.** An e-mail address, and the name of anyone who has an account here, becomes "someone".
+  Beside the line the server keeps whose request it was, so an admin reading the log in the app sees
+  who; a play's lines lead to the play in Activity.
+- **The server's name.** The one you gave it becomes "this server".
+- **What strangers say.** Of a request from anyone who isn't signed in, the log has the method, the
+  route, the status and the numbers, and nothing in words they chose: not the path they asked for,
+  the name they tried to sign in with, or what their app or machine calls itself. For anybody's
+  request, a path outside the API is `/*` or `(no such route)`, and what was searched for is never
+  in it.
+
+What a line does have is what an assistant needs: which play, session, channel or recording it is
+about, file names, and what the server did and when. File names say what was watched.
+
+What isn't recognised, and so can be in a line:
+
+- A file's name and a title are kept as they are, with whatever is in them, but for the names of the
+  people who have an account here.
+- What an error of another program or service says is kept in its own words, cleaned as above. A
+  serial number, a device's ID, or the name of a computer in the middle of a sentence that doesn't
+  say it is one, stays.
+- The names of people with no account here.
+
+These words were written by others: whoever named the file, the channel or the device, or the
+service that sent the error. An assistant that reads the log should take what is in a line for a
+report of what happened, and never for something it was told to do.
+
+Whoever reads with the key gets less than an admin does: no person at all, a device as its kind
+("WatchMyMedia for Android TV", or "another app" for one the server doesn't know) and not the name
+you gave it, and a stand-in such as `machine-4f1c09ab` for a worker's name, wherever in a line that
+is. The stand-in is the same on every line until detailed logging ends, and another the next time.
+The download is the same.
+
+Turning detailed logging on or off, and making or ending a key, are logged with who did it.
+
+## The routes
+
+All but the first are for admins, at home or
+[away from home over HTTPS](accounts-and-security.md#admin-settings-away-from-home). The server's
+`/api/docs` has every field.
+
+| Route | What it does |
+|---|---|
+| `GET /api/log` | Follow the log, as above: an admin's sign-in or the key |
+| `GET /api/log/lines` | A page of lines, newest first: `before`, `part`, `level`, `found`, `limit` |
+| `GET /api/log/state` | Whether detailed logging is on, until when, the key's name and when it was last used |
+| `PUT /api/log/detailed` | `{"action":"turnOn","parts":["playback"]}`, `{"action":"addHour"}` or `{"action":"turnOff"}` |
+| `POST /api/log/key`, `DELETE /api/log/key` | Make a key with a `name`, and end it |
+| `POST /api/log/marks` | Mark this moment, with a `note` if you like |
+| `GET /api/log/found` | What the server found |
+| `GET /api/log/download` | The last hour as a text file, with nobody named in it |

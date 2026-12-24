@@ -901,7 +901,7 @@ func (m *Manager) Start(ctx context.Context, spec Spec) (*Session, error) {
 	if !ok {
 		return nil, err
 	}
-	m.log.Warn("hardware transcode failed; starting again in software", "file", spec.FileID, "encoder", enc, "err", err)
+	m.log.Warn("hardware transcode failed; starting again in software", "play", spec.PlayID, "file", spec.FileID, "encoder", enc, "err", err)
 	s, swErr := m.start(ctx, sw)
 	if swErr != nil {
 		return nil, fmt.Errorf("%w; in software: %w", err, swErr)

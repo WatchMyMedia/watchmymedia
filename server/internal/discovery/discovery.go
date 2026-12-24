@@ -29,6 +29,8 @@ import (
 
 	"github.com/brutella/dnssd"
 	dnslog "github.com/brutella/dnssd/log"
+
+	"watchmymedia/server/internal/logline"
 )
 
 const ServiceType = "_watchmymedia._tcp"
@@ -67,7 +69,8 @@ type Advertiser struct {
 // New prepares the announcement, and checks it; Run sends it.
 func New(info Info, log *slog.Logger) (*Advertiser, error) {
 	// The library logs to stdout by default; send it to our log instead.
-	dnslog.Info.SetOutput(logWriter{log})
+	// What others on the network announce is theirs: the kept log has none.
+	dnslog.Info.SetOutput(logWriter{logline.Alone(log)})
 	rp, err := dnssd.NewResponder()
 	if err != nil {
 		return nil, err

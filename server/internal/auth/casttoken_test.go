@@ -97,7 +97,7 @@ func TestMiddlewareCastTokens(t *testing.T) {
 		return mediaPath(p) || (method == http.MethodPost && p == "/api/files/1/playback")
 	}
 	var seenMedia string
-	h := s.Middleware(exempt, mediaPath, castRoute, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := s.Middleware(exempt, mediaPath, castRoute, nil, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seenMedia, _ = MediaTokenFromContext(r.Context())
 		if u, ok := UserFrom(r.Context()); ok {
 			_, _ = w.Write([]byte("user:" + u.Name))
@@ -133,7 +133,7 @@ func TestMiddlewareCastTokens(t *testing.T) {
 		t.Errorf("playlist token = %q", seenMedia)
 	}
 	// Without castRoute, cast tokens open nothing.
-	off := s.Middleware(exempt, mediaPath, nil, nil, nil)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	off := s.Middleware(exempt, mediaPath, nil, nil, nil, nil)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/files/1/stream?access_token="+cast, nil)
 	rec := httptest.NewRecorder()
 	off.ServeHTTP(rec, req)

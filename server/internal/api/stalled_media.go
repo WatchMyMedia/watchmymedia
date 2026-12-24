@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/stallreset"
 )
 
@@ -39,8 +40,12 @@ func resetStalledMedia(log *slog.Logger, after time.Duration) func(http.Handler)
 				return
 			}
 			watch := stallreset.Start(r.Context(), after, func(s stallreset.Stall) {
-				attrs := append([]any{"path", r.URL.Path, "client", clientIP(r), "queued_bytes", s.Queued, "idle_s", s.Idle.Seconds()}, s.Detail...)
-				log.Warn("reset a stalled media connection", attrs...)
+				part := logline.Playback
+				if liveMediaPath(r.URL.Path) {
+					part = logline.LiveTV
+				}
+				attrs := append([]any{logline.CodeKey, logline.CodeStalled, "session", playSession(r.URL.Path), "path", r.URL.Path, "client", clientIP(r), "queued_bytes", s.Queued, "idle_s", s.Idle.Seconds()}, s.Detail...)
+				logline.In(log, logline.Scope{Part: part}).WarnContext(r.Context(), "reset a stalled media connection", attrs...)
 			})
 			if watch == nil {
 				next.ServeHTTP(w, r)

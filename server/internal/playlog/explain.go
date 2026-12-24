@@ -15,6 +15,7 @@ import (
 
 	"watchmymedia/server/internal/ai"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/probe"
 )
 
@@ -359,7 +360,7 @@ func record(p db.GetPlayForLogRow) map[string]any {
 		if json.Unmarshal([]byte(p.Reasons), &reasons) == nil {
 			r["whyThisMode"] = reasons
 		} else {
-			r["whyThisMode"] = cleanText(p.Reasons)
+			r["whyThisMode"] = logline.Clean(p.Reasons)
 		}
 	}
 	if p.EndReason != nil {
@@ -381,7 +382,7 @@ func network(n string) string {
 	case "tailnet":
 		return "away, over Tailscale"
 	}
-	if where, ok := address(n); ok {
+	if where, ok := logline.Address(n); ok {
 		return where
 	}
 	return "away"

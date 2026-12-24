@@ -25,6 +25,7 @@ import (
 	"watchmymedia/server/internal/config"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/settings"
 	"watchmymedia/server/internal/updates"
 	"watchmymedia/server/internal/workers/floor"
@@ -442,6 +443,9 @@ type keptHold struct {
 	Keys []string `json:"keys"`
 }
 
+// Ends is when the hold lifts, by which the settings keep it.
+func (k keptHold) Ends() time.Time { return k.Until }
+
 // saveHolds keeps the holds in force in the settings, so they outlast a
 // restart. One save at a time, each of the holds as they are then.
 func (s *Server) saveHolds() {
@@ -450,43 +454,35 @@ func (s *Server) saveHolds() {
 	}
 	s.holdsSaved.Lock()
 	defer s.holdsSaved.Unlock()
-	now := s.now()
 	var kept []keptHold
 	s.asks.mu.Lock()
 	for key, h := range s.asks.cooling {
-		if key == h.keys[0] && h.Until.After(now) {
+		if key == h.keys[0] {
 			kept = append(kept, keptHold{HoldInfo: h.HoldInfo, Keys: h.keys})
 		}
 	}
 	s.asks.mu.Unlock()
-	value := ""
-	if len(kept) > 0 {
-		b, _ := json.Marshal(kept)
-		value = string(b)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := s.settings.Set(ctx, settings.KeyWorkersHolds, value); err != nil {
+	if err := settings.SetLasting(ctx, s.settings, settings.KeyWorkersHolds, s.now(), kept); err != nil {
 		s.log.Error("workers: the machines turned away can't be kept: a restart will lift their holds", "err", err)
 	}
 }
 
 // loadHolds takes back the holds a restart left in force.
 func (s *Server) loadHolds(ctx context.Context) error {
-	v, err := s.settings.Get(ctx, settings.KeyWorkersHolds, "")
-	if err != nil || v == "" {
-		return err
-	}
-	var kept []keptHold
-	if err := json.Unmarshal([]byte(v), &kept); err != nil {
+	kept, _, err := settings.GetLasting[keptHold](ctx, s.settings, settings.KeyWorkersHolds, s.now())
+	if errors.Is(err, settings.ErrUnreadable) {
 		s.log.Warn("workers: the machines turned away before the restart can't be read: their holds are lifted", "err", err)
 		return nil
 	}
-	now := s.now()
+	if err != nil {
+		return err
+	}
 	s.asks.mu.Lock()
 	defer s.asks.mu.Unlock()
 	for _, k := range kept {
-		if !k.Until.After(now) || len(k.Keys) == 0 || len(s.asks.cooling) >= maxCooling-len(k.Keys) {
+		if len(k.Keys) == 0 || len(s.asks.cooling) >= maxCooling-len(k.Keys) {
 			continue
 		}
 		if s.asks.cooling == nil {
@@ -548,7 +544,7 @@ func (s *Server) Lift(id string) error {
 	if found == nil {
 		return ErrNoSuchHold
 	}
-	s.log.Info("worker hold lifted", "worker", found.Name, "from", found.Address)
+	s.log.Info("worker hold lifted", "worker", logline.Stranger(found.Name), "from", found.Address)
 	s.saveHolds()
 	s.changed()
 	return nil
@@ -732,7 +728,7 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	// The code isn't logged: the admin types it from the machine's own
 	// screen or log, which proves it is the machine they mean.
-	s.log.Info("a machine asks to join as a worker: approve it in Settings › Transcoding with the code it shows", "worker", p.Name, "install", p.Install, "from", from)
+	s.outside.Info("a machine asks to join as a worker: approve it in Settings › Transcoding with the code it shows", "worker", p.Name, "install", p.Install, "from", from)
 	s.changed()
 	_ = writeJSON(w, askReply{ID: p.ID, Code: p.Code, Secret: p.secret, Name: p.Name, ExpiresAt: p.ExpiresAt, ExpiresIn: seconds(askFor), Server: s.info(key)})
 }
@@ -765,7 +761,7 @@ func (s *Server) addAsk(ctx context.Context, p *pending, now time.Time) (askRefu
 			// A machine showing another's code beside its own row could be
 			// approved for it: it goes by the fallback, without the text
 			// that held the code.
-			s.log.Warn("a machine asks to join with another machine's code in what it says of itself: it is named "+fallbackName, "from", p.Address)
+			s.outside.Warn("a machine asks to join with another machine's code in what it says of itself: it is named "+fallbackName, "from", p.Address)
 			p.Name, p.System.Model, p.System.GPU = fallbackName, "", ""
 			if p.statesCode(other.Code) {
 				p.System.OS, p.System.Arch = "", ""
@@ -1128,7 +1124,7 @@ func (s *Server) Grant(id, by string) (string, time.Time, error) {
 		until = p.ExpiresAt
 	}
 	p.grant = &grant{hash: sha256.Sum256([]byte(text)), by: by, until: until}
-	s.log.Info("worker request granted to finish on its machine", "worker", p.Name, "by", by, "from", p.Address)
+	s.log.Info("worker request granted to finish on its machine", "worker", logline.Stranger(p.Name), "by", by, "from", p.Address)
 	return text, until, nil
 }
 
@@ -1142,7 +1138,7 @@ func (s *Server) CancelGrant(id string) error {
 	if err == nil {
 		if p.grant != nil {
 			p.grant = nil
-			s.log.Info("worker request's grant taken back", "worker", p.Name, "from", p.Address)
+			s.log.Info("worker request's grant taken back", "worker", logline.Stranger(p.Name), "from", p.Address)
 		}
 		// The page that asked has given up approving: so has its sign-in.
 		p.endSignInsLocked(Ended{How: EndedWaiting})
@@ -1386,7 +1382,7 @@ func (s *Server) TurnAway(id string) error {
 	close(p.answered)
 	p.endSignInsLocked(Ended{How: EndedTurnedAway})
 	s.asks.mu.Unlock()
-	s.log.Info("worker turned away", "worker", p.Name, "from", p.Address)
+	s.log.Info("worker turned away", "worker", logline.Stranger(p.Name), "from", p.Address)
 	s.saveHolds()
 	s.changed()
 	return nil

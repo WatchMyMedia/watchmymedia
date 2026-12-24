@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"watchmymedia/server/internal/logline"
 )
 
 // SlowStart is how long a file play may take to start before the log says
@@ -130,7 +132,7 @@ func (t *StartTiming) total() time.Duration {
 func (t *StartTiming) Log(log *slog.Logger, slow time.Duration, kind, mode string, failed bool, attrs ...any) StartRecord {
 	total, steps := t.Finish()
 	rec := StartRecord{At: time.Now(), Kind: kind, Mode: mode, TotalMs: total.Milliseconds(), Steps: steps, Failed: failed}
-	if t == nil || log == nil {
+	if t == nil || log == nil || total < slow && !log.Enabled(context.Background(), slog.LevelDebug) {
 		return rec
 	}
 	group := make([]any, 0, 2*len(steps))
@@ -140,7 +142,7 @@ func (t *StartTiming) Log(log *slog.Logger, slow time.Duration, kind, mode strin
 	attrs = append([]any{"kind", kind, "mode", mode, "failed", failed, "total_ms", rec.TotalMs}, attrs...)
 	attrs = append(attrs, slog.Group("steps_ms", group...))
 	if total >= slow {
-		log.Warn("slow playback start", attrs...)
+		log.Warn("slow playback start", append([]any{logline.CodeKey, logline.CodeSlowStart}, attrs...)...)
 	} else {
 		log.Debug("playback start timing", attrs...)
 	}

@@ -20,6 +20,7 @@ import (
 	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/livetv/guide/art"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/turnstile"
@@ -216,14 +217,18 @@ func requireAdmin(ctx context.Context) (auth.User, error) {
 	if !u.IsAdmin {
 		return u, huma.Error403Forbidden("admin only")
 	}
-	if !netguard.AdminAllowed(ctx) {
-		i, _ := netguard.From(ctx)
-		if !i.RemoteAdmin {
-			return u, errAdminNetwork
-		}
-		return u, errAdminHTTPS
+	return u, adminNetwork(ctx)
+}
+
+// adminNetwork refuses a request from where admin settings are off.
+func adminNetwork(ctx context.Context) error {
+	if netguard.AdminAllowed(ctx) {
+		return nil
 	}
-	return u, nil
+	if i, _ := netguard.From(ctx); !i.RemoteAdmin {
+		return errAdminNetwork
+	}
+	return errAdminHTTPS
 }
 
 var (
@@ -244,17 +249,28 @@ const adminOnly = "wmm.adminOnly"
 // adminOp limits an operation to admins with access on this request
 // (requireAdmin), checked before its input is read.
 func adminOp(api huma.API, op huma.Operation) huma.Operation {
+	return guardedOp(api, op, adminOnThisRequest)
+}
+
+// adminOnThisRequest refuses a request that isn't an admin's own.
+func adminOnThisRequest(ctx context.Context) error {
+	if access.SeenAs(ctx) != 0 {
+		return huma.Error403Forbidden("admin settings are off while seeing the server as someone else")
+	}
+	_, err := requireAdmin(ctx)
+	return err
+}
+
+// guardedOp limits an operation to the requests allow lets through, which
+// are an admin's, checked before its input is read.
+func guardedOp(api huma.API, op huma.Operation, allow func(context.Context) error) huma.Operation {
 	op.Metadata = maps.Clone(op.Metadata)
 	if op.Metadata == nil {
 		op.Metadata = map[string]any{}
 	}
 	op.Metadata[adminOnly] = true
 	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
-		if access.SeenAs(ctx.Context()) != 0 {
-			_ = huma.WriteErr(api, ctx, http.StatusForbidden, "admin settings are off while seeing the server as someone else")
-			return
-		}
-		if _, err := requireAdmin(ctx.Context()); err != nil {
+		if err := allow(ctx.Context()); err != nil {
 			status := http.StatusForbidden
 			if se, ok := errors.AsType[huma.StatusError](err); ok {
 				status = se.GetStatus()
@@ -289,17 +305,17 @@ func signInError(ctx context.Context, deps Deps, err error) error {
 		// The provider's codes say why (an expired or reused token, a
 		// widget for another site), which is how a wrong site key shows.
 		ip, network := clientForLog(ctx)
-		deps.Log.InfoContext(ctx, "sign-in check did not pass", "err", err, "ip", ip, "network", network)
+		deps.Log.InfoContext(ctx, "sign-in check did not pass", "err", logline.Own(err.Error()), "ip", ip, "network", network)
 		return problem(http.StatusForbidden, signInCheckFailedType, challenge.Public(err))
 	case errors.Is(err, challenge.ErrOverQuota):
 		// Fails closed, like an outage: a check that waves everyone through
 		// once its free checks are used up would be no check under attack.
-		deps.Log.WarnContext(ctx, "sign-in check over its free monthly limit: password sign-in is refused until a check passes; link billing with the provider, or switch the check", "err", err)
-		return problem(http.StatusServiceUnavailable, signInCheckOverQuotaType, challenge.Public(err))
+		deps.Log.WarnContext(ctx, "sign-in check over its free monthly limit: password sign-in is refused until a check passes; link billing with the provider, or switch the check", "err", logline.Own(err.Error()))
+		return otherService("the sign-in check", problem(http.StatusServiceUnavailable, signInCheckOverQuotaType, challenge.Public(err)))
 	case errors.Is(err, challenge.ErrUnavailable):
 		// Fails closed: without the provider's answer the check cannot pass.
-		deps.Log.WarnContext(ctx, "sign-in check failed", "err", err)
-		return problem(http.StatusServiceUnavailable, signInCheckUnavailableType, challenge.Public(err))
+		deps.Log.WarnContext(ctx, "sign-in check failed", "err", logline.Own(err.Error()))
+		return otherService("the sign-in check", problem(http.StatusServiceUnavailable, signInCheckUnavailableType, challenge.Public(err)))
 	case errors.As(err, &ie):
 		return huma.Error422UnprocessableEntity(ie.Reason)
 	case errors.Is(err, auth.ErrApprovalNeedsAdmin):
@@ -652,7 +668,7 @@ func registerAuth(h huma.API, deps Deps) {
 			return nil, inputError(err)
 		}
 		if byPasskey {
-			logPasskey(ctx, deps, slog.LevelInfo, "password changed with a passkey in place of the current one", u)
+			logBy(ctx, deps.Log, slog.LevelInfo, "password changed with a passkey in place of the current one", u)
 		}
 		publishSessionsChanged(deps, u.ID)
 		return nil, nil
@@ -761,7 +777,7 @@ func registerAuth(h huma.API, deps Deps) {
 		// Logged wherever the admin is, as removing someone's passkeys is:
 		// the away-from-home audit line covers only the reset itself.
 		if in.Body.RemovePasskeys {
-			logPasskey(ctx, deps, slog.LevelInfo, "passkeys removed by an admin's password reset", me, "target", target.Name, "target_id", target.ID, "removed", removed)
+			logBy(ctx, deps.Log, slog.LevelInfo, "passkeys removed by an admin's password reset", me, "target", target.Name, "target_id", target.ID, "removed", removed)
 		}
 		publishSessionsChanged(deps, in.ID)
 		return nil, nil

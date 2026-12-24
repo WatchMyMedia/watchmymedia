@@ -64,6 +64,11 @@ func troubled(waits, waitedMs string) string {
 	return fmt.Sprintf("(%[1]s > 0 AND (%[1]s >= %[2]d OR %[3]s >= %[4]d))", waits, troubleWaits, waitedMs, troubleWaited.Milliseconds())
 }
 
+// inTrouble is that condition for a running play.
+func (a *along) inTrouble() bool {
+	return a.waits > 0 && (a.waits >= troubleWaits || a.waitedMs >= troubleWaited.Milliseconds())
+}
+
 // playTroubled and viewingTroubled are that for a play (p) by itself, and for
 // the viewing whose newest play it is.
 var (
@@ -81,6 +86,9 @@ type PlayEvent struct {
 	WaitedMs    int64     `json:"waitedMs,omitempty" required:"false" doc:"How long a wait lasted; for a switch, the wait for the new stream, absent when the player told of none."`
 	AfterJumpMs *int64    `json:"afterJumpMs,omitempty" required:"false" doc:"For a wait straight after a jump, where that landed; absent for any other."`
 	Counted     bool      `json:"counted,omitempty" required:"false" doc:"The wait is one of the viewing's waits and waitedMs. A short one straight after a jump isn't."`
+	// Trouble is set on a wait with which the running play has had trouble,
+	// for the play's log on this server; clients aren't sent it.
+	Trouble bool `json:"-"`
 	// n is its place among the events the play has kept, from 1.
 	n int
 }
@@ -229,6 +237,7 @@ func (a *along) endWait(now time.Time) {
 	if e.Counted {
 		a.waits++
 		a.waitedMs += e.WaitedMs
+		e.Trouble = a.inTrouble()
 	}
 	a.keep(e)
 }

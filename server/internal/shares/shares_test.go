@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"watchmymedia/server/internal/logline"
 )
 
 func TestSplit(t *testing.T) {
@@ -74,14 +76,18 @@ func TestErrorWords(t *testing.T) {
 		e    Error
 		want string
 	}{
-		{Error{Kind: KindSignIn, Host: "media-nas"}, "media-nas didn't let the server in"},
-		{Error{Kind: KindRefused, Host: "media-nas", User: "wmm-reader"}, "media-nas refused wmm-reader's password"},
-		{Error{Kind: KindOffline, Host: "media-nas"}, "media-nas didn't answer"},
-		{Error{Kind: KindNoShare, Host: "media-nas", Share: "Films"}, "media-nas has no share named Films"},
-		{Error{Kind: KindConflict, Host: "media-nas"}, "Windows is already signed in to media-nas as another user"},
+		{Error{Kind: KindSignIn, Host: "media-nas"}, `\\media-nas didn't let the server in`},
+		{Error{Kind: KindRefused, Host: "media-nas", User: "wmm-reader"}, `\\media-nas refused the server's password`},
+		{Error{Kind: KindOffline, Host: "media-nas"}, `\\media-nas didn't answer`},
+		{Error{Kind: KindNoShare, Host: "media-nas", Share: "Films"}, `\\media-nas has no share named Films`},
+		{Error{Kind: KindOther, Host: "media-nas"}, `\\media-nas couldn't be reached`},
+		{Error{Kind: KindConflict, Host: "media-nas"}, `Windows is already signed in to \\media-nas as another user`},
 	} {
 		if got := c.e.Error(); got != c.want {
 			t.Errorf("%s: %q, want %q", c.e.Kind, got, c.want)
+		}
+		if kept := logline.Clean(c.e.Error()); strings.Contains(kept, "media-nas") || strings.Contains(kept, "wmm-reader") {
+			t.Errorf("%s: a line of the log keeps %q", c.e.Kind, kept)
 		}
 	}
 }
@@ -171,7 +177,7 @@ func TestSignInKeptAndNeverSaid(t *testing.T) {
 	// A wrong password is refused and nothing is kept.
 	_, err := m.Put(ctx, `\\media-nas\Movies`, "wmm-reader", NewSecret("wrong"))
 	var e *Error
-	if !errors.As(err, &e) || e.Kind != KindRefused || err.Error() != "media-nas refused wmm-reader's password" {
+	if !errors.As(err, &e) || e.Kind != KindRefused || err.Error() != `\\media-nas refused the server's password` {
 		t.Fatalf("wrong password: %v", err)
 	}
 	if len(m.List()) != 0 {
@@ -276,7 +282,7 @@ func TestReachSignsInAgainAfterTheNASRestarts(t *testing.T) {
 	f.off["media-nas"] = true
 	err := m.Reach(ctx, `\\media-nas\Movies`)
 	var e *Error
-	if !errors.As(err, &e) || e.Kind != KindOffline || err.Error() != "media-nas didn't answer" {
+	if !errors.As(err, &e) || e.Kind != KindOffline || err.Error() != `\\media-nas didn't answer` {
 		t.Fatalf("Reach while off = %v", err)
 	}
 	// Back: it connects again.
@@ -317,7 +323,7 @@ func TestClassify(t *testing.T) {
 	var log bytes.Buffer
 	m := open(t, t.TempDir(), f, &log)
 	e := m.Classify(`\\media-nas\Movies`, syscall.Errno(errAccessDenied))
-	if e == nil || e.Kind != KindSignIn || e.Error() != "media-nas didn't let the server in" {
+	if e == nil || e.Kind != KindSignIn || e.Error() != `\\media-nas didn't let the server in` {
 		t.Fatalf("Classify = %v", e)
 	}
 	if e := m.Classify(`C:\Movies`, syscall.Errno(errAccessDenied)); e != nil {
@@ -357,7 +363,7 @@ func TestReachWithoutASignIn(t *testing.T) {
 	ctx := context.Background()
 	f.statErr = syscall.Errno(errAccessDenied)
 	err := m.Reach(ctx, `\\media-nas\Movies\Films`)
-	if e, ok := errors.AsType[*Error](err); !ok || e.Kind != KindSignIn || err.Error() != "media-nas didn't let the server in" {
+	if e, ok := errors.AsType[*Error](err); !ok || e.Kind != KindSignIn || err.Error() != `\\media-nas didn't let the server in` {
 		t.Fatalf("no sign-in: %v", err)
 	}
 	if p := m.Problem(`\\media-nas\Movies`); p == nil || p.Kind != KindSignIn {

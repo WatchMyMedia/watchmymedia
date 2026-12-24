@@ -189,7 +189,8 @@ type Service struct {
 	passwords  passwordAdmission
 	challenges challengeAdmission
 	// mediaKey signs media tokens (see mediatoken.go).
-	mediaKey []byte
+	mediaKey  []byte
+	logKeyUse logKeyUse
 }
 
 // New creates the service. ttl is the sliding session lifetime; secure

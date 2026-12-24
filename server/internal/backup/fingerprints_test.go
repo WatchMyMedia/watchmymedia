@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/rand"
-	"errors"
+	"database/sql"
 	"io"
 	"os"
 	"path/filepath"
@@ -46,7 +46,31 @@ func TestArchiveLeavesOutFingerprints(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	saved, err := Save(ctx, conn, dir, "", 0)
+	data, rconn := archivedDatabase(t, conn, dir)
+	if bytes.Contains(data, points[:64]) {
+		t.Error("the archive's database holds the fingerprints")
+	}
+	if int64(len(data)) > live.Size()-3<<20 {
+		t.Errorf("the archive's database is %d bytes, the live one %d", len(data), live.Size())
+	}
+	var prints, analyses int
+	if err := rconn.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM audio_fingerprints), (SELECT COUNT(*) FROM segment_analyses)").Scan(&prints, &analyses); err != nil {
+		t.Fatal(err)
+	}
+	if prints != 0 || analyses != 1 {
+		t.Errorf("restored %d fingerprints and %d analyses, want 0 and 1", prints, analyses)
+	}
+	// The live database keeps its cache.
+	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM audio_fingerprints").Scan(&prints); err != nil || prints != 1 {
+		t.Errorf("live fingerprints %d, %v", prints, err)
+	}
+}
+
+// archivedDatabase saves a backup of conn in dir, and returns the database
+// in it: its bytes, and opened.
+func archivedDatabase(t *testing.T, conn *sql.DB, dir string) ([]byte, *sql.DB) {
+	t.Helper()
+	saved, err := Save(t.Context(), conn, dir, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,15 +83,10 @@ func TestArchiveLeavesOutFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr := tar.NewReader(gz)
-	restored := filepath.Join(t.TempDir(), "restore.db")
-	for {
+	for tr := tar.NewReader(gz); ; {
 		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("no database in the archive: %v", err)
 		}
 		if h.Name != "watchmymedia.db" {
 			continue
@@ -76,30 +95,15 @@ func TestArchiveLeavesOutFingerprints(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Contains(data, points[:64]) {
-			t.Error("the archive's database holds the fingerprints")
-		}
-		if int64(len(data)) > live.Size()-3<<20 {
-			t.Errorf("the archive's database is %d bytes, the live one %d", len(data), live.Size())
-		}
+		restored := filepath.Join(t.TempDir(), "restore.db")
 		if err := os.WriteFile(restored, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	rconn, err := db.Open(restored)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rconn.Close() }()
-	var prints, analyses int
-	if err := rconn.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM audio_fingerprints), (SELECT COUNT(*) FROM segment_analyses)").Scan(&prints, &analyses); err != nil {
-		t.Fatal(err)
-	}
-	if prints != 0 || analyses != 1 {
-		t.Errorf("restored %d fingerprints and %d analyses, want 0 and 1", prints, analyses)
-	}
-	// The live database keeps its cache.
-	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM audio_fingerprints").Scan(&prints); err != nil || prints != 1 {
-		t.Errorf("live fingerprints %d, %v", prints, err)
+		opened, err := db.Open(restored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = opened.Close() })
+		return data, opened
 	}
 }

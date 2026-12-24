@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"watchmymedia/server/internal/logline/linetest"
 )
 
 // The CUDA, QSV, AMF and Rockchip chains cannot run here (no such GPUs), so
@@ -218,6 +220,8 @@ func TestHardwareFailureFallsBackToSoftware(t *testing.T) {
 	if !strings.Contains(strings.Join(m.caps.Encoders, ","), "libx264") {
 		t.Skip("libx264 not available")
 	}
+	var logged *linetest.Lines
+	m.log, logged = linetest.New()
 	// No ffmpeg has this encoder, so it fails the way a GPU out of
 	// sessions does: ffmpeg exits as soon as it opens the encoder.
 	m.caps.Encoder, m.caps.HWAccel = "fake_nvenc", "nvenc"
@@ -244,6 +248,10 @@ func TestHardwareFailureFallsBackToSoftware(t *testing.T) {
 	}
 	if n := len(m.Sessions()); n != 0 {
 		t.Errorf("%d sessions left", n)
+	}
+	// Each play's own log says so.
+	if of := logged.Of("hardware transcode failed; starting again in software"); len(of) != 2 || of[0].Play != "p1" || of[1].Play != "p2" {
+		t.Errorf("logged %q", logged.Texts())
 	}
 }
 

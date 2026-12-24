@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"watchmymedia/server/internal/ffexec"
+	"watchmymedia/server/internal/logline/linetest"
 )
 
 func TestEventPreparationStopsAndResumesFromMediaRequests(t *testing.T) {
@@ -90,6 +91,54 @@ func TestEventPreparationStopsAndResumesFromMediaRequests(t *testing.T) {
 	cmd := ffexec.Command(ctx, ffmpeg, ffexec.FFmpegArgs("-allowed_extensions", "ALL", "-i", path, "-map", "0:v:0", "-frames:v", "3", "-f", "null", "-")...)
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("event output does not decode: %v", err)
+	}
+}
+
+// A run that fails after a play has started ends it, and the log says which
+// play and why: whether ffmpeg gave up or never began.
+func TestEventRunFailureIsLogged(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	for name, spoil := range map[string]func(m *Manager, src string){
+		"the file has gone":  func(_ *Manager, src string) { _ = os.Remove(src) },
+		"ffmpeg can't begin": func(m *Manager, _ string) { m.ffmpeg = filepath.Join(filepath.Dir(m.ffmpeg), "no such ffmpeg") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src := keyedSampleAt(t, ffmpeg, "24", 40, "0")
+			if own, err := os.ReadFile(src); err != nil {
+				t.Fatal(err)
+			} else if src = filepath.Join(t.TempDir(), "own.mkv"); os.WriteFile(src, own, 0o600) != nil {
+				t.Fatal("no copy to spoil")
+			}
+			m := testManager(t, ffmpeg, "software")
+			m.eventAhead, m.eventResume = 12*time.Second, 4*time.Second
+			var logged *linetest.Lines
+			m.log, logged = linetest.New()
+			spec := vodTranscodeSpec(src)
+			spec.VOD = nil
+			s, err := m.Start(t.Context(), spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.Stop(s.ID)
+			eventually(t, "first event run did not pause", func() bool { return !s.event.running() && s.event.preparedMs.Load() >= 11_000 })
+			spoil(m, src)
+			b, err := s.ReadPlaylist()
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := parseEventPlaylist(b)
+			for name, end := range p.segments {
+				if end == p.endMs {
+					s.EventSegmentRequested(name)
+				}
+			}
+			eventually(t, "the session did not end", s.Finished)
+			if of := logged.Of("playback run failed"); s.Err() == nil || len(of) != 1 || of[0].Session != s.ID || of[0].Attr("err") == "" {
+				t.Errorf("err %v, logged %q", s.Err(), logged.Texts())
+			}
+		})
 	}
 }
 
