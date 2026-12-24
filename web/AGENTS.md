@@ -63,7 +63,8 @@ the user asks in this conversation; see Authority in the root file.
   (`Parts.tsx`), whose menu is `MoreMenu`; the chips for when, what and
   whom are `FilterChips.tsx` and `PersonChip.tsx`. Their words are in
   `src/lib/activityWords.ts`, `viewings.ts` (rows), `oneViewing.ts`,
-  `statsWords.ts`, `reasons.ts`, `peopleWords.ts` and `days.ts`: one module
+  `statsWords.ts`, `reasons.ts`, `peopleWords.ts`, `logWords.ts` (with
+  `logTail.ts`, the lines the Log keeps) and `days.ts`: one module
   for each page or two, so no page loads another's. What the server decides
   they only say: which day a viewing falls on, that day's total, how many
   days a period is, and whether a viewing had trouble. A list told by day

@@ -15,7 +15,7 @@ describe('The section’s head', () => {
   it('is the household’s to an admin, with how many are watching', async () => {
     const p = await draw(<ActivityLayout />, { path: '/activity' })
     expect(document.querySelector('h1')?.textContent).toBe('Activity')
-    expect(tabs()).toEqual(['Now playing1', 'History', 'Stats', 'People', 'Downloads'])
+    expect(tabs()).toEqual(['Now playing1', 'History', 'Stats', 'People', 'Downloads', 'Log'])
     expect(current()).toBe('Now playing1')
     expect(p.words()).not.toContain('Only you')
   })

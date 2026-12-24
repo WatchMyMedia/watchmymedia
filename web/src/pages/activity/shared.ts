@@ -1,4 +1,5 @@
 import type { HistoryFilters, Reason } from '../../api/activity'
+import type { LogPart } from '../../lib/logWords'
 import { useAuth } from '../../authContext'
 
 /** True for an admin, who sees everyone's activity from any network. */
@@ -80,6 +81,14 @@ export type PersonSearch = { user?: number }
 
 export function validatePersonSearch(s: Record<string, unknown>): PersonSearch {
   return { user: positive(s.user) }
+}
+
+/** The log's lines as the address asks for them: one part of the server's, or one found thing's alone. */
+export type LogSearch = { part?: LogPart; found?: number }
+
+export function validateLogSearch(s: Record<string, unknown>): LogSearch {
+  const found = positive(s.found)
+  return { found, part: found ? undefined : oneOf(s.part, ['playback', 'live-tv', 'library', 'sign-in', 'workers'] as const) }
 }
 
 /** The periods Stats has, in days; 0 is all time. */

@@ -53,6 +53,14 @@ describe('what loads with what', () => {
     expect(loadsWith('/src/main.tsx').has('/src/lib/workers.ts')).toBe(false)
   })
 
+  it('keeps the server’s log out of the first bundle and the other Activity pages, but for its address', () => {
+    const log = ['/src/pages/activity/Log.tsx', '/src/lib/logWords.ts', '/src/lib/logTail.ts', '/src/api/serverLog.ts']
+    const pages = Object.keys(sources).filter((f) => f.startsWith('/src/pages/activity/') && !f.includes('/log/') && !log.includes(f))
+    expect(pages).toContain('/src/pages/activity/History.tsx')
+    for (const page of ['/src/main.tsx', ...pages]) expect(log.filter((f) => loadsWith(page).has(f)), page).toEqual([])
+    expect([...loadsWith(log[0])]).toEqual(expect.arrayContaining(log))
+  })
+
   it('keeps QR codes and the page of the link people are sent out of the first bundle', () => {
     const first = loadsWith('/src/main.tsx')
     expect(first.has('/src/lib/connectLink.ts')).toBe(true)

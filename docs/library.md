@@ -127,8 +127,8 @@ the UI.
 `/` home (hero, recently added and aired rows), `/tv` and `/movies` (rows plus a filterable,
 sortable grid, and for a movie library its collections), `/search`, `/shows/:id` with season
 pages, `/movies/:id`, `/people/:personId` (a cast member's movies and shows in the library),
-and `/play/:fileId` for the player. `/activity` is Now playing, with History, Stats, People and
-Downloads beside it, a page for every viewing (`/activity/history/:id`) and one for each person
+and `/play/:fileId` for the player. `/activity` is Now playing, with History, Stats, People,
+Downloads and Log beside it, a page for every viewing (`/activity/history/:id`) and one for each person
 (`/activity/users/:id`); see Activity below. `/settings` is Settings, a tab per page: Playback and Account & devices for
 everyone, then General, Libraries, Users, Watch history, Transcoding, Security and
 Backups for admins (`/admin` redirects there), and
@@ -244,6 +244,12 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   one title or for everything on a device (see [Offline downloads](apps.md#offline-downloads)).
   Transfer details, under a device that is fetching, has how fast each file is being sent and
   made, by which encoder, and since when.
+- **Log**, for admins where server settings open: the log the server keeps, newest first and read
+  on while the page is in sight, for everything or one part of the server, with Pause. Turning
+  detailed logging on for an hour adds every step, and lists what the server found going wrong,
+  each with its own lines, a way to its viewing, and a copy to paste to an assistant. Mark this
+  moment puts your note among the lines. A key lets an assistant or a script
+  [follow the log](server-log.md#follow-it-with-a-key) while you use the apps; it is shown once.
 
 Each play keeps its own lines from the server's log, cleaned of addresses, paths and names, for
 as long as Activity keeps the play; with AI on, an admin can ask why it played as it did

@@ -7,7 +7,7 @@ import { LibraryBrowse } from './pages/LibraryBrowse'
 import { Movie } from './pages/Movie'
 import { Search } from './pages/Search'
 import { ShowPage } from './pages/ShowPage'
-import { positive, validateHistorySearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './pages/activity/shared'
+import { positive, validateHistorySearch, validateLogSearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './pages/activity/shared'
 import { episodeRedirect, validateBrowseSearch, validateEditSearch, validateGuideSearch, validateListSearch, validateNewListSearch, validatePlaySearch, validateSeasonSearch, type BrowseSearch } from './lib/routeSearch'
 import { validateSetupSearch } from './lib/setupRules'
 import { settingsRedirect } from './lib/settingsRoutes'
@@ -63,6 +63,7 @@ const People = lazyRouteComponent(() => import('./pages/activity/People'), 'Peop
 const Person = lazyRouteComponent(() => import('./pages/activity/Person'), 'Person')
 const Downloads = lazyRouteComponent(() => import('./pages/activity/Downloads'), 'Downloads')
 const Viewing = lazyRouteComponent(() => import('./pages/activity/Viewing'), 'Viewing')
+const Log = lazyRouteComponent(() => import('./pages/activity/Log'), 'Log')
 
 /** Lets the router preload the lazy page a route's component renders. */
 function rendering(component: RouteComponent, page: { preload?: () => Promise<void> | undefined }): RouteComponent {
@@ -419,6 +420,14 @@ const activityDownloadsRoute = createRoute({
     return <Downloads search={activityDownloadsRoute.useSearch()} />
   }, Downloads),
 })
+const activityLogRoute = createRoute({
+  getParentRoute: () => activityRoute,
+  path: '/log',
+  validateSearch: validateLogSearch,
+  component: rendering(function ActivityLogRoute() {
+    return <Log search={activityLogRoute.useSearch()} />
+  }, Log),
+})
 // One viewing, a page inside History; with one of its sittings after it, that sitting's log lines are open.
 const viewingRoute = createRoute({
   getParentRoute: () => activityRoute,
@@ -509,7 +518,7 @@ const routeTree = rootRoute.addChildren([
   recordingPlayerRoute,
   linkRoute,
   connectRoute,
-  activityRoute.addChildren([nowPlayingRoute, historyRoute, viewingRoute, viewingLogRoute, plexHistoryRoute, statsRoute, activityUsersRoute, activityUserRoute, activityDownloadsRoute]),
+  activityRoute.addChildren([nowPlayingRoute, historyRoute, viewingRoute, viewingLogRoute, plexHistoryRoute, statsRoute, activityUsersRoute, activityUserRoute, activityDownloadsRoute, activityLogRoute]),
 ])
 
 // The query cache decides what is fresh, so the router runs loaders on
