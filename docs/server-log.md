@@ -180,8 +180,8 @@ error said. The values are cleaned before they are kept. What is taken out:
 - **What strangers say.** Of a request from anyone who isn't signed in, the log has the method, the
   route, the status and the numbers, and nothing in words they chose: not the path they asked for,
   the name they tried to sign in with, or what their app or machine calls itself. For anybody's
-  request, a path that is no route of the server's is `(no such route)`, and what was searched for
-  is never in it.
+  request, a path outside the API is `/*` or `(no such route)`, and what was searched for is never
+  in it.
 
 What a line does have is what an assistant needs: which play, session, channel or recording it is
 about, file names, and what the server did and when. File names say what was watched.
