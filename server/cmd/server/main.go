@@ -254,9 +254,9 @@ func serve(parent context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The database closes last, after the workers server once there is
-	// one and the kept log (lastToClose).
-	last := &lastToClose{database: conn}
+	// The database closes last, after what still has something to write to
+	// it: the workers server, Activity and the kept log (lastToClose).
+	last := &lastToClose{database: conn, told: log}
 	defer last.close()
 	if err := db.Migrate(ctx, conn); err != nil {
 		return err
@@ -428,7 +428,7 @@ func serve(parent context.Context) error {
 			return uploadLimiter.Available(playID) >= bitrate+bitrate*2/5
 		},
 	})
-	go tracker.Run(ctx)
+	last.plays = running(ctx, tracker.Run)
 	subtitles := playback.NewSubtitles(cfg.FFmpeg.FFmpeg, filepath.Join(cfg.DataDir, "subtitles"))
 	osKey := openSubtitlesKey
 	if cfg.OpenSubtitles.APIKey != "" {
