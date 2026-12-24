@@ -1,3 +1,4 @@
+import { httpWords, type PlayerFault } from '../../src/lib/play/playerEvents'
 import { PlayerError, type Decision } from './api'
 
 /**
@@ -36,7 +37,12 @@ export type PlayerUpdate = {
   /** The video as decoded, once known. */
   video?: { width?: number; height?: number; codec?: string }
   failure?: PlayerFailure
+  /** An error the player played on from by itself, where it says so: LG's hls.js does, AVPlay doesn't. */
+  passed?: PlayerFailure
 }
+
+/** A player's failure as the server is told it: its code and the status it met, as a TV's player gives no words that are safe to pass on. */
+export const faultOf = (f: PlayerFailure): PlayerFault => ({ code: f.code, message: httpWords(f.httpStatus) })
 
 export type PlayerListener = (update: PlayerUpdate) => void
 

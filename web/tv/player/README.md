@@ -12,8 +12,9 @@ web's shared rules in `src/lib/` rather than copies of them: skip, the next
 episode card and heartbeats (`play/rules.ts`), resume and event timelines
 (`play/stream.ts`), qualities (`quality.ts`), Still watching
 (`stillWatching.ts`), seek thumbnails (`trickplay.ts`), automatic subtitles
-(`automaticSubtitles.ts`), growing recordings (`liveRecordings.ts`) and the
-Live TV tuner lane (`liveTVController.ts`, `liveTV.ts`).
+(`automaticSubtitles.ts`), growing recordings (`liveRecordings.ts`), the
+Live TV tuner lane (`liveTVController.ts`, `liveTV.ts`) and what the player
+tells the server's log while it is asked (`play/playerEvents.ts`).
 
 ## What the shell gives it
 

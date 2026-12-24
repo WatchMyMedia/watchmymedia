@@ -185,6 +185,19 @@ describe('the LG player', () => {
     expect(f.updates.at(-1)).toEqual({ state: 'playing' })
   })
 
+  it('passes on what hls.js got past, as a code, but no stall: that is a wait', async () => {
+    const f = fixture()
+    const opened = f.player.open('https://tv.example/api/playback/s/master.m3u8')
+    await f.tick()
+    f.video.ready(60)
+    await opened
+    const before = f.updates.length
+    f.made[0].error({ type: 'networkError', details: 'fragLoadError', fatal: false, response: { code: 503 } })
+    f.made[0].error({ type: 'mediaError', details: 'bufferStalledError', fatal: false })
+    f.made[0].error({ type: 'mediaError', details: 'bufferSeekOverHole', fatal: false })
+    expect(f.updates.slice(before)).toEqual([{ passed: { code: 'HLS_fragLoadError', kind: 'network', httpStatus: 503 } }])
+  })
+
   it('leaves track changes to the server', async () => {
     const f = fixture()
     expect(f.player.tracks()).toEqual([])

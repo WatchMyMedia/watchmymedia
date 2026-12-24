@@ -4,6 +4,7 @@ import type { paths } from '../../src/api/schema'
 import type { LiveCapabilities, LiveChannel, LiveSession } from './api'
 import type { Clock } from './clock'
 import { FakePlayer } from './fake-player'
+import { PlaybackFailure } from './player'
 import { LivePlayback, channelNumberHint, editChannelNumber, exactChannel } from './live-tv'
 import { samsungLiveProfile } from '../platform/samsung/profile'
 
@@ -523,5 +524,65 @@ describe('channel numbers', () => {
     expect(channelNumberHint(channels, '')).toBe('Enter the channel number, including its dot.')
     expect(channelNumberHint([...channels, channel('c6', '7.1', 'Twin')], '7.1')).toBe('More than one channel uses 7.1. Choose one from Channels.')
     expect(channelNumberHint(channels, '9')).toBe('No channel 9. Check the number and try again.')
+  })
+})
+
+describe('the player’s events for the server’s log', () => {
+  type Event = Record<string, unknown> & { kind: string }
+  const asks = { view: (s: LiveSession) => ({ ...s, wants: ['events'] }) }
+  const said = (h: ReturnType<typeof harness>) => h.beats().flatMap((r) => ((r.body?.events ?? []) as Event[]).map(({ agoMs, ...e }) => { expect(agoMs).toBeGreaterThanOrEqual(0); return e }))
+
+  it('sends none to a server that doesn’t ask', async () => {
+    const h = harness()
+    await tuned(h)
+    h.player.emit({ passed: { code: 'HLS_fragLoadError', kind: 'network' } })
+    h.live.goLive()
+    await h.run(21_000)
+    await h.live.stop()
+    expect(h.beats().length).toBeGreaterThanOrEqual(2)
+    expect(h.beats().filter((r) => 'events' in (r.body ?? {}))).toEqual([])
+  })
+
+  it('tells the first picture, waits, going back to live and errors, without a place, as a channel has none', async () => {
+    const h = harness(asks)
+    h.player.window = { startMs: 0, endMs: 60_000 }
+    await tuned(h)
+    await h.run(10_000)
+    h.player.emit({ state: 'buffering' })
+    await h.run(3_000)
+    h.player.emit({ state: 'playing' })
+    await h.run(2_000)
+    h.live.goLive()
+    h.player.emit({ passed: { code: 'HLS_fragLoadError', kind: 'network', httpStatus: 404 } })
+    await h.run(6_000)
+    expect(said(h)).toEqual([
+      { kind: 'started', tookMs: expect.any(Number) },
+      { kind: 'waited', tookMs: 3_000 },
+      { kind: 'jumped' },
+      { kind: 'error', code: 'HLS_fragLoadError', message: 'HTTP 404', recovered: true },
+    ])
+    expect(h.beats()[0].body).not.toHaveProperty('events')
+  })
+
+  it('tells the error that ended a channel before the tuner is given back', async () => {
+    const h = harness(asks)
+    await tuned(h)
+    await h.run(10_000)
+    h.player.emit({ state: 'error', failure: { code: 'PLAYER_ERROR_NOT_SUPPORTED_FORMAT', kind: 'format' } })
+    await h.run(1_000)
+    expect(h.live.snapshot().phase).toBe('ended')
+    expect(said(h).at(-1)).toEqual({ kind: 'error', code: 'PLAYER_ERROR_NOT_SUPPORTED_FORMAT', recovered: false })
+    const last = h.sent.filter((r) => r.path === '/api/live-tv/sessions/live-1').map((r) => r.method)
+    expect(last.slice(-2)).toEqual(['PUT', 'DELETE'])
+  })
+
+  it('tells of a stream that never opened', async () => {
+    const h = harness(asks)
+    await tuned(h)
+    await h.run(10_000)
+    h.player.openHook = () => { throw new PlaybackFailure('no', { code: 'PREPARE_STALLED', kind: 'format' }) }
+    await h.live.open('c2')
+    await h.run(3_000)
+    expect(said(h).filter((e) => e.kind === 'error')).toEqual([{ kind: 'error', code: 'PREPARE_STALLED', recovered: false }])
   })
 })

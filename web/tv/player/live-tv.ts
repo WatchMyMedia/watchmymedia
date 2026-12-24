@@ -2,10 +2,11 @@ import type { LiveProfile, LiveQuality } from '../../src/api/liveTV'
 import { LIVE_QUALITIES, liveFailure, liveViewingPrompt, pauseExpired } from '../../src/lib/liveTV'
 import { takeoverWords } from '../../src/lib/liveRecordings'
 import { LiveTVController, type LiveState, type LiveTransport } from '../../src/lib/liveTVController'
+import { heard } from '../../src/lib/play/playerEvents'
 import { StallMeter } from '../../src/lib/play/rules'
 import { withRequestTimeout } from '../../src/lib/requestTimeout'
 import { call, reasonOf, type LiveCapabilities, type LiveChannel, type LiveSession, type PlayerApi } from './api'
-import type { Player, PlayerFailure, PlayerUpdate, VideoArea } from './player'
+import { PlaybackFailure, faultOf, type Player, type PlayerFailure, type PlayerUpdate, type VideoArea } from './player'
 import { randomId, systemClock, type Clock } from './clock'
 import { MediaTokenClock } from './tokens'
 
@@ -205,7 +206,7 @@ export class LivePlayback {
     this.tokens = new MediaTokenClock(this.clock)
     this.quality = ctx.quality?.() ?? '1080'
     this.controller = new LiveTVController(tvLiveTransport(ctx.api, ctx.clientName, ctx.profile, () => !!this.capabilities?.automatic), ctx.requestId ?? randomId,
-      { changesInOneCall: () => (ctx.apiLevel ?? 0) >= ONE_CALL_CHANGE_LEVEL })
+      { heard, changesInOneCall: () => (ctx.apiLevel ?? 0) >= ONE_CALL_CHANGE_LEVEL })
     this.controller.subscribe(() => this.sync())
   }
 
@@ -291,6 +292,7 @@ export class LivePlayback {
 
   private seekToLiveEdge() {
     this.stalls.excuse()
+    if (this.loaded) this.controller.eventsOf(this.loaded.session)?.jumped()
     void this.ctx.player.seekToLiveEdge().then(() => this.stalls.settled(this.clock.now()), () => undefined)
   }
 
@@ -543,7 +545,10 @@ export class LivePlayback {
     void this.withToken().then((token) => {
       if (this.loaded?.session !== session.id || this.loaded.url !== url) return
       return this.ctx.player.open(this.ctx.mediaUrl(url, token), { live: true })
-    }).catch(() => this.failed(session.id))
+    }).catch((error: unknown) => {
+      const asked = this.loaded?.session === session.id && this.loaded.url === url
+      this.failed(session.id, undefined, asked && error instanceof PlaybackFailure ? error.failure : undefined)
+    })
   }
 
 
@@ -563,6 +568,7 @@ export class LivePlayback {
     const live = this.controller.getSnapshot()
     const session = live.session
     if (!session || this.loaded?.session !== session.id) return
+    if (u.passed) this.controller.eventsOf(session.id)?.error(faultOf(u.passed), true)
     if (u.state === 'playing') {
       this.everPlayed = true
       // The new picture is up: the change is over, and the channel left is let go.
@@ -601,15 +607,19 @@ export class LivePlayback {
   /**
    * The stream failed or ended: a switch goes back; a dropped connection or a
    * refused token opens it again, twice a session; otherwise ask the server
-   * why before calling it a failure.
+   * why before calling it a failure. `said`: what the player said, also of a
+   * stream it never opened.
    */
-  private failed(id: string, failure?: PlayerFailure) {
-    if (this.pendingSwitch?.session === id) { this.rejectSwitch(); return }
+  private failed(id: string, failure?: PlayerFailure, said = failure) {
     const session = this.controller.getSnapshot().session
-    if (failure && failure.kind !== 'format' && this.retries < MAX_RETRIES && session?.id === id && this.loaded?.session === id) {
+    const back = this.pendingSwitch?.session === id
+    const again = !!failure && failure.kind !== 'format' && this.retries < MAX_RETRIES && session?.id === id && this.loaded?.session === id
+    if (said) this.controller.eventsOf(id)?.error(faultOf(said), back || again ? undefined : false)
+    if (back) { this.rejectSwitch(); return }
+    if (again) {
       this.retries++
       if (failure.kind === 'auth') this.tokens.forget()
-      this.load_(session, this.loaded.url)
+      if (this.loaded) this.load_(session, this.loaded.url)
       return
     }
     void this.controller.poll(false).then(() => {

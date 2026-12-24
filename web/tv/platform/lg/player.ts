@@ -1,5 +1,6 @@
 import Hls, { type HlsConfig } from 'hls.js'
 import { bufferedAhead } from '../../../src/lib/play/rules'
+import { isHlsError } from '../../../src/lib/play/playerEvents'
 import { PlaybackFailure, placeVideo, type OpenOptions, type Player, type PlayerFailure, type PlayerListener, type PlayerTrack, type PlayerUpdate, type VideoArea } from '../../player'
 
 /** The parts of hls.js used here, so tests can stand in for it. */
@@ -143,7 +144,8 @@ export class WebOSPlayer implements Player {
         const hls = this.hlsMaker.create({ ...HLS_CONFIG, ...(this.live ? { liveSyncDurationCount: 3 } : { startPosition: startMs / 1000 }) })
         this.hls = hls
         hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (!data.fatal || generation !== this.generation) return
+          if (generation !== this.generation) return
+          if (!data.fatal) { if (isHlsError(data)) this.emit({ passed: hlsFailure(data) }); return }
           if (this.active) { this.fail(hlsFailure(data)); return }
           failure = hlsFailure(data)
           this.video.dispatchEvent(new Event('error'))
