@@ -23,7 +23,7 @@ import { usableTrickplay } from '../lib/trickplay'
 import { NEXT_COUNTDOWN, SKIP_LABELS, StallMeter, activeSegment, beatDue, bufferedAhead, nextCardShowing, segmentEnd, segmentsAt, skipPlan, waitingAtJoint, type SkipMode } from '../lib/play/rules'
 import { AdaptiveFallback, failureRoute, observedRendition, requestAdaptive } from '../lib/play/adaptive'
 import { fileHlsBuffer, hlsStartPosition, resumePlan, timelineOffset } from '../lib/play/stream'
-import { PICKED, heard, hlsFault, videoFault, type PlayerEvents } from '../lib/play/playerEvents'
+import { PICKED, heard, hlsFault, hlsRetried, videoFault, type PlayerEvents } from '../lib/play/playerEvents'
 import { TransferMeter, higherStep, switchGeneration } from '../lib/play/recovery'
 import { mediaToken, prefersNativeHls, useAirPlay, withToken } from '../lib/airplay'
 import { noteLocalPlay, useCast } from '../cast/sender'
@@ -188,7 +188,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const bufRef = useRef(0)
   const durationRef = useRef(0)
   const stateRef = useRef<PlayState>('buffering')
-  const lastBeat = useRef(0)
+  const lastBeat = useRef(-Infinity)
   // A seek has landed since the last report.
   const seekLanded = useRef(false)
   // What the heartbeats measure for Automatic quality:
@@ -198,6 +198,11 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const measuredHls = useRef<Hls | null>(null)
   // What this player tells the server, only while its answers ask.
   const events = useRef<PlayerEvents>(undefined)
+  const errorUp = useRef(false)
+  useEffect(() => {
+    errorUp.current = error !== null
+    if (error !== null) events.current?.gaveUp()
+  }, [error])
   const transferMeter = useRef(new TransferMeter())
   const pendingSwitch = useRef<{ generation: number; previous: Decision; restore: () => void; message: string } | null>(null)
   const failedGeneration = useRef<number | undefined>(undefined)
@@ -322,7 +327,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
         if (!video) return
         const src = token ? withToken(d.url, token) : d.url
         const whole = d.protocol === 'file' || d.playlist === 'vod'
-        meter.asked(Date.now())
+        meter.asked(performance.now())
         hlsRef.current?.destroy()
         hlsRef.current = null
         measuredHls.current = null
@@ -343,8 +348,9 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             hlsRef.current = hls
             hls.on(Hls.Events.ERROR, (_e, data) => {
               if (hlsRef.current !== hls || !active.current || sequence !== loadSequence.current) return
-              const goesOn = data.fatal && onFatal(`Playback error: ${data.details}`)
-              events.current?.error(hlsFault(data), data.fatal ? (goesOn ? undefined : false) : true)
+              if (!data.fatal) { hlsRetried(events.current, hls, Hls.Events, data); return }
+              const goesOn = onFatal(`Playback error: ${data.details}`)
+              events.current?.error(hlsFault(data), goesOn ? 'reloaded' : 'stopped')
             })
             const observe = () => {
               if (hlsRef.current !== hls || !active.current || sequence !== loadSequence.current || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
@@ -389,7 +395,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
           const selection = subtitleWork.intent.request()
           const sub = o.subtitleId ?? selection.subtitleId
           const subTrack = prev?.subtitles.find((s) => s.id === sub)
-          meter.asked(Date.now())
+          meter.asked(performance.now())
           // No explicit start: ask for none, so the server starts where this
           // user resumes.
           const resuming = o.resume !== false && start === undefined && from === 0
@@ -544,10 +550,13 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
     const video = videoRef.current
     if (!video) return
     const onError = () => {
+      // Another stream takes the video's error away.
+      const fault = videoFault(video.error)
+      const back = pendingSwitch.current
       // hls.js may yet play on: it says so itself.
-      const goesOn = !!pendingSwitch.current || !!hlsRef.current
-      pendingSwitch.current?.restore()
-      events.current?.error(videoFault(video.error), goesOn ? undefined : false)
+      const goesOn = !!hlsRef.current
+      back?.restore()
+      events.current?.error(fault, back ? 'reloaded' : goesOn ? 'retried' : 'stopped')
     }
     video.addEventListener('error', onError)
     return () => video.removeEventListener('error', onError)
@@ -614,7 +623,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   // finished, so its last report gives the end as the position.
   const beat = useCallback(
     (state: PlayState, force = false): Promise<void> => {
-      const now = Date.now()
+      const now = performance.now()
       if (ownerScope !== authScope() || adminStopped.current || !playIdRef.current) return Promise.resolve()
       if (!force && !beatDue(state, lastBeat.current, now, autoRef.current, seekLanded.current)) return Promise.resolve()
       lastBeat.current = now
@@ -629,7 +638,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       const told = events.current?.take(state === 'stopped' || state === 'closed')
       return reportProgress(fileId, pos, dur, { playId: playIdRef.current, state, bufferedMs: bufRef.current * 1000, throughputBps,
         ...observed.current, throughputAgeMs: transfer?.throughputAgeMs, switchGeneration: ack, switchFailedGeneration: failed, ...meter.report(now), events: told?.events }, recordingId).then((res) => {
-        events.current = heard(events.current, res, told, () => ({ firstAt: meter.firstAt, tookMs: meter.startupMs, position: () => posRef.current * 1000 }))
+        events.current = heard(events.current, res, told, () => ({ firstAt: meter.firstAt, tookMs: meter.startupMs, position: () => posRef.current * 1000, failed: () => errorUp.current }))
         if (res && ack && acceptedGeneration.current === ack) {
           acceptedGeneration.current = undefined
           if (pendingSwitch.current?.generation === ack) pendingSwitch.current = null
@@ -663,13 +672,13 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
     }
     const onPlaying = () => {
       setStarted(true)
-      meter.playing(Date.now())
+      meter.playing(performance.now())
       events.current?.playing(meter.startupMs)
       report('playing')
     }
     const onWaiting = () => {
       // A moment's wait at a hole in the buffer is not a stall of the link.
-      if (!waitingAtJoint(video.buffered, video.currentTime) && meter.waiting(Date.now()) && autoRef.current && atFloor.current && !floorNoted.current) {
+      if (!waitingAtJoint(video.buffered, video.currentTime) && meter.waiting(performance.now()) && autoRef.current && atFloor.current && !floorNoted.current) {
         floorNoted.current = true
         setNote('Your connection is too slow to play this smoothly.')
       }
@@ -679,7 +688,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
     const onSeeking = () => meter.excuse()
     // HAVE_FUTURE_DATA: the seek landed in what is buffered.
     const onSeeked = () => {
-      if (!video.paused && video.readyState >= 3) meter.settled(Date.now())
+      if (!video.paused && video.readyState >= 3) meter.settled(performance.now())
       // The next tick saves where it landed (beatDue).
       seekLanded.current = true
     }
@@ -689,7 +698,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       setEnded(false)
     }
     const onPause = () => {
-      meter.paused(Date.now())
+      meter.paused(performance.now())
       events.current?.paused()
       setPaused(true)
       if (!video.ended) report('paused')

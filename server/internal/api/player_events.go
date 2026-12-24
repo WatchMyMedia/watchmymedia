@@ -102,8 +102,9 @@ func (e PlayerEvents) read(now time.Time) []slog.Record {
 
 // line is what the log says of e, false for one that makes no sense. What a
 // player said is in values, cleaned as any other's, in quotes and after the
-// server's, and never in the line's own words. It has no code (logline.Code…), so no rule but the one for
-// players' errors reads it, and nothing counts a wait or a jump a second time.
+// server's, and never in the line's own words. It has no code
+// (logline.Code…), so no rule but the one for players' errors reads it, and
+// nothing counts a wait or a jump a second time.
 func (e PlayerEvent) line(now time.Time) (slog.Record, bool) {
 	level, msg := slog.LevelInfo, ""
 	var with []slog.Attr

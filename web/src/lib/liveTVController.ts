@@ -58,6 +58,9 @@ export type LiveControllerOptions = {
   /** lib/play/playerEvents.ts's, for a player that tells its events when a heartbeat's answer asks. The Cast receiver leaves it out. */
   heard?: typeof heard
 }
+/** How long a session that failed waits to be given back, while what its player told of that goes out. */
+const LAST_BEAT_MS = 1_000
+
 const alive = (session: LiveSession) => session.state === 'playing' || session.state === 'starting'
 
 /** One serialized start/stop lane per player. Late starts are stopped before
@@ -87,9 +90,10 @@ export class LiveTVController {
   private heard?: typeof heard
   /** What the player tells of `state.session`, while the server asks. */
   private events?: PlayerEvents
-  /** The last of them, on their way as a session is let go. */
-  private telling?: Promise<unknown>
-  private pickedAt = 0
+  /** The last of them, on their way as a session is let go: `sent` once they are, a second has passed, or `enough` is called. */
+  private telling?: { sent: Promise<void>; enough: () => void }
+  /** When the channel was picked, unless its picture waited for somebody to press Play. */
+  private pickedAt?: number
   /** When the session's first picture came, and how long after the pick; no time for one that was already on. */
   private first: { firstAt?: number; tookMs?: number } = {}
   constructor(private transport: LiveTransport, private requestId: () => string = () => randomId(), options: LiveControllerOptions = {}) {
@@ -101,15 +105,25 @@ export class LiveTVController {
   private publish(state: Partial<LiveState>) {
     const left = this.state.session?.id
     this.state = { ...this.state, ...state }
-    if (left !== this.state.session?.id) this.leave(left)
+    const on = this.state.phase === 'tuning' || this.state.phase === 'playing'
+    if (!on) this.events?.gaveUp()
+    if (left && (left !== this.state.session?.id || !on)) this.leave(left)
+    // Only the channel that follows another at once is asked for what that one was.
+    if (!on) this.events = undefined
     this.listeners.forEach((listener) => listener())
   }
-  /** Another session, or none: what the player told of the one before goes out with a heartbeat of its own, as no other will come. */
-  private leave(id: string | undefined) {
+  /** The session ended or another follows: what the player told of it goes out with a heartbeat of its own, as no other will come. */
+  private leave(id: string) {
     this.first = {}
-    const told = id && this.events?.take(true)
-    if (told && told.events.length) this.telling = this.transport.heartbeat(id, this.paused, false, { events: told.events }).catch(() => undefined)
-    if (id) this.events = this.events?.next()
+    this.telling = undefined
+    const told = this.events?.take(true)
+    if (told?.events.length) {
+      const beat = this.transport.heartbeat(id, this.paused, false, { events: told.events })
+      let enough = () => {}
+      const sent = new Promise<void>((resolve) => { enough = resolve; setTimeout(resolve, LAST_BEAT_MS); beat.then(() => resolve(), () => resolve()) })
+      this.telling = { sent, enough }
+    }
+    this.events = this.events?.next()
   }
   /** Where session `id`'s player tells its events; none unless the server asks, and none for the channel being left. */
   eventsOf(id: string): PlayerEvents | undefined {
@@ -181,7 +195,7 @@ export class LiveTVController {
     this.paused = false
     this.measurement = {}
     this.switchOutcome = undefined
-    this.pickedAt = Date.now()
+    this.pickedAt = performance.now()
     this.noteInput()
     this.publish({ phase: 'tuning', session: undefined, error: undefined, channel, leaving })
     // Another quality is another session of the same channel, whose first events this is.
@@ -251,14 +265,14 @@ export class LiveTVController {
     }
     const generation = ++this.generation
     this.selection = { channel: back.channel.id, quality }
-    this.pickedAt = Date.now()
+    this.pickedAt = performance.now()
     this.paused = false
     this.measurement = {}
     this.switchOutcome = undefined
     this.noteInput()
     this.publish({ phase: 'playing', session: back, error: undefined, channel: back.channel.id, leaving: undefined })
     // Its picture never went, so there is no first one to time.
-    this.first = { firstAt: 0 }
+    this.first = { firstAt: -Infinity }
     const requestId = this.requestId()
     this.lane = this.lane.then(async () => {
       // Stop the channel that was tuning; the server plays the one left on.
@@ -282,10 +296,17 @@ export class LiveTVController {
     })
     return this.lane
   }
+  /** The browser plays the channel only once somebody presses Play: how long that takes is theirs. */
+  untimed(id: string) {
+    if (this.state.session?.id === id) this.pickedAt = undefined
+  }
   /** The new channel's first frame shows: the channel left is let go. */
   settleChange(id: string) {
     if (this.state.session?.id !== id || this.state.phase !== 'playing') return
-    if (this.first.firstAt === undefined) this.first = { firstAt: Date.now(), tookMs: Date.now() - this.pickedAt }
+    if (this.first.firstAt === undefined) {
+      const firstAt = performance.now()
+      this.first = { firstAt, ...(this.pickedAt !== undefined && { tookMs: firstAt - this.pickedAt }) }
+    }
     this.events?.playing(this.first.tookMs)
     if (!this.state.leaving) return
     const held = this.held
@@ -308,7 +329,7 @@ export class LiveTVController {
     this.publish({ phase: 'ended', error: reason, session: undefined })
     this.lane = this.lane.then(async () => {
       const failed = this.current
-      await this.telling
+      await this.telling?.sent
       if (failed && failed.id !== this.held?.id) { this.current = undefined; await this.transport.stop(failed.id).catch(() => undefined) }
       await this.checkLeaving(generation)
     })
@@ -320,10 +341,12 @@ export class LiveTVController {
     this.paused = false
     this.measurement = {}
     this.switchOutcome = undefined
+    // Somebody left, or the page is closing: the tuner is given back at once, and nothing more is told.
+    if (!reason) { this.events = undefined; this.telling?.enough() }
     this.publish({ phase: reason ? 'ended' : 'idle', error: reason, session: undefined, channel: undefined, leaving: undefined })
     this.lane = this.lane.then(async () => {
-      // A failure is told of before its session ends. Without a reason the page may be closing, which waits for nothing.
-      if (reason) await this.telling
+      // A failure is told of before its session ends.
+      if (reason) await this.telling?.sent
       await this.release()
     }).catch((error: unknown) => {
       if (generation === this.generation) this.publish({ phase: 'error', error: error instanceof Error ? error.message : 'The tuner could not be released.' })

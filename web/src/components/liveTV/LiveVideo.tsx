@@ -5,7 +5,7 @@ import type { LiveTVController } from '../../lib/liveTVController'
 import { liveEdge } from '../../lib/liveTV'
 import { prefersNativeHls } from '../../lib/airplay'
 import { failureRoute, observedRendition } from '../../lib/play/adaptive'
-import { hlsFault, videoFault } from '../../lib/play/playerEvents'
+import { hlsFault, hlsRetried, videoFault } from '../../lib/play/playerEvents'
 import { TransferMeter } from '../../lib/play/recovery'
 import { StallMeter, bufferedAhead } from '../../lib/play/rules'
 import { Icon } from '../Icon'
@@ -115,7 +115,8 @@ export function LiveVideo({ session, controller, shown, volume, muted, onState, 
       if (!active || failurePending) return
       failurePending = true
       const route = failureRoute(!!generationRef.current, !!adaptiveRef.current)
-      controller.eventsOf(session.id)?.error(data ? hlsFault(data) : videoFault(element.error), route === 'fail' ? false : undefined)
+      // Until another stream comes the picture goes on with what it has, and the video says when that ends.
+      controller.eventsOf(session.id)?.error(data ? hlsFault(data) : videoFault(element.error), route === 'fail' ? 'stopped' : 'retried')
       if (route === 'switch' && generationRef.current) { controller.settleOutput(session.id, generationRef.current, true); return }
       if (route === 'family') { controller.reportPlayback(session.id, { state: "buffering", adaptiveFailed: true }); void controller.poll(true); return }
       // A removed playlist can mean an admin stopped this viewer, or that this
@@ -128,14 +129,14 @@ export function LiveVideo({ session, controller, shown, volume, muted, onState, 
       })
     }
     const elementFailed = () => failed()
-    const begin = () => { void element.play().catch((error: unknown) => { if (active && error instanceof DOMException && error.name === 'NotAllowedError') { setBlocked(true); controller.setPaused(session.id, true) } }) }
+    const begin = () => { void element.play().catch((error: unknown) => { if (active && error instanceof DOMException && error.name === 'NotAllowedError') { setBlocked(true); controller.untimed(session.id); controller.setPaused(session.id, true) } }) }
     element.addEventListener('playing', play); element.addEventListener('pause', pause); element.addEventListener('waiting', stall); element.addEventListener('seeking', seeking); element.addEventListener('seeked', seeked); element.addEventListener('timeupdate', update); element.addEventListener('timeupdate', frameFallback); element.addEventListener('progress', update); element.addEventListener('volumechange', update); element.addEventListener('error', elementFailed)
     if (prefersNativeHls() && element.canPlayType('application/vnd.apple.mpegurl')) { element.src = sourceURL; element.addEventListener('loadedmetadata', begin, { once: true }) }
     else if (Hls.isSupported()) {
       hls = new Hls({ liveSyncDurationCount: 3, maxLiveSyncPlaybackRate: 1, maxBufferLength: 30, backBufferLength: 10 })
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (data.fatal) failed(data)
-        else controller.eventsOf(session.id)?.error(hlsFault(data), true)
+        else if (hls) hlsRetried(controller.eventsOf(session.id), hls, Hls.Events, data)
       })
       hls.on(Hls.Events.MANIFEST_PARSED, begin)
       const observe = () => {

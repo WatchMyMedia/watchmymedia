@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { KEPT_EVENTS, PICKED, PlayerEvents, REPORT_EVENTS, heard, hlsFault, videoFault, type PlayerEventsOf, type Told } from './playerEvents'
+import Hls from 'hls.js'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { KEPT_EVENTS, PICKED, PlayerEvents, REPORT_EVENTS, heard, hlsFault, hlsRetried, videoFault, type PlayerEventsOf, type Told } from './playerEvents'
 
 let now = 0
 let at: number | undefined = 0
@@ -15,6 +16,7 @@ function asked(o?: PlayerEventsOf): PlayerEvents {
   return events
 }
 const told = (events: PlayerEvents, last?: boolean) => events.take(last)?.events
+const errors = (events: PlayerEvents, last?: boolean) => told(events, last)?.filter((e) => e.kind === 'error').map((e) => [e.code, e.recovered])
 
 describe('when events are sent', () => {
   it('makes nothing until an answer asks, so an older server is sent none', () => {
@@ -72,6 +74,18 @@ describe('when events are sent', () => {
     expect(told(events!)).toEqual([{ kind: 'jumped', positionMs: 0, toMs: 5_000, agoMs: 5_000 }, { kind: 'track', track: 'subtitles', to: 'off', agoMs: 3_000 }])
   })
 
+  it('puts back what failed reports took in the order it happened, whichever fails first', () => {
+    const events = asked()
+    const take = (to: number) => { events.jumped(0, to); now += 1_000; return events.take() as Told }
+    const [first, second, third] = [take(10_000), take(20_000), take(30_000)]
+    events.jumped(0, 40_000)
+    now += 1_000
+    first.back()
+    third.back()
+    second.back()
+    expect(told(events)?.map((e) => [e.toMs, e.agoMs])).toEqual([[10_000, 4_000], [20_000, 3_000], [30_000, 2_000], [40_000, 1_000]])
+  })
+
   it('holds no more than its limit when a failed report’s come back', () => {
     const events = asked()
     for (let i = 1; i <= KEPT_EVENTS; i++) { events.jumped(0, i * 10_000); now += 1_000 }
@@ -79,6 +93,22 @@ describe('when events are sent', () => {
     for (let i = 1; i <= REPORT_EVENTS; i++) { events.jumped(0, i); events.jumped(0, i * 7_000); now += 1_000 }
     lost.back()
     expect([1, 2, 3, 4].flatMap(() => told(events) ?? [])).toHaveLength(KEPT_EVENTS)
+  })
+})
+
+describe('the clock', () => {
+  it('only goes forward: setting the computer’s changes nothing', () => {
+    vi.useFakeTimers({ now: 1_000_000, toFake: ['Date', 'performance'] })
+    try {
+      const events = heard(undefined, asks, undefined, () => ({ firstAt: 0 })) as PlayerEvents
+      events.waiting()
+      vi.advanceTimersByTime(2_000)
+      vi.setSystemTime(9_000_000)
+      events.playing()
+      vi.setSystemTime(10)
+      vi.advanceTimersByTime(500)
+      expect(told(events)).toEqual([{ kind: 'waited', tookMs: 2_000, agoMs: 500 }])
+    } finally { vi.useRealTimers() }
   })
 })
 
@@ -134,7 +164,7 @@ describe('the six events', () => {
     const where = () => {
       events.waiting()
       now += 1_000
-      events.error({ code: 'x' }, true)
+      events.error({ code: 'x' }, 'retried')
       events.playing()
       return told(events)?.filter((e) => e.kind !== 'jumped').map((e) => e.positionMs)
     }
@@ -154,6 +184,38 @@ describe('the six events', () => {
     now += 4_000
     at = 73_800
     expect(where()).toEqual([73_800, 73_800])
+  })
+
+  it('Waited: a jump explains one that begins within ten seconds', () => {
+    const after = (ms: number) => {
+      const events = asked()
+      events.jumped(60_000, 90_000)
+      now += ms
+      events.waiting()
+      now += 700
+      return told(events, true)?.at(-1)
+    }
+    expect(after(9_999)).toMatchObject({ kind: 'waited', afterJump: true })
+    expect(after(10_000)).toEqual({ kind: 'waited', tookMs: 700, positionMs: 60_000, agoMs: 0 })
+  })
+
+  it('Waited: ends when playback stops on an error, and none begins while the message is up', () => {
+    let up = false
+    const events = asked({ failed: () => up })
+    events.waiting()
+    now += 2_000
+    events.error({ code: 'x' }, 'stopped')
+    up = true
+    now += 1_000
+    events.waiting()
+    now += 300_000
+    expect(told(events, true)?.map((e) => [e.kind, e.tookMs])).toEqual([['waited', 2_000], ['error', undefined]])
+    // Asked for again.
+    up = false
+    events.waiting()
+    now += 900
+    events.playing()
+    expect(told(events)?.map((e) => [e.kind, e.tookMs])).toEqual([['waited', 900]])
   })
 
   it('Waited: ends at a pause and at the play’s last report', () => {
@@ -233,32 +295,120 @@ describe('the six events', () => {
     ])
   })
 
-  it('Error: the player’s code and words, and whether it carried on', () => {
+  it('Error: the player’s code and words, and where playback stopped', () => {
     const events = asked()
-    events.error({ code: 'fragLoadError', message: 'HTTP 503' }, true)
-    events.error({ code: 'MEDIA_ERR_DECODE' }, false)
-    events.error(undefined, false)
-    expect(told(events)).toEqual([
-      { kind: 'error', code: 'fragLoadError', message: 'HTTP 503', positionMs: 60_000, recovered: true, agoMs: 0 },
-      { kind: 'error', code: 'MEDIA_ERR_DECODE', positionMs: 60_000, recovered: false, agoMs: 0 },
-    ])
+    events.error({ code: 'MEDIA_ERR_DECODE', message: 'no frame' }, 'stopped')
+    events.error(undefined, 'stopped')
+    expect(told(events)).toEqual([{ kind: 'error', code: 'MEDIA_ERR_DECODE', message: 'no frame', positionMs: 60_000, recovered: false, agoMs: 0 }])
   })
 
-  it('Error: while the app tries again nothing says whether it recovered, and the picture waits', () => {
+  it('Error: told once however often the player tries again, and as got past only once that is known', () => {
     const events = asked()
-    events.error({ code: 'PLAYER_ERROR_CONNECTION_FAILED' })
+    expect(events.error({ code: 'fragLoadError', message: 'HTTP 500' }, 'retried')).toBe(true)
+    now += 1_000
+    expect(told(events)).toEqual([{ kind: 'error', code: 'fragLoadError', message: 'HTTP 500', positionMs: 60_000, agoMs: 1_000 }])
+    for (let i = 0; i < 18; i++) { now += 5_000; expect(events.error({ code: 'fragLoadError' }, 'retried')).toBe(false) }
+    expect(told(events)).toEqual([])
+    // Got past, the next is another. That one is known to be got past before it is sent.
+    events.gotPast('fragLoadError')
+    events.error({ code: 'fragLoadError' }, 'retried')
+    events.error({ code: 'levelLoadError' }, 'retried')
+    events.gotPast('fragLoadError')
+    expect(errors(events)).toEqual([['fragLoadError', true], ['levelLoadError', undefined]])
+  })
+
+  it('Error: known to be got past after its report failed, it is told so with the next', () => {
+    const events = asked()
+    events.error({ code: 'fragLoadError' }, 'retried')
+    const lost = events.take() as Told
+    events.gotPast('fragLoadError')
+    lost.back()
+    expect(errors(events)).toEqual([['fragLoadError', true]])
+  })
+
+  it('Error: the player’s own tries begin no wait, and the picture moving again is what gets past them', () => {
+    const events = asked()
+    events.playing()
+    events.error({ code: 'fragLoadError' }, 'retried')
+    now += 3_000
+    events.playing() // as it goes on with what it has
+    expect(told(events)).toEqual([{ kind: 'error', code: 'fragLoadError', positionMs: 60_000, agoMs: 3_000 }])
+    events.error({ code: 'fragParsingError' }, 'retried')
+    events.waiting()
+    now += 2_000
+    events.playing()
+    expect(told(events)?.map((e) => [e.kind, e.tookMs, e.recovered])).toEqual([['error', undefined, true], ['waited', 2_000, undefined]])
+    // It is a new one from here.
+    expect(events.error({ code: 'fragLoadError' }, 'retried')).toBe(true)
+  })
+
+  it('Error: jumping away from one isn’t getting past it', () => {
+    const events = asked()
+    events.error({ code: 'fragLoadError' }, 'retried')
+    events.waiting()
+    now += 2_000
+    events.jumped(60_000, 5_000)
+    now += 100
+    events.playing()
+    expect(told(events, true)?.map((e) => [e.kind, e.recovered])).toEqual([['error', undefined], ['jumped', undefined], ['waited', undefined]])
+    // Where it went, the same error is another, though the picture hasn't moved since.
+    events.error({ code: 'fragLoadError' }, 'retried')
+    events.jumped(5_000, 90_000)
+    events.error({ code: 'fragLoadError' }, 'retried')
+    expect(told(events, true)?.map((e) => [e.kind, e.positionMs])).toEqual([['error', 60_000], ['jumped', 5_000], ['error', 90_000]])
+  })
+
+  it('Error: while the app loads the stream again the picture waits, and it is got past once that plays', () => {
+    const events = asked()
+    events.playing()
+    events.error({ code: 'PLAYER_ERROR_CONNECTION_FAILED' }, 'reloaded')
     now += 4_000
     events.playing()
     expect(told(events)).toEqual([
-      { kind: 'error', code: 'PLAYER_ERROR_CONNECTION_FAILED', positionMs: 60_000, agoMs: 4_000 },
+      { kind: 'error', code: 'PLAYER_ERROR_CONNECTION_FAILED', positionMs: 60_000, recovered: true, agoMs: 4_000 },
       { kind: 'waited', tookMs: 4_000, positionMs: 60_000, agoMs: 0 },
     ])
   })
 
+  it('Error: before the first picture, that one coming is getting past it', () => {
+    const events = asked({ firstAt: undefined })
+    events.error({ code: 'levelLoadError' }, 'reloaded')
+    now += 1_000
+    events.playing(4_000)
+    expect(told(events)?.map((e) => [e.kind, e.recovered])).toEqual([['error', true], ['started', undefined]])
+  })
+
+  it('Error: one that playback stops on in the end is told as that, once unless it was sent before', () => {
+    const events = asked()
+    events.error({ code: 'fragLoadError' }, 'retried')
+    now += 9_000
+    events.error({ code: 'fragLoadError' }, 'stopped')
+    expect(told(events)).toEqual([{ kind: 'error', code: 'fragLoadError', positionMs: 60_000, recovered: false, agoMs: 0 }])
+    events.error({ code: 'fragLoadError' }, 'reloaded')
+    expect(errors(events)).toEqual([['fragLoadError', undefined]])
+    events.error({ code: 'fragLoadError' }, 'stopped')
+    expect(errors(events)).toEqual([['fragLoadError', false]])
+  })
+
+  it('Error: the app giving up on loading the stream again stops playback on the error it was for', () => {
+    const events = asked()
+    events.error({ code: 'levelLoadError' }, 'retried')
+    events.error({ code: 'PLAYER_ERROR_CONNECTION_FAILED' }, 'reloaded')
+    now += 3_000
+    events.gaveUp()
+    now += 1_000
+    const all = told(events)
+    expect(all?.map((e) => [e.kind, e.code, e.recovered, e.tookMs, e.agoMs])).toEqual([
+      ['error', 'levelLoadError', undefined, undefined, 4_000], ['waited', undefined, undefined, 3_000, 1_000], ['error', 'PLAYER_ERROR_CONNECTION_FAILED', false, undefined, 1_000]])
+    // Once is enough, and with nothing being loaded again it was no player's error.
+    events.gaveUp()
+    expect(told(events)).toEqual([])
+  })
+
   it('Error: long words are cut between words, so the server can clean each whole', () => {
     const events = asked()
-    events.error({ code: 'x', message: `${'word '.repeat(98)}https://films.example/a/${'b'.repeat(400)}` })
-    events.error({ code: 'y'.repeat(300), message: 'z'.repeat(900) })
+    events.error({ code: 'x', message: `${'word '.repeat(98)}https://films.example/a/${'b'.repeat(400)}` }, 'stopped')
+    events.error({ code: 'y'.repeat(300), message: 'z'.repeat(900) }, 'stopped')
     const [first, second] = told(events) ?? []
     expect(first.message).toBe('word '.repeat(98).trim())
     expect([second.code?.length, second.message?.length]).toEqual([100, 500])
@@ -272,11 +422,47 @@ describe('what the players say', () => {
     expect(hlsFault({ details: 'levelParsingError' as never, fatal: true, reason: 'no EXTM3U delimiter' })).toEqual({ code: 'levelParsingError', message: 'no EXTM3U delimiter' })
   })
 
-  it('hls.js: a stall it plays on from is a wait, and one it gives up on an error', () => {
-    for (const details of ['bufferStalledError', 'bufferNudgeOnStall', 'bufferSeekOverHole', 'aborted']) {
+  it('hls.js: a stall it plays on from is a wait, a full buffer it trims nothing, and what it gives up on an error', () => {
+    for (const details of ['bufferStalledError', 'bufferNudgeOnStall', 'bufferSeekOverHole', 'bufferFullError', 'aborted']) {
       expect(hlsFault({ details: details as never, fatal: false }), details).toBeUndefined()
     }
     expect(hlsFault({ details: 'bufferStalledError' as never, fatal: true })?.code).toBe('bufferStalledError')
+    expect(hlsFault({ details: 'bufferFullError' as never, fatal: true })?.code).toBe('bufferFullError')
+  })
+
+  it('hls.js: got past an error once what failed comes, and listened to only until then', () => {
+    const listening = new Map<string, Set<(event: string, data: object) => void>>()
+    const on = (event: string, listener: (event: string, data: object) => void) => { listening.set(event, (listening.get(event) ?? new Set()).add(listener)) }
+    const hls = { on, off: (event: string, listener: (event: string, data: object) => void) => { listening.get(event)?.delete(listener) } } as unknown as Hls
+    const comes = (event: string, data: object) => { for (const listener of [...(listening.get(event) ?? [])]) listener(event, data) }
+    const fails = (details: string, more: object = {}) => hlsRetried(events, hls, Hls.Events, { details, fatal: false, ...more } as never)
+    const listeners = () => [...listening.values()].reduce((n, l) => n + l.size, 0)
+    const { FRAG_BUFFERED, LEVEL_LOADED } = Hls.Events
+
+    hlsRetried(undefined, hls, Hls.Events, { details: 'fragLoadError', fatal: false } as never)
+    expect(listeners()).toBe(0)
+    const events = asked()
+    // A piece of the picture; the sound that goes on loading says nothing of it.
+    for (let i = 0; i < 5; i++) fails('fragLoadError', { frag: { type: 'main' } })
+    fails('bufferAppendError', { parent: 'main' })
+    expect(listeners()).toBe(2)
+    comes(FRAG_BUFFERED, { frag: { type: 'audio' } })
+    comes(LEVEL_LOADED, {})
+    expect(errors(events)).toEqual([['fragLoadError', undefined], ['bufferAppendError', undefined]])
+    comes(FRAG_BUFFERED, { frag: { type: 'main' } })
+    expect(listeners()).toBe(0)
+    fails('fragLoadError', { frag: { type: 'main' } })
+    comes(FRAG_BUFFERED, { frag: { type: 'main' } })
+    // A list of pieces, which the pieces already in it say nothing of.
+    fails('levelLoadError', { parent: 'main' })
+    comes(FRAG_BUFFERED, { frag: { type: 'main' } })
+    expect(errors(events)).toEqual([['fragLoadError', true], ['levelLoadError', undefined]])
+    fails('manifestLoadError')
+    comes(LEVEL_LOADED, {})
+    expect(errors(events)).toEqual([['manifestLoadError', true]])
+    fails('bufferFullError', { parent: 'main' })
+    expect(listeners()).toBe(0)
+    expect(errors(events)).toEqual([])
   })
 
   it('a video element: its code’s name and the browser’s words', () => {

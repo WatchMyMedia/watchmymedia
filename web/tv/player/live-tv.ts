@@ -6,7 +6,7 @@ import { heard } from '../../src/lib/play/playerEvents'
 import { StallMeter } from '../../src/lib/play/rules'
 import { withRequestTimeout } from '../../src/lib/requestTimeout'
 import { call, reasonOf, type LiveCapabilities, type LiveChannel, type LiveSession, type PlayerApi } from './api'
-import { PlaybackFailure, faultOf, type Player, type PlayerFailure, type PlayerUpdate, type VideoArea } from './player'
+import { PlaybackFailure, faultOf, tellTries, type Player, type PlayerFailure, type PlayerUpdate, type VideoArea } from './player'
 import { randomId, systemClock, type Clock } from './clock'
 import { MediaTokenClock } from './tokens'
 
@@ -568,7 +568,7 @@ export class LivePlayback {
     const live = this.controller.getSnapshot()
     const session = live.session
     if (!session || this.loaded?.session !== session.id) return
-    if (u.passed) this.controller.eventsOf(session.id)?.error(faultOf(u.passed), true)
+    tellTries(this.controller.eventsOf(session.id), u)
     if (u.state === 'playing') {
       this.everPlayed = true
       // The new picture is up: the change is over, and the channel left is let go.
@@ -614,7 +614,7 @@ export class LivePlayback {
     const session = this.controller.getSnapshot().session
     const back = this.pendingSwitch?.session === id
     const again = !!failure && failure.kind !== 'format' && this.retries < MAX_RETRIES && session?.id === id && this.loaded?.session === id
-    if (said) this.controller.eventsOf(id)?.error(faultOf(said), back || again ? undefined : false)
+    if (said) this.controller.eventsOf(id)?.error(faultOf(said), back || again ? 'reloaded' : 'stopped')
     if (back) { this.rejectSwitch(); return }
     if (again) {
       this.retries++

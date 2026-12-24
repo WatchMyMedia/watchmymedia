@@ -14,7 +14,11 @@ episode card and heartbeats (`play/rules.ts`), resume and event timelines
 (`stillWatching.ts`), seek thumbnails (`trickplay.ts`), automatic subtitles
 (`automaticSubtitles.ts`), growing recordings (`liveRecordings.ts`), the
 Live TV tuner lane (`liveTVController.ts`, `liveTV.ts`) and what the player
-tells the server's log while it is asked (`play/playerEvents.ts`).
+tells the server's log while it is asked (`play/playerEvents.ts`). A
+platform's player says of an error it deals with itself that it tries again
+(`retried`), each time, and that it got past it (`gotPast`) only when what
+failed has come. One that can't know says neither: AVPlay reports only the
+errors it stops on.
 
 ## What the shell gives it
 

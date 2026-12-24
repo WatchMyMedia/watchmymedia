@@ -713,11 +713,26 @@ the user asks in this conversation; see Authority in the root file.
   `PlayerEvents` only while the server's answers to its reports ask
   (`heard`), so every call is `events?.waiting()` and the like, put where
   the player already handles the thing: never add a listener, a timer or an
-  object that is there when nobody asks. A report that got no answer puts
-  its events back, and the next goes without. They are detail for the log:
-  waits that count are `StallMeter`'s. It imports only a type from hls.js
-  and stays in the players' own chunks, out of the first bundle. The Cast
-  receiver leaves the controller's `heard` out and tells none.
+  object that is there when nobody asks. Take events as the report is sent,
+  not as it is queued; a report that got no answer puts them back, and the
+  next goes without. They are detail for the log: waits that count are
+  `StallMeter`'s. It imports only a type from hls.js and stays in the
+  players' own chunks, out of the first bundle. The Cast receiver leaves the
+  controller's `heard` out and tells none.
+- **An error a player reports isn't one it got past.** hls.js calls an error
+  not fatal when it will try again, and a picture can stand still through all
+  of its tries. Tell one as `retried` (the player tries again), `reloaded`
+  (the app loads the stream again, so the picture waits) or `stopped`: it is
+  told once however often it is tried, and as `recovered` only when what
+  failed came (`hlsRetried`, `gotPast`) or a picture that stood still moves.
+  An app that gives up calls `gaveUp()`, or the wait runs on under its
+  message. Read a video element's `error` before changing its source, which
+  clears it: the stand-in in `src/testing/standInVideo.ts` does the same.
+- **Telling the log never holds a tuner.** Live TV's last heartbeat, with
+  what a failed channel's player told, gets a second (`LAST_BEAT_MS`) before
+  the session is stopped, and a stop with no failure waits for nothing. The
+  ask passes only to the channel that directly follows, as one refused
+  heartbeat ends a channel.
 - `deploy/fixture/adaptive_caf.py` is a visible local page for A2 adaptive
   checks on the development receiver ([deploy/fixture/streaming.md](../deploy/fixture/streaming.md)).
 - None of that proves a real Chromecast or TV behaves the same. Say so when a

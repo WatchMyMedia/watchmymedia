@@ -535,7 +535,7 @@ describe('the player’s events for the server’s log', () => {
   it('sends none to a server that doesn’t ask', async () => {
     const h = harness()
     await tuned(h)
-    h.player.emit({ passed: { code: 'HLS_fragLoadError', kind: 'network' } })
+    h.player.emit({ retried: { code: 'HLS_fragLoadError', kind: 'network' } })
     h.live.goLive()
     await h.run(21_000)
     await h.live.stop()
@@ -553,7 +553,8 @@ describe('the player’s events for the server’s log', () => {
     h.player.emit({ state: 'playing' })
     await h.run(2_000)
     h.live.goLive()
-    h.player.emit({ passed: { code: 'HLS_fragLoadError', kind: 'network', httpStatus: 404 } })
+    for (let i = 0; i < 3; i++) h.player.emit({ retried: { code: 'HLS_fragLoadError', kind: 'network', httpStatus: 404 } })
+    h.player.emit({ gotPast: { code: 'HLS_fragLoadError', kind: 'network', httpStatus: 404 } })
     await h.run(6_000)
     expect(said(h)).toEqual([
       { kind: 'started', tookMs: expect.any(Number) },
@@ -562,6 +563,35 @@ describe('the player’s events for the server’s log', () => {
       { kind: 'error', code: 'HLS_fragLoadError', message: 'HTTP 404', recovered: true },
     ])
     expect(h.beats()[0].body).not.toHaveProperty('events')
+  })
+
+  it('tells an error it opens the stream again after without an end, as got past once that plays', async () => {
+    const h = harness(asks)
+    await tuned(h)
+    await h.run(10_500)
+    const opened = h.player.opened.length
+    h.player.openHook = () => new Promise((done) => { setTimeout(done, 1_500) })
+    h.player.emit({ state: 'error', failure: { code: 'PLAYER_ERROR_CONNECTION_FAILED', kind: 'network' } })
+    await h.run(2_000)
+    expect(h.player.opened).toHaveLength(opened + 1)
+    await h.run(9_000)
+    expect(said(h).slice(1)).toEqual([{ kind: 'error', code: 'PLAYER_ERROR_CONNECTION_FAILED', recovered: true }, { kind: 'waited', tookMs: 1_500 }])
+    // The next one is told while it still tries.
+    h.player.openHook = () => new Promise(() => {})
+    h.player.emit({ state: 'error', failure: { code: 'PLAYER_ERROR_CONNECTION_FAILED', kind: 'network' } })
+    await h.run(11_000)
+    expect(said(h).at(-1)).toEqual({ kind: 'error', code: 'PLAYER_ERROR_CONNECTION_FAILED' })
+  })
+
+  it('leaves Live TV with nothing more told, and the tuner given back at once', async () => {
+    const h = harness(asks)
+    await tuned(h)
+    await h.run(10_500)
+    h.live.goLive()
+    const before = h.beats().length
+    await h.live.stop()
+    expect(h.beats()).toHaveLength(before)
+    expect(h.sent.at(-1)).toMatchObject({ method: 'DELETE', path: '/api/live-tv/sessions/live-1' })
   })
 
   it('tells the error that ended a channel before the tuner is given back', async () => {

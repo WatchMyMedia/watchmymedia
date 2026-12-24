@@ -1133,7 +1133,7 @@ describe('the player’s events for the server’s log', () => {
     const h = harness({ decide: () => decision({ subtitles: [textTrack] }) })
     await started(h)
     h.c.seekTo(60_000); h.c.selectSubtitle('s3'); h.c.setQuality('720')
-    h.player.emit({ passed: { code: 'HLS_fragLoadError', kind: 'network' } })
+    h.player.emit({ retried: { code: 'HLS_fragLoadError', kind: 'network' } })
     await h.run(2_000)
     await h.c.stop()
     expect(h.beats().length).toBeGreaterThan(1)
@@ -1154,7 +1154,8 @@ describe('the player’s events for the server’s log', () => {
     await h.run(1_500)
     h.c.selectSubtitle('s3')
     h.c.selectSubtitle(undefined)
-    h.player.emit({ passed: { code: 'HLS_fragLoadError', kind: 'network', httpStatus: 503 } })
+    for (let i = 0; i < 3; i++) h.player.emit({ retried: { code: 'HLS_fragLoadError', kind: 'network', httpStatus: 503 } })
+    h.player.emit({ gotPast: { code: 'HLS_fragLoadError', kind: 'network', httpStatus: 503 } })
     await h.run(250)
     h.player.openHook = undefined
     h.c.setQuality('720')
@@ -1193,30 +1194,147 @@ describe('the player’s events for the server’s log', () => {
     expect(said(h).filter((e) => e.kind === 'quality')).toMatchObject([{ from: 'Original', to: '720p', why: 'Lowered to 720p for your connection.' }])
   })
 
-  it('tells each error the player stopped on, and only the last as one it didn’t get past', async () => {
+  const network = { code: 'PLAYER_ERROR_CONNECTION_FAILED', kind: 'network' } as const
+  const outcomes = (h: ReturnType<typeof harness>) => said(h).filter((e) => e.kind !== 'started').map((e) => [e.kind, e.code ?? e.tookMs, e.recovered])
+
+  it('tells an error it loads the stream again after with a report that goes before that plays, and the one it gives up on as the end', async () => {
     const h = asking()
     await started(h)
     await h.run(1_000)
     for (let i = 0; i < 3; i++) {
-      h.player.emit({ state: 'error', failure: { code: 'PLAYER_ERROR_CONNECTION_FAILED', kind: 'network' } })
+      h.player.emit({ state: 'error', failure: network })
       await h.run(1_000)
     }
     expect(h.c.snapshot().phase).toBe('error')
     await h.c.stop()
-    expect(said(h).filter((e) => e.kind === 'error').map((e) => [e.code, e.message, e.recovered])).toEqual([
-      ['PLAYER_ERROR_CONNECTION_FAILED', undefined, undefined], ['PLAYER_ERROR_CONNECTION_FAILED', undefined, undefined], ['PLAYER_ERROR_CONNECTION_FAILED', undefined, false],
-    ])
+    expect(outcomes(h)).toEqual([['error', network.code, undefined], ['error', network.code, undefined], ['error', network.code, false]])
+  })
+
+  it('stops waiting when the stream can’t be loaded again, by the TV or by the server, and says playback stopped on the error', async () => {
+    for (const refuses of ['the TV', 'the server']) {
+      let down = false
+      const h = asking({ decide: () => (down && refuses === 'the server' ? new Response('{}', { status: 500 }) : decision()) })
+      await started(h)
+      await h.run(2_000)
+      down = true
+      if (refuses === 'the TV') h.player.openHook = () => new Promise((_, no) => { setTimeout(() => no(new PlaybackFailure('no', { code: 'PREPARE_STALLED', kind: 'format' })), 2_000) })
+      h.player.emit({ state: 'buffering' })
+      await h.run(1_000)
+      h.player.emit({ state: 'error', failure: network })
+      await h.run(10_000)
+      expect(h.c.snapshot().phase, refuses).toBe('error')
+      // A buffer that runs dry behind the message.
+      h.player.emit({ state: 'buffering' })
+      await h.run(300_000)
+      await h.c.stop()
+      expect(outcomes(h), refuses).toEqual(refuses === 'the TV'
+        ? [['error', network.code, undefined], ['waited', expect.any(Number), undefined], ['error', 'PREPARE_STALLED', false]]
+        : [['waited', 1_000, undefined], ['error', network.code, false]])
+      for (const e of said(h)) expect(e.tookMs ?? 0, refuses).toBeLessThan(10_000)
+      vi.useRealTimers()
+    }
+  })
+
+  it('takes events as a report is sent: one held up by the report before it says how long ago each was', async () => {
+    let hold: ((reply: unknown) => void) | undefined
+    let holds = false
+    const h = asking({ settings: { quality: 'original' }, progress: () => (holds ? new Promise((done) => { hold = done }) : { ...ok, wants: ['events'] }) })
+    await started(h)
+    await h.run(1_000)
+    holds = true
+    h.player.emit({ state: 'paused' })
+    await h.run(1_000)
+    // Queued behind that one, this error happened after both were made.
+    h.player.emit({ state: 'playing' })
+    await h.run(500)
+    h.player.emit({ retried: { code: 'late', kind: 'network' } })
+    await h.run(6_000)
+    expect(said(h).map((e) => e.code)).not.toContain('late')
+    holds = false
+    hold!({ ...ok, wants: ['events'] })
+    await h.run(250)
+    expect(said(h).find((e) => e.code === 'late')?.agoMs).toBe(6_000)
+    await h.c.stop()
+  })
+
+  it('a wait that the end of a play ends isn’t made longer by the reports still to go', async () => {
+    let holds = false
+    const h = asking({ progress: () => (holds ? new Promise((done) => { setTimeout(() => done({ ...ok, wants: ['events'] }), 5_000) }) : { ...ok, wants: ['events'] }) })
+    await started(h)
+    await h.run(1_000)
+    holds = true
+    h.player.emit({ state: 'buffering' })
+    await h.run(2_000)
+    void h.c.stop()
+    await h.run(12_000)
+    expect(said(h).at(-1)).toMatchObject({ kind: 'waited', tookMs: 2_000, agoMs: 3_000 })
+  })
+
+  it('after a report that failed the ones queued go without events, and what came back is told in its order', async () => {
+    let fails = false
+    const h = asking({ settings: { quality: 'original' }, progress: async () => {
+      if (!fails) return { ...ok, wants: ['events'] }
+      await new Promise((done) => { setTimeout(done, 3_000) })
+      return new Response('{}', { status: 503 })
+    } })
+    await started(h)
+    await h.run(1_000)
+    const before = h.beats().length
+    fails = true
+    h.player.emit({ retried: { code: 'first', kind: 'network' } })
+    h.player.emit({ state: 'paused' })
+    await h.run(500)
+    h.player.emit({ retried: { code: 'second', kind: 'network' } })
+    h.player.emit({ state: 'playing' })
+    await h.run(6_500)
+    fails = false
+    const failed = h.beats().slice(before)
+    expect(failed.map((r) => (r.body?.events as Event[] | undefined)?.map((e) => e.code))).toEqual([['first'], undefined])
+    await h.run(25_000)
+    expect(h.beats().slice(before + 2).flatMap((r) => (r.body?.events ?? []) as Event[]).map((e) => e.code)).toEqual(['first', 'second'])
+    await h.c.stop()
+  })
+
+  it('a pause ends a wait', async () => {
+    const h = asking()
+    await started(h)
+    await h.run(1_000)
+    h.player.emit({ state: 'buffering' })
+    await h.run(2_000)
+    h.player.emit({ state: 'paused' })
+    await h.run(31_000)
+    expect(outcomes(h)).toEqual([['waited', 2_000, undefined]])
+    await h.c.stop()
+  })
+
+  it('tells subtitles found by themselves and those downloaded', async () => {
+    const online = (id: string, language: string): SubtitleTrack => ({ ...textTrack, id, language, external: true, source: 'opensubtitles' })
+    const h = asking({
+      settings: { subtitles: { mode: 'on', languages: ['en'], automaticDownload: true } },
+      decide: (body) => decision({ subtitles: body?.subtitleId ? [online('os-1', 'en'), online('os-2', 'fr')] : [] }),
+      routes: {
+        'POST /api/files/1/subtitles/automatic': async () => { await new Promise((done) => { setTimeout(done, 500) }); return { track: online('os-1', 'en') } },
+        'GET /api/files/1/subtitles/search': () => ({ available: true, canDownload: true, languages: ['fr'], provider: 'opensubtitles', attribution: '', quota: { remaining: 3, signedIn: true }, results: [{ id: 'r2', language: 'fr', release: 'A film' }] }),
+        'POST /api/files/1/subtitles/download': () => online('os-2', 'fr'),
+      },
+    })
+    await started(h)
+    await h.run(2_000)
+    h.c.downloadSubtitle('r2')
+    await h.run(2_000)
+    await h.c.stop()
+    expect(said(h).filter((e) => e.kind === 'track').map((e) => [e.track, e.to])).toEqual([['subtitles', expect.stringMatching(/^English/)], ['subtitles', expect.stringMatching(/^French/)]])
   })
 
   it('sends 20 a report at most, and the rest with the next', async () => {
     const h = asking()
     await started(h)
     await h.run(250)
-    for (let i = 0; i < 25; i++) h.player.emit({ passed: { code: 'HLS_fragLoadError', kind: 'network' } })
+    for (let i = 0; i < 25; i++) h.player.emit({ retried: { code: `HLS_error${i}`, kind: 'network' } })
     await h.run(21_000)
     const sizes = h.beats().map((r) => (r.body?.events as Event[] | undefined)?.length).filter((n) => n)
-    // The first picture, and the 25.
-    expect(sizes).toEqual([20, 6])
+    // The first picture, then the 25.
+    expect(sizes).toEqual([1, 20, 5])
   })
 
   it('stops when the server stops asking, and forgets what it held', async () => {
@@ -1224,10 +1342,10 @@ describe('the player’s events for the server’s log', () => {
     await started(h)
     await h.run(250)
     h.server.on = false
-    h.player.emit({ passed: { code: 'before', kind: 'network' } })
+    h.player.emit({ retried: { code: 'before', kind: 'network' } })
     await h.run(11_000)
     const until = h.beats().length
-    h.player.emit({ passed: { code: 'after', kind: 'network' } })
+    h.player.emit({ retried: { code: 'after', kind: 'network' } })
     await h.run(11_000)
     await h.c.stop()
     expect(said(h).filter((e) => e.kind === 'error').map((e) => e.code)).toEqual(['before'])
@@ -1240,7 +1358,7 @@ describe('the player’s events for the server’s log', () => {
     await started(h)
     await h.run(250)
     refuses = true
-    h.player.emit({ passed: { code: 'kept', kind: 'network' } })
+    h.player.emit({ retried: { code: 'kept', kind: 'network' } })
     await h.run(21_000)
     const at = h.beats().slice(-1)[0].body
     expect(at).not.toHaveProperty('events')

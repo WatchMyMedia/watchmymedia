@@ -534,8 +534,8 @@ minute for a person, however many times they are signed in, a limit of their
 own among the kept lines (`AppsLines`), and 20 of what was found. A line
 names the play an app says only when it is that person's own and running, and
 since it is dated when the thing happened, up to ten minutes back, nothing
-may take its time for when it came (`see`, `FirstLogLineSince`). A route that takes reports registers with
-`registerReport`, which documents `events` and takes anything as them: an
+may take its time for when it came (`see`, `FirstLogLineSince`). A route that
+takes reports registers with `registerReport`, which documents `events` and takes anything as them: an
 event the server can't read must not lose the report. A server below level
 51 refuses a report that has them, so an app sends none unasked. From 51 on
 a kind the server doesn't know is dropped, that one alone, and a field it

@@ -855,7 +855,7 @@ describe('LiveTVController and the player’s events', () => {
     const id = await tune('one', 100)
     await controller.poll(true)
     await controller.poll(true)
-    controller.eventsOf(id)!.error({ code: 'MEDIA_ERR_DECODE' }, false)
+    controller.eventsOf(id)!.error({ code: 'MEDIA_ERR_DECODE' }, 'stopped')
     await controller.abandon(id, 'encoder_failed')
     expect(beats().at(-1)).toEqual([[id, 'error', undefined, 0]])
     expect(transport.stop).toHaveBeenCalledWith(id)
@@ -864,6 +864,144 @@ describe('LiveTVController and the player’s events', () => {
     const sent = transport.heartbeat.mock.calls.length
     await controller.stop()
     expect(transport.heartbeat).toHaveBeenCalledTimes(sent)
+  })
+
+  /** Lets what is settled go on, without any time passing. */
+  const settled = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+
+  it('gives a failed channel’s tuner back within a second, answered or not, and at once when the page closes', async () => {
+    const { controller, transport, tune, beats } = await playing()
+    for (const closes of [false, true]) {
+      const id = await tune('one', 100)
+      await controller.poll(true)
+      controller.eventsOf(id)!.error({ code: 'MEDIA_ERR_DECODE' }, 'stopped')
+      transport.heartbeat.mockImplementationOnce(() => new Promise(() => {}))
+      void controller.abandon(id, 'encoder_failed')
+      await settled()
+      expect(beats().at(-1)?.at(-1)).toEqual([id, 'error', undefined, 0])
+      vi.advanceTimersByTime(999)
+      await settled()
+      expect(transport.stop).not.toHaveBeenCalledWith(id)
+      if (closes) void controller.stop()
+      else vi.advanceTimersByTime(1)
+      await settled()
+      expect(transport.stop).toHaveBeenCalledWith(id)
+      expect(controller.getSnapshot().phase).toBe(closes ? 'idle' : 'ended')
+    }
+  })
+
+  it('tells of a failure before the new channel ends, and of one that ends in a change waits no longer than a second', async () => {
+    vi.useFakeTimers({ now: 5_000_000 })
+    const server = changingServer({ asks: true })
+    const { controller, transport } = server
+    await watching(server)
+    await controller.switchTo('two', '1080')
+    const second = controller.getSnapshot().session!.id
+    server.play(second)
+    await controller.poll(true)
+    controller.eventsOf(second)!.error({ code: 'MEDIA_ERR_DECODE' }, 'stopped')
+    let answer = () => {}
+    transport.heartbeat.mockImplementationOnce((id) => new Promise((resolve) => { answer = () => resolve(server.sessions.get(id)!) }))
+    void controller.abandon(second, 'encoder_failed')
+    await settled()
+    expect(transport.heartbeat.mock.calls.at(-1)).toMatchObject([second, false, false, { events: [{ kind: 'error', recovered: false }] }])
+    expect(transport.stop).not.toHaveBeenCalled()
+    answer()
+    await settled()
+    expect(transport.stop).toHaveBeenCalledWith(second)
+    // The channel stayed on begins unasked: some time may have passed.
+    await controller.stay()
+    expect(controller.eventsOf(controller.getSnapshot().session!.id)).toBeUndefined()
+    await controller.stop()
+  })
+
+  it('leaving Live TV gives the tuner back at once, tells nothing more and drops the ask', async () => {
+    const { controller, transport, tune, beats } = await playing()
+    const id = await tune('one', 100)
+    await controller.poll(true)
+    controller.eventsOf(id)!.jumped()
+    void controller.stop()
+    await settled()
+    expect(transport.stop).toHaveBeenCalledWith(id)
+    expect(beats()).toEqual([undefined])
+    // An hour later the server may be another version, which refuses events it never asked for.
+    vi.advanceTimersByTime(3_600_000)
+    const later = await tune('two', 100)
+    await controller.poll(true)
+    expect(beats()).toEqual([undefined, undefined])
+    // So it is after one that failed.
+    await controller.abandon(later, 'encoder_failed')
+    vi.advanceTimersByTime(3_600_000)
+    await tune('two', 100)
+    await controller.poll(true)
+    expect(beats().at(-1)).toBeUndefined()
+  })
+
+  it('a heartbeat that fails asks no more: nothing it took is sent again to a server that may refuse it', async () => {
+    const { controller, transport, tune, says, beats } = await playing()
+    const id = await tune('one', 100)
+    await controller.poll(true)
+    controller.eventsOf(id)!.jumped()
+    // A wait that its end ends is told after the heartbeat took what there was.
+    says(id, 'buffering')
+    vi.advanceTimersByTime(2_000)
+    transport.heartbeat.mockRejectedValueOnce(new Error('validation failed'))
+    await controller.poll(true)
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'error', error: 'validation failed' })
+    expect(beats()).toHaveLength(2)
+    expect(transport.stop).toHaveBeenCalledWith(id)
+  })
+
+  it('a channel the server ended stops waiting there, and what is held goes out then', async () => {
+    const { controller, transport, server, tune, says } = await playing()
+    const id = await tune('one', 100)
+    await controller.poll(true)
+    await controller.poll(true)
+    says(id, 'buffering')
+    controller.eventsOf(id)!.error({ code: 'TIMEOUT' }, 'reloaded')
+    vi.advanceTimersByTime(4_000)
+    server.answer = (view) => ({ ...view, state: 'ended', reason: 'no_signal' })
+    transport.status.mockResolvedValueOnce({ ...session(id), state: 'ended', reason: 'no_signal' })
+    await controller.poll(false)
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ended', error: 'no_signal' })
+    vi.advanceTimersByTime(300_000)
+    await controller.stop()
+    expect(transport.heartbeat.mock.calls.flatMap(([, , , m]) => m?.events ?? []).slice(1)).toEqual([
+      { kind: 'waited', tookMs: 4_000, agoMs: 0 }, { kind: 'error', code: 'TIMEOUT', recovered: false, agoMs: 0 }])
+  })
+
+  it('doesn’t time a channel that waited for somebody to press Play, but does the next', async () => {
+    const { controller, beats } = await playing()
+    await controller.switchTo('one', '1080')
+    await controller.poll(false)
+    const id = controller.getSnapshot().session!.id
+    controller.untimed(id)
+    vi.advanceTimersByTime(20_000)
+    controller.settleChange(id)
+    await controller.poll(true)
+    await controller.poll(true)
+    await controller.switchTo('two', '1080')
+    await controller.poll(false)
+    // The channel before says so late.
+    controller.untimed(id)
+    vi.advanceTimersByTime(700)
+    const next = controller.getSnapshot().session!.id
+    controller.settleChange(next)
+    await controller.poll(true)
+    expect(beats()).toEqual([undefined, [], [[next, 'started', 700, 0]]])
+  })
+
+  it('a pause isn’t the picture moving on', async () => {
+    const { controller, transport, tune, says } = await playing()
+    const id = await tune('one', 100)
+    await controller.poll(true)
+    await controller.poll(true)
+    controller.eventsOf(id)!.error({ code: 'levelLoadError' }, 'retried')
+    says(id, 'buffering')
+    vi.advanceTimersByTime(900)
+    says(id, 'paused')
+    await controller.poll(true)
+    expect(transport.heartbeat.mock.calls.at(-1)![3]!.events).toEqual([{ kind: 'error', code: 'levelLoadError', agoMs: 900 }, { kind: 'waited', tookMs: 900, agoMs: 0 }])
   })
 
   it('tells of another quality, picked or stepped to', async () => {

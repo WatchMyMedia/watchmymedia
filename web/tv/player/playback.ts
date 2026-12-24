@@ -9,7 +9,7 @@ import type { LiveProfile } from '../../src/api/liveTV'
 import { fetchImage, usableTrickplay } from '../../src/lib/trickplay'
 import { call, PlayerError, safeMessage, type ClientInfo, type Decision, type DecisionRequest, type Directive, type PlayerApi, type Preferences, type Profile, type Progress, type ProgressBody, type Segment, type SubtitlePreferences, type SubtitleSearch, type SubtitleTrack, type UpNext } from './api'
 import { qualitiesWithin, withinCap } from './qualityCap'
-import { PlaybackFailure, faultOf, uhd, type Player, type PlayerFailure, type PlayerState, type PlayerUpdate } from './player'
+import { PlaybackFailure, faultOf, tellTries, uhd, type Player, type PlayerFailure, type PlayerState, type PlayerUpdate } from './player'
 import { systemClock, type Clock } from './clock'
 import type { Cue } from '../../src/lib/play/vtt'
 import { cueTime } from '../../src/lib/play/cues'
@@ -860,6 +860,7 @@ export class FilePlayback {
   private fail(v: Viewing, error: unknown) {
     v.loading = false
     v.starting = false
+    v.events?.gaveUp()
     const status = error instanceof PlayerError ? error.status : undefined
     // Asked again and refused, or not there: the server may have ended the play (an admin, or limits that hide the
     // title now) before a heartbeat could say so. One report asks, and the stop shows in its words.
@@ -986,7 +987,7 @@ export class FilePlayback {
     const now = this.clock.now()
     if (u.durationMs !== undefined) v.playerDurationMs = u.durationMs
     if (u.bufferedMs !== undefined) v.bufferedMs = u.bufferedMs
-    if (u.passed) v.events?.error(faultOf(u.passed), true)
+    tellTries(v.events, u)
     if (u.state && u.state !== 'idle') {
       const was = v.playerState
       v.playerState = u.state
@@ -1057,7 +1058,7 @@ export class FilePlayback {
     if (!d || v.loading) return
     const plain = failure.kind === 'format' && !v.fellBack && d.mode !== 'transcode'
     const again = failure.kind !== 'format' && v.recoveries < MAX_RECOVERIES
-    v.events?.error(faultOf(failure), plain || again ? undefined : false)
+    v.events?.error(faultOf(failure), plain || again ? 'reloaded' : 'stopped')
     // A format this TV turned down that the profile claimed: once a viewing, ask with the plain one.
     if (plain) { this.reload(v, { fallback: true }); return }
     if (again) {
@@ -1140,18 +1141,21 @@ export class FilePlayback {
     v.lastBeatAt = now
     v.seekLanded = false
     const duration = this.duration(v)
-    const told = v.events?.take(final || state === 'closed')
+    // The play's last: a wait ends here, and not when the reports before this one are through.
+    const last = final || state === 'closed'
+    if (last) v.events?.paused()
     const body = {
       playId, state,
       positionMs: Math.round(v.finished ? duration : pos),
       durationMs: Math.round(duration),
       ...(v.bufferedMs !== undefined && { bufferedMs: Math.round(v.bufferedMs) }),
       ...v.meter.report(now),
-      ...(told && { events: told.events }),
     }
     this.send(async () => {
+      // Taken as it is sent, so what waited its turn says how long ago it was.
+      const told = v.events?.take(last)
       try {
-        const reply = await call<Progress>((signal) => this.progress(v, body, signal), 10_000)
+        const reply = await call<Progress>((signal) => this.progress(v, told ? { ...body, events: told.events } : body, signal), 10_000)
         this.hear(v, reply, told)
         this.onReply(v, reply)
       } catch (error) {
@@ -1173,7 +1177,7 @@ export class FilePlayback {
 
   /** Whether the server wants the player's events, by its answer to a report. */
   private hear(v: Viewing, reply: Progress | undefined, told: Told | undefined) {
-    v.events = heard(v.events, reply, told, () => ({ firstAt: v.meter.firstAt, tookMs: v.meter.startupMs, position: () => this.position(v), now: () => this.clock.now() }))
+    v.events = heard(v.events, reply, told, () => ({ firstAt: v.meter.firstAt, tookMs: v.meter.startupMs, position: () => this.position(v), failed: () => !!v.error, now: () => this.clock.now() }))
   }
 
   private onReply(v: Viewing, reply: Progress) {

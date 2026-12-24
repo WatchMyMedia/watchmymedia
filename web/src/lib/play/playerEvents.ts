@@ -1,3 +1,4 @@
+import type Hls from 'hls.js'
 import type { ErrorData } from 'hls.js'
 import type { components } from '../../api/schema'
 import { AUTO, stepName } from '../quality'
@@ -36,12 +37,15 @@ const SAID = 500
 export type Told = { events: PlayerEvent[]; back: () => void }
 
 export type PlayerEventsOf = {
-  /** When the play's first picture came, if it has. */
+  /** When the play's first picture came, if it has, by the clock of `now`. */
   firstAt?: number
   /** How long the first picture took from asking for the play. */
   tookMs?: number
   /** Where the picture is in the title, ms. Left out for a channel, which has no such place. */
   position?: () => number
+  /** Whether an error message is up: no wait begins under one. */
+  failed?: () => boolean
+  /** One that only goes forward, whatever the computer's clock is set to. */
   now?: () => number
 }
 
@@ -50,31 +54,44 @@ type TrackWords = { title?: string; label?: string; detail?: string }
 
 export type PlayerFault = { code: string; message?: string }
 
+/** What came of an error: the player tries again by itself, the app loads the stream again, or playback stopped. */
+export type AfterError = 'retried' | 'reloaded' | 'stopped'
+
 type Kept = { at: number; event: PlayerEvent }
 
 export class PlayerEvents {
   private kept: Kept[] = []
   private showing: boolean
+  /** Set by `playing`, which Live TV calls several times a second, until something else is told. */
+  private moving = false
   private waitSince?: number
   private waitAt?: number
   private waitJumped = false
   private jumpedAt = -Infinity
   private jumpedTo?: number
+  /** Errors told that nobody is known to have got past, by code: each is told once and not for every try. */
+  private tried = new Map<string, Kept>()
+  /** The one the app loads the stream again for. */
+  private reloading?: Kept
   /** Set by an answer that asks, so the next report brings events; a report that failed clears it (`heard`). */
   asked = false
   private readonly now: () => number
   private readonly position: () => number | undefined
+  private readonly failed: () => boolean
 
   constructor(of: PlayerEventsOf = {}) {
-    this.now = of.now ?? Date.now
+    this.now = of.now ?? (() => performance.now())
     this.position = of.position ?? (() => undefined)
+    this.failed = of.failed ?? (() => false)
     this.showing = of.firstAt !== undefined
     if (of.firstAt !== undefined && this.now() - of.firstAt < FRESH_MS) this.started(of.tookMs, of.firstAt)
   }
 
-  private keep(event: PlayerEvent, at = this.now()) {
+  private keep(event: PlayerEvent, at = this.now()): Kept {
+    const kept = { at, event }
     // Full, the newest is left out: what came first says what caused the rest.
-    if (this.kept.length < KEPT_EVENTS) this.kept.push({ at, event })
+    if (this.kept.length < KEPT_EVENTS) this.kept.push(kept)
+    return kept
   }
 
   private started(tookMs: number | undefined, at?: number) {
@@ -83,24 +100,35 @@ export class PlayerEvents {
 
   /** The picture moves. `tookMs`: how long the play's first one took, unless that wasn't timed. */
   playing(tookMs?: number) {
+    if (this.moving) return
+    this.moving = true
+    const stood = !this.showing || this.waitSince !== undefined
     if (!this.showing) this.started(tookMs)
     this.showing = true
-    this.carriedOn()
+    this.endWait()
+    // It stood still and moves again: what was wrong here was got past.
+    if (stood) for (const error of this.tried.values()) error.event.recovered = true
+    this.tried.clear()
+    this.reloading = undefined
     this.jumpedAt = -Infinity
   }
 
   /** The picture stands still, waiting for more; again while it already does is the same wait. */
   waiting() {
-    if (!this.showing || this.waitSince !== undefined) return
+    this.moving = false
+    if (!this.showing || this.waitSince !== undefined || this.failed()) return
     this.waitSince = this.now()
     this.waitAt = this.place()
     this.waitJumped = this.waitSince - this.jumpedAt < AFTER_JUMP_MS
   }
 
   /** The person paused: a wait is over. */
-  paused() { this.carriedOn() }
+  paused() {
+    this.moving = false
+    this.endWait()
+  }
 
-  private carriedOn() {
+  private endWait() {
     if (this.waitSince === undefined) return
     const tookMs = whole(this.now() - this.waitSince)
     this.waitSince = undefined
@@ -119,6 +147,9 @@ export class PlayerEvents {
       else if (Math.abs(toMs - fromMs) < JUMP_MS) return
       else this.keep({ kind: 'jumped', positionMs: whole(fromMs), toMs: whole(toMs) })
     }
+    this.moving = false
+    // That is no getting past an error, and the same one where it went is another.
+    this.tried.clear()
     this.jumpedAt = now
     this.jumpedTo = toMs
   }
@@ -139,18 +170,46 @@ export class PlayerEvents {
     this.keep({ kind: 'track', track, to: [words?.title ?? words?.label, words?.detail].filter(Boolean).join(' · ') || 'off' })
   }
 
-  /** An error the player reported. `recovered`: true when it carried on, false when playback stopped on it, undefined while the app tries again. */
-  error(fault: PlayerFault | undefined, recovered?: boolean) {
-    if (!fault) return
+  /**
+   * An error the player reported. Tried again, it is told without `recovered`
+   * and only once, until it is known to be got past (`gotPast`, or the
+   * picture moves). Returns whether it is a new one.
+   */
+  error(fault: PlayerFault | undefined, then: AfterError): boolean {
+    if (!fault) return false
     const at = this.place()
-    this.keep({ kind: 'error', code: fault.code.slice(0, 100), ...(fault.message && { message: cut(fault.message) }), ...(at !== undefined && { positionMs: whole(at) }), ...(recovered !== undefined && { recovered }) })
-    // The picture stands still until the app's next try plays.
-    if (recovered === undefined) this.waiting()
+    const event: PlayerEvent = { kind: 'error', code: fault.code.slice(0, 100), ...(fault.message && { message: cut(fault.message) }), ...(at !== undefined && { positionMs: whole(at) }) }
+    const before = this.tried.get(fault.code)
+    if (then === 'stopped') { this.tried.delete(fault.code); this.stopOn(event, before); return true }
+    const error = before ?? this.keep(event)
+    this.tried.set(fault.code, error)
+    // The player's own tries leave the picture as it is; the app's take it away.
+    if (then === 'reloaded') { this.reloading = error; this.waiting() }
+    return !before
+  }
+
+  /** The player got past the error with this code: what failed came after all. */
+  gotPast(code: string) {
+    const error = this.tried.get(code)
+    if (error) error.event.recovered = true
+    this.tried.delete(code)
+  }
+
+  /** The app gave up and says so: a wait is over, and playback stopped on the error it was loading the stream again after. */
+  gaveUp() { this.stopOn(this.reloading?.event, this.reloading) }
+
+  private stopOn(event: PlayerEvent | undefined, told: Kept | undefined) {
+    this.moving = false
+    this.endWait()
+    this.reloading = undefined
+    // Not sent yet as one tried again, it is told as this alone.
+    if (told) this.kept = this.kept.filter((k) => k !== told)
+    if (event) this.keep({ ...event, recovered: false })
   }
 
   /** What the next report takes, oldest first; none after one that failed. `last`: the play's last report, which ends a wait. */
   take(last = false): Told | undefined {
-    if (last) this.carriedOn()
+    if (last) this.endWait()
     if (!this.asked) return undefined
     const now = this.now()
     // A jump just made waits for the next report, as the next press may be part of it.
@@ -159,7 +218,8 @@ export class PlayerEvents {
     const sent = this.kept.splice(0, Math.min(REPORT_EVENTS, this.kept.length - (growing ? 1 : 0)))
     return {
       events: sent.map(({ at, event }) => ({ ...event, agoMs: whole(now - at) })),
-      back: () => { this.kept = [...sent, ...this.kept].slice(0, KEPT_EVENTS) },
+      // Reports overlap, so the first to fail may not have taken the oldest.
+      back: () => { this.kept = [...sent, ...this.kept].sort((a, b) => a.at - b.at).slice(0, KEPT_EVENTS) },
     }
   }
 
@@ -202,15 +262,38 @@ function cut(words: string): string {
 
 /**
  * Whether what hls.js calls an error is one. A stall that it plays on from
- * is told as a wait; so is its step over a hole, and a request it dropped
- * itself is neither.
+ * is told as a wait; its step over a hole, a full buffer that it trims and a
+ * request it dropped itself are how it plays.
  */
-export const isHlsError = (data: { details: string; fatal: boolean }) => data.fatal || !/^(bufferStalledError|bufferNudgeOnStall|bufferSeekOverHole|aborted)$/.test(data.details)
+export const isHlsError = (data: { details: string; fatal: boolean }) => data.fatal || !/^(bufferStalledError|bufferNudgeOnStall|bufferSeekOverHole|bufferFullError|aborted)$/.test(data.details)
 
 /** An hls.js error in its own words. */
 export function hlsFault(data: Pick<ErrorData, 'details' | 'fatal'> & { error?: { message?: string }; reason?: string; response?: { code?: number } }): PlayerFault | undefined {
   if (!isHlsError(data)) return undefined
   return { code: data.details, message: data.error?.message || data.reason || httpWords(data.response?.code) }
+}
+
+type HlsFailed = Pick<ErrorData, 'details'> & { frag?: { type: string }; parent?: string }
+
+/**
+ * Calls `past` once hls.js is known to have got past an error it tries again
+ * after: the next piece of the kind that failed is in, or the next playlist.
+ */
+export function whenPast(hls: Pick<Hls, 'on' | 'off'>, { LEVEL_LOADED, FRAG_BUFFERED }: typeof Hls.Events, data: HlsFailed, past: () => void) {
+  const proof = /^(manifest|level)/.test(data.details) ? LEVEL_LOADED : FRAG_BUFFERED
+  const kind = data.frag?.type ?? data.parent
+  const came = (_event: string, now: { frag?: { type: string } }) => {
+    if (kind && now.frag && now.frag.type !== kind) return
+    hls.off(proof, came)
+    past()
+  }
+  hls.on(proof, came)
+}
+
+/** An error hls.js tries again after by itself, and in time that it got past it. */
+export function hlsRetried(events: PlayerEvents | undefined, hls: Pick<Hls, 'on' | 'off'>, names: typeof Hls.Events, data: ErrorData) {
+  const fault = events && hlsFault(data)
+  if (fault && events.error(fault, 'retried')) whenPast(hls, names, data, () => events.gotPast(fault.code))
 }
 
 const MEDIA_ERRORS = ['', 'MEDIA_ERR_ABORTED', 'MEDIA_ERR_NETWORK', 'MEDIA_ERR_DECODE', 'MEDIA_ERR_SRC_NOT_SUPPORTED']
