@@ -392,7 +392,7 @@ function CopyButton({ text }: { text: string }) {
   const { copied, refused, copy } = useCopy()
   return (
     <Button small onClick={(e) => void copy(text, e.currentTarget)}>
-      {copied === text ? <><DoneTick />Copied</> : refused ? 'Couldn’t copy' : 'Copy'}
+      {copied === text ? <><DoneTick />Copied</> : refused === text ? 'Couldn’t copy' : 'Copy'}
     </Button>
   )
 }

@@ -148,6 +148,30 @@ export async function draw(node: ReactNode | (() => ReactNode), { path = '/', au
   }
 }
 
+let secureAgain: (() => void) | undefined
+afterEach(() => secureAgain?.())
+/**
+ * Gives the page no clipboard, as a browser does at a plain http address.
+ * happy-dom can't copy what is selected either, so what a page selects to copy
+ * goes to `copied`, while the browser is `allowed` to.
+ */
+export function plainHttp() {
+  const browser = { copied: [] as string[], allowed: true }
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+  document.execCommand = () => {
+    if (browser.allowed) browser.copied.push((document.activeElement as HTMLTextAreaElement).value)
+    return browser.allowed
+  }
+  secureAgain = () => {
+    secureAgain = undefined
+    Reflect.deleteProperty(document, 'execCommand')
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  }
+  return browser
+}
+
 /** Lets replies, effects and navigation finish. */
 export async function settle(rounds = 4) {
   for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)) })

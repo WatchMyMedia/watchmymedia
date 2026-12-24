@@ -2,11 +2,11 @@
 // @vitest-environment-options {"url":"http://wmm.test/"}
 import { QueryClient } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
-import { act } from 'react'
+import { act, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { serverQuery } from '../../../api/queries'
 import { WORKERS_LOOK_EVERY_MS, workersHubQuery, type JoinRequest, type Worker } from '../../../api/workers'
-import { draw, fakeServer, press, settle, type, type Drawn } from '../../../testing/press'
+import { draw, fakeServer, plainHttp, press, settle, type, type Drawn } from '../../../testing/press'
 import { detail, hub, RELEASE, request, VERSION, worker } from '../../../lib/workersStandIns'
 import { AddWorkerFlow, JoinStartStep } from './AddWorker'
 import { forgetTypedCode } from './asking'
@@ -51,28 +51,43 @@ describe('Start it on a Mac', () => {
 
 describe('Start it with a command', () => {
   it('copies it at a plain http address too, where the browser has no clipboard for a page, and says when it couldn’t', async () => {
-    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
-    // happy-dom has no execCommand; a browser copies what is selected in the field put there.
-    const copied: string[] = []
-    let allowed = true
-    document.execCommand = vi.fn(() => {
-      if (allowed) copied.push((document.activeElement as HTMLTextAreaElement).value)
-      return allowed
-    })
+    const browser = plainHttp()
     const h = hub({ version: VERSION })
     qc.setQueryData(workersHubQuery.queryKey, h)
     const page = await draw(<JoinStartStep place="linux" hub={h} waiting={[]} dockerGpu="dri" onDockerGpu={() => {}} onPlace={() => {}} />, { path: '/settings/transcoding/workers/add/start', qc })
     await press(page.button('Copy'))
-    expect(copied).toEqual([document.querySelector('pre')!.textContent])
-    expect(copied[0]).toMatch(/^curl /)
+    expect(browser.copied).toEqual([document.querySelector('pre')!.textContent])
+    expect(browser.copied[0]).toMatch(/^curl /)
     expect(page.button('Copied')).toBeTruthy()
-    allowed = false
+    browser.allowed = false
     await press(page.button('Copied'))
     expect(page.button('Couldn’t copy')).toBeTruthy()
-    Reflect.deleteProperty(document, 'execCommand')
-    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
-    else Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  it('has it to copy again once another machine’s takes its place', async () => {
+    const browser = plainHttp()
+    const h = hub({ version: VERSION })
+    qc.setQueryData(workersHubQuery.queryKey, h)
+    function Steps() {
+      const [gpu, setGpu] = useState<'dri' | 'nvidia'>('dri')
+      return (
+        <>
+          <button type="button" onClick={() => setGpu('nvidia')}>
+            Another GPU
+          </button>
+          <JoinStartStep place="docker" hub={h} waiting={[]} dockerGpu={gpu} onDockerGpu={() => {}} onPlace={() => {}} />
+        </>
+      )
+    }
+    const page = await draw(<Steps />, { path: '/settings/transcoding/workers/add/start', qc })
+    await press(page.button('Copy'))
+    expect(page.button('Copied')).toBeTruthy()
+    await press(page.button('Another GPU'))
+    expect(page.maybeButton('Copied')).toBeUndefined()
+    browser.allowed = false
+    await press(page.button('Copy'))
+    expect(browser.copied).toHaveLength(1)
+    expect(page.button('Couldn’t copy')).toBeTruthy()
   })
 })
 
