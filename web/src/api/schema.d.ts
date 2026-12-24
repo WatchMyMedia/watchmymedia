@@ -17954,6 +17954,8 @@ export interface operations {
                 from?: string;
                 /** @description Last day, inclusive. */
                 to?: string;
+                /** @description Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. */
+                days?: number;
                 /** @description Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. */
                 q?: string;
                 /** @description Admins only; others always see their own. */
@@ -17963,8 +17965,6 @@ export interface operations {
                 library?: number;
                 mode?: "" | "direct" | "remux" | "audio" | "transcode";
                 network?: "" | "local" | "tailnet" | "remote";
-                /** @description Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. */
-                days?: number;
                 completed?: "" | "true" | "false";
                 movie?: number;
                 show?: number;
@@ -18046,6 +18046,8 @@ export interface operations {
                 from?: string;
                 /** @description Last day, inclusive. */
                 to?: string;
+                /** @description Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. */
+                days?: number;
                 /** @description Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. */
                 q?: string;
                 /** @description Admins only; others always see their own. */
@@ -18055,8 +18057,6 @@ export interface operations {
                 library?: number;
                 mode?: "" | "direct" | "remux" | "audio" | "transcode";
                 network?: "" | "local" | "tailnet" | "remote";
-                /** @description Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. */
-                days?: number;
                 completed?: "" | "true" | "false";
                 movie?: number;
                 show?: number;
@@ -23669,6 +23669,8 @@ export interface operations {
                 from?: string;
                 /** @description Last day, inclusive. */
                 to?: string;
+                /** @description Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. */
+                days?: number;
                 /** @description Words of a title or its show's, or SxxEyy. */
                 q?: string;
                 type?: "" | "movie" | "episode";

@@ -172,11 +172,11 @@ func registerPlexRuns(h huma.API, deps Deps) {
 			return nil, e
 		}
 		f := plexsync.HistoryFilter{Search: activity.ParseSearch(in.Q), Type: in.Type, Limit: in.Limit, Before: in.Before}
-		if in.From != "" || in.To != "" {
+		if in.HistoryDays != (HistoryDays{}) {
 			if deps.Activity == nil {
 				return nil, noActivity()
 			}
-			f.From, f.To = deps.Activity.DayRange(in.From, in.To)
+			f.From, f.To = deps.Activity.DayRange(in.From, in.To, in.Days)
 		}
 		v, e := deps.Plex.History(ctx, user, f)
 		if deps.Activity != nil {

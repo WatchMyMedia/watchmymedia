@@ -494,8 +494,9 @@ titles with one are in an index of their own (`FoldedApart`), read beside it.
 **Days in history and statistics.** `local_day`, set when the play starts,
 is the day a play belongs to. A number of days (`days`) is today and the
 ones before it on the server's calendar, everywhere: `firstDay` is the
-first of them and `since` the moment it started (`stats.go`). Don't count
-back in hours, or a period's total stops being the sum of its days; only a
+first of them and `since` the moment it started (`stats.go`). Both
+histories take their dates and `days` through `DayRange`. Don't count back
+in hours, or a period's total stops being the sum of its days; only a
 person's "Last 24 hours" does. A play still running is in no total
 (`finished`): the daily ones take it in when it ends. Statistics can
 outlive trimmed plays, so past the retention the series has days that the
