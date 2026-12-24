@@ -24,6 +24,7 @@
 # Evidence: build/windows-update-smoke (an artifact) and the step summary.
 param([switch]$Prepare)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'service-process-lib.ps1')
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'This smoke requires disposable hosted Windows CI' }
 $root = Split-Path $PSScriptRoot -Parent
 $evidence = Join-Path $root 'build/windows-update-smoke'
@@ -102,7 +103,6 @@ function Record {
   $s = (Get-ItemProperty $recordKey -ErrorAction SilentlyContinue).Last
   if ($s) { return $s | ConvertFrom-Json }
 }
-function Service-PID([string]$name) { return [int](Get-CimInstance Win32_Service -Filter "Name='$name'").ProcessId }
 function Wait-Running([string]$name, [int]$seconds = 60) {
   $deadline = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $deadline) { if ((Get-Service $name -ErrorAction SilentlyContinue).Status -eq 'Running') { return }; Start-Sleep -Milliseconds 500 }
@@ -278,7 +278,7 @@ try {
 
   # 2. An install that fails: a file another program holds open.
   Ask-For $B
-  $servicePids = @{ WatchMyMedia = (Service-PID 'WatchMyMedia'); WatchMyMediaWorker = (Service-PID 'WatchMyMediaWorker') }
+  $serviceProcesses = @{ WatchMyMedia = (Service-Process 'WatchMyMedia'); WatchMyMediaWorker = (Service-Process 'WatchMyMediaWorker') }
   $lock = [System.IO.File]::Open((Join-Path $install 'ffprobe.exe'), 'Open', 'Read', 'Read')
   $r = Run-Task $B
   $lock.Dispose(); $lock = $null
@@ -303,7 +303,7 @@ try {
     throw "The update didn't install $B`: $(Installed)"
   }
   Wait-Running 'WatchMyMedia'; Wait-Running 'WatchMyMediaWorker'
-  foreach ($svc in $servicePids.Keys) { if ((Service-PID $svc) -eq $servicePids[$svc]) { throw "The $svc service wasn't restarted on the new files" } }
+  foreach ($svc in $serviceProcesses.Keys) { if ((Service-Process $svc) -eq $serviceProcesses[$svc]) { throw "The $svc service wasn't restarted on the new files" } }
   Wait-Tray $install
   $st = Worker-Status
   if (!$st.state) { throw "The worker the tray shows answered without a state: $($st | ConvertTo-Json -Compress)" }
@@ -354,14 +354,14 @@ try {
 
   # 6. Restarting while it converts: the play is handed back first.
   Remove-Item (Join-Path $workerDir 'handed-back.json') -ErrorAction SilentlyContinue
-  $pid1 = Service-PID 'WatchMyMediaWorker'
+  $before = Service-Process 'WatchMyMediaWorker'
   $t = [DateTime]::UtcNow
   Restart-Service 'WatchMyMediaWorker'
   Wait-Running 'WatchMyMediaWorker'
   $back = Get-Content -Raw (Join-Path $workerDir 'handed-back.json') | ConvertFrom-Json
   $took = ([DateTime]$back.handedBack - [DateTime]$back.asked).TotalSeconds
   if (([DateTime]$back.asked).ToUniversalTime() -lt $t.AddSeconds(-1) -or $took -lt 2.9) { throw "The service didn't wait for the play to be handed back: $($back | ConvertTo-Json -Compress)" }
-  if ((Service-PID 'WatchMyMediaWorker') -eq $pid1) { throw "The worker service didn't start again" }
+  if ((Service-Process 'WatchMyMediaWorker') -eq $before) { throw "The worker service didn't start again" }
   Worker-Status 'control-admin.json' | Out-Null
   Note "Restarted while converting: the service waited $([math]::Round($took, 1)) s for the play to be handed back, then started the worker again"
 
