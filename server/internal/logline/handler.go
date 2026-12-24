@@ -164,8 +164,9 @@ type keptAs struct {
 func (k keptAs) MarshalText() ([]byte, error) { return []byte(k.full), nil }
 
 // Brief is a value in somebody else's words, such as a player's, of which a
-// line keeps the first briefly characters. It is cleaned and looked through
-// for names whole, so neither is missed for being cut in two.
+// line keeps the first briefly characters, in quotes, so that they can't pass
+// for values of the server's own. It is cleaned and looked through for names
+// whole, so neither is missed for being cut in two.
 func Brief(s string) slog.Value { return slog.AnyValue(brief(s)) }
 
 type brief string
@@ -373,7 +374,7 @@ func (a attr) write(text *strings.Builder) {
 	text.WriteString(a.key)
 	text.WriteByte('=')
 	if a.brief {
-		a.value = shortened(a.value)
+		a.value = `"` + strings.ReplaceAll(shortened(a.value), `"`, "'") + `"`
 	}
 	text.WriteString(a.value)
 }

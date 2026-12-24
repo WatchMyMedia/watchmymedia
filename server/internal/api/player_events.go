@@ -46,8 +46,8 @@ const (
 // PlayerEvent is one thing an app's player saw happen to its play. An event
 // has the fields its kind names and no others.
 type PlayerEvent struct {
-	Kind       string `json:"kind" enum:"started,waited,jumped,quality,error,track" doc:"started: the first picture came (tookMs). waited: the picture stopped for half a second or more and carried on, told once it did (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to)."`
-	AgoMs      int64  `json:"agoMs,omitempty" required:"false" minimum:"0" doc:"How long before this report it happened, by the app's own clock: for waited, when the picture carried on. 0 when absent."`
+	Kind       string `json:"kind" enum:"started,waited,jumped,quality,error,track" doc:"started: the first picture came (tookMs). waited: the picture stood still for half a second or more, told once it carried on, was paused, or playback stopped (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to)."`
+	AgoMs      int64  `json:"agoMs,omitempty" required:"false" minimum:"0" doc:"How long before this report it happened, by the app's own clock, one that only goes forward: for waited, when the wait ended. 0 when absent."`
 	PositionMs *int64 `json:"positionMs,omitempty" required:"false" minimum:"0" doc:"Where in the title or recording: for jumped, where it left; for a wait after a jump, where that went. Absent in a channel."`
 	ToMs       *int64 `json:"toMs,omitempty" required:"false" minimum:"0" doc:"jumped: where to."`
 	TookMs     int64  `json:"tookMs,omitempty" required:"false" minimum:"0" doc:"started: from asking for the play to its first picture. waited: how long the picture stood still."`
@@ -58,7 +58,7 @@ type PlayerEvent struct {
 	Track      string `json:"track,omitempty" required:"false" enum:"sound,subtitles" doc:"track: which was changed."`
 	Code       string `json:"code,omitempty" required:"false" doc:"error: the player's own code."`
 	Message    string `json:"message,omitempty" required:"false" doc:"error: the player's own words, of which the log keeps 200 characters. Up to 500 of them are worth sending, cut between words."`
-	Recovered  *bool  `json:"recovered,omitempty" required:"false" doc:"error: true when the player carried on by itself, false when playback stopped on it. Absent when it isn't known yet, as while the app tries again."`
+	Recovered  *bool  `json:"recovered,omitempty" required:"false" doc:"error: true once the player is known to have carried on, as when the next part loaded or the picture moved; false when playback stopped on it. Absent while the player or the app tries again. An error at one place is told once, not for each try."`
 }
 
 // PlayerEvents is a report's events as they came. They are read only while
@@ -101,8 +101,8 @@ func (e PlayerEvents) read(now time.Time) []slog.Record {
 }
 
 // line is what the log says of e, false for one that makes no sense. What a
-// player said is in values, which are cleaned as any other's, and never in the
-// line's own words. It has no code (logline.Code…), so no rule but the one for
+// player said is in values, cleaned as any other's, in quotes and after the
+// server's, and never in the line's own words. It has no code (logline.Code…), so no rule but the one for
 // players' errors reads it, and nothing counts a wait or a jump a second time.
 func (e PlayerEvent) line(now time.Time) (slog.Record, bool) {
 	level, msg := slog.LevelInfo, ""
@@ -143,13 +143,16 @@ func (e PlayerEvent) line(now time.Time) (slog.Record, bool) {
 		said("to", e.To)
 		said("why", e.Why)
 	case playerError:
-		level, msg, ok = slog.LevelError, "the player in the app reported an error", ok && (e.Code != "" || e.Message != "")
-		said("error", e.Code)
-		said("said", e.Message)
+		level, msg, ok = slog.LevelWarn, "the player in the app reported an error", ok && (e.Code != "" || e.Message != "")
 		at("at", e.PositionMs)
 		if e.Recovered != nil {
+			if !*e.Recovered {
+				level = slog.LevelError // which is what is found
+			}
 			with = append(with, slog.Bool("recovered", *e.Recovered))
 		}
+		said("error", e.Code)
+		said("said", e.Message)
 	case playerTrack:
 		msg = "the app changed the sound"
 		if e.Track == "subtitles" {
@@ -173,7 +176,9 @@ func milliseconds(n int64, most time.Duration) time.Duration {
 	return time.Duration(min(n, most.Milliseconds())) * time.Millisecond
 }
 
-// reported is what a report of a player's is about, for its events' lines.
+// reported is what a report of a player's is about, for its events' lines. play
+// is "" for one that isn't known to be the reporting person's own: an app can
+// name any.
 type reported struct {
 	part                              logline.Part
 	play, session, channel, recording string
@@ -188,13 +193,13 @@ func takeEvents(ctx context.Context, deps Deps, u auth.User, of reported, sent P
 		return nil
 	}
 	if sent != nil {
-		about := []slog.Attr{slog.Int64("user_id", u.ID)}
+		var about []slog.Attr
 		for _, a := range []struct{ key, value string }{{"play", of.play}, {"session", of.session}, {"channel", of.channel}, {"recording", of.recording}} {
 			if a.value != "" {
 				about = append(about, slog.String(a.key, a.value))
 			}
 		}
-		l.FromApp(ctx, u.SignInID, of.part, about, sent.read(l.Now()))
+		l.FromApp(ctx, u.SignInID, u.ID, of.part, about, sent.read(l.Now()))
 	}
 	return []string{wantsEvents}
 }

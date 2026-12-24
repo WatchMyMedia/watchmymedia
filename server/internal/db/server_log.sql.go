@@ -208,12 +208,14 @@ func (q *Queries) FirstLogLineKept(ctx context.Context, arg FirstLogLineKeptPara
 
 const firstLogLineSince = `-- name: FirstLogLineSince :one
 SELECT CAST(COALESCE((
-    SELECT l.id FROM log_lines l WHERE l.at < ?1 ORDER BY l.id DESC LIMIT 1
+    SELECT l.id FROM log_lines l WHERE l.at < ?1 AND l.source <> 'app' ORDER BY l.id DESC LIMIT 1
 ), 0) + 1 AS INTEGER)
 `
 
 // Where the lines at or after a time begin: they are read back from the
-// newest until one is older, so only those lines are looked at.
+// newest until one is older, so only those lines are looked at. An app's says
+// when something happened, before others that were kept by the time it told,
+// so none of those ends it.
 func (q *Queries) FirstLogLineSince(ctx context.Context, at string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, firstLogLineSince, at)
 	var column_1 int64

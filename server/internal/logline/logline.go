@@ -113,7 +113,7 @@ type Line struct {
 
 // attr is one value as it is kept. No name is looked for in one that is the
 // server's own words, one that is a machine's is that machine's whole, and
-// one that is brief is cut short where it is written.
+// one that is brief is cut short and put in quotes where it is written.
 type attr struct {
 	key, value          string
 	own, machine, brief bool

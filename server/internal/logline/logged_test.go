@@ -109,10 +109,10 @@ func TestCleanWhatIsLogged(t *testing.T) {
 		{"subscription", "0c1d2e3f405162738495a6b7c8d9e0f1", "0c1d2e3f405162738495a6b7c8d9e0f1"},
 
 		// What an app's player says.
-		{"error", logline.Brief("bufferAppendError"), "bufferAppendError"},
-		{"said", logline.Brief("Media failed to load: https://films.rosalind.example:27587/api/files/7/hls/s1.m4s?token=abc123 (192.168.1.5): PIPELINE_ERROR_DECODE: 0x80004005"), "Media failed to load: s1.m4s (at home): PIPELINE_ERROR_DECODE: 0x80004005"},
-		{"said", logline.Brief("no room " + strings.Repeat("é", 192)), "no room " + strings.Repeat("é", 192)},
-		{"said", logline.Brief("no room " + strings.Repeat("é", 193)), "no room " + strings.Repeat("é", 191) + "…"},
+		{"error", logline.Brief("bufferAppendError"), `"bufferAppendError"`},
+		{"said", logline.Brief("Media failed to load: https://films.rosalind.example:27587/api/files/7/hls/s1.m4s?token=abc123 (192.168.1.5): PIPELINE_ERROR_DECODE: 0x80004005"), `"Media failed to load: s1.m4s (at home): PIPELINE_ERROR_DECODE: 0x80004005"`},
+		{"said", logline.Brief("no room " + strings.Repeat("é", 192)), `"no room ` + strings.Repeat("é", 192) + `"`},
+		{"said", logline.Brief("no room " + strings.Repeat("é", 193)), `"no room ` + strings.Repeat("é", 191) + `…"`},
 
 		// What must be left as it is.
 		{"err", errors.New("could not read the token: unexpected EOF"), "could not read the token: unexpected EOF"},

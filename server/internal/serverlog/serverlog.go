@@ -10,9 +10,9 @@
 // database as they are written (read.go), so none is ever waited for.
 //
 // What somebody who never signed in has the server log is kept apart from
-// both, so that they can't push the rest out, and of lines that say the
-// same again and again a few a minute are kept and the others counted
-// (few.go).
+// both, so that they can't push the rest out, and so is what the apps'
+// players tell (apps.go). Of lines that say the same again and again a few a
+// minute are kept and the others counted (few.go).
 //
 // Whoever a line's values name is taken out of it as it is written: people
 // and the server itself for good, and the machines that convert so that the
@@ -48,6 +48,10 @@ const (
 	UsualLines    = 20_000
 	DetailedDays  = 7
 	DetailedLines = 100_000
+	// AppsLines are the most kept of what the apps' players tell, which is
+	// detailed logging's and beside its others: however many apps send, and
+	// however much, they push out each other's lines and nobody else's.
+	AppsLines = 20_000
 	// outsideLines are the most kept of those a stranger caused, of each
 	// depth and as long as its others, and the most that detailed logging
 	// takes of them in a minute.
@@ -108,7 +112,7 @@ type Options struct {
 	limits *limits
 }
 
-type limits struct{ usual, detailed, outside, near int64 }
+type limits struct{ usual, detailed, apps, outside, near int64 }
 
 // Log is the kept log. It takes lines from the moment it is made, and
 // writes them once it is started.
@@ -156,11 +160,13 @@ type Log struct {
 // near a marked moment apart.
 type under struct{ depth, near int64 }
 
-// The depths, as the database has them: a stranger's lines are outside more.
+// The depths, as the database has them: a stranger's lines are outside more,
+// and an app's fromApp more.
 const (
 	usual    = 0
 	detailed = 1
 	outside  = 2
+	fromApp  = 4
 )
 
 func (l *Line) under() under {
@@ -170,6 +176,9 @@ func (l *Line) under() under {
 	}
 	if l.Outside {
 		u.depth += outside
+	}
+	if l.Source == logline.SourceApp {
+		u.depth += fromApp
 	}
 	return u
 }
@@ -238,7 +247,7 @@ func (l *Log) Start(ctx context.Context, o Options) error {
 		o.Log = slog.Default()
 	}
 	if o.limits == nil {
-		o.limits = &limits{UsualLines, DetailedLines, outsideLines, nearLines}
+		o.limits = &limits{usual: UsualLines, detailed: DetailedLines, apps: AppsLines, outside: outsideLines, near: nearLines}
 	}
 	l.o = o
 	l.few.most(o.limits.outside)
@@ -596,7 +605,7 @@ func (l *Log) prune(now time.Time, old bool) error {
 	for _, d := range []struct {
 		depth, lines int64
 		days         int
-	}{{usual, limits.usual, UsualDays}, {detailed, limits.detailed, DetailedDays},
+	}{{usual, limits.usual, UsualDays}, {detailed, limits.detailed, DetailedDays}, {fromApp + detailed, limits.apps, DetailedDays},
 		{outside + usual, limits.outside, UsualDays}, {outside + detailed, limits.outside, DetailedDays}} {
 		rest, near := under{d.depth, 0}, under{d.depth, 1}
 		for _, u := range []under{rest, near} {

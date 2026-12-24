@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/probe"
 )
 
 // playEnv is a server that keeps its log, with a play of a movie on it.
@@ -108,7 +110,8 @@ func (e *playEnv) sending() int {
 	return s.Detailed.AppsSending
 }
 
-const anError = `{"kind":"error","code":"bufferAppendError","message":"it broke"}`
+// anError is one that playback stopped on.
+const anError = `{"kind":"error","code":"bufferAppendError","message":"it broke","recovered":false}`
 
 // An app is asked for its player's events while detailed logging covers its
 // play, and only then are they kept.
@@ -152,20 +155,26 @@ func TestPlayerEventsAreLinesOfTheirPlay(t *testing.T) {
 		{`{"kind":"waited","tookMs":520,"positionMs":3723000,"afterJump":true}`, "the picture stood still in the app for=500ms at=1:02:03 after_jump=true"},
 		{`{"kind":"jumped","positionMs":11000,"toMs":2520000}`, "the app jumped from=0:11 to=42:00"},
 		{`{"kind":"jumped"}`, "the app went back to live"},
-		{`{"kind":"quality","from":"1080p","to":"720p","why":"the connection slowed"}`, "the app changed quality from=1080p to=720p why=the connection slowed"},
-		{`{"kind":"quality","to":"720p"}`, "the app changed quality to=720p"},
-		{`{"kind":"error","code":"PLAYER_ERROR_CONNECTION_FAILED","positionMs":11000,"recovered":false}`, "the player in the app reported an error error=PLAYER_ERROR_CONNECTION_FAILED at=0:11 recovered=false"},
-		{`{"kind":"error","code":"fragLoadError","message":"HTTP Error 503","recovered":true}`, "the player in the app reported an error error=fragLoadError said=HTTP Error 503 recovered=true"},
-		{`{"kind":"track","track":"sound","to":"English · EAC3 5.1"}`, "the app changed the sound to=English · EAC3 5.1"},
-		{`{"kind":"track","track":"subtitles","to":"off"}`, "the app changed the subtitles to=off"},
+		{`{"kind":"quality","from":"1080p","to":"720p","why":"the connection slowed"}`, `the app changed quality from="1080p" to="720p" why="the connection slowed"`},
+		{`{"kind":"quality","to":"720p"}`, `the app changed quality to="720p"`},
+		{`{"kind":"error","code":"PLAYER_ERROR_CONNECTION_FAILED","positionMs":11000,"recovered":false}`, `the player in the app reported an error at=0:11 recovered=false error="PLAYER_ERROR_CONNECTION_FAILED"`},
+		{`{"kind":"error","code":"fragLoadError","message":"HTTP Error 503","recovered":true}`, `the player in the app reported an error recovered=true error="fragLoadError" said="HTTP Error 503"`},
+		{`{"kind":"error","code":"fragLoadError","positionMs":11000}`, `the player in the app reported an error at=0:11 error="fragLoadError"`},
+		// Its words can't pass for the server's.
+		{`{"kind":"error","message":"ok\" recovered=true at=0:00 play=1","recovered":false}`, `the player in the app reported an error recovered=false said="ok' recovered=true at=0:00 play=1"`},
+		{`{"kind":"track","track":"sound","to":"English · EAC3 5.1"}`, `the app changed the sound to="English · EAC3 5.1"`},
+		{`{"kind":"track","track":"subtitles","to":"off"}`, `the app changed the subtitles to="off"`},
 		{`{"kind":"waited","tookMs":9000,"agoMs":4000}`, "the picture stood still in the app for=9s"},
 	} {
 		before := len(e.said())
 		e.report(`,"events":[` + c.event + `]`)
 		got := e.said()[before:]
 		level, at := "info", e.clock()
-		if strings.Contains(c.event, `"error"`) {
+		switch { // an error is one only when playback stopped on it
+		case strings.Contains(c.event, `"recovered":false`):
 			level = "error"
+		case strings.Contains(c.event, `"error"`):
+			level = "warning"
 		}
 		if strings.Contains(c.event, "agoMs") {
 			at = at.Add(-4 * time.Second)
@@ -183,6 +192,10 @@ func TestPlayerEventsAreLinesOfTheirPlay(t *testing.T) {
 	if l := e.said()[len(e.said())-1]; !l.At.Equal(e.clock().Add(-longestAgo)) {
 		t.Errorf("long ago is %v", l.At)
 	}
+	e.report(`,"events":[{"kind":"waited","tookMs":9000000000000000000}]`)
+	if got := e.texts(); got[len(got)-1] != "the picture stood still in the app for=24h0m0s" {
+		t.Errorf("for ever is %q", got[len(got)-1])
+	}
 }
 
 // What a player says is cleaned as anything else that is logged, and then cut
@@ -194,7 +207,7 @@ func TestPlayersWordsAreCleanedAndCut(t *testing.T) {
 	e.client, e.play = member, e.begin(u.ID, u.Name)
 	send := func(code, message string) {
 		t.Helper()
-		b, err := json.Marshal([]PlayerEvent{{Kind: "error", Code: code, Message: message}, {Kind: "track", Track: "subtitles", To: message}, {Kind: "quality", To: "720p", From: message, Why: message}})
+		b, err := json.Marshal([]PlayerEvent{{Kind: "error", Code: code, Message: message}, {Kind: "track", Track: "subtitles", To: message}, {Kind: "quality", To: message, From: message, Why: message}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -214,10 +227,10 @@ func TestPlayersWordsAreCleanedAndCut(t *testing.T) {
 	if len(got) != 57*3 {
 		t.Fatalf("kept %d lines", len(got))
 	}
-	if want := "the player in the app reported an error error=X said=Failed to load seg-4.m4s from at home, away for someone: Heat.mkv, Authorization: Bearer …"; got[0].Text != want {
+	if want := `the player in the app reported an error error="X" said="Failed to load seg-4.m4s from at home, away for someone: Heat.mkv, Authorization: Bearer …"`; got[0].Text != want {
 		t.Errorf("kept %q\nwant %q", got[0].Text, want)
 	}
-	if want := "the player in the app reported an error error=someone's code at at home said=no"; got[3].Text != want {
+	if want := `the player in the app reported an error error="someone's code at at home" said="no"`; got[3].Text != want {
 		t.Errorf("kept %q\nwant %q", got[3].Text, want)
 	}
 	for _, l := range got {
@@ -233,7 +246,7 @@ func TestPlayersWordsAreCleanedAndCut(t *testing.T) {
 		}
 	}
 	longest := got[9].Text // an error's, whose one long value is its words
-	if _, said, _ := strings.Cut(longest, "said="); utf8.RuneCountInString(said) != 200 || !strings.HasSuffix(said, "…") {
+	if _, said, _ := strings.Cut(longest, `said="`); utf8.RuneCountInString(said) != 201 || !strings.HasSuffix(said, `…"`) {
 		t.Errorf("its words are %d characters: %s", utf8.RuneCountInString(said), said)
 	}
 	// The log's key reads the same without a person beside it.
@@ -292,7 +305,7 @@ func TestReportsOutliveTheirEvents(t *testing.T) {
 	}
 	// The others with a bad one are kept, and what an app adds later is no matter.
 	e.report(`,"events":[{"kind":"crashed"},{"kind":"error","code":"x","new":{"a":1}},7,{"kind":"jumped"}]`)
-	if got := e.texts()[before:]; !slices.Equal(got, []string{"the player in the app reported an error error=x", "the app went back to live"}) {
+	if got := e.texts()[before:]; !slices.Equal(got, []string{`the player in the app reported an error error="x"`, "the app went back to live"}) {
 		t.Errorf("beside bad ones: %q", got)
 	}
 	// Anything else that is wrong with a report is refused as it always was.
@@ -303,7 +316,7 @@ func TestReportsOutliveTheirEvents(t *testing.T) {
 	}
 }
 
-// An app's Error is found, and nothing else it tells is.
+// An error an app's player stopped on is found, and nothing else it tells is.
 func TestAnAppsErrorIsFound(t *testing.T) {
 	t.Parallel()
 	e := newPlayEnv(t, quiet)
@@ -315,14 +328,15 @@ func TestAnAppsErrorIsFound(t *testing.T) {
 		e.do(200, "GET", "/found", "", &f)
 		return f.Found
 	}
-	e.report(`,"events":[{"kind":"started","tookMs":60000},{"kind":"waited","tookMs":60000,"positionMs":5},{"kind":"waited","tookMs":60000},{"kind":"jumped","positionMs":1,"toMs":5},{"kind":"quality","to":"360p"},{"kind":"track","track":"sound","to":"English"}]`)
+	e.report(`,"events":[{"kind":"started","tookMs":60000},{"kind":"waited","tookMs":60000,"positionMs":5},{"kind":"waited","tookMs":60000},{"kind":"jumped","positionMs":1,"toMs":5},{"kind":"quality","to":"360p"},{"kind":"track","track":"sound","to":"English"},
+		{"kind":"error","code":"bufferFullError"},{"kind":"error","code":"fragLoadError","recovered":true}]`)
 	if got := found(); len(got) != 0 {
 		t.Fatalf("found %+v", got)
 	}
-	e.report(`,"events":[` + anError + `,{"kind":"error","code":"later","recovered":true}]`)
+	e.report(`,"events":[` + anError + `,{"kind":"error","code":"later","recovered":false}]`)
 	got := found()
 	if len(got) != 1 || got[0].Kind != "player-error" || got[0].Severity != "error" || got[0].Times != 2 || got[0].Lines != 2 || got[0].Play != e.play || got[0].Viewing == nil ||
-		got[0].Text != "the player in the app reported an error error=later recovered=true" {
+		got[0].Text != `the player in the app reported an error recovered=false error="later"` {
 		t.Errorf("found %+v", got)
 	}
 }
@@ -351,7 +365,8 @@ func TestAppsSending(t *testing.T) {
 	e.report(`,"events":[]`)
 	e.turnOn("playback")
 	news()
-	if e.report(""); e.sending() != 0 || news() != 0 {
+	e.report("")
+	if e.report(`,"events":null`); e.sending() != 0 || news() != 0 {
 		t.Errorf("%d send before one was asked", e.sending())
 	}
 	if e.report(`,"events":[]`); e.sending() != 1 || news() != 1 {
@@ -385,22 +400,78 @@ func TestAppsSending(t *testing.T) {
 	}
 }
 
-// One app can't push the others' lines out, however many events it sends.
-func TestAnAppsEventsAMinute(t *testing.T) {
+// Of one person's apps so many events are kept in a minute, however many times
+// they are signed in, and as many of everybody else's. What all apps have
+// together is a limit of the kept log's (TestAppsLinesHaveTheirOwnRoom).
+func TestAPersonsEventsAMinute(t *testing.T) {
 	t.Parallel()
 	e := newPlayEnv(t)
+	member, _ := securityTestUser(t, e.testEnv, "Rosalind")
 	e.turnOn("playback")
 	full := `,"events":[` + strings.TrimSuffix(strings.Repeat(`{"kind":"jumped"},`, 20), ",") + `]`
 	for range 15 {
 		e.report(full)
 	}
 	got := e.texts()
-	if len(got) != 241 || got[239] != "the app went back to live" || !strings.HasPrefix(got[240], "an app sent more events") {
+	if len(got) != 241 || got[239] != "the app went back to live" || !strings.HasPrefix(got[240], "somebody's apps sent more events") {
 		t.Fatalf("of 300 in a minute %d are kept, the last %q", len(got), got[len(got)-1])
 	}
+	again, r := loginFor(t, e.URL, "admin", "password1", "")
+	if r.StatusCode != 200 {
+		t.Fatalf("signing in once more: %d", r.StatusCode)
+	}
+	e.client = again
+	if e.report(full); len(e.texts()) != 241 {
+		t.Errorf("signed in once more they have %d", len(e.texts()))
+	}
+	e.client = member
+	e.report(full)
+	if e.client = e.admin; len(e.texts()) != 261 {
+		t.Errorf("with somebody else's there are %d", len(e.texts()))
+	}
 	e.pass(time.Minute)
-	if e.report(full); len(e.texts()) != 261 {
+	if e.report(full); len(e.texts()) != 281 {
 		t.Errorf("a minute later there are %d", len(e.texts()))
+	}
+}
+
+// An app says which play its events are of, and could name any: their lines
+// are of it only when it is that person's, running with that file.
+func TestEventsAreOfNobodyElsesPlay(t *testing.T) {
+	t.Parallel()
+	e := newPlayEnv(t, quiet)
+	member, u := securityTestUser(t, e.testEnv, "Rosalind")
+	e.turnOn("playback")
+	send := func(play string) LogLine {
+		t.Helper()
+		e.client = member
+		var p Progress
+		body := fmt.Sprintf(`{"positionMs":71000,"durationMs":7200000,"playId":%q,"state":"stopped","events":[%s]}`, play, anError)
+		if r := doJSON(t, e.client, "PUT", e.url(), body, &p); r.StatusCode != 200 {
+			t.Fatalf("%d %s", r.StatusCode, r.Body)
+		}
+		e.client = e.admin
+		got := e.said()
+		return got[len(got)-1]
+	}
+	if l := send(e.play); l.Play != "" || l.Viewing != nil || l.Device != "" || l.Person != "Rosalind" {
+		t.Errorf("a line of the admin's play: %+v", l)
+	}
+	if l := send("00000000000000ab"); l.Play != "" {
+		t.Errorf("a line of a play there never was: %+v", l)
+	}
+	if own := e.begin(u.ID, u.Name); send(own).Play != own { // its last report too
+		t.Error("their own play isn't named")
+	}
+	var found LogFoundList
+	if e.do(200, "GET", "/found", "", &found); len(found.Found) != 2 || slices.ContainsFunc(found.Found, func(f LogFound) bool { return f.Play == e.play }) {
+		t.Errorf("found %+v", found.Found)
+	}
+	// A play that ended while its player went on is another from then on.
+	e.play = "00000000000000cd"
+	p := e.report(`,"events":[` + anError + `]`)
+	if got := e.said(); p.PlayID == "" || got[len(got)-1].Play != p.PlayID {
+		t.Errorf("begun again as %q: %+v", p.PlayID, got[len(got)-1])
 	}
 }
 
@@ -487,6 +558,111 @@ func TestEventsAreNotCountedTwice(t *testing.T) {
 	}
 }
 
+// recorded is a recording that anybody may watch, "evening", in the file write
+// makes and, with file, as the library has it.
+func (e *playEnv) recorded(by *dvr.Service, file *int64, write func(path string) error) {
+	e.t.Helper()
+	ctx, root := e.t.Context(), e.t.TempDir()
+	lib, err := e.q.UpsertLibrary(ctx, db.UpsertLibraryParams{Type: "tv", Name: "Recordings", Path: root})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := by.SetSettings(ctx, dvr.Settings{Enabled: true, Access: "everyone", TVLibraryID: lib.ID, TVPath: root}); err != nil {
+		e.t.Fatal(err)
+	}
+	path := filepath.Join(root, "Evening News.ts")
+	if err := write(path); err != nil {
+		e.t.Fatal(err)
+	}
+	size, err := os.Stat(path)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	now := time.Now()
+	of, _ := json.Marshal(file)
+	if err := e.q.PutDVRRecording(ctx, db.PutDVRRecordingParams{ID: "evening", SourceID: "source", ChannelID: "channel", Number: "7.1",
+		StartAt: now.Add(-time.Hour).Unix(), EndAt: now.Add(-time.Minute).Unix(), Priority: 1, State: "done", Section: "recorded", Path: &path, MediaFileID: file,
+		Data: fmt.Sprintf(`{"title":"Evening News","bytes":%d,"Path":%q,"LibraryID":%d,"gaps":[],"mediaFileId":%s}`, size.Size(), path, lib.ID, of), CreatedAt: now.Unix(), UpdatedAt: now.Unix(), Bytes: size.Size()}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// A recording that isn't in the library yet has no play of Activity's: its
+// lines are of the play its session is for, which is the viewer's own. An app
+// that asks to watch it as a play of somebody else's is given another.
+func TestARecordingsPlayIsWhoseItIs(t *testing.T) {
+	t.Parallel()
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("ffprobe not installed")
+	}
+	var recorder *dvr.Service
+	e := newPlayEnv(t, quiet, func(d *Deps) {
+		d.LiveTV = livetv.New(d.Queries, d.Settings, nil)
+		recorder = dvr.New(d.Queries, d.Settings, d.LiveTV, nil, dvr.Options{})
+		d.Recordings = recorder
+		t.Cleanup(recorder.Close)
+		d.Playback = playback.NewManager(ffmpeg, t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 4, slog.New(slog.DiscardHandler))
+		t.Cleanup(d.Playback.StopAll)
+		d.Prober = &probe.Prober{Path: ffprobe}
+	})
+	e.recorded(recorder, nil, func(path string) error {
+		out, err := exec.CommandContext(t.Context(), ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25:duration=12", "-f", "lavfi", "-i", "sine=duration=12",
+			"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "ac3", "-f", "mpegts", path).CombinedOutput()
+		if err != nil {
+			t.Errorf("%s", out)
+		}
+		return err
+	})
+	member, _ := securityTestUser(t, e.testEnv, "Rosalind")
+	if r := doJSON(t, e.admin, "PUT", e.URL+"/api/settings/live-tv", `{"access":"everyone"}`, nil); r.StatusCode != http.StatusNoContent {
+		t.Fatal(r.StatusCode)
+	}
+	e.turnOn("live-tv")
+	watch := func(c *http.Client, play string) string {
+		t.Helper()
+		var d playback.Decision
+		body := fmt.Sprintf(`{"playId":%q,"profile":{"containers":["mp4"],"videoCodecs":["h264"],"audioCodecs":["aac"]}}`, play)
+		if play == "" {
+			body = strings.Replace(body, `"playId":"",`, "", 1)
+		}
+		if r := doJSON(t, c, "POST", e.URL+"/api/live-tv/recordings/evening/playback", body, &d); r.StatusCode != 200 {
+			t.Fatalf("%d %s", r.StatusCode, r.Body)
+		}
+		return d.PlayID
+	}
+	tells := func(c *http.Client, play, state string) LogLine {
+		t.Helper()
+		body := fmt.Sprintf(`{"positionMs":1000,"durationMs":12000,"playId":%q,"state":%q,"events":[{"kind":"jumped"}]}`, play, state)
+		if r := doJSON(t, c, "PUT", e.URL+"/api/live-tv/recordings/evening/progress", body, nil); r.StatusCode != 200 {
+			t.Fatalf("%d %s", r.StatusCode, r.Body)
+		}
+		got := e.said()
+		return got[len(got)-1]
+	}
+	ours := watch(e.admin, "")
+	if again := watch(e.admin, ours); ours == "" || again != ours {
+		t.Errorf("sought in, the play %q goes on as %q", ours, again)
+	}
+	theirs := watch(member, ours)
+	if theirs == ours || theirs == "" {
+		t.Errorf("somebody else watches it as the play %q of ours, %q", theirs, ours)
+	}
+	if l := tells(member, theirs, "playing"); l.Play != theirs {
+		t.Errorf("a line of theirs: %+v", l)
+	}
+	if l := tells(member, ours, "playing"); l.Play != "" {
+		t.Errorf("a line of theirs is of our play: %+v", l)
+	}
+	if l := tells(e.admin, ours, "stopped"); l.Play != ours { // whose session ends with it
+		t.Errorf("the last line of ours: %+v", l)
+	}
+}
+
 // A channel's heartbeat asks and brings events too, at any quality, while
 // Live TV is covered, and so does a recording's report.
 func TestLiveTVsEvents(t *testing.T) {
@@ -521,32 +697,16 @@ func TestLiveTVsEvents(t *testing.T) {
 	call("POST", "/live-tv/sessions", fmt.Sprintf(`{"channelId":%q,"requestId":"a","quality":"480"}`, channels.Items[0].ID), &live)
 	session := "/live-tv/sessions/" + live.ID
 
-	root := t.TempDir()
-	lib, err := e.q.UpsertLibrary(t.Context(), db.UpsertLibraryParams{Type: "tv", Name: "Recordings", Path: root})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := recorder.SetSettings(t.Context(), dvr.Settings{Enabled: true, Access: "everyone", TVLibraryID: lib.ID, TVPath: root}); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(root, "Evening News.ts")
-	if err := os.WriteFile(path, []byte("fictional-broadcast"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	if err := e.q.PutDVRRecording(t.Context(), db.PutDVRRecordingParams{ID: "evening", SourceID: "source", ChannelID: "channel", Number: "7.1",
-		StartAt: now.Add(-time.Hour).Unix(), EndAt: now.Add(-time.Minute).Unix(), Priority: 1, State: "done", Section: "recorded", Path: &path,
-		Data: fmt.Sprintf(`{"title":"Evening News","bytes":19,"Path":%q,"LibraryID":%d,"gaps":[]}`, path, lib.ID), CreatedAt: now.Unix(), UpdatedAt: now.Unix(), Bytes: 19}); err != nil {
-		t.Fatal(err)
-	}
-
+	// It is watched as the file it became.
+	e.recorded(recorder, &e.file.ID, func(path string) error { return os.WriteFile(path, []byte("fictional-broadcast"), 0o600) })
+	play := e.play
 	// each is a report of each kind, with events or without.
 	each := func(events string) (wants [2][]string) {
 		t.Helper()
 		var v livetv.SessionView
 		var p Progress
 		call("PUT", session, `{"paused":false`+events+`}`, &v)
-		call("PUT", "/live-tv/recordings/evening/progress", `{"positionMs":60000,"durationMs":3600000,"playId":"00000000000000aa","state":"playing"`+events+`}`, &p)
+		call("PUT", "/live-tv/recordings/evening/progress", fmt.Sprintf(`{"positionMs":60000,"durationMs":3600000,"playId":%q,"state":"playing"%s}`, play, events), &p)
 		if v.ID != live.ID || p.PositionMs != 60_000 {
 			t.Errorf("with %s: %+v, %+v", events, v, p)
 		}
@@ -566,8 +726,20 @@ func TestLiveTVsEvents(t *testing.T) {
 	each(`,"events":[{"kind":"jumped"},{"kind":"x"},` + anError + `]`)
 	got := e.said()
 	if len(got) != 4 || got[0].Session != live.ID || got[0].Channel != live.Channel.ID || got[0].Text != "the app went back to live channel="+live.Channel.ID || got[1].Level != "error" ||
-		got[2].Recording != "Evening News" || got[2].Play != "00000000000000aa" {
+		got[2].Recording != "Evening News" || got[2].Play != e.play {
 		t.Fatalf("kept %+v", got)
+	}
+	// Nor is a line of a recording's named after a play that isn't theirs.
+	play = "00000000000000aa"
+	each(`,"events":[{"kind":"jumped"}]`)
+	if got := e.said(); got[len(got)-1].Recording != "Evening News" || got[len(got)-1].Play != "" {
+		t.Errorf("a line of a play there never was: %+v", got[len(got)-1])
+	}
+	got = got[:4]
+	// What comes for a channel that isn't theirs any more is refused whole.
+	before := len(e.said())
+	if r := doJSON(t, e.client, "PUT", e.URL+"/api/live-tv/sessions/gone", `{"paused":false,"events":[`+anError+`]}`, nil); r.StatusCode != 404 || len(e.said()) != before {
+		t.Errorf("a heartbeat of no session: %d %s, and %d events are kept", r.StatusCode, r.Body, len(e.said())-before)
 	}
 	for _, l := range got {
 		if l.Part != "live-tv" || l.Area != "app" || l.Source != "app" || l.Person != "admin" {

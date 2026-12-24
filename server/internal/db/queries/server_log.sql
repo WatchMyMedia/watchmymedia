@@ -50,9 +50,11 @@ SELECT * FROM log_lines WHERE id IN (sqlc.slice(ids)) ORDER BY id DESC;
 
 -- name: FirstLogLineSince :one
 -- Where the lines at or after a time begin: they are read back from the
--- newest until one is older, so only those lines are looked at.
+-- newest until one is older, so only those lines are looked at. An app's says
+-- when something happened, before others that were kept by the time it told,
+-- so none of those ends it.
 SELECT CAST(COALESCE((
-    SELECT l.id FROM log_lines l WHERE l.at < sqlc.arg(at) ORDER BY l.id DESC LIMIT 1
+    SELECT l.id FROM log_lines l WHERE l.at < sqlc.arg(at) AND l.source <> 'app' ORDER BY l.id DESC LIMIT 1
 ), 0) + 1 AS INTEGER);
 
 -- name: KeepLogLinesNearMark :exec

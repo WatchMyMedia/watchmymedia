@@ -1,7 +1,6 @@
 package api
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -236,12 +235,19 @@ func registerWatch(h huma.API, deps Deps) {
 		// A running play worked out where its item counts as watched when
 		// it began. It is read before the heartbeat, which ends a stopped
 		// play, and again from a play the heartbeat started in its place.
+		// theirs is the play, when this person has it running with this file.
 		var playWatchedAt, playDuration int64
+		theirs := ""
 		if deps.Activity != nil && in.Body.PlayID != "" {
-			playWatchedAt, playDuration, _ = deps.Activity.WatchedAt(in.Body.PlayID, user.ID, f.ID)
-			out.Body.Directive, out.Body.PlayID = heartbeat(ctx, deps, user, f, in)
-			if out.Body.PlayID != "" {
-				playWatchedAt, playDuration, _ = deps.Activity.WatchedAt(out.Body.PlayID, user.ID, f.ID)
+			ask := func(play string) {
+				at, duration, ok := deps.Activity.WatchedAt(play, user.ID, f.ID)
+				if playWatchedAt, playDuration, theirs = at, duration, ""; ok {
+					theirs = play
+				}
+			}
+			ask(in.Body.PlayID)
+			if out.Body.Directive, out.Body.PlayID = heartbeat(ctx, deps, user, f, in); out.Body.PlayID != "" {
+				ask(out.Body.PlayID)
 			}
 		}
 		// The play's event session keeps its history behind this position.
@@ -252,7 +258,7 @@ func registerWatch(h huma.API, deps Deps) {
 		// failed is sent again with them.
 		done := func(w WatchState) (*ProgressOutput, error) {
 			out.Body.WatchState = w
-			out.Body.Wants = takeEvents(ctx, deps, user, reported{part: logline.Playback, play: cmp.Or(out.Body.PlayID, in.Body.PlayID)}, in.Body.Events)
+			out.Body.Wants = takeEvents(ctx, deps, user, reported{part: logline.Playback, play: theirs}, in.Body.Events)
 			return out, nil
 		}
 		itemType, ids, err := itemsForFile(ctx, deps, f)

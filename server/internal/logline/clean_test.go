@@ -1,6 +1,7 @@
 package logline
 
 import (
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -63,6 +64,31 @@ func TestClean(t *testing.T) {
 		if got := Clean(in); got != want {
 			t.Errorf("Clean(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A line has nothing in it that can't be seen, in which more could be said to
+// whoever reads it by machine than to the admin who gave it to them; nor does
+// such a character keep an address or a name from being found.
+func TestCleanLeavesNothingUnseen(t *testing.T) {
+	t.Parallel()
+	unseen := []rune{0xad, 0x34f, 0x61c, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b, 0x180e, 0x200b, 0x200d, 0x200f, 0x202e, 0x2060, 0x2065, 0x206f, 0x2800, 0x3164, 0xfeff, 0xffa0, 0xfff0, 0xe0001, 0xe0041, 0xe0fff}
+	for r := rune(0xfe00); r <= 0xfe0f; r++ {
+		unseen = append(unseen, r)
+	}
+	for r := rune(0xe0100); r <= 0xe01ef; r++ {
+		unseen = append(unseen, r)
+	}
+	names := NamesOf([]string{"Rosalind"}, nil, nil)
+	for _, r := range unseen {
+		c := &taker{}
+		slog.New(Wrap(slog.DiscardHandler, c)).Info("x", "said", Brief("a"+string(r)+"b 192.168"+string(r)+".7.31 Rosa"+string(r)+"lind"))
+		if got, want := c.lines[0].Nameless(names), `x said="ab at home someone"`; got != want {
+			t.Errorf("with %U: %q, want %q", r, got, want)
+		}
+	}
+	if s := "für 日本 Ő ا 👍 — “x”"; Clean(s) != s {
+		t.Errorf("%q becomes %q", s, Clean(s))
 	}
 }
 

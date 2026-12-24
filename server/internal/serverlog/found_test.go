@@ -56,7 +56,7 @@ func TestRules(t *testing.T) {
 		return func(e *env) {
 			r := slog.NewRecord(e.clock(), level, msg, 0)
 			r.Add(args...)
-			e.FromApp(e.t.Context(), "sign-in-1", logline.Playback, []slog.Attr{slog.String("play", "play-1")}, []slog.Record{r})
+			e.FromApp(e.t.Context(), "sign-in-1", e.admin, logline.Playback, []slog.Attr{slog.String("play", "play-1")}, []slog.Record{r})
 		}
 	}
 	pass := func(d time.Duration) line { return func(e *env) { e.pass(d) } }
@@ -227,6 +227,13 @@ func TestFoundKeepsSomeLines(t *testing.T) {
 	}
 	if n := len(e.found()); n != foundKept {
 		t.Errorf("%d things found", n)
+	}
+	// There is still room for a moment somebody marks.
+	if _, err := e.Mark(t.Context(), "here", e.admin); err != nil {
+		t.Fatal(err)
+	}
+	if things := e.found(); len(things) != foundKept+1 || things[foundKept].Kind != Marked {
+		t.Errorf("%d things found with a mark, the last %+v", len(things), things[len(things)-1])
 	}
 }
 

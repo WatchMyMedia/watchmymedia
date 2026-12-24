@@ -15132,7 +15132,7 @@
             "type": "boolean"
           },
           "agoMs": {
-            "description": "How long before this report it happened, by the app's own clock: for waited, when the picture carried on. 0 when absent.",
+            "description": "How long before this report it happened, by the app's own clock, one that only goes forward: for waited, when the wait ended. 0 when absent.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -15146,7 +15146,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "started: the first picture came (tookMs). waited: the picture stopped for half a second or more and carried on, told once it did (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).",
+            "description": "started: the first picture came (tookMs). waited: the picture stood still for half a second or more, told once it carried on, was paused, or playback stopped (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).",
             "enum": [
               "started",
               "waited",
@@ -15168,7 +15168,7 @@
             "type": "integer"
           },
           "recovered": {
-            "description": "error: true when the player carried on by itself, false when playback stopped on it. Absent when it isn't known yet, as while the app tries again.",
+            "description": "error: true once the player is known to have carried on, as when the next part loaded or the picture moved; false when playback stopped on it. Absent while the player or the app tries again. An error at one place is told once, not for each try.",
             "type": "boolean"
           },
           "to": {

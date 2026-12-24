@@ -503,7 +503,9 @@ list it in `docs/server-log.md`. When you log:
   `serverFailed` (`internal/api/noted_errors.go`). A 503 with none of them
   is one the server gives on purpose, and no failure.
 - What another program says at length, as a player does of its error, goes
-  in as `logline.Brief`: 200 characters are kept, cut after the cleaning.
+  in as `logline.Brief`: 200 characters are kept, cut after the cleaning and
+  written in quotes. Put it last in the line, so nothing in it can pass for a
+  value of the server's.
 - Build nothing for a Debug line that isn't wanted: guard arguments that
   cost something with `log.Enabled`. It answers yes for Debug only while
   detailed logging covers the logger's part, or when `log.level` is debug.
@@ -525,7 +527,14 @@ reader: each event becomes a line of the kept log through
 goes nowhere else. Such a line has no code, so of the rules only
 `player-error` reads it, and a play's waits, jumps and trouble stay what
 `follow` makes of the reports (`TestEventsAreNotCountedTwice`): never count
-one from an event. A route that takes reports registers with
+one from an event. An error is a warning, and only one that stopped the
+player (`recovered` is false) is an error the rule finds. The events are
+another program's word, so they get no more room than that is worth: 240 a
+minute for a person, however many times they are signed in, a limit of their
+own among the kept lines (`AppsLines`), and 20 of what was found. A line
+names the play an app says only when it is that person's own and running, and
+since it is dated when the thing happened, up to ten minutes back, nothing
+may take its time for when it came (`see`, `FirstLogLineSince`). A route that takes reports registers with
 `registerReport`, which documents `events` and takes anything as them: an
 event the server can't read must not lose the report. A server below level
 51 refuses a report that has them, so an app sends none unasked. From 51 on

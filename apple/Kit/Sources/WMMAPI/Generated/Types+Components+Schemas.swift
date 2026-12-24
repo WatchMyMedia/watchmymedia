@@ -12801,7 +12801,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/PlayerEvent/afterJump`.
             public var afterJump: Swift.Bool?
-            /// How long before this report it happened, by the app's own clock: for waited, when the picture carried on. 0 when absent.
+            /// How long before this report it happened, by the app's own clock, one that only goes forward: for waited, when the wait ended. 0 when absent.
             ///
             /// - Remark: Generated from `#/components/schemas/PlayerEvent/agoMs`.
             public var agoMs: Swift.Int64?
@@ -12813,7 +12813,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/PlayerEvent/from`.
             public var from: Swift.String?
-            /// started: the first picture came (tookMs). waited: the picture stopped for half a second or more and carried on, told once it did (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
+            /// started: the first picture came (tookMs). waited: the picture stood still for half a second or more, told once it carried on, was paused, or playback stopped (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
             ///
             /// - Remark: Generated from `#/components/schemas/PlayerEvent/kind`.
             @frozen public enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
@@ -12824,7 +12824,7 @@ extension Components {
                 case error = "error"
                 case track = "track"
             }
-            /// started: the first picture came (tookMs). waited: the picture stopped for half a second or more and carried on, told once it did (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
+            /// started: the first picture came (tookMs). waited: the picture stood still for half a second or more, told once it carried on, was paused, or playback stopped (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
             ///
             /// - Remark: Generated from `#/components/schemas/PlayerEvent/kind`.
             public var kind: Components.Schemas.PlayerEvent.KindPayload
@@ -12836,7 +12836,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/PlayerEvent/positionMs`.
             public var positionMs: Swift.Int64?
-            /// error: true when the player carried on by itself, false when playback stopped on it. Absent when it isn't known yet, as while the app tries again.
+            /// error: true once the player is known to have carried on, as when the next part loaded or the picture moved; false when playback stopped on it. Absent while the player or the app tries again. An error at one place is told once, not for each try.
             ///
             /// - Remark: Generated from `#/components/schemas/PlayerEvent/recovered`.
             public var recovered: Swift.Bool?
@@ -12871,13 +12871,13 @@ extension Components {
             ///
             /// - Parameters:
             ///   - afterJump: waited: the wait was for where a jump went.
-            ///   - agoMs: How long before this report it happened, by the app's own clock: for waited, when the picture carried on. 0 when absent.
+            ///   - agoMs: How long before this report it happened, by the app's own clock, one that only goes forward: for waited, when the wait ended. 0 when absent.
             ///   - code: error: the player's own code.
             ///   - from: quality: the quality before, as the app's menu calls it (1080p). Absent when the player can't say.
-            ///   - kind: started: the first picture came (tookMs). waited: the picture stopped for half a second or more and carried on, told once it did (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
+            ///   - kind: started: the first picture came (tookMs). waited: the picture stood still for half a second or more, told once it carried on, was paused, or playback stopped (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
             ///   - message: error: the player's own words, of which the log keeps 200 characters. Up to 500 of them are worth sending, cut between words.
             ///   - positionMs: Where in the title or recording: for jumped, where it left; for a wait after a jump, where that went. Absent in a channel.
-            ///   - recovered: error: true when the player carried on by itself, false when playback stopped on it. Absent when it isn't known yet, as while the app tries again.
+            ///   - recovered: error: true once the player is known to have carried on, as when the next part loaded or the picture moved; false when playback stopped on it. Absent while the player or the app tries again. An error at one place is told once, not for each try.
             ///   - to: quality: the quality now. track: the sound or the subtitles now, as the app's menu calls them, and off for no subtitles.
             ///   - toMs: jumped: where to.
             ///   - tookMs: started: from asking for the play to its first picture. waited: how long the picture stood still.

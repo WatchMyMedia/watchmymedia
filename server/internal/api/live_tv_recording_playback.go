@@ -138,8 +138,9 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 			d.Reasons = append(d.Reasons, why)
 		}
 		d.Protocol, d.Playlist, d.MimeType = "hls", "event", "application/vnd.apple.mpegurl"
-		d.PlayID = request.PlayID
-		if d.PlayID == "" {
+		// A play goes on only while this person has a session of it: an ID
+		// that is somebody else's, or nobody's, begins another.
+		if d.PlayID = request.PlayID; !deps.Playback.HasPlay(d.PlayID, u.ID) {
 			d.PlayID = playback.NewPlayID()
 		}
 		d.DurationMs = available
@@ -212,6 +213,14 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		theirs := "" // the play, when this person has it running
+		if deps.Playback != nil && deps.Playback.HasPlay(in.Body.PlayID, u.ID) {
+			theirs = in.Body.PlayID
+		} else if deps.Activity != nil && r.MediaFileID != nil { // played as it is, it has no session
+			if _, _, ok := deps.Activity.WatchedAt(in.Body.PlayID, u.ID, *r.MediaFileID); ok {
+				theirs = in.Body.PlayID
+			}
+		}
 		if deps.Playback != nil {
 			if in.Body.State == "stopped" || in.Body.State == "closed" {
 				deps.Playback.StopPlay(in.Body.PlayID, u.ID)
@@ -219,7 +228,7 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 				deps.Playback.NoteViewer(in.Body.PlayID, u.ID, in.Body.PositionMs)
 			}
 		}
-		wants := takeEvents(ctx, deps, u, reported{part: logline.LiveTV, play: in.Body.PlayID, recording: r.Title}, in.Body.Events)
+		wants := takeEvents(ctx, deps, u, reported{part: logline.LiveTV, play: theirs, recording: r.Title}, in.Body.Events)
 		return &ProgressOutput{Body: Progress{WatchState: WatchState{PositionMs: pos, DurationMs: dur, UpdatedAt: time.Now()}, Wants: wants}}, nil
 	})
 }

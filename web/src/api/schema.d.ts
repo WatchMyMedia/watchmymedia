@@ -12192,7 +12192,7 @@ export interface components {
             afterJump?: boolean;
             /**
              * Format: int64
-             * @description How long before this report it happened, by the app's own clock: for waited, when the picture carried on. 0 when absent.
+             * @description How long before this report it happened, by the app's own clock, one that only goes forward: for waited, when the wait ended. 0 when absent.
              */
             agoMs?: number;
             /** @description error: the player's own code. */
@@ -12200,7 +12200,7 @@ export interface components {
             /** @description quality: the quality before, as the app's menu calls it (1080p). Absent when the player can't say. */
             from?: string;
             /**
-             * @description started: the first picture came (tookMs). waited: the picture stopped for half a second or more and carried on, told once it did (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
+             * @description started: the first picture came (tookMs). waited: the picture stood still for half a second or more, told once it carried on, was paused, or playback stopped (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
              * @enum {string}
              */
             kind: "started" | "waited" | "jumped" | "quality" | "error" | "track";
@@ -12211,7 +12211,7 @@ export interface components {
              * @description Where in the title or recording: for jumped, where it left; for a wait after a jump, where that went. Absent in a channel.
              */
             positionMs?: number;
-            /** @description error: true when the player carried on by itself, false when playback stopped on it. Absent when it isn't known yet, as while the app tries again. */
+            /** @description error: true once the player is known to have carried on, as when the next part loaded or the picture moved; false when playback stopped on it. Absent while the player or the app tries again. An error at one place is told once, not for each try. */
             recovered?: boolean;
             /** @description quality: the quality now. track: the sound or the subtitles now, as the app's menu calls them, and off for no subtitles. */
             to?: string;
