@@ -320,7 +320,7 @@ GitHub keeps 10 GB of caches for the repository and, past that, removes
 whatever was read longest ago. On 2026-12-24 one set of `main`'s caches
 filled it, so each merge pushed out caches that nothing saves again until
 their pins change: the Swift packages were missing in 16 of 24 Apple jobs.
-Four rules keep the total near one set (`security_test.py` checks each):
+Five rules keep the total near one set (`security_test.py` checks each):
 
 - A Go job's cache holds its build cache alone. The modules are one cache
   for every Go job on a system, saved by the job that needs the most of
@@ -332,6 +332,17 @@ Four rules keep the total near one set (`security_test.py` checks each):
   gets a read-only token whatever a job asks.
 - `contract` reads the `server` job's cache and saves none.
 - Docker's layers are saved by `main` only, like every other cache.
+- The `gradle-caches` job, after `android`, removes Gradle's caches that
+  `main`'s newest set no longer uses
+  (`deploy/ci/drop-replaced-gradle-caches.sh`). setup-gradle saves a new
+  cache for each part of Gradle's home that changed (the dependencies, the
+  transforms, the build cache and so on) and leaves the one it replaces:
+  three Android runs on `main` left 5 GB where one set is 1.7 GB. The job
+  restores the newest home entry alone (10 MB), which names the caches in
+  use, by the three paths setup-gradle saves it with. On a pull request it
+  only says what it would remove. If an update of setup-gradle changes
+  those paths or how it names its caches, the job warns and removes
+  nothing: read its log on that update's pull request before merging.
 
 A new cache follows them: saved by `main` only, small, and removed when it
 is replaced. `gh cache list` shows each cache and its size. The `server`

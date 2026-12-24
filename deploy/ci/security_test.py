@@ -24,7 +24,8 @@ class WorkflowIsolationTest(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         jobs = dict(re.findall(r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)',
                                workflow.split('jobs:\n', 1)[1]))
-        hosted = dict.fromkeys(('changes', 'web', 'samsung', 'lg', 'contract', 'docker', 'scripts', 'android', 'server', 'server-race'),
+        hosted = dict.fromkeys(('changes', 'web', 'samsung', 'lg', 'contract', 'docker', 'scripts', 'android', 'gradle-caches',
+                                'server', 'server-race'),
                                'ubuntu-latest')
         # macOS runners are the scarce ones: only what needs a Mac runs there.
         hosted['server-macos'] = 'macos-26'
@@ -542,10 +543,11 @@ class WorkflowIsolationTest(unittest.TestCase):
         for name, job in jobs.items():
             with self.subTest(job=name):
                 if name not in removing:
-                    self.assertNotIn('actions: write', job)
+                    # The gradle-caches job removes Gradle's own (the test below).
+                    self.assertEqual(name == 'gradle-caches', 'actions: write' in job)
                     self.assertNotIn('drop-replaced-caches.sh', job)
                     # The changes job lists main's runs with a token that reads.
-                    self.assertEqual(name == 'changes', 'github.token' in job)
+                    self.assertEqual(name in ('changes', 'gradle-caches'), 'github.token' in job)
                     continue
                 self.assertIn('    permissions:\n      contents: read\n      actions: write\n    steps:\n', job)
                 self.assertEqual(1, job.count('github.token'))
@@ -558,10 +560,57 @@ class WorkflowIsolationTest(unittest.TestCase):
                 self.assertIn('deploy/ci/drop-replaced-caches.sh "$KEY" "$PREFIX"\n', step)
                 self.assertEqual(name in module_savers,
                                  'deploy/ci/drop-replaced-caches.sh "$MODULES_KEY" "$MODULES_PREFIX"\n' in step)
-        self.assertEqual(len(removing), workflow.count('\n      actions: write\n'))
+        self.assertEqual(len(removing) + 1, workflow.count('\n      actions: write\n'))
         self.assertNotIn('write-all', workflow)
         # Run by the Windows jobs under Git's bash, so checked out as it is.
         self.assertIn('deploy/ci/drop-replaced-caches.sh text eol=lf\n', (ROOT / '.gitattributes').read_text())
+
+    def test_main_removes_the_gradle_caches_its_newest_set_replaced(self):
+        # setup-gradle saves a new cache for each part of Gradle's home that
+        # changed and leaves the one it replaces. A job after the android
+        # job reads the newest home entry, which names the caches in use,
+        # and removes main's others: on a push to main only. A pull request
+        # runs the same script, which then only says what it would remove.
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        jobs = dict(re.findall(r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)',
+                               workflow.split('jobs:\n', 1)[1]))
+        job = jobs['gradle-caches']
+        self.assertIn("    needs: [changes, android]\n"
+                      "    if: \"!cancelled() && needs.changes.outputs.android == 'true'\"\n"
+                      "    runs-on: ubuntu-latest\n", job)
+        self.assertIn('    permissions:\n      contents: read\n      actions: write\n    steps:\n', job)
+        # It runs this repository's script and nothing a build produces.
+        steps = job.split('    steps:\n', 1)[1].split('\n      - ')
+        self.assertEqual(['uses: actions/checkout@', 'uses: actions/cache/restore@', 'name: Remove the Gradle caches'],
+                         [re.match(r'(?:      - )?(uses: [\w/-]+@|name: Remove the Gradle caches)', step).group(1)
+                          for step in steps if not step.lstrip().startswith('#')])
+        restore = job.split('uses: actions/cache/restore@', 1)[1].split('\n      - ', 1)[0]
+        # The android job's Gradle home, as setup-gradle saves it: GitHub
+        # matches a cache by its paths, in order, as well as its key.
+        android = jobs['android']
+        self.assertIn('echo "GRADLE_USER_HOME=$RUNNER_TOOL_CACHE/gradle" >> "$GITHUB_ENV"', android)
+        self.assertIn('          path: |\n'
+                      '            ${{ runner.tool_cache }}/gradle/caches\n'
+                      '            ${{ runner.tool_cache }}/gradle/notifications\n'
+                      '            ${{ runner.tool_cache }}/gradle/.setup-gradle\n', restore)
+        self.assertRegex(android, r'(?m)^    runs-on: ubuntu-latest$')
+        # main's newest home entry of that job, never an exact key.
+        self.assertIn('          key: gradle-home-newest-${{ github.run_id }}\n'
+                      '          restore-keys: gradle-home-v2|Linux-X64|android[\n', restore + '\n')
+        self.assertNotIn('uses: actions/cache/save@', job)
+        step = job.split('      - name: Remove the Gradle caches the newest set replaced\n', 1)[1]
+        self.assertNotIn('\n      - ', step)
+        self.assertIn('          GH_TOKEN: ${{ github.token }}\n'
+                      '          HOME_KEY: ${{ steps.home.outputs.cache-matched-key }}\n'
+                      "          REMOVE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}\n", step)
+        self.assertIn('deploy/ci/drop-replaced-gradle-caches.sh "$HOME_KEY" \\\n', step)
+        self.assertEqual(1, job.count('github.token'))
+        self.assertEqual(1, workflow.count('drop-replaced-gradle-caches.sh "$HOME_KEY"'))
+        # The script removes only when it is told to.
+        script = (ROOT / 'deploy/ci/drop-replaced-gradle-caches.sh').read_text()
+        self.assertIn('remove=${REMOVE:-}\n', script)
+        self.assertEqual(1, script.count('-X DELETE'))
+        self.assertIn('if [ "$remove" != true ]; then\n    echo "would remove', script)
 
     def test_docker_layers_are_saved_only_by_main(self):
         # A pull request's layers can be read by that pull request alone,
