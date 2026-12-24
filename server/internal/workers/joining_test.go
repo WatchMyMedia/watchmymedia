@@ -283,7 +283,7 @@ func TestSettingsAreSentOnce(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	c := NewClient(ClientConfig{Name: "attic", Version: "test", Caps: nvenc})
-	c.follow(ServerRef{ID: serverID, Address: srv.URL})
+	c.follow(t.Context(), ServerRef{ID: serverID, Address: srv.URL})
 	if _, err := c.ChangeSettings(t.Context(), SettingsChange{Paused: new(true)}); err != nil {
 		t.Fatal(err)
 	}
@@ -655,8 +655,8 @@ func signed(c *Client, v string) {
 func TestStatusUpdate(t *testing.T) {
 	t.Parallel()
 	c := NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Caps: nvenc})
-	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.3.1"})
-	c.joinedNow()
+	c.follow(t.Context(), ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.3.1"})
+	c.joinedNow(t.Context())
 	if st := c.Status(); st.State != NeedsUpdate || st.Update != nil {
 		t.Errorf("an older worker, before a hello: %+v", st)
 	}
@@ -665,15 +665,15 @@ func TestStatusUpdate(t *testing.T) {
 		t.Errorf("an older worker: %+v", st)
 	}
 	c = NewClient(ClientConfig{Name: "attic", Version: "3.4.0", Caps: nvenc})
-	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.3.1"})
-	c.joinedNow()
+	c.follow(t.Context(), ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.3.1"})
+	c.joinedNow(t.Context())
 	signed(c, "3.3.1")
 	if st := c.Status(); st.State != NeedsUpdate || st.Update == nil || st.Update.Version != "3.3.1" {
 		t.Errorf("a newer worker: %+v", st)
 	}
 	c = NewClient(ClientConfig{Name: "attic", Version: "3.3.0", Caps: x264})
-	c.follow(ServerRef{Address: "http://192.0.2.17:27587", Version: "3.3.0"})
-	c.joinedNow()
+	c.follow(t.Context(), ServerRef{Address: "http://192.0.2.17:27587", Version: "3.3.0"})
+	c.joinedNow(t.Context())
 	if st := c.Status(); st.State != Joined || st.Error != ErrNoGPU || st.GPU != "" || st.Encoder != "libx264" {
 		t.Errorf("a worker on its processor: %+v", st)
 	}

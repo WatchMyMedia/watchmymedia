@@ -112,11 +112,11 @@ func TestUpdateFloor(t *testing.T) {
 	if _, err := c.Follow(ServerChoice{ID: serverID}); err != nil {
 		t.Fatal(err)
 	}
-	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.2.2"})
+	c.follow(t.Context(), ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.2.2"})
 	if st := c.Status(); st.Error != ErrVersion || st.Update != nil || updateIn(t, dir) != "" {
 		t.Errorf("announced below the floor: %+v", st)
 	}
-	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "v3.2.1"})
+	c.follow(t.Context(), ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "v3.2.1"})
 	if st := c.Status(); st.Error != ErrVersion || st.Server == nil || st.Server.Version != "3.2.1" {
 		t.Errorf("announced stamped: %+v", st)
 	}
@@ -181,9 +181,9 @@ func TestUpdateOnlyFromTheServersWord(t *testing.T) {
 	c.offeredVersionLocked("3.3.1")
 	c.noteVersionLocked("3.3.2")
 	c.stMu.Unlock()
-	c.follow(ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.3.3"})
+	c.follow(t.Context(), ServerRef{ID: serverID, Address: "http://192.0.2.17:27587", Version: "3.3.3"})
 	for _, state := range WorkerStates {
-		c.set(func(st *ControlStatus) { st.State = state })
+		c.set(t.Context(), func(st *ControlStatus) { st.State = state })
 		if got := statusUpdate(c); got != "" {
 			t.Errorf("%s, after unsigned answers: update %q", state, got)
 		}

@@ -276,7 +276,7 @@ func TestDirectReadsOnlyOfferedFolders(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	c := NewClient(ClientConfig{Name: "attic", Caps: nvenc, Paths: []config.PathMap{{Server: "/srv/mapped", Worker: mappedHere}}})
-	c.follow(ServerRef{Address: srv.URL})
+	c.follow(t.Context(), ServerRef{Address: srv.URL})
 	token := "t1"
 	c.token.Store(&token)
 	offer := func(path, folder string, proved bool) (string, string) {
