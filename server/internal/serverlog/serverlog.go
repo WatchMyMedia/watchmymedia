@@ -120,6 +120,7 @@ type Log struct {
 	mode   atomic.Pointer[Mode]
 	newest atomic.Int64
 	few    few
+	apps   apps
 	do     chan func()
 	done   chan struct{}
 	o      Options
@@ -192,8 +193,14 @@ func (l *Log) Wants(level slog.Level, s logline.Scope) bool {
 	if level >= slog.LevelInfo && !s.Detailed {
 		return true
 	}
+	return l.Covers(s.Part)
+}
+
+// Covers reports whether detailed logging is on for a part: what only it
+// needs is made, or asked of an app, while this is true.
+func (l *Log) Covers(p logline.Part) bool {
 	m := l.mode.Load()
-	return m != nil && m.covers(s.Part)
+	return m != nil && m.covers(p)
 }
 
 // Take queues a line without waiting; a full queue counts it as lost. One
@@ -202,8 +209,7 @@ func (l *Log) Wants(level slog.Level, s logline.Scope) bool {
 // minute there, and never more than half the queue.
 func (l *Log) Take(line *logline.Line) {
 	if line.Few && !line.Detailed && !l.few.first(line) {
-		m := l.mode.Load()
-		if m == nil || !m.covers(line.Part) {
+		if !l.Covers(line.Part) {
 			return
 		}
 		again := *line
@@ -342,6 +348,7 @@ func (l *Log) keepTime() {
 		l.o.Log.Info("detailed logging ended: its time was up", "parts", m.Parts, "since", m.Since)
 	}
 	l.finish()
+	l.tellSending()
 	if since(now, l.fewSince) >= time.Minute {
 		l.fewSince = now
 		if more := l.few.turn(now); len(more) > 0 {

@@ -15,6 +15,7 @@ import (
 	"watchmymedia/server/internal/growing"
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/dvr"
+	"watchmymedia/server/internal/logline"
 	"watchmymedia/server/internal/memo"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/probe"
@@ -192,7 +193,7 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 	huma.Register(h, op("startLiveTVRecordingPlayback", "POST", "/live-tv/recordings/{id}/playback", "Watch a recording from the start, including while it grows"), func(ctx context.Context, in *LiveTVRecordingPlaybackInput) (*PlaybackOutput, error) {
 		return withMediaToken(ctx, deps)(start(ctx, in))
 	})
-	huma.Register(h, op("reportLiveTVRecordingProgress", "PUT", "/live-tv/recordings/{id}/progress", "Keep a viewer’s recording position as it grows and joins the library"), func(ctx context.Context, in *LiveTVRecordingProgressInput) (*ProgressOutput, error) {
+	registerReport(h, op("reportLiveTVRecordingProgress", "PUT", "/live-tv/recordings/{id}/progress", "Keep a viewer’s recording position as it grows and joins the library"), func(ctx context.Context, in *LiveTVRecordingProgressInput) (*ProgressOutput, error) {
 		if err := viewer(ctx); err != nil {
 			return nil, err
 		}
@@ -218,7 +219,8 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 				deps.Playback.NoteViewer(in.Body.PlayID, u.ID, in.Body.PositionMs)
 			}
 		}
-		return &ProgressOutput{Body: Progress{WatchState: WatchState{PositionMs: pos, DurationMs: dur, UpdatedAt: time.Now()}}}, nil
+		wants := takeEvents(ctx, deps, u, reported{part: logline.LiveTV, play: in.Body.PlayID, recording: r.Title}, in.Body.Events)
+		return &ProgressOutput{Body: Progress{WatchState: WatchState{PositionMs: pos, DurationMs: dur, UpdatedAt: time.Now()}, Wants: wants}}, nil
 	})
 }
 

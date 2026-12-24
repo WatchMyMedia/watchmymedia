@@ -114,8 +114,9 @@ var rules = []rule{
 	{kind: Marked, about: func(_ *finder, k *Line) (string, bool) {
 		return strconv.FormatInt(k.ID, 10), k.Source == logline.SourceMark
 	}},
-	// Errors of the apps' players: no app sends them yet, so nothing
-	// matches.
+	// Errors of the apps' players, by what the apps tell (FromApp). Their
+	// other events are nobody's to find: which waits are trouble is
+	// Activity's to say, whoever else tells of them.
 	{kind: PlayerError, about: func(_ *finder, k *Line) (string, bool) {
 		return cmp.Or(k.Play, k.Session), k.Source == logline.SourceApp && k.Level >= slog.LevelError
 	}},

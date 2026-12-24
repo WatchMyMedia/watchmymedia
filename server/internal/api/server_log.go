@@ -653,7 +653,7 @@ func logState(ctx context.Context, deps Deps) (*LogStateOutput, error) {
 	out := LogState{Detailed: LogDetailed{Parts: partNames(serverlog.UsualParts)},
 		Kept: LogKept{UsualDays: serverlog.UsualDays, UsualLines: serverlog.UsualLines, DetailedDays: serverlog.DetailedDays, DetailedLines: serverlog.DetailedLines}}
 	if m := s.Mode; m != nil {
-		out.Detailed = LogDetailed{On: true, Parts: partNames(m.Parts), Since: &m.Since, Until: &m.Until, Lines: s.Lines, Found: s.Found}
+		out.Detailed = LogDetailed{On: true, Parts: partNames(m.Parts), Since: &m.Since, Until: &m.Until, Lines: s.Lines, Found: s.Found, AppsSending: s.Apps}
 	}
 	if r := s.Last; r != nil {
 		out.LastRun = &LogRun{Parts: partNames(r.Parts), StartedAt: r.Started, EndedAt: r.Ended, Found: r.Found}

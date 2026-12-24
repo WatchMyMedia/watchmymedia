@@ -6724,6 +6724,10 @@ extension Components {
             public var adaptiveFailed: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/LiveTVHeartbeatInputBody/bufferedMs`.
             public var bufferedMs: Swift.Int64?
+            /// API level 51: the player's events since the last heartbeat, as ProgressInputBody.events, at any quality. Send it only after an answer to a heartbeat whose wants has events.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LiveTVHeartbeatInputBody/events`.
+            public var events: [Components.Schemas.PlayerEvent]?
             /// True only after viewer input, not playback progress; releases unattended viewing after four hours and one minute.
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVHeartbeatInputBody/interacted`.
@@ -6765,6 +6769,7 @@ extension Components {
             /// - Parameters:
             ///   - adaptiveFailed:
             ///   - bufferedMs:
+            ///   - events: API level 51: the player's events since the last heartbeat, as ProgressInputBody.events, at any quality. Send it only after an answer to a heartbeat whose wants has events.
             ///   - interacted: True only after viewer input, not playback progress; releases unattended viewing after four hours and one minute.
             ///   - paused:
             ///   - renditionBitrate:
@@ -6778,6 +6783,7 @@ extension Components {
             public init(
                 adaptiveFailed: Swift.Bool? = nil,
                 bufferedMs: Swift.Int64? = nil,
+                events: [Components.Schemas.PlayerEvent]? = nil,
                 interacted: Swift.Bool? = nil,
                 paused: Swift.Bool,
                 renditionBitrate: Swift.Int64? = nil,
@@ -6791,6 +6797,7 @@ extension Components {
             ) {
                 self.adaptiveFailed = adaptiveFailed
                 self.bufferedMs = bufferedMs
+                self.events = events
                 self.interacted = interacted
                 self.paused = paused
                 self.renditionBitrate = renditionBitrate
@@ -6805,6 +6812,7 @@ extension Components {
             public enum CodingKeys: String, CodingKey {
                 case adaptiveFailed
                 case bufferedMs
+                case events
                 case interacted
                 case paused
                 case renditionBitrate
@@ -8192,6 +8200,10 @@ extension Components {
             public var userId: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/LiveTVSessionView/userName`.
             public var userName: Swift.String
+            /// API level 51: in the answer to a heartbeat, what the server wants with the next ones, as Progress.wants. Absent when it wants nothing, and in every other answer.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LiveTVSessionView/wants`.
+            public var wants: [Swift.String]?
             /// Creates a new `LiveTVSessionView`.
             ///
             /// - Parameters:
@@ -8226,6 +8238,7 @@ extension Components {
             ///   - url: Same-server rolling HLS playlist; send the original sign-in or its media token.
             ///   - userId:
             ///   - userName:
+            ///   - wants: API level 51: in the answer to a heartbeat, what the server wants with the next ones, as Progress.wants. Absent when it wants nothing, and in every other answer.
             public init(
                 actualQuality: Swift.String? = nil,
                 adaptive: Components.Schemas.AdaptiveStream? = nil,
@@ -8257,7 +8270,8 @@ extension Components {
                 takeoverTitle: Swift.String? = nil,
                 url: Swift.String,
                 userId: Swift.Int64,
-                userName: Swift.String
+                userName: Swift.String,
+                wants: [Swift.String]? = nil
             ) {
                 self.actualQuality = actualQuality
                 self.adaptive = adaptive
@@ -8290,6 +8304,7 @@ extension Components {
                 self.url = url
                 self.userId = userId
                 self.userName = userName
+                self.wants = wants
             }
             public enum CodingKeys: String, CodingKey {
                 case actualQuality
@@ -8323,6 +8338,7 @@ extension Components {
                 case url
                 case userId
                 case userName
+                case wants
             }
         }
         /// - Remark: Generated from `#/components/schemas/LiveTVStartInputBody`.
@@ -12779,6 +12795,139 @@ extension Components {
                 case video
             }
         }
+        /// - Remark: Generated from `#/components/schemas/PlayerEvent`.
+        public struct PlayerEvent: Codable, Hashable, Sendable {
+            /// waited: the wait was for where a jump went.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/afterJump`.
+            public var afterJump: Swift.Bool?
+            /// How long before this report it happened, by the app's own clock: for waited, when the picture carried on. 0 when absent.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/agoMs`.
+            public var agoMs: Swift.Int64?
+            /// error: the player's own code.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/code`.
+            public var code: Swift.String?
+            /// quality: the quality before, as the app's menu calls it (1080p). Absent when the player can't say.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/from`.
+            public var from: Swift.String?
+            /// started: the first picture came (tookMs). waited: the picture stopped for half a second or more and carried on, told once it did (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/kind`.
+            @frozen public enum KindPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case started = "started"
+                case waited = "waited"
+                case jumped = "jumped"
+                case quality = "quality"
+                case error = "error"
+                case track = "track"
+            }
+            /// started: the first picture came (tookMs). waited: the picture stopped for half a second or more and carried on, told once it did (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/kind`.
+            public var kind: Components.Schemas.PlayerEvent.KindPayload
+            /// error: the player's own words, of which the log keeps 200 characters. Up to 500 of them are worth sending, cut between words.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/message`.
+            public var message: Swift.String?
+            /// Where in the title or recording: for jumped, where it left; for a wait after a jump, where that went. Absent in a channel.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/positionMs`.
+            public var positionMs: Swift.Int64?
+            /// error: true when the player carried on by itself, false when playback stopped on it. Absent when it isn't known yet, as while the app tries again.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/recovered`.
+            public var recovered: Swift.Bool?
+            /// quality: the quality now. track: the sound or the subtitles now, as the app's menu calls them, and off for no subtitles.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/to`.
+            public var to: Swift.String?
+            /// jumped: where to.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/toMs`.
+            public var toMs: Swift.Int64?
+            /// started: from asking for the play to its first picture. waited: how long the picture stood still.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/tookMs`.
+            public var tookMs: Swift.Int64?
+            /// track: which was changed.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/track`.
+            @frozen public enum TrackPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case sound = "sound"
+                case subtitles = "subtitles"
+            }
+            /// track: which was changed.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/track`.
+            public var track: Components.Schemas.PlayerEvent.TrackPayload?
+            /// quality: why, when the player or the server said so.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PlayerEvent/why`.
+            public var why: Swift.String?
+            /// Creates a new `PlayerEvent`.
+            ///
+            /// - Parameters:
+            ///   - afterJump: waited: the wait was for where a jump went.
+            ///   - agoMs: How long before this report it happened, by the app's own clock: for waited, when the picture carried on. 0 when absent.
+            ///   - code: error: the player's own code.
+            ///   - from: quality: the quality before, as the app's menu calls it (1080p). Absent when the player can't say.
+            ///   - kind: started: the first picture came (tookMs). waited: the picture stopped for half a second or more and carried on, told once it did (tookMs, positionMs, afterJump). jumped: to another place (positionMs, toMs; neither in a channel, where the only jump is back to live). quality: the picture's quality changed (to, from, why). error: the player reported one (code, message, positionMs, recovered). track: another sound or other subtitles (track, to).
+            ///   - message: error: the player's own words, of which the log keeps 200 characters. Up to 500 of them are worth sending, cut between words.
+            ///   - positionMs: Where in the title or recording: for jumped, where it left; for a wait after a jump, where that went. Absent in a channel.
+            ///   - recovered: error: true when the player carried on by itself, false when playback stopped on it. Absent when it isn't known yet, as while the app tries again.
+            ///   - to: quality: the quality now. track: the sound or the subtitles now, as the app's menu calls them, and off for no subtitles.
+            ///   - toMs: jumped: where to.
+            ///   - tookMs: started: from asking for the play to its first picture. waited: how long the picture stood still.
+            ///   - track: track: which was changed.
+            ///   - why: quality: why, when the player or the server said so.
+            public init(
+                afterJump: Swift.Bool? = nil,
+                agoMs: Swift.Int64? = nil,
+                code: Swift.String? = nil,
+                from: Swift.String? = nil,
+                kind: Components.Schemas.PlayerEvent.KindPayload,
+                message: Swift.String? = nil,
+                positionMs: Swift.Int64? = nil,
+                recovered: Swift.Bool? = nil,
+                to: Swift.String? = nil,
+                toMs: Swift.Int64? = nil,
+                tookMs: Swift.Int64? = nil,
+                track: Components.Schemas.PlayerEvent.TrackPayload? = nil,
+                why: Swift.String? = nil
+            ) {
+                self.afterJump = afterJump
+                self.agoMs = agoMs
+                self.code = code
+                self.from = from
+                self.kind = kind
+                self.message = message
+                self.positionMs = positionMs
+                self.recovered = recovered
+                self.to = to
+                self.toMs = toMs
+                self.tookMs = tookMs
+                self.track = track
+                self.why = why
+            }
+            public enum CodingKeys: String, CodingKey {
+                case afterJump
+                case agoMs
+                case code
+                case from
+                case kind
+                case message
+                case positionMs
+                case recovered
+                case to
+                case toMs
+                case tookMs
+                case track
+                case why
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/PlexChanged`.
         public struct PlexChanged: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/PlexChanged/connectionId`.
@@ -13236,6 +13385,10 @@ extension Components {
             public var positionMs: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/Progress/updatedAt`.
             public var updatedAt: Foundation.Date
+            /// API level 51: what the server wants with this player's next reports. events: its events (ProgressInputBody.events), while an admin has detailed logging on. Absent when it wants nothing. Leave out what you don't know.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Progress/wants`.
+            public var wants: [Swift.String]?
             /// Creates a new `Progress`.
             ///
             /// - Parameters:
@@ -13246,6 +13399,7 @@ extension Components {
             ///   - playId: Set when the play had ended (it timed out or the server restarted) and a new one carries on; send this one from now on.
             ///   - positionMs:
             ///   - updatedAt:
+            ///   - wants: API level 51: what the server wants with this player's next reports. events: its events (ProgressInputBody.events), while an admin has detailed logging on. Absent when it wants nothing. Leave out what you don't know.
             public init(
                 completed: Swift.Bool,
                 directive: Components.Schemas.ActivityDirective? = nil,
@@ -13253,7 +13407,8 @@ extension Components {
                 fileId: Swift.Int64? = nil,
                 playId: Swift.String? = nil,
                 positionMs: Swift.Int64,
-                updatedAt: Foundation.Date
+                updatedAt: Foundation.Date,
+                wants: [Swift.String]? = nil
             ) {
                 self.completed = completed
                 self.directive = directive
@@ -13262,6 +13417,7 @@ extension Components {
                 self.playId = playId
                 self.positionMs = positionMs
                 self.updatedAt = updatedAt
+                self.wants = wants
             }
             public enum CodingKeys: String, CodingKey {
                 case completed
@@ -13271,6 +13427,7 @@ extension Components {
                 case playId
                 case positionMs
                 case updatedAt
+                case wants
             }
         }
         /// - Remark: Generated from `#/components/schemas/ProgressInputBody`.
@@ -13281,6 +13438,10 @@ extension Components {
             public var bufferedMs: Swift.Int64?
             /// - Remark: Generated from `#/components/schemas/ProgressInputBody/durationMs`.
             public var durationMs: Swift.Int64?
+            /// API level 51: the player's events since the last report, oldest first and 20 at most; the rest go with the next. Send it only after an answer whose wants has events, and then with every report, empty when there are none, until an answer comes without. An older server refuses a report that has it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/ProgressInputBody/events`.
+            public var events: [Components.Schemas.PlayerEvent]?
             /// The playId the playback decision returned.
             ///
             /// - Remark: Generated from `#/components/schemas/ProgressInputBody/playId`.
@@ -13338,6 +13499,7 @@ extension Components {
             /// - Parameters:
             ///   - bufferedMs: How far ahead of the position the player has buffered.
             ///   - durationMs:
+            ///   - events: API level 51: the player's events since the last report, oldest first and 20 at most; the rest go with the next. Send it only after an answer whose wants has events, and then with every report, empty when there are none, until an answer comes without. An older server refuses a report that has it.
             ///   - playId: The playId the playback decision returned.
             ///   - positionMs:
             ///   - renditionBitrate:
@@ -13353,6 +13515,7 @@ extension Components {
             public init(
                 bufferedMs: Swift.Int64? = nil,
                 durationMs: Swift.Int64? = nil,
+                events: [Components.Schemas.PlayerEvent]? = nil,
                 playId: Swift.String? = nil,
                 positionMs: Swift.Int64,
                 renditionBitrate: Swift.Int64? = nil,
@@ -13368,6 +13531,7 @@ extension Components {
             ) {
                 self.bufferedMs = bufferedMs
                 self.durationMs = durationMs
+                self.events = events
                 self.playId = playId
                 self.positionMs = positionMs
                 self.renditionBitrate = renditionBitrate
@@ -13384,6 +13548,7 @@ extension Components {
             public enum CodingKeys: String, CodingKey {
                 case bufferedMs
                 case durationMs
+                case events
                 case playId
                 case positionMs
                 case renditionBitrate

@@ -52,6 +52,13 @@ func TestRules(t *testing.T) {
 		}
 	}
 	wait, trouble, first := waited(logline.CodeWaited, `{}`), waited(logline.CodeTrouble, `{}`), logline.CodeFirstPicture
+	told := func(level slog.Level, msg string, args ...any) line {
+		return func(e *env) {
+			r := slog.NewRecord(e.clock(), level, msg, 0)
+			r.Add(args...)
+			e.FromApp(e.t.Context(), "sign-in-1", logline.Playback, []slog.Attr{slog.String("play", "play-1")}, []slog.Record{r})
+		}
+	}
 	pass := func(d time.Duration) line { return func(e *env) { e.pass(d) } }
 	times := func(n int, l line) line {
 		return func(e *env) {
@@ -109,11 +116,8 @@ func TestRules(t *testing.T) {
 		"a job that moved":         {lines: []line{coded(logline.Playback, warn, logline.CodeWorkerLeft, "playback run's machine is gone", "session", "session-1", "machine", "attic")}, kind: WorkerLeft, text: "playback run's machine is gone machine=attic", times: 1},
 		"lines lost":               {lines: []line{coded(logline.Everything, warn, logline.CodeLinesLost, LinesLost, "lines", 4)}, kind: LostLines, text: LinesLost + " lines=4", times: 1},
 		"an ordinary warning":      {lines: []line{log(logline.Library, warn, "scan: could not read a file", "session", "session-1")}},
-		// No app sends its player's errors yet; a line of one is found when
-		// one does.
-		"an app's player": {lines: []line{func(e *env) {
-			e.Take(&logline.Line{At: e.clock(), Level: slog.LevelError, Part: logline.Playback, Area: logline.AreaApp, Source: logline.SourceApp, Play: "p1", Text: "MEDIA_ERR_DECODE"})
-		}}, kind: PlayerError, text: "MEDIA_ERR_DECODE", times: 1},
+		"an app's player": {lines: []line{told(fault, "the player in the app reported an error", "error", "MEDIA_ERR_DECODE")}, kind: PlayerError,
+			text: "the player in the app reported an error error=MEDIA_ERR_DECODE", times: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -328,7 +328,7 @@ func (k *Keeper) activity(ev events.Event) {
 		k.queue(entry{at: at, level: level, area: area, line: line, data: data, play: e.PlayID, code: code})
 	}
 	if ev.Type == "activity.started" {
-		add(k.o.Now(), slog.LevelInfo, AreaPlay, "", "play started at "+position(e.PositionMs), "")
+		add(k.o.Now(), slog.LevelInfo, AreaPlay, "", "play started at "+logline.Position(e.PositionMs), "")
 	}
 	// Activity tells of these within seconds, so each says when it was: a
 	// wait when it was over.
@@ -336,19 +336,19 @@ func (k *Keeper) activity(ev events.Event) {
 		over := a.At.Add(time.Duration(a.WaitedMs) * time.Millisecond)
 		switch a.Kind {
 		case activity.PlayJumped:
-			add(a.At, slog.LevelInfo, AreaSeek, "", fmt.Sprintf("jumped from %s to %s", position(a.PositionMs), position(*a.ToMs)), "")
+			add(a.At, slog.LevelInfo, AreaSeek, "", fmt.Sprintf("jumped from %s to %s", logline.Position(a.PositionMs), logline.Position(*a.ToMs)), "")
 			continue
 		case activity.PlaySwitched:
-			line := "the viewer changed the stream at " + position(a.PositionMs)
+			line := "the viewer changed the stream at " + logline.Position(a.PositionMs)
 			if a.WaitedMs > 0 {
 				line += fmt.Sprintf(", which took %s", seconds(a.WaitedMs))
 			}
 			add(over, slog.LevelInfo, AreaPlay, "", line, "")
 			continue
 		}
-		line := fmt.Sprintf("waited %s at %s", seconds(a.WaitedMs), position(a.PositionMs))
+		line := fmt.Sprintf("waited %s at %s", seconds(a.WaitedMs), logline.Position(a.PositionMs))
 		if a.AfterJumpMs != nil {
-			line += ", after a jump to " + position(*a.AfterJumpMs)
+			line += ", after a jump to " + logline.Position(*a.AfterJumpMs)
 		}
 		// Activity says which waits count, and when they are trouble.
 		code, startupMs := "", int64(0)
@@ -368,7 +368,7 @@ func (k *Keeper) activity(ev events.Event) {
 		add(over, slog.LevelWarn, AreaPlay, code, line, string(data))
 	}
 	if ev.Type == "activity.stopped" {
-		line := "play stopped at " + position(e.PositionMs)
+		line := "play stopped at " + logline.Position(e.PositionMs)
 		if e.Reason != "" {
 			line += ": " + e.Reason
 		}
@@ -384,15 +384,6 @@ type wait struct {
 	PositionMs  int64  `json:"positionMs"`
 	WaitedMs    int64  `json:"waitedMs"`
 	AfterSeekMs *int64 `json:"afterSeekMs,omitempty"`
-}
-
-// position is a place in a title, "1:02:03" or "2:03".
-func position(ms int64) string {
-	s := ms / 1000
-	if s >= 3600 {
-		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
-	}
-	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
 func seconds(ms int64) string {

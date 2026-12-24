@@ -24,6 +24,9 @@ type Scope struct {
 	// Area is where in the part a line that is about no play is from; ""
 	// is the part's own.
 	Area string
+	// App marks lines an app's player tells of, which are of AreaApp
+	// whatever they are about.
+	App bool
 	// Detailed marks lines only detailed logging keeps, whatever their
 	// level, as an ordinary request's is.
 	Detailed bool
@@ -160,6 +163,40 @@ type keptAs struct {
 // alike: as the string it is.
 func (k keptAs) MarshalText() ([]byte, error) { return []byte(k.full), nil }
 
+// Brief is a value in somebody else's words, such as a player's, of which a
+// line keeps the first briefly characters. It is cleaned and looked through
+// for names whole, so neither is missed for being cut in two.
+func Brief(s string) slog.Value { return slog.AnyValue(brief(s)) }
+
+type brief string
+
+const briefly = 200
+
+func isBrief(v slog.Value) bool {
+	if v.Kind() != slog.KindAny {
+		return false
+	}
+	_, ok := v.Any().(brief)
+	return ok
+}
+
+// shortened is s as Brief keeps it.
+func shortened(s string) string {
+	if len(s) <= briefly {
+		return s
+	}
+	n, last := 0, 0
+	for i := range s {
+		if n == briefly-1 {
+			last = i
+		}
+		if n++; n > briefly {
+			return uncut(s[:last]) + leftOut
+		}
+	}
+	return s
+}
+
 // builder gathers a record's line.
 type builder struct {
 	*Line
@@ -203,6 +240,8 @@ func (h *Handler) lines(ctx context.Context, r slog.Record) (*Line, []*Line) {
 		l.Part = Playback
 	}
 	switch {
+	case h.scope.App:
+		l.Source, l.Area = SourceApp, AreaApp
 	case about && l.Part != LiveTV:
 		l.Area = AreaOf(r.Message)
 	case h.scope.Area != "":
@@ -292,7 +331,7 @@ func (b *builder) add(a slog.Attr, prefix string) {
 		b.about(&b.Machine, key, a.Value)
 	default:
 		value, own := b.kept(key, a.Value)
-		b.put(attr{key: key, value: value, own: own})
+		b.put(attr{key: key, value: value, own: own, brief: isBrief(a.Value)})
 	}
 }
 
@@ -333,6 +372,9 @@ func (a attr) write(text *strings.Builder) {
 	text.WriteByte(' ')
 	text.WriteString(a.key)
 	text.WriteByte('=')
+	if a.brief {
+		a.value = shortened(a.value)
+	}
 	text.WriteString(a.value)
 }
 

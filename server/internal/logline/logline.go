@@ -11,6 +11,7 @@
 package logline
 
 import (
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -111,10 +112,11 @@ type Line struct {
 }
 
 // attr is one value as it is kept. No name is looked for in one that is the
-// server's own words, and one that is a machine's is that machine's whole.
+// server's own words, one that is a machine's is that machine's whole, and
+// one that is brief is cut short where it is written.
 type attr struct {
-	key, value   string
-	own, machine bool
+	key, value          string
+	own, machine, brief bool
 }
 
 // Attr is the line's value named key as it is kept, "" for none.
@@ -131,6 +133,16 @@ func (l *Line) Attr(key string) string {
 func (l Line) Saying(text string) *Line {
 	l.Msg, l.Text = text, text
 	return &l
+}
+
+// Position is a time in a title or a recording as lines have it: "1:02:03",
+// or "2:03".
+func Position(ms int64) string {
+	s := ms / 1000
+	if s >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+	}
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
 // AreaOf says what a line about a play was doing for it, from its message.

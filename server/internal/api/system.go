@@ -316,8 +316,14 @@ type HealthOutput struct {
 // and its version) is answered as one at file:// is, for the API with its
 // device's token, media, getServer and a sign-in by code (startPairing,
 // claimPairing); a password sign-in from such a page is refused, as from
-// any site's.
-const APILevel = 50
+// any site's. 51: while an admin has detailed logging on for playback or Live
+// TV, the server asks a player's app for what its player saw. The answers to
+// reportProgress, reportLiveTVRecordingProgress and heartbeatLiveTV have
+// wants, and with events in it the app's next reports carry events
+// (PlayerEvent): the first picture, waits, jumps, changes of quality, errors
+// and changes of track. An app that wasn't asked sends none, as a server
+// below this level refuses a report that has them.
+const APILevel = 51
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

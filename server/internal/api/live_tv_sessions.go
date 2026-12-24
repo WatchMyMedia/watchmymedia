@@ -51,6 +51,8 @@ type LiveTVHeartbeatInput struct {
 		Stalls                 *int   `json:"stalls,omitempty" minimum:"0" required:"false"`
 		SwitchGeneration       uint64 `json:"switchGeneration,omitempty" required:"false" doc:"Acknowledge a prepared live output after its first frame."`
 		SwitchFailedGeneration uint64 `json:"switchFailedGeneration,omitempty" required:"false" doc:"Reject a prepared live output that failed to play."`
+
+		Events PlayerEvents `json:"events,omitempty" required:"false" doc:"API level 51: the player's events since the last heartbeat, as ProgressInputBody.events, at any quality. Send it only after an answer to a heartbeat whose wants has events."`
 	}
 }
 type LiveTVActivityOutput struct {
@@ -186,7 +188,7 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		takeoverCanCancel(ctx, deps.Recordings, u, &v)
 		return &LiveTVSessionOutput{Body: liveForClient(ctx, v)}, liveError(err)
 	})
-	huma.Register(h, withAppleApp(op("heartbeatLiveTV", "PUT", "/live-tv/sessions/{id}", "Keep a live session while playing or briefly paused")), func(ctx context.Context, in *LiveTVHeartbeatInput) (*LiveTVSessionOutput, error) {
+	registerReport(h, withAppleApp(op("heartbeatLiveTV", "PUT", "/live-tv/sessions/{id}", "Keep a live session while playing or briefly paused")), func(ctx context.Context, in *LiveTVHeartbeatInput) (*LiveTVSessionOutput, error) {
 		owner, err := viewer(ctx)
 		if err != nil {
 			return nil, err
@@ -203,6 +205,9 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 				SwitchFailedGeneration: in.Body.SwitchFailedGeneration, ServerPaced: paced, Remote: remoteUpload(ctx)})
 		u, _ := currentUser(ctx)
 		takeoverCanCancel(ctx, deps.Recordings, u, &v)
+		if err == nil {
+			v.Wants = takeEvents(ctx, deps, u, reported{part: logline.LiveTV, session: v.ID, channel: v.Channel.ID}, in.Body.Events)
+		}
 		return &LiveTVSessionOutput{Body: liveForClient(ctx, v)}, liveError(err)
 	})
 	huma.Register(h, op("stopLiveTV", "DELETE", "/live-tv/sessions/{id}", "Release this sign-in's tuner and encoder before returning"), func(ctx context.Context, in *LiveTVIDInput) (*struct{}, error) {
