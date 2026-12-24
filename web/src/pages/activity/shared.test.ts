@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { PARTS } from '../../lib/logWords'
 import { REASONS } from '../../lib/reasons'
-import { positive, validateHistorySearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './shared'
+import { positive, validateHistorySearch, validateLogSearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './shared'
 
 describe('Activity’s addresses', () => {
   it('reads an id or a number of days only where there is one', () => {
@@ -48,6 +49,12 @@ describe('Activity’s addresses', () => {
     expect(set({ q: 'x'.repeat(300) }).q).toBe('x'.repeat(200))
     // By letters, as the server counts, and never through the middle of one.
     expect(set({ q: '🎬'.repeat(201) }).q).toBe('🎬'.repeat(200))
+  })
+
+  it('narrows the log to every part there is a chip for, or to one found thing alone', () => {
+    const log = (s: Record<string, unknown>) => said(validateLogSearch(s))
+    expect(PARTS.map(([part]) => log({ part }))).toEqual([{}, { part: 'playback' }, { part: 'live-tv' }, { part: 'library' }, { part: 'sign-in' }, { part: 'workers' }])
+    expect([log({ part: 'moon' }), log({ part: 'constructor' }), log({ found: '7' }), log({ found: '7', part: 'library' }), log({ found: 'x', part: 'library' })]).toEqual([{}, {}, { found: 7 }, { found: 7 }, { part: 'library' }])
   })
 
   it('narrows what came from Plex by what its list can be narrowed by', () => {

@@ -10,6 +10,7 @@ import { FlowFrame } from '../../../components/settings/Flow'
 import { Button, Card, Choice, Field, fieldInput, HrefLink, LoadingRows, Message, Outcome, Pill, Spinner } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
 import { DoneTick, Icon, OpensElsewhere } from '../../../components/Icon'
+import { useCopy } from '../../../components/useCopy'
 import { useNow } from '../../../components/useNow'
 import { plural } from '../../../lib/format'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
@@ -387,13 +388,11 @@ function FolderPaths({ folders, paths, onChange }: { folders: string[]; paths: R
 
 // ---------------------------------------------------------------- step 2
 
-/** Copies to the clipboard, where the browser offers one (an https address, or this computer). */
-function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false)
-  if (typeof navigator === 'undefined' || !navigator.clipboard) return null
+function CopyButton({ text }: { text: string }) {
+  const { copied, refused, copy } = useCopy()
   return (
-    <Button small onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => setCopied(false))}>
-      {copied ? <><DoneTick />Copied</> : label}
+    <Button small onClick={(e) => void copy(text, e.currentTarget)}>
+      {copied === text ? <><DoneTick />Copied</> : refused === text ? 'Couldn’t copy' : 'Copy'}
     </Button>
   )
 }

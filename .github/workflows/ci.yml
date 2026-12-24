@@ -1207,6 +1207,9 @@ jobs:
       - name: Test Windows hardware collector helpers
         shell: pwsh
         run: ./windows/hardware-check-test.ps1
+      - name: Test how the service tests tell a restart
+        shell: pwsh
+        run: ./windows/service-process-test.ps1
       - name: Test the signer identity checks
         shell: pwsh
         run: ./windows/signing-test.ps1

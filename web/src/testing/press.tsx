@@ -4,7 +4,7 @@
 // Nothing in the app imports this.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider, type AnyRouter } from '@tanstack/react-router'
+import { createMemoryHistory, createRootRoute, createRouter, RootRoute, RouterProvider, type AnyRoute, type AnyRouter } from '@tanstack/react-router'
 import createClient from 'openapi-fetch'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -101,20 +101,22 @@ function takeAway() {
 }
 afterEach(takeAway)
 
+const isRoutes = (node: unknown): node is AnyRoute => node instanceof RootRoute
+
 /**
- * Draws a page at an address, signed in as `auth`, with replies already in
+ * Draws a page, or the app's own routes, at an address, signed in as `auth`, with replies already in
  * `qc` where a test put them. Its queries are fresh as long as the app's
  * (`QUERY_DEFAULTS`), and a failed read isn't tried again, so a test sees
  * each failure at once. `reload` draws it as the tab reloaded: the
  * page before goes without its cleanups running, as a browser unloading it.
  */
-export async function draw(node: ReactNode | (() => ReactNode), { path = '/', auth = person(true), qc = new QueryClient({ defaultOptions: { queries: { ...QUERY_DEFAULTS.queries, retry: false } } }), reload = false } = {}): Promise<Drawn> {
+export async function draw(node: ReactNode | (() => ReactNode) | AnyRoute, { path = '/', auth = person(true), qc = new QueryClient({ defaultOptions: { queries: { ...QUERY_DEFAULTS.queries, retry: false } } }), reload = false } = {}): Promise<Drawn> {
   if (!reload) takeAway()
   document.body.innerHTML = ''
   const host = document.createElement('div')
   document.body.append(host)
-  const component = typeof node === 'function' ? node : () => node
-  const router = createRouter({ routeTree: createRootRoute({ component }), history: createMemoryHistory({ initialEntries: [path] }) })
+  const routeTree = isRoutes(node) ? node : createRootRoute({ component: typeof node === 'function' ? node : () => node })
+  const router = createRouter({ routeTree, context: { queryClient: qc }, history: createMemoryHistory({ initialEntries: [path] }) })
   await act(async () => { await router.load() })
   const root = createRoot(host)
   drawn.push(root)
@@ -146,6 +148,30 @@ export async function draw(node: ReactNode | (() => ReactNode), { path = '/', au
     },
     path: () => router.state.location.pathname,
   }
+}
+
+let secureAgain: (() => void) | undefined
+afterEach(() => secureAgain?.())
+/**
+ * Gives the page no clipboard, as a browser does at a plain http address.
+ * happy-dom can't copy what is selected either, so what a page selects to copy
+ * goes to `copied`, while the browser is `allowed` to.
+ */
+export function plainHttp() {
+  const browser = { copied: [] as string[], allowed: true }
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+  document.execCommand = () => {
+    if (browser.allowed) browser.copied.push((document.activeElement as HTMLTextAreaElement).value)
+    return browser.allowed
+  }
+  secureAgain = () => {
+    secureAgain = undefined
+    Reflect.deleteProperty(document, 'execCommand')
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  }
+  return browser
 }
 
 /** Lets replies, effects and navigation finish. */

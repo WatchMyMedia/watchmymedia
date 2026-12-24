@@ -1422,7 +1422,8 @@ func TestAskedOftenIsSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, list, _ := strings.Cut(string(docs), "These are:\n")
+	// A Windows checkout ends the guide's lines its own way.
+	_, list, _ := strings.Cut(strings.ReplaceAll(string(docs), "\r\n", "\n"), "These are:\n")
 	list, _, _ = strings.Cut(list, "The API's description marks them")
 	var listed []string
 	for _, m := range regexp.MustCompile("`(/api/[^`]+)`").FindAllStringSubmatch(list, -1) {

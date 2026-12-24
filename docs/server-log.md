@@ -42,10 +42,10 @@ This log has people's names and addresses in it. It never has a password, an API
 
 ## The log the server keeps
 
-The server also keeps a copy of its log in its database, so an admin can read it from anywhere
-the server can be reached, without a way into the machine. `log.level` doesn't change what it
-keeps. Every line is cleaned before it is kept, as
-[What is in it](#what-is-in-it-and-what-isnt) says.
+The server also keeps a copy of its log in its database, so an admin can read it in the web app,
+under **Activity › Log**, from anywhere server settings open, without a way into the machine.
+`log.level` doesn't change what it keeps. Every line is cleaned before it is kept, as [What is in
+it](#what-is-in-it-and-what-isnt) says.
 
 | | What | For how long | At most |
 |---|---|---|---|
@@ -77,7 +77,7 @@ follows the log.
 ## Detailed logging
 
 Detailed logging is for the time you are trying to see something go wrong. An admin turns it on
-for an hour, for one or more parts of the server:
+in **Activity › Log** for an hour, for one or more parts of the server:
 
 | Part | In the API |
 |---|---|
@@ -128,9 +128,10 @@ from them, so both are the same whether detailed logging is on or not.
 
 ## Follow it with a key
 
-While detailed logging is on, an admin can make a key that reads the kept log and does nothing
-else. Give it to an assistant such as Claude Code, or a script, on a computer of yours, and it
-can follow the log while you use the apps:
+While detailed logging is on, an admin can make a key there that reads the kept log and does nothing
+else. **Copy the command** has the line below with your server's address, and **Copy a prompt for
+Claude** has it with what an assistant needs to know. Give it to an assistant such as Claude Code,
+or a script, on a computer of yours, and it can follow the log while you use the apps:
 
 ```sh
 curl -N --oauth2-bearer "$WMM_LOG_KEY" http://192.0.2.10:27587/api/log
@@ -192,20 +193,22 @@ About the key:
 
 ## Mark a moment, and what the server finds
 
-When you see something go wrong, mark it. A mark is a line in the log with your note, and the
-lines of the two minutes either side of it are kept for their time even if the log is full. There is
-room for 20,000 such lines beside the others, and as many again of detailed logging's: past that the
-oldest count to the log's own limit again. Marking never makes the log keep less.
+When you see something go wrong, press **Mark this moment**. A mark is a line in the log with your
+note, and the lines of the two minutes either side of it are kept for their time even if the log is
+full. There is room for 20,000 such lines beside the others, and as many again of detailed
+logging's: past that the oldest count to the log's own limit again. Marking never makes the log keep
+less.
 
 While detailed logging is on, the server also looks through the lines as it keeps them, and lists
-what went wrong: a part of a video that could not be made, a request that failed on the server, another
-service that didn't answer (TMDB, Sonarr or a tuner, by name), a play whose picture waited so long
-or so often that Activity marks it as trouble, an error of an app's player, a slow start, a play, a channel or a recording refused because everything is in use, a connection
-that stalled, answers that took too long, trouble with a worker. An answer given on purpose, such as
-"try again in a moment", isn't one of them, and nor is what a player asked for and then dropped, as
-it does each time somebody seeks. The same thing happening again adds to
-the one already listed. These are rules in the server's own code: no AI reads the log unless you
-give one the key.
+what went wrong at the top of the page: a part of a video that could not be made, a request that
+failed on the server, another service that didn't answer (TMDB, Sonarr or a tuner, by name), a play
+whose picture waited so long or so often that Activity marks it as trouble, an error that stopped an
+app's player, a slow start, a play, a channel or a recording refused because everything is in use, a
+connection that stalled, answers that took too long, trouble with a worker. An answer given on
+purpose, such as "try again in a moment", isn't one of them, and nor is what a player asked for and
+then dropped, as it does each time somebody seeks. The same thing happening again adds to the one
+already listed. These are rules in the server's own code: no AI reads the log unless you give one
+the key.
 
 ## What is in it, and what isn't
 

@@ -57,20 +57,27 @@ the user asks in this conversation; see Authority in the root file.
   queries stay fresh as long as the app's (`src/api/queryDefaults.ts`),
   so a read that must reach the server, though the last is fresh, says
   `staleTime: 0`, and a test sees it when it doesn't.
+  `draw` takes the app's own routes too, and draws them in its frame.
   A test that draws a player takes hls.js and the browser's video from
   `src/testing/standInVideo.ts` and says what they do.
+- **What the frame asks on a timer** (`src/Layout.tsx`, Activity's head) is
+  asked by every page left open, so the server keeps no line of it in the log
+  the Log tab shows. `src/Layout.press.test.tsx` fails on a route that isn't
+  marked `x-asked-often` in `src/api/openapi.json`; the mark is the server's.
 - **Activity's pages** are made from the shared parts in
   `src/components/activity/`: one row for a viewing (`ViewingRow.tsx`), one
   table, one strip of figures, one closed panel and one filter chip
   (`Parts.tsx`), whose menu is `MoreMenu`; the chips for when, what and
   whom are `FilterChips.tsx` and `PersonChip.tsx`. Their words are in
   `src/lib/activityWords.ts`, `viewings.ts` (rows), `oneViewing.ts`,
-  `statsWords.ts`, `reasons.ts`, `peopleWords.ts` and `days.ts`: one module
+  `statsWords.ts`, `reasons.ts`, `peopleWords.ts`, `logWords.ts` (with
+  `logTail.ts`, the lines the Log keeps, and `logParts.ts`, the names a
+  viewing's page and the address need too) and `days.ts`: one module
   for each page or two, so no page loads another's. What the server decides
   they only say: which day a viewing falls on, that day's total, how many
   days a period is, and whether a viewing had trouble. A list told by day
   takes its day from `useToday`, which moves a page left open on past
-  midnight. A field that is absent is not known, and nothing is drawn for
+  midnight; the Log's is its newest line's, where that is the later. A field that is absent is not known, and nothing is drawn for
   it. An address holds only what the server takes (`shared.ts`), so a page
   never checks it again. A button that goes with the press hands its focus
   on (`focus.ts`). A play that ends refetches everything of Activity but a
@@ -136,9 +143,9 @@ the user asks in this conversation; see Authority in the root file.
   and they are not secure contexts: `crypto.randomUUID`, `crypto.subtle`,
   the clipboard, notifications and service workers are missing there. Make
   random IDs with `randomId` from `src/lib/randomId.ts` (`pnpm lint`
-  refuses `crypto.randomUUID`), copy with `copyText` from
-  `src/lib/copyText.ts`, which selects and copies where the clipboard is
-  missing, and check `window.isSecureContext` before the rest.
+  refuses `crypto.randomUUID`), copy with `useCopy` from
+  `src/components/useCopy.ts`, which selects and copies where the clipboard
+  is missing and says what was copied or refused, and check `window.isSecureContext` before the rest.
 - **`public/reminders-sw.js`** is the service worker that shows Live TV
   reminders and new episodes of followed shows (scope `/`). It handles no
   fetches, so nothing of the app is cached or served from it; keep it that
@@ -587,7 +594,9 @@ the user asks in this conversation; see Authority in the root file.
   its words are `src/lib/windowsService.ts`: drive letters, share sign-ins,
   the account's `icacls` command and the unreachable encoder. A new kind, or
   new advice that names Docker, a container or a service, goes through those,
-  not inline in a page. Commands people copy are drawn with `CommandLine`.
+  not inline in a page. Commands people type or copy by hand are drawn with
+  `CommandLine`; one that has a secret in it is shown with the secret masked,
+  and only its button copies it whole (`src/pages/activity/log/Assistant.tsx`).
 - **Get the app** (`src/components/GetApp.tsx`, rules in
   `src/lib/getApp.ts`): computers get a button in the bar whose panel holds
   the App Store badge above Google Play's. Phones and tablets get no button:

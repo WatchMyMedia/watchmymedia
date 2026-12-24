@@ -5,20 +5,21 @@ import { adminAwayWording } from '../../lib/adminAway'
 import { useSettingsAccess } from '../settings/shared'
 import { useActivityAdmin, useActivityManage } from './shared'
 
-/** The tabs in order. `under` are the addresses a tab stays lit for; `admins` ones are only theirs. */
-const TABS: readonly { to: ActivityTab['to']; label: string; under?: readonly string[]; admins?: boolean }[] = [
+/** The tabs in order. `under` are the addresses a tab stays lit for; `admins` ones are only theirs, and `manage` ones too, where server settings open. */
+const TABS: readonly { to: ActivityTab['to']; label: string; under?: readonly string[]; admins?: boolean; manage?: boolean }[] = [
   { to: '/activity', label: 'Now playing' },
   // What Plex brought across is History's other source.
   { to: '/activity/history', label: 'History', under: ['/activity/history', '/activity/plex-history'] },
   { to: '/activity/stats', label: 'Stats', under: ['/activity/stats'] },
   { to: '/activity/users', label: 'People', under: ['/activity/users'], admins: true },
   { to: '/activity/downloads', label: 'Downloads', under: ['/activity/downloads'], admins: true },
+  { to: '/activity/log', label: 'Log', under: ['/activity/log'], manage: true },
 ]
 
 /** One viewing and one person are pages inside a tab, with a trail of their own in place of the tabs; a person's is only an admin's to open. */
 const inside = (path: string, admin: boolean) => (admin ? /^\/activity\/(history|users)\/[^/]/ : /^\/activity\/history\/[^/]/).test(path)
 
-/** Activity: Now playing, History, Stats, and for admins People and Downloads, each its own route under one head. */
+/** Activity: Now playing, History, Stats, and for admins People, Downloads and the server's Log, each its own route under one head. */
 export function ActivityLayout() {
   const path = useRouterState({ select: (s) => s.location.pathname })
   const admin = useActivityAdmin()
@@ -35,7 +36,7 @@ function SectionHead({ path, admin }: { path: string; admin: boolean }) {
   const { adminLimit } = useSettingsAccess()
   const { plays, sessions } = useLiveNow()
   const watching = plays.length + sessions.length
-  const tabs = TABS.filter((t) => admin || !t.admins).map((t) => ({
+  const tabs = TABS.filter((t) => (admin || !t.admins) && (manage || !t.manage)).map((t) => ({
     to: t.to,
     label: t.label,
     on: t.under ? t.under.some((u) => path.startsWith(u)) : path.replace(/\/$/, '') === t.to,

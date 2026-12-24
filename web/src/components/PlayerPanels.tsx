@@ -6,6 +6,7 @@ import { SOUND_CHANGING, SOUND_LEVELS, SOUND_NOTE, SOUND_ROWS, SOUND_SAVED, soun
 import { SHARE_DONE, SHARE_HELP, SHARE_LABEL, TIMING_BURNED, TIMING_FAILED, TIMING_HELP, TIMING_SHARED, type TimingView } from '../lib/play/subtitleTiming'
 import { Icon, IconButton } from './Icon'
 import { ReadArea } from './ReadArea'
+import { useCopy } from './useCopy'
 import { PHONE_SHEET_TOP, capClass, moveInGroup, playerButton } from './playerStyles'
 
 type Decision = components['schemas']['Decision']
@@ -347,11 +348,8 @@ function SubtitleChoice({ track, on, onPick }: { track: SubtitleTrack; on: boole
 export function InfoPanel({ decision, source, subtitleId, bufferedSeconds, observedHeight, onReport }: { decision: Decision; source?: MediaInfo; subtitleId: string; bufferedSeconds: number; observedHeight?: number; onReport?: () => void }) {
   const story = streamStory(decision)
   const rows = playbackRows({ decision, source, subtitleId, bufferedSeconds, observedHeight })
-  const [copied, setCopied] = useState(false)
-  const copy = () => {
-    const text = [story, ...rows.map((r) => `${r.label}: ${r.value}`), ...(decision.reasons.length ? [`Reasons: ${decision.reasons.join('; ')}`] : [])].join('\n')
-    void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false))
-  }
+  const { copied, refused, copy } = useCopy()
+  const text = [story, ...rows.map((r) => `${r.label}: ${r.value}`), ...(decision.reasons.length ? [`Reasons: ${decision.reasons.join('; ')}`] : [])].join('\n')
   return (
     <>
       <p className="text-[15px] leading-normal">{story}</p>
@@ -364,11 +362,9 @@ export function InfoPanel({ decision, source, subtitleId, bufferedSeconds, obser
         ))}
       </dl>
       <div className="mt-auto flex flex-wrap gap-2 pt-2">
-        {'clipboard' in navigator && (
-          <button type="button" onClick={copy} className="btn btn-sm">
-            {copied ? 'Copied' : 'Copy these details'}
-          </button>
-        )}
+        <button type="button" onClick={(e) => void copy(text, e.currentTarget)} className="btn btn-sm">
+          {copied ? 'Copied' : refused ? 'Couldn’t copy' : 'Copy these details'}
+        </button>
         {onReport && (
           <button type="button" onClick={onReport} className="btn btn-ghost btn-sm">
             Report a problem
