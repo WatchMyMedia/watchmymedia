@@ -17,7 +17,7 @@ spec.loader.exec_module(changes)
 # The areas each job waits for. scripts runs for every change, and
 # windows-signing only when asked by hand.
 GATES = {'server': ['server'], 'server-macos': ['server', 'mac-updater'], 'server-race': ['race'], 'contract': ['contract'],
-         'web': ['web'], 'samsung': ['samsung'], 'lg': ['lg'], 'docker': ['docker'], 'android': ['android'],
+         'web': ['web'], 'samsung': ['samsung'], 'lg': ['lg'], 'docker': ['docker'], 'android': ['android'], 'gradle-caches': ['android'],
          'apple': ['apple', 'apple-api'], 'apple-tv': ['apple-tv'], 'windows-server': ['windows'],
          'windows-live-tv': ['windows'], 'windows-app': ['windows'], 'windows-update': ['windows'], 'linux-packages': ['linux-packages'],
          'linux-packages-install': ['linux-packages'], 'macos-app': ['macos-app']}

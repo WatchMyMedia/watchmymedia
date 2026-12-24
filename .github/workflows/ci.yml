@@ -965,6 +965,51 @@ jobs:
             android/**/build/test-results/testDebugUnitTest/*.xml
             android/build/reports/jacoco/coverageReport/
 
+  # Gradle's caches that main's newest set no longer uses, removed once the
+  # android job has saved. setup-gradle saves a new cache for each part of
+  # Gradle's home that changed and leaves the one it replaces: three runs on
+  # main left 5 GB of them (2026-12-24), half of what GitHub keeps for the
+  # repository, where one set is 1.7 GB. The newest home entry (10 MB) names
+  # the caches in use, so this restores that entry alone, by the paths
+  # setup-gradle saves it with, and deploy/ci/drop-replaced-gradle-caches.sh
+  # removes main's others. Only a push to main removes them. A pull request
+  # says what would be removed, which shows before an update of setup-gradle
+  # merges whether its home entry can still be read.
+  gradle-caches:
+    needs: [changes, android]
+    if: "!cancelled() && needs.changes.outputs.android == 'true'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # actions: write is for the script, which removes only on a push to
+    # main. A fork's pull request gets a read-only token whatever is asked.
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The paths, in this order, are part of what GitHub matches a cache
+      # by: they are the android job's Gradle home, as setup-gradle names
+      # them. The key matches nothing; the restore key finds main's newest.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: home
+        if: runner.environment == 'github-hosted'
+        with:
+          path: |
+            ${{ runner.tool_cache }}/gradle/caches
+            ${{ runner.tool_cache }}/gradle/notifications
+            ${{ runner.tool_cache }}/gradle/.setup-gradle
+          key: gradle-home-newest-${{ github.run_id }}
+          restore-keys: gradle-home-v2|Linux-X64|android[
+      - name: Remove the Gradle caches the newest set replaced
+        if: runner.environment == 'github-hosted'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOME_KEY: ${{ steps.home.outputs.cache-matched-key }}
+          REMOVE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          deploy/ci/drop-replaced-gradle-caches.sh "$HOME_KEY" \
+            "$RUNNER_TOOL_CACHE/gradle/caches" "$RUNNER_TOOL_CACHE/gradle/notifications" "$RUNNER_TOOL_CACHE/gradle/.setup-gradle"
+
   # The iPhone app (apple/), in two parts that run apart. When
   # api/, the generator or the committed Swift API client changed: that
   # client against api/openapi.json. When the iPhone app or what it shares
