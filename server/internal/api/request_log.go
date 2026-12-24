@@ -23,11 +23,26 @@ import (
 // New fills it before the router serves anything.
 type routeTable map[string]*route
 
-// route is one pattern's: the part of the server it belongs to, and how long
-// an answer to each method may take.
+// route is one pattern's: the part of the server it belongs to, how long an
+// answer to each method may take, and whether a GET of it only looks: one
+// that goes well adds nothing to the kept log.
 type route struct {
 	part  logline.Part
 	takes map[string]takes
+	looks bool
+}
+
+// askedOften marks an operation, in the API's description too, that a page
+// of the web app asks again on a timer for as long as it is open, wherever
+// in the app that is. The kept log has no line of one that goes well: a page
+// left open would otherwise fill the log it may be showing with its own
+// questions. The web's tests hold what its pages ask to these marks.
+const askedOften = "x-asked-often"
+
+// oftenAsked is op marked askedOften.
+func oftenAsked(op huma.Operation) huma.Operation {
+	op.Extensions = map[string]any{askedOften: true}
+	return op
 }
 
 // takes says of an operation when its answer may well take long.
@@ -56,6 +71,9 @@ func (rt routeTable) add(r chi.Routes, h huma.API, p logline.Part) {
 		}
 		if op := apiOperation(h, method, pattern); op != nil {
 			at.takes[method] = operationTakes(op)
+			if method == http.MethodGet {
+				at.looks = op.Extensions[askedOften] == true || pattern == logPath || strings.HasPrefix(pattern, logPath+"/")
+			}
 		}
 		return nil
 	})
@@ -99,6 +117,13 @@ func (rt routeTable) part(pattern string) logline.Part {
 		return at.part
 	}
 	return logline.Everything
+}
+
+// onlyLooks reports whether a request adds nothing to the kept log when it
+// goes well: it reads that log, or is one an open page asks often.
+func (rt routeTable) onlyLooks(method, pattern string) bool {
+	at := rt[pattern]
+	return at != nil && at.looks && method == http.MethodGet
 }
 
 // takesItsTime reports whether the answer to a request may well take long.
@@ -152,12 +177,12 @@ func noteKnown(next http.Handler) http.Handler {
 // while detailed logging covers its part, and one alone never.
 type requestLog struct{ usual, detailed, alone *slog.Logger }
 
-// of is the logger of a request by how it went.
-func (l requestLog) of(method, path string, failed, slow bool) *slog.Logger {
+// of is the logger of a request by whether it only looks and how it went.
+func (l requestLog) of(looks, failed, slow bool) *slog.Logger {
 	switch {
 	case failed, slow:
 		return l.usual
-	case method == http.MethodGet && onlyLooks(path):
+	case looks:
 		return l.alone
 	}
 	return l.detailed
@@ -186,7 +211,7 @@ func requestLogger(log *slog.Logger, routes routeTable) func(http.Handler) http.
 			if !failed && mediaRoute(path) {
 				level = slog.LevelDebug
 			}
-			log := logs[routes.part(at.pattern)].of(r.Method, path, failed, slow)
+			log := logs[routes.part(at.pattern)].of(routes.onlyLooks(r.Method, at.pattern), failed, slow)
 			if !log.Enabled(r.Context(), level) {
 				return
 			}
@@ -211,17 +236,6 @@ func requestLogger(log *slog.Logger, routes routeTable) func(http.Handler) http.
 			log.LogAttrs(r.Context(), level, "http", attrs...)
 		})
 	}
-}
-
-// askedOften are what an open page of Activity asks every few seconds, the
-// log's own page too.
-var askedOften = []string{Prefix + "/activity", Prefix + "/live-tv/activity"}
-
-// onlyLooks reports whether a GET of path adds nothing to the kept log when
-// it goes well: it reads that log, or is one of askedOften. A page left open
-// would otherwise fill the log it shows with its own questions.
-func onlyLooks(path string) bool {
-	return path == logPath || strings.HasPrefix(path, logPath+"/") || slices.Contains(askedOften, path)
 }
 
 // statusClientClosedRequest is nginx's 499: the client went away before the

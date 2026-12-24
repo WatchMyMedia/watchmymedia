@@ -53,9 +53,17 @@ it](#what-is-in-it-and-what-isnt) says.
 
 The oldest go first. The kept log is left out of [backups](install.md#backups).
 
-Requests that only look have no line when they go well: those that read this log, and the two that
-an open Activity page asks every few seconds (`/api/activity` and `/api/live-tv/activity`). A page
-left open would otherwise fill the log with its own questions.
+Requests that only look have no line when they go well: those that read this log, and what the web
+app asks again on a timer for as long as a page is open. A page left open would otherwise fill the
+log with its own questions. These are:
+
+- `/api/activity` and `/api/live-tv/activity`, every few seconds: what is playing
+- `/api/live-tv/capabilities` and `/api/live-tv/channels`, every 30 seconds
+- `/api/live-tv/reminders`, every 10 minutes
+- `/api/health`, every 30 seconds, which Docker asks too
+
+The API's description marks them with `x-asked-often`. One that is refused, fails or is slow has its
+line as any other.
 
 Requests that end alike are counted: the first three a minute are kept, then one line that says
 how many more there were. What is logged about requests from anyone who isn't signed in has limits

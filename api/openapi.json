@@ -24680,7 +24680,8 @@
         "summary": "What is playing now",
         "tags": [
           "activity"
-        ]
+        ],
+        "x-asked-often": true
       }
     },
     "/api/activity/users": {
@@ -28311,7 +28312,8 @@
         "summary": "Health check",
         "tags": [
           "system"
-        ]
+        ],
+        "x-asked-often": true
       }
     },
     "/api/history": {
@@ -33467,7 +33469,8 @@
         "summary": "Live TV sessions, separate from file history",
         "tags": [
           "live-tv"
-        ]
+        ],
+        "x-asked-often": true
       }
     },
     "/api/live-tv/activity/{id}": {
@@ -33533,7 +33536,8 @@
         "summary": "Live TV access and capabilities",
         "tags": [
           "live-tv"
-        ]
+        ],
+        "x-asked-often": true
       }
     },
     "/api/live-tv/channels": {
@@ -33564,7 +33568,8 @@
         "summary": "Channels available to this viewer",
         "tags": [
           "live-tv"
-        ]
+        ],
+        "x-asked-often": true
       }
     },
     "/api/live-tv/channels/{id}/favourite": {
@@ -34318,7 +34323,8 @@
         "summary": "The signed-in viewer's reminders that haven't ended",
         "tags": [
           "live-tv"
-        ]
+        ],
+        "x-asked-often": true
       },
       "put": {
         "operationId": "setLiveTVReminder",

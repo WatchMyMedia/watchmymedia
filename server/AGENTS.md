@@ -465,7 +465,10 @@ names the server knows out of the values, never out of the message, the keys
 or the server's own words: people's and the server's own for good, and a
 worker's by marking it, so the log's key can be told a stand-in
 (`logline.Names`). Debug records, and the lines of ordinary requests, are kept
-only while detailed logging covers their part. When you log:
+only while detailed logging covers their part. Register a route that the web
+app asks on a timer from any page with `oftenAsked`
+(`internal/api/request_log.go`), so a page left open doesn't fill the log, and
+list it in `docs/server-log.md`. When you log:
 
 - Name the part. A package gets its logger from `serve` or from the route
   registration already named (`logline.In(log, logline.Scope{Part: ...})`).

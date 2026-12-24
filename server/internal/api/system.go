@@ -340,13 +340,13 @@ type ServerInfo struct {
 type ServerInfoOutput struct{ Body ServerInfo }
 
 func registerSystem(h huma.API, deps Deps) {
-	huma.Register(h, huma.Operation{
+	huma.Register(h, oftenAsked(huma.Operation{
 		OperationID: "getHealth",
 		Method:      http.MethodGet,
 		Path:        Prefix + "/health",
 		Summary:     "Health check",
 		Tags:        []string{"system"},
-	}, func(ctx context.Context, _ *struct{}) (*HealthOutput, error) {
+	}), func(ctx context.Context, _ *struct{}) (*HealthOutput, error) {
 		return &HealthOutput{Body: Health{
 			Status:         "ok",
 			Version:        deps.Version,
