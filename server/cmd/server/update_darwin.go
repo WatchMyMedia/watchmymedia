@@ -164,10 +164,11 @@ func workerUpdateCommand(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	version := args[len(args)-1]
 	if putBack {
-		return workerPutBack(ctx, cfg.Dir, args[1], log)
+		return workerPutBack(ctx, cfg.Dir, version, log)
 	}
-	return workerUpdate(ctx, cfg.Dir, args[0], log)
+	return workerUpdate(ctx, cfg.Dir, version, log)
 }
 
 // putBackFlag is worker-update's flag for putting back the kept app.

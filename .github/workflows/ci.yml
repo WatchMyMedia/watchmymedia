@@ -146,7 +146,7 @@ jobs:
           GOOS=windows GOARCH=amd64 go vet ./...
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.15.0
+          version: v2.16.0
           working-directory: server
       - name: Check generated code is current
         working-directory: server
@@ -157,7 +157,7 @@ jobs:
       # server/scripts/update-deps.sh pins (make server-deps reports newer).
       - name: govulncheck
         working-directory: server
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Fetch the ffmpeg build the releases ship
         env:
           FFMPEG_CACHE: ${{ runner.tool_cache }}/watchmymedia-ffmpeg

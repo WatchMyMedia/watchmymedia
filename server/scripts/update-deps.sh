@@ -24,7 +24,7 @@
 set -euo pipefail
 
 # govulncheck runs at a pinned version; the report says when a newer one exists.
-GOVULNCHECK=v1.9.0
+GOVULNCHECK=v1.11.0
 
 mode=${1:-report}
 root=$(cd "$(dirname "$0")/../.." && pwd)

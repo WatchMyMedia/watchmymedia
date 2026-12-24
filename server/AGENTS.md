@@ -6,7 +6,7 @@ rules, generated files and authority limits there apply here.
 ## Commands
 
 From `server/` unless noted. Go 1.27 (`go.mod`), sqlc v1.31.1 and
-golangci-lint v2.15.0, the versions CI pins.
+golangci-lint v2.16.0, the versions CI pins.
 
 | What | Command |
 |---|---|

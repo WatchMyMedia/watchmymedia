@@ -152,6 +152,24 @@ func memberFolders(w limitsWorld) string {
 	return fmt.Sprintf(`"allFolders":false,"folderIds":[%d,%d],"ratingBand":"olderKids","titles":[]`, w.kidsFolder, w.tvFolder)
 }
 
+// A body that names a key twice is refused, not read by the last one: what
+// was checked and what is saved are then the same value.
+func TestLimitsRefuseAKeyNamedTwice(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t)
+	w := seedLimitsWorld(t, srv)
+	path := fmt.Sprintf("%s/api/users/%d/limits", srv.URL, w.memberID)
+	body := `{` + memberFolders(w) + `,"ratingBand":"littleKids","version":0}`
+	if r := doJSON(t, srv.client, http.MethodPut, path, body, nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a body with ratingBand twice: %d %s", r.StatusCode, r.Body)
+	}
+	var st UserLimitsState
+	doJSON(t, srv.client, http.MethodGet, path, "", &st)
+	if st.Limits != nil && st.Limits.RatingBand == "littleKids" {
+		t.Errorf("the refused body was saved: %+v", st.Limits)
+	}
+}
+
 // A file above the person's quality is hidden, or with convertAbove plays
 // converted down to it and never as it is; a file within it plays as asked.
 func TestLimitsMediaQualityCap(t *testing.T) {
@@ -361,13 +379,13 @@ func TestLimitsMediaHiddenPlayHearsWhy(t *testing.T) {
 	}
 	// Hidden by a save: the stop the save made.
 	play := begin()
-	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"ratingBand":"littleKids"}`)
+	saveMemberLimits(t, srv, w, `{`+strings.Replace(memberFolders(w), "olderKids", "littleKids", 1)+`}`)
 	if got := report(play); got.Directive == nil || got.Directive.Action != "stop" || got.Directive.Message != hiddenTitleMessage {
 		t.Errorf("after the save: %+v", got.Directive)
 	}
 	// Hidden without a save stopping it (a scan or match moved it out):
 	// the report stops it.
-	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`,"ratingBand":"olderKids"}`)
+	saveMemberLimits(t, srv, w, `{`+memberFolders(w)+`}`)
 	play = begin()
 	if _, err := srv.conn.ExecContext(ctx, `UPDATE movies SET content_rating = 'R' WHERE id = ?`, id); err != nil {
 		t.Fatal(err)
