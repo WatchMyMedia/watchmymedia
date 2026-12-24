@@ -2,7 +2,8 @@ import type { InfiniteData } from '@tanstack/react-query'
 import type { components } from '../api/schema'
 
 export type PlexHistoryPage = components['schemas']['PlexHistoryList']
-export type PlexHistoryPages = InfiniteData<PlexHistoryPage>
+// The page parameter is the id to read below, a number as the paged query declares it.
+export type PlexHistoryPages = InfiniteData<PlexHistoryPage, number>
 
 /** Keep the original upper boundary even if its first or last row is deleted. */
 export function retainPlexHistoryHead(head: PlexHistoryPage): PlexHistoryPages {
