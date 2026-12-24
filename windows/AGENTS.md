@@ -64,6 +64,10 @@ This is a separate, pure-Go module. The server remains in `server/`.
     only, and `update-smoke.ps1` a worker's update as SYSTEM (CI's
     `windows-update` job). What only real hardware can settle is in the
     README, as steps.
+  - Both tell that a service was started again with `Service-Process`
+    (`service-process-lib.ps1`, tested by `service-process-test.ps1` on any
+    system): the process's id with its start. Never compare ids alone, since
+    Windows gives a new process an id an earlier one had.
 - `internal/worker/`: a PC that converts for a server elsewhere. The tray runs
   `watchmymedia-server.exe worker` (`worker.Controller`) and follows its control
   address (`control.json` in its folder, a Bearer token) with one long-poll
