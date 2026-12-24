@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -204,8 +205,12 @@ func (f *markFixture) run(t *testing.T, overrides map[string]string) (int, markR
 			t.Fatalf("report is not JSON: %v", err)
 		}
 	}
-	return code, report, stdout.String() + stderr.String()
+	// The probe names itself to Plex by 32 random hex digits, in the sign-in
+	// link it prints, which hold a given three-digit ID in one run of 140.
+	return code, report, probeID.ReplaceAllString(stdout.String()+stderr.String(), "wmm-plex-auth-probe-id")
 }
+
+var probeID = regexp.MustCompile(`wmm-plex-auth-probe-[0-9a-f]{32}`)
 
 type markReport struct {
 	MarkMethod string       `json:"markMethod"`
