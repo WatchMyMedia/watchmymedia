@@ -238,7 +238,7 @@ read (`server/internal/workers/testdata/` and
   Mac and which macOS's own services can hold up, and almost any server
   change used to run them again. The job still vets them, and the package's
   tests that need no Mac run in the `server` job. So after changing
-  something else the updater relies on (the Go version, `golang.org/x/sys`),
+  something else the updater relies on (the Go version, Go's x/sys module),
   run `go test ./internal/workers/macupdate` on a Mac or start CI by hand,
   which runs everything. `changes_test.py` fails when the updater's code
   imports a package of the server the rule doesn't name.
