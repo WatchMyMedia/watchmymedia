@@ -56,7 +56,7 @@ func (c stageCase) detached(t *testing.T) {
 	if mounted(c.mnt) {
 		t.Error("still mounted")
 	}
-	if out := attached(t); strings.Contains(out, c.mnt) {
+	if out := attached(t); strings.Contains(out, c.mnt) || strings.Contains(out, c.dmg) {
 		t.Errorf("still attached:\n%s", out)
 	}
 	if _, err := os.Lstat(c.mnt); !errors.Is(err, os.ErrNotExist) {
@@ -188,6 +188,121 @@ func TestStageDetachesOnEveryWayOut(t *testing.T) {
 		}
 		_ = os.RemoveAll(c.mnt)
 	})
+}
+
+// holdDisk opens the disk of the image mounted at mnt, as the system's own
+// services do, and gives its device.
+func holdDisk(t *testing.T, mnt string) (disk string, held *os.File) {
+	t.Helper()
+	// hdiutil lists each image's disk first, and its volumes after it.
+	for line := range strings.Lines(attached(t)) {
+		switch f := strings.Fields(line); {
+		case strings.HasPrefix(line, "image-path"):
+			disk = ""
+		case !strings.HasPrefix(line, "/dev/disk"):
+			continue
+		case disk == "":
+			disk = f[0]
+		case f[len(f)-1] == mnt:
+			held, err := os.Open(disk)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return disk, held
+		}
+	}
+	t.Fatalf("no image is mounted at %s", mnt)
+	return "", nil
+}
+
+// waits stands in for the waits between tries to eject, for the test.
+func waits(t *testing.T, f func(n int)) {
+	t.Helper()
+	was, n := ejectWait, 0
+	ejectWait = func(time.Duration) { n++; f(n) }
+	t.Cleanup(func() { ejectWait = was })
+}
+
+// Something that has the image's disk open when it is ejected has its
+// volume taken off and the image left attached, with nothing at the mount
+// point to name it by. It is ejected once the disk is let go of, and the
+// app copied out of it is used.
+func TestAnImageWhoseDiskIsOpenIsEjectedOnceItIsnt(t *testing.T) {
+	c := newStageCase(t, "")
+	var held *os.File
+	hook(t, func(mnt string) { _, held = holdDisk(t, mnt) })
+	tries := 0
+	waits(t, func(n int) {
+		tries = n
+		if mounted(c.mnt) {
+			t.Error("the volume is still on: this isn't the case the test is for")
+		}
+		if n == 3 {
+			_ = held.Close()
+		}
+	})
+	if err := (Mac{}).Stage(context.Background(), c.dmg, c.mnt, c.dest); err != nil {
+		t.Fatal(err)
+	}
+	if tries != 3 {
+		t.Errorf("waited %d times, want 3", tries)
+	}
+	if v := versionOf(t, c.dest); v != "3.3.1" {
+		t.Errorf("copied %q", v)
+	}
+	c.detached(t)
+}
+
+// A disk that is never let go of is given up on, and said.
+func TestAnImageThatCantBeEjectedIsSaid(t *testing.T) {
+	c := newStageCase(t, "")
+	var disk string
+	var held *os.File
+	hook(t, func(mnt string) { disk, held = holdDisk(t, mnt) })
+	all, tries := ejectWaits, 0
+	ejectWaits = all[:3]
+	t.Cleanup(func() { ejectWaits = all })
+	waits(t, func(n int) { tries = n })
+	err := (Mac{}).Stage(context.Background(), c.dmg, c.mnt, c.dest)
+	_ = held.Close()
+	tool, args := detachCommand(Mac{}.OS(), disk, false)
+	sh(t, tool, args...)
+	if CodeOf(err) != CodeFailed || !strings.Contains(err.Error(), "detaching image.dmg") {
+		t.Errorf("%v", err)
+	}
+	if tries != 3 {
+		t.Errorf("waited %d times, want 3", tries)
+	}
+}
+
+// The system gives a gone disk's name to the next one attached, which is
+// never ejected in its place.
+func TestADeviceIsItsOwn(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "disk9s1")
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := device{path: p, file: file}
+	if !d.there() {
+		t.Error("it is there")
+	}
+	next := p + ".next"
+	if err := os.WriteFile(next, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(next, p); err != nil {
+		t.Fatal(err)
+	}
+	if d.there() {
+		t.Error("another of its name is taken for it")
+	}
+	if (device{path: p}).there() || (device{}).there() {
+		t.Error("one never seen is taken to be there")
+	}
 }
 
 // An image an earlier run left attached at the mount point (the daemon
