@@ -54,14 +54,20 @@ func Effects(dialogue, loudness string) AudioEffects {
 // On says whether either effect is on.
 func (e AudioEffects) On() bool { return e.Dialogue != "" || e.Loudness != "" }
 
+// How the effects' reasons begin, which Stats reads back (ReasonKindsOf).
+const (
+	dialogueBoosted   = "dialogue boosted"
+	loudSoundsReduced = "loud sounds reduced"
+)
+
 // Reasons name the effects for the decision's reasons and Activity.
 func (e AudioEffects) Reasons() []string {
 	var r []string
 	if e.Dialogue != "" {
-		r = append(r, "dialogue boosted ("+e.Dialogue+")")
+		r = append(r, dialogueBoosted+" ("+e.Dialogue+")")
 	}
 	if e.Loudness != "" {
-		r = append(r, "loud sounds reduced ("+e.Loudness+")")
+		r = append(r, loudSoundsReduced+" ("+e.Loudness+")")
 	}
 	return r
 }

@@ -51,10 +51,6 @@ const (
 	batchEvery  = 500 * time.Millisecond
 	// orphanAge is how long lines of a play Activity never kept stay.
 	orphanAge = 24 * time.Hour
-	// seekJump is a position jump that counts as a seek.
-	seekJump = 15 * time.Second
-	// seekWait is how soon after a seek a wait counts as following it.
-	seekWait = 10 * time.Second
 )
 
 // entry is one line on its way to the database.
@@ -89,27 +85,14 @@ type Keeper struct {
 	mu       sync.Mutex
 	sessions map[string]string
 	order    []string
-	plays    map[string]*follow
 	flushed  chan struct{}
 	kick     chan struct{}
 	pending  atomic.Int64
 }
 
-// follow is what the keeper remembers of a play to tell waits and seeks.
-type follow struct {
-	state      string
-	pos        int64
-	at         time.Time
-	waitFrom   time.Time
-	waitPos    int64
-	seekTo     int64
-	seekAt     time.Time
-	seekedFrom int64
-}
-
 // NewKeeper makes a keeper that drops lines until Start.
 func NewKeeper() *Keeper {
-	return &Keeper{ch: make(chan entry, queueSize), sessions: map[string]string{}, plays: map[string]*follow{}, flushed: make(chan struct{}, 1), kick: make(chan struct{}, 1)}
+	return &Keeper{ch: make(chan entry, queueSize), sessions: map[string]string{}, flushed: make(chan struct{}, 1), kick: make(chan struct{}, 1)}
 }
 
 // Start begins writing lines and following plays' activity, until ctx
@@ -346,22 +329,36 @@ func (k *Keeper) activity(ev events.Event) {
 	if e.PlayID == "" {
 		return
 	}
-	now := k.o.Now()
-	k.mu.Lock()
-	f := k.plays[e.PlayID]
-	k.mu.Unlock()
-	switch ev.Type {
-	case "activity.started":
-		k.queue(entry{at: now, level: slog.LevelInfo, area: AreaPlay, line: "play started at " + position(e.PositionMs), play: e.PlayID})
-		f = &follow{state: e.State, pos: e.PositionMs, at: now}
-		if e.State == activity.StateBuffering {
-			f.waitFrom, f.waitPos = now, e.PositionMs
+	add := func(at time.Time, level slog.Level, area, line, data string) {
+		k.queue(entry{at: at, level: level, area: area, line: line, data: data, play: e.PlayID})
+	}
+	if ev.Type == "activity.started" {
+		add(k.o.Now(), slog.LevelInfo, AreaPlay, "play started at "+position(e.PositionMs), "")
+	}
+	// Activity tells of these within seconds, so each says when it was: a
+	// wait when it was over.
+	for _, a := range e.Along {
+		over := a.At.Add(time.Duration(a.WaitedMs) * time.Millisecond)
+		switch a.Kind {
+		case activity.PlayJumped:
+			add(a.At, slog.LevelInfo, AreaSeek, fmt.Sprintf("jumped from %s to %s", position(a.PositionMs), position(*a.ToMs)), "")
+			continue
+		case activity.PlaySwitched:
+			line := "the viewer changed the stream at " + position(a.PositionMs)
+			if a.WaitedMs > 0 {
+				line += fmt.Sprintf(", which took %s", seconds(a.WaitedMs))
+			}
+			add(over, slog.LevelInfo, AreaPlay, line, "")
+			continue
 		}
-		k.mu.Lock()
-		k.plays[e.PlayID] = f
-		k.mu.Unlock()
-		return
-	case "activity.stopped":
+		line := fmt.Sprintf("waited %s at %s", seconds(a.WaitedMs), position(a.PositionMs))
+		if a.AfterJumpMs != nil {
+			line += ", after a jump to " + position(*a.AfterJumpMs)
+		}
+		data, _ := json.Marshal(wait{PositionMs: a.PositionMs, WaitedMs: a.WaitedMs, AfterSeekMs: a.AfterJumpMs})
+		add(over, slog.LevelWarn, AreaPlay, line, string(data))
+	}
+	if ev.Type == "activity.stopped" {
 		line := "play stopped at " + position(e.PositionMs)
 		if e.Reason != "" {
 			line += ": " + e.Reason
@@ -369,45 +366,8 @@ func (k *Keeper) activity(ev events.Event) {
 		if e.Message != "" {
 			line += " (" + cleanText(e.Message) + ")"
 		}
-		k.queue(entry{at: now, level: slog.LevelInfo, area: AreaPlay, line: line, play: e.PlayID})
-		k.mu.Lock()
-		delete(k.plays, e.PlayID)
-		k.mu.Unlock()
-		return
+		add(k.o.Now(), slog.LevelInfo, AreaPlay, line, "")
 	}
-	if f == nil {
-		f = &follow{state: e.State, pos: e.PositionMs, at: now}
-		k.mu.Lock()
-		k.plays[e.PlayID] = f
-		k.mu.Unlock()
-		return
-	}
-	// A jump from where playing would have reached is a seek.
-	expect := f.pos
-	if f.state == activity.StatePlaying {
-		expect += now.Sub(f.at).Milliseconds()
-	}
-	if d := e.PositionMs - expect; d > seekJump.Milliseconds() || -d > seekJump.Milliseconds() {
-		k.queue(entry{at: now, level: slog.LevelInfo, area: AreaSeek, line: fmt.Sprintf("jumped from %s to %s", position(f.pos), position(e.PositionMs)), play: e.PlayID})
-		f.seekTo, f.seekAt, f.seekedFrom = e.PositionMs, now, f.pos
-	}
-	switch {
-	case e.State == activity.StateBuffering && f.state != activity.StateBuffering:
-		f.waitFrom, f.waitPos = now, e.PositionMs
-	case e.State != activity.StateBuffering && f.state == activity.StateBuffering && !f.waitFrom.IsZero():
-		waited := now.Sub(f.waitFrom).Milliseconds()
-		w := wait{PositionMs: f.waitPos, WaitedMs: waited}
-		line := fmt.Sprintf("waited %s at %s", seconds(waited), position(f.waitPos))
-		if !f.seekAt.IsZero() && f.waitFrom.Sub(f.seekAt) <= seekWait {
-			to := f.seekTo
-			w.AfterSeekMs = &to
-			line += fmt.Sprintf(", after a jump to %s", position(to))
-		}
-		data, _ := json.Marshal(w)
-		k.queue(entry{at: now, level: slog.LevelWarn, area: AreaPlay, line: line, data: string(data), play: e.PlayID})
-		f.waitFrom = time.Time{}
-	}
-	f.state, f.pos, f.at = e.State, e.PositionMs, now
 }
 
 // wait is a line's data when the player waited for the server.

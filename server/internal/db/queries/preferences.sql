@@ -1,5 +1,5 @@
 -- name: ListUserPreferences :many
-SELECT key, value FROM user_preferences WHERE user_id = ?;
+SELECT key, value, updated_at FROM user_preferences WHERE user_id = ?;
 
 -- name: UpsertUserPreference :exec
 INSERT INTO user_preferences (user_id, key, value) VALUES (?, ?, ?)

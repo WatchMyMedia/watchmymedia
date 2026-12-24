@@ -1186,7 +1186,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every play of a history row, with stream detail */
+        /**
+         * Every play of a history row, with stream detail
+         * @description The plays the row groups, oldest first, and what happened along them (events): for each play its start and stop, and up to 500 jumps, waits and changes of stream in between, the first ones when there were more (eventsCut).
+         */
         get: operations["getHistoryGroup"];
         put?: never;
         post?: never;
@@ -6188,35 +6191,68 @@ export interface components {
             tailnet: number;
         };
         ActivityCards: {
-            /** @description With conversions=true: why the period's plays were converted rather than played directly (API level 34). */
+            /** @description With conversions=true: why the period's plays had their sound or picture converted (API level 34). */
             conversions?: components["schemas"]["ActivityConversions"];
+            /**
+             * Format: int64
+             * @description Of playedMs, the time those played.
+             */
+            originalMs?: number;
+            /**
+             * Format: int64
+             * @description Of plays, those sent as the file is: played directly, or only repackaged.
+             */
+            originalPlays?: number;
             peak: components["schemas"]["ActivityPeaks"];
+            /**
+             * Format: int64
+             * @description How many people have an account, for watchers out of them; absent for one person's cards.
+             */
+            people?: number;
             /** Format: int64 */
             playedMs: number;
             /** Format: int64 */
             plays: number;
             popularMovies: components["schemas"]["ActivityStatItem"][];
             popularShows: components["schemas"]["ActivityStatItem"][];
+            /** @description With compare=true: the same totals for the same number of days, ending where the period starts. Absent for all time, when plays that old aren't kept, and when the server's history starts later than that period does. */
+            previous?: components["schemas"]["ActivityTotals"];
             recent: components["schemas"]["ActivityHistoryRow"][];
             topDevices: components["schemas"]["ActivityStatItem"][];
             topMovies: components["schemas"]["ActivityStatItem"][];
             topShows: components["schemas"]["ActivityStatItem"][];
             topUsers: components["schemas"]["ActivityStatItem"][];
+            /**
+             * Format: int64
+             * @description Different people who watched.
+             */
+            watchers?: number;
         };
         ActivityConversionReason: {
             /** Format: int64 */
             plays: number;
-            /** @description video-format (a codec, profile, bit depth or HDR the device can't play), resolution, bitrate, smaller (a quality below the original, chosen or Automatic's, such as away from home), audio-format, audio-channels, audio-track (the chosen track needed a remux), container, subtitles (burned in) or other. Apps show kinds they don't know as other. */
+            /** @description video-format (a codec, profile, bit depth or HDR the device can't play), resolution, bitrate, smaller (a quality below the original, chosen or Automatic's, such as away from home), audio-format, audio-channels, audio-track (the chosen track needed a remux), container, subtitles (burned in), sound-settings (only for the person's Boost dialogue or Reduce loud sounds) or other. Apps show kinds they don't know as other. */
             reason: string;
         };
         ActivityConversions: {
             /**
              * Format: int64
-             * @description Plays not played directly, counted as plays are.
+             * @description Plays with their sound or picture converted, counted as plays are. Not those only repackaged, which play the file as it is.
              */
             plays: number;
             /** @description How many of them had each reason, most first; a play counts once under each of its reasons, so these can add up to more than plays. */
             reasons: components["schemas"]["ActivityConversionReason"][];
+        };
+        ActivityDayTotal: {
+            /** @description YYYY-MM-DD in the server's time zone. */
+            day: string;
+            /** Format: int64 */
+            playedMs: number;
+            /**
+             * Format: int64
+             * @description Rows whose day it is, each viewing once.
+             */
+            plays: number;
         };
         ActivityDevice: {
             /** Format: int64 */
@@ -6256,8 +6292,34 @@ export interface components {
             /** @description Seven rows (Sunday first) of 24 hours. */
             values: (number[] | null)[];
         };
+        ActivityHeldDownloads: {
+            /**
+             * Format: int64
+             * @description The size of those copies.
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Downloads on their devices, those whose file has left the server too. Not revoked ones, nor those the device has removed.
+             */
+            copies: number;
+            /** @description The device, when they are all on one. */
+            deviceName?: string;
+            /**
+             * Format: int64
+             * @description How many devices they are on.
+             */
+            devices: number;
+            /**
+             * Format: int64
+             * @description Downloads a device has still to fetch, or to fetch again; absent with none. Not one whose file has left the server or changed since.
+             */
+            waiting?: number;
+        };
         ActivityHistoryRow: {
             completed: boolean;
+            /** @description The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play. */
+            day?: string;
             detail?: components["schemas"]["ActivityPlayExtra"];
             device?: components["schemas"]["ActivityDevice"];
             /** Format: int64 */
@@ -6305,9 +6367,26 @@ export interface components {
             positionMs: number;
             /** Format: date-time */
             startedAt: string;
+            /**
+             * Format: int64
+             * @description From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.
+             */
+            startupMs?: number;
             /** Format: date-time */
             stoppedAt: string;
+            /** @description It waited long or often enough to say so. */
+            trouble?: boolean;
             user: components["schemas"]["ActivityUserRef"];
+            /**
+             * Format: int64
+             * @description How long those waits lasted together.
+             */
+            waitedMs?: number;
+            /**
+             * Format: int64
+             * @description How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble.
+             */
+            waits?: number;
         };
         ActivityItem: {
             artPath?: string;
@@ -6441,6 +6520,8 @@ export interface components {
             width?: number;
         };
         ActivityPage: {
+            /** @description With dayTotals=true: each day this page has rows of, newest first, with everything that day has under the same filters, on this page or not. */
+            days?: components["schemas"]["ActivityDayTotal"][];
             items: components["schemas"]["ActivityHistoryRow"][];
             /** @description Pass back as cursor for the next page; absent on the last page. */
             nextCursor?: string;
@@ -6449,6 +6530,8 @@ export interface components {
              * @description Time played across the matching rows; 0 when the total is capped.
              */
             playedMs: number;
+            /** @description The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by. */
+            today?: string;
             /**
              * Format: int64
              * @description Matching rows, counted up to 10,000.
@@ -6483,6 +6566,39 @@ export interface components {
             step: string;
             /** @description Oldest first. For a fixed quality, the first step down Automatic would have taken for each stream. */
             switches: components["schemas"]["ActivityAutoSwitch"][];
+        };
+        ActivityPlayEvent: {
+            /**
+             * Format: int64
+             * @description For a wait straight after a jump, where that landed; absent for any other.
+             */
+            afterJumpMs?: number;
+            /** Format: date-time */
+            at: string;
+            /** @description The wait is one of the viewing's waits and waitedMs. A short one straight after a jump isn't. */
+            counted?: boolean;
+            /** @description start, jump, wait, switch (the viewer changed the sound, the subtitles or the quality) or stop. */
+            kind: string;
+            /**
+             * Format: int64
+             * @description The sitting it belongs to: an item's id.
+             */
+            playId: number;
+            /**
+             * Format: int64
+             * @description Where in the title: for a jump, where it left.
+             */
+            positionMs: number;
+            /**
+             * Format: int64
+             * @description Where a jump landed.
+             */
+            toMs?: number;
+            /**
+             * Format: int64
+             * @description How long a wait lasted; for a switch, the wait for the new stream, absent when the player told of none.
+             */
+            waitedMs?: number;
         };
         ActivityPlayExtra: {
             /** @description Automatic quality's steps down, or for a fixed quality those it would have taken. */
@@ -6597,6 +6713,27 @@ export interface components {
             /** Format: int64 */
             transcode: number;
         };
+        ActivityTotals: {
+            /**
+             * Format: int64
+             * @description Of playedMs, the time those played.
+             */
+            originalMs?: number;
+            /**
+             * Format: int64
+             * @description Of plays, those sent as the file is: played directly, or only repackaged.
+             */
+            originalPlays?: number;
+            /** Format: int64 */
+            playedMs: number;
+            /** Format: int64 */
+            plays: number;
+            /**
+             * Format: int64
+             * @description Different people who watched.
+             */
+            watchers?: number;
+        };
         ActivityTranscode: {
             /** @description Admins: the transcoding worker converting the play, by name; absent when this server converts it. */
             machine?: string;
@@ -6634,12 +6771,15 @@ export interface components {
             deviceList: components["schemas"]["ActivityDeviceSummary"][];
             /** Format: int64 */
             devices: number;
+            /** @description What the person has downloaded to watch offline; absent with nothing. */
+            downloads?: components["schemas"]["ActivityHeldDownloads"];
             /**
              * Format: date-time
              * @description When the person's first play in the history started; absent with none (API level 34).
              */
             firstPlayAt?: string;
             isAdmin: boolean;
+            last30Days?: components["schemas"]["ActivityWindow"];
             lastPlayed?: components["schemas"]["ActivityHistoryRow"];
             /** Format: date-time */
             lastSeenAt?: string;
@@ -6659,8 +6799,14 @@ export interface components {
              */
             plays: number;
             recordHistory: boolean;
+            /** @description The device with the most plays in the last 30 days. */
+            topDevice?: components["schemas"]["ActivityStatItem"];
+            /** @description The movies watched longest, all time. */
             topMovies: components["schemas"]["ActivityStatItem"][];
+            /** @description The shows watched longest, all time. */
             topShows: components["schemas"]["ActivityStatItem"][];
+            /** @description The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then. */
+            topTitles?: components["schemas"]["ActivityStatItem"][];
             user: components["schemas"]["ActivityUserRef"];
             windows: components["schemas"]["ActivityWindow"][];
         };
@@ -6673,6 +6819,7 @@ export interface components {
             /** Format: int64 */
             devices: number;
             isAdmin: boolean;
+            last30Days?: components["schemas"]["ActivityWindow"];
             lastPlayed?: components["schemas"]["ActivityHistoryRow"];
             /** Format: date-time */
             lastSeenAt?: string;
@@ -6692,6 +6839,10 @@ export interface components {
              */
             plays: number;
             recordHistory: boolean;
+            /** @description The device with the most plays in the last 30 days. */
+            topDevice?: components["schemas"]["ActivityStatItem"];
+            /** @description The three shows and movies watched longest in the last 30 days, longest first. Absent for someone who watched nothing then. */
+            topTitles?: components["schemas"]["ActivityStatItem"][];
             user: components["schemas"]["ActivityUserRef"];
         };
         ActivityUsersOutputBody: {
@@ -8060,7 +8211,28 @@ export interface components {
             grant: string;
         };
         GroupOutputBody: {
+            /** @description What happened along the viewing, oldest first: each item from its start to its stop, with its jumps, waits and changes in between. A play from before these were kept has only its start and stop. */
+            events?: components["schemas"]["ActivityPlayEvent"][];
+            /** @description True when more happened along one of the items than is kept: its events are the first of them. Its waits and waitedMs count them all. */
+            eventsCut?: boolean;
             items: components["schemas"]["ActivityHistoryRow"][];
+            /**
+             * Format: int64
+             * @description From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.
+             */
+            startupMs?: number;
+            /** @description It waited long or often enough to say so. */
+            trouble?: boolean;
+            /**
+             * Format: int64
+             * @description How long those waits lasted together.
+             */
+            waitedMs?: number;
+            /**
+             * Format: int64
+             * @description How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble.
+             */
+            waits?: number;
         };
         GroupResult: {
             /** @description The folder remembered for new files, when remember was set. */
@@ -8928,6 +9100,8 @@ export interface components {
         LiveTVActivityOutputBody: {
             items: components["schemas"]["LiveTVSessionView"][];
             recordings?: components["schemas"]["LiveTVRecording"][];
+            /** @description For admins: how many of the server's tuners are in use. Absent without a tuner. */
+            tuners?: components["schemas"]["LiveTVTuners"];
         };
         LiveTVAiring: {
             channelId: string;
@@ -9633,6 +9807,15 @@ export interface components {
             replaces?: string;
             /** @description Retry with the same ID to retrieve the same session for two minutes after it ends; use a new ID for a deliberate retry or channel change. */
             requestId: string;
+        };
+        LiveTVTuners: {
+            /**
+             * Format: int64
+             * @description One for each channel being recorded, and one for each being watched without a recording of it.
+             */
+            inUse: number;
+            /** Format: int64 */
+            total: number;
         };
         LiveTVViewerProgress: {
             /** Format: int64 */
@@ -10958,6 +11141,8 @@ export interface components {
             createdAt: string;
             /** @description Made downloads only: the playback decision, with url pointing at the offline route. */
             decision?: components["schemas"]["Decision"];
+            /** @description The device's own ID, as in the list of sessions: names are not unique. For admins, in everyone's downloads. */
+            deviceId?: string;
             deviceName?: string;
             /** @description queued, downloading, downloaded or removed, as the device last reported. */
             deviceState?: string;
@@ -11747,6 +11932,8 @@ export interface components {
             userId: number;
         };
         PlexHistoryItem: {
+            /** @description The day viewedAt is on, YYYY-MM-DD in the server's time zone, as from and to are. */
+            day?: string;
             /** Format: int64 */
             episode?: number;
             /** Format: int64 */
@@ -11769,6 +11956,15 @@ export interface components {
             items: components["schemas"]["PlexHistoryItem"][];
             /** Format: int64 */
             next?: number;
+            /** @description The server's day now, YYYY-MM-DD, to call an item's day today or yesterday by. */
+            today?: string;
+            /**
+             * Format: int64
+             * @description Matching events, counted up to 10,000. On the first page only.
+             */
+            total?: number;
+            /** @description There are more than total. */
+            totalCapped?: boolean;
         };
         PlexLibraryLink: {
             /**
@@ -17754,6 +17950,12 @@ export interface operations {
     listHistory: {
         parameters: {
             query?: {
+                /** @description First day, YYYY-MM-DD in the server's time zone. */
+                from?: string;
+                /** @description Last day, inclusive. */
+                to?: string;
+                /** @description Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. */
+                days?: number;
                 /** @description Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. */
                 q?: string;
                 /** @description Admins only; others always see their own. */
@@ -17763,14 +17965,16 @@ export interface operations {
                 library?: number;
                 mode?: "" | "direct" | "remux" | "audio" | "transcode";
                 network?: "" | "local" | "tailnet" | "remote";
-                /** @description First day, YYYY-MM-DD in the server's time zone. */
-                from?: string;
-                /** @description Last day, inclusive. */
-                to?: string;
                 completed?: "" | "true" | "false";
                 movie?: number;
                 show?: number;
                 episode?: number;
+                /** @description Only what has trouble set. */
+                trouble?: boolean;
+                /** @description Only what had its sound or picture converted for this reason, as the statistics' conversions count it. */
+                reason?: "" | "video-format" | "resolution" | "bitrate" | "smaller" | "audio-format" | "audio-channels" | "audio-track" | "container" | "subtitles" | "sound-settings" | "other";
+                /** @description Also total each day this page has rows of (days). */
+                dayTotals?: boolean;
                 /** @description One row per group of resumed plays. */
                 grouped?: boolean;
                 cursor?: string;
@@ -17838,6 +18042,12 @@ export interface operations {
     exportHistory: {
         parameters: {
             query?: {
+                /** @description First day, YYYY-MM-DD in the server's time zone. */
+                from?: string;
+                /** @description Last day, inclusive. */
+                to?: string;
+                /** @description Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. */
+                days?: number;
                 /** @description Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. */
                 q?: string;
                 /** @description Admins only; others always see their own. */
@@ -17847,14 +18057,16 @@ export interface operations {
                 library?: number;
                 mode?: "" | "direct" | "remux" | "audio" | "transcode";
                 network?: "" | "local" | "tailnet" | "remote";
-                /** @description First day, YYYY-MM-DD in the server's time zone. */
-                from?: string;
-                /** @description Last day, inclusive. */
-                to?: string;
                 completed?: "" | "true" | "false";
                 movie?: number;
                 show?: number;
                 episode?: number;
+                /** @description Only what has trouble set. */
+                trouble?: boolean;
+                /** @description Only what had its sound or picture converted for this reason, as the statistics' conversions count it. */
+                reason?: "" | "video-format" | "resolution" | "bitrate" | "smaller" | "audio-format" | "audio-channels" | "audio-track" | "container" | "subtitles" | "sound-settings" | "other";
+                /** @description Also total each day this page has rows of (days). */
+                dayTotals?: boolean;
                 /** @description One row per group of resumed plays. */
                 grouped?: boolean;
                 cursor?: string;
@@ -23453,6 +23665,15 @@ export interface operations {
     listPlexHistory: {
         parameters: {
             query?: {
+                /** @description First day, YYYY-MM-DD in the server's time zone. */
+                from?: string;
+                /** @description Last day, inclusive. */
+                to?: string;
+                /** @description Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both. */
+                days?: number;
+                /** @description Words of a title or its show's, or SxxEyy. */
+                q?: string;
+                type?: "" | "movie" | "episode";
                 /** @description Omit for your own history; another account requires an admin on an allowed admin network. */
                 userId?: number;
                 limit?: number;
@@ -27027,7 +27248,7 @@ export interface operations {
     getStatsCards: {
         parameters: {
             query?: {
-                /** @description 0 is all time. */
+                /** @description Today and the days before it, so many in all, in the server's time zone; 0 is all time. */
                 days?: number;
                 by?: "plays" | "time";
                 /** @description Admins only; others always see their own. */
@@ -27035,6 +27256,8 @@ export interface operations {
                 library?: number;
                 /** @description Also count why the period's plays were converted (conversions). From API level 34. */
                 conversions?: boolean;
+                /** @description Also total the same number of days straight before the period (previous). */
+                compare?: boolean;
             };
             header?: never;
             path?: never;
@@ -27065,7 +27288,7 @@ export interface operations {
     getStatsHeatmap: {
         parameters: {
             query?: {
-                /** @description 0 is all time. */
+                /** @description Today and the days before it, so many in all, in the server's time zone; 0 is all time. */
                 days?: number;
                 by?: "plays" | "time";
                 /** @description Admins only; others always see their own. */
@@ -27100,7 +27323,7 @@ export interface operations {
     getStatsSeries: {
         parameters: {
             query?: {
-                /** @description 0 is all time. */
+                /** @description Today and the days before it, so many in all, in the server's time zone; 0 is all time. */
                 days?: number;
                 by?: "plays" | "time";
                 split?: "type" | "mode" | "user" | "network";

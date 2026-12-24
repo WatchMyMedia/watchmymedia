@@ -431,6 +431,128 @@ func TestOfflineRevokeAndRemove(t *testing.T) {
 	}
 }
 
+// A person's page sums up the downloads their devices hold, and counts the
+// ones still to come: of those the list of everyone's has for them, neither
+// revoked nor removed. The list tells two devices of one name apart.
+func TestAPersonsDownloadsInShort(t *testing.T) {
+	t.Parallel()
+	e := newOfflineEnv(t, func(d *Deps) {
+		d.Activity = activity.New(d.Conn, d.Bus, nil, activity.Options{})
+	})
+	e.setAccess(t, "everyone")
+	ctx := t.Context()
+	sam, err := e.q.GetUserByName(ctx, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := fmt.Sprintf("/api/activity/users/%d", sam.ID)
+	held := func(when string, want activity.HeldDownloads) {
+		t.Helper()
+		var admins, own activity.UserDetail
+		doJSON(t, e.client, http.MethodGet, e.URL+page, "", &admins)
+		e.as(t, e.member, http.MethodGet, page, "", &own)
+		// With nothing at all the summary is left out.
+		for who, got := range map[string]*activity.HeldDownloads{"the admin": admins.Downloads, "sam": own.Downloads} {
+			if (got == nil) != (want == activity.HeldDownloads{}) || got != nil && *got != want {
+				t.Errorf("%s: %s has %+v, want %+v", when, who, got, want)
+			}
+		}
+		var all OfflineDownloadList
+		doJSON(t, e.client, http.MethodGet, e.URL+"/api/offline/downloads?all=true", "", &all)
+		listed, devices := activity.HeldDownloads{DeviceName: want.DeviceName}, map[string]bool{}
+		for _, d := range all.Items {
+			coming := d.DeviceState == "queued" || d.DeviceState == "downloading"
+			switch {
+			case d.User.ID != sam.ID, d.State == offlineRevoked, d.DeviceState == "removed":
+			case d.State == offlineRestart, d.State == offlineReady && coming:
+				listed.Waiting++
+			case !coming:
+				listed.Copies, listed.Bytes, devices[d.DeviceID] = listed.Copies+1, listed.Bytes+d.SizeBytes, true
+			}
+		}
+		if listed.Devices = int64(len(devices)); listed != want {
+			t.Errorf("%s: the list has %+v, want %+v", when, listed, want)
+		}
+	}
+	held("nothing downloaded", activity.HeldDownloads{})
+
+	phone, _ := e.download(t, e.member, "sam-phone", "")
+	size := phone.SizeBytes
+	if size == 0 {
+		t.Fatal("the download has no size")
+	}
+	e.download(t, e.admin, "admin-phone", "") // not sam's
+	set := func(id, state, device string) {
+		t.Helper()
+		if _, err := e.conn.ExecContext(ctx, `UPDATE offline_downloads SET state = ?, device_state = ? WHERE public_id = ?`, state, device, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held("one asked for", activity.HeldDownloads{Waiting: 1})
+	set(phone.ID, "ready", "downloading")
+	held("one on its way", activity.HeldDownloads{Waiting: 1})
+	set(phone.ID, "restart", "downloaded")
+	held("one to fetch again", activity.HeldDownloads{Waiting: 1})
+	set(phone.ID, "ready", "downloaded")
+	held("one on the phone", activity.HeldDownloads{Copies: 1, Bytes: size, Devices: 1, DeviceName: phone.DeviceName})
+
+	// Two more, on another device of the same name.
+	other := func(id string, movie int64, state string) {
+		t.Helper()
+		if _, err := e.conn.ExecContext(ctx, `INSERT INTO offline_downloads (public_id, user_id, device_key, device_name, item_type, item_id, file_size, file_mtime, mode, request, size_bytes, state, device_state)
+			VALUES (?, ?, 'sam-other', ?, 'movie', ?, 1, '', 'direct', '{}', 1000, ?, 'downloaded')`, id, sam.ID, phone.DeviceName, movie, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other("gone", 9999, "ready") // its file has left the server
+	other("revoked", e.movie, "revoked")
+	held("with one whose file is gone and one revoked", activity.HeldDownloads{Copies: 2, Bytes: size + 1000, Devices: 2})
+	// What was never fetched and can't be any more is neither, and a wait
+	// beside a copy says nothing of the copy's device.
+	other("late", 9999, "ready")
+	set("late", "ready", "queued")
+	other("changed", e.movie, "restart")
+	set("changed", "restart", "downloading")
+	other("coming", e.movie, "ready")
+	if _, err := e.conn.ExecContext(ctx, `UPDATE offline_downloads SET device_state = 'queued', (media_file_id, file_size, file_mtime) =
+		(SELECT media_file_id, file_size, file_mtime FROM offline_downloads WHERE public_id = ?) WHERE public_id = 'coming'`, phone.ID); err != nil {
+		t.Fatal(err)
+	}
+	held("with two that came too late and one on its way", activity.HeldDownloads{Copies: 2, Bytes: size + 1000, Devices: 2, Waiting: 1})
+	var all OfflineDownloadList
+	doJSON(t, e.client, http.MethodGet, e.URL+"/api/offline/downloads?all=true", "", &all)
+	ids := map[string]string{}
+	for _, d := range all.Items {
+		ids[d.ID] = d.DeviceID
+		if d.ID == "gone" && d.State != offlineGone {
+			t.Errorf("the one whose file is gone is %s", d.State)
+		}
+	}
+	if ids["gone"] != "sam-other" || ids[phone.ID] != "sam-phone" {
+		t.Errorf("devices = %v", ids)
+	}
+	if r := e.as(t, e.member, http.MethodGet, "/api/offline/downloads", "", nil); r.StatusCode != http.StatusOK || strings.Contains(string(r.Body), "deviceId") {
+		t.Errorf("sam's own list -> %d %s", r.StatusCode, r.Body)
+	}
+
+	set(phone.ID, "ready", "removed")
+	held("removed from the phone", activity.HeldDownloads{Copies: 1, Bytes: 1000, Devices: 1, DeviceName: phone.DeviceName, Waiting: 1})
+	// What their limits hide reads as revoked, though its record isn't yet.
+	// A film the library no longer has is hidden from anyone with limits.
+	limit := func(allow bool) {
+		t.Helper()
+		saveMemberLimits(t, e.testEnv, limitsWorld{memberID: sam.ID}, fmt.Sprintf(`{"allFolders":true,"titles":[{"type":"movie","tmdbId":329865,"allow":%t}]}`, allow))
+		set(phone.ID, "ready", "downloaded")
+	}
+	limit(true)
+	held("with the film allowed by name", activity.HeldDownloads{Copies: 1, Bytes: size, Devices: 1, DeviceName: phone.DeviceName, Waiting: 1})
+	limit(false)
+	held("with the film hidden", activity.HeldDownloads{})
+	limit(true)
+	e.setAccess(t, "admins")
+	held("with downloads for admins only", activity.HeldDownloads{})
+}
+
 // syncOffline's table through the API: offline
 // progress applies by when it happened, corrected for the device's clock;
 // a play since on the server stays; a position past the watched point

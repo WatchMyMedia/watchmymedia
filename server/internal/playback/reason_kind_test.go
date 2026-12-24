@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"slices"
 	"testing"
 
 	"watchmymedia/server/internal/probe"
@@ -72,7 +73,7 @@ func TestEveryReasonHasAKind(t *testing.T) {
 		}
 	}
 	for _, k := range ReasonKinds {
-		if k != ReasonSmaller && k != ReasonOther && !seen[k] {
+		if k != ReasonSmaller && k != ReasonSoundSettings && k != ReasonOther && !seen[k] {
 			t.Errorf("no case writes a reason of kind %s", k)
 		}
 	}
@@ -97,5 +98,36 @@ func TestReasonKindShapes(t *testing.T) {
 		if got := ReasonKind(reason); got != want {
 			t.Errorf("ReasonKind(%q) = %q, want %q", reason, got, want)
 		}
+	}
+}
+
+// A sound setting is a play's reason only where nothing else but the
+// file's wrapping is: everything else would have converted it anyway.
+func TestReasonKindsOf(t *testing.T) {
+	t.Parallel()
+	boosted, reduced := AudioEffects{Dialogue: EffectMedium}.Reasons()[0], AudioEffects{Loudness: EffectHigh}.Reasons()[0]
+	mkv, track := "client cannot play the mkv container", "selected audio track requires a remux"
+	for _, c := range []struct {
+		reasons, want []string
+	}{
+		{nil, []string{ReasonOther}},
+		{[]string{"audio converted to EAC3 5.1, which keeps it surround"}, []string{ReasonOther}},
+		{[]string{boosted}, []string{ReasonSoundSettings}},
+		{[]string{reduced, "audio converted to AAC"}, []string{ReasonSoundSettings}},
+		{[]string{mkv, boosted, reduced}, []string{ReasonContainer, ReasonSoundSettings}},
+		{[]string{track, boosted}, []string{ReasonAudioTrack, ReasonSoundSettings}},
+		{[]string{"client cannot decode dts audio", boosted}, []string{ReasonAudioFormat}},
+		{[]string{"loud sounds not reduced: the server's ffmpeg can't"}, []string{ReasonOther}},
+		{[]string{"something new", boosted}, []string{ReasonOther}},
+		{[]string{"3840x2160 exceeds the client's 1920x1080", "3840x2160 exceeds the client's 1920x1080"}, []string{ReasonResolution}},
+	} {
+		if got := ReasonKindsOf(c.reasons); !slices.Equal(got, c.want) {
+			t.Errorf("%q = %q, want %q", c.reasons, got, c.want)
+		}
+	}
+	// What Decide writes for a play the device could have had as it is.
+	d := Decide(mkInfo("mov", "h264", 8, "", "aac", 2), ".mp4", Request{Profile: webProfile(), Effects: AudioEffects{Dialogue: EffectHigh, Loudness: EffectHigh}}, nil, Capabilities{})
+	if got := ReasonKindsOf(d.Reasons); d.Mode != ModeAudio || !slices.Equal(got, []string{ReasonSoundSettings}) {
+		t.Errorf("sound settings alone: %s for %q, which are %q", d.Mode, d.Reasons, got)
 	}
 }

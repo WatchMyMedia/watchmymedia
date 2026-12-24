@@ -148,6 +148,11 @@ func loadPreferences(ctx context.Context, deps Deps, userID int64) (Preferences,
 		return p, err
 	}
 	for _, r := range rows {
+		if r.Key == "audio.dialogueBoost" || r.Key == "audio.reduceLoudSounds" {
+			if saved := db.ParseTime(r.UpdatedAt); saved.After(p.Audio.SoundSaved) {
+				p.Audio.SoundSaved = saved
+			}
+		}
 		switch {
 		case r.Key == "autoplayNext":
 			p.AutoplayNext = r.Value == "true"

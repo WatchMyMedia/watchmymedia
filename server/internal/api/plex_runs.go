@@ -6,6 +6,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/activity"
+	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/plexsync"
 )
 
@@ -50,9 +52,12 @@ type PlexRebaselineInput struct {
 	}
 }
 type PlexHistoryInput struct {
-	UserID int64 `query:"userId" doc:"Omit for your own history; another account requires an admin on an allowed admin network."`
-	Limit  int   `query:"limit" minimum:"1" maximum:"200" default:"50"`
-	Before int64 `query:"before" minimum:"0"`
+	HistoryDays
+	Q      string `query:"q" maxLength:"200" doc:"Words of a title or its show's, or SxxEyy."`
+	Type   string `query:"type" enum:",movie,episode"`
+	UserID int64  `query:"userId" doc:"Omit for your own history; another account requires an admin on an allowed admin network."`
+	Limit  int    `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Before int64  `query:"before" minimum:"0"`
 }
 type PlexHistoryOutput struct{ Body plexsync.PlexHistoryList }
 type PlexHistoryDeleteInput struct {
@@ -166,7 +171,20 @@ func registerPlexRuns(h huma.API, deps Deps) {
 		if e != nil {
 			return nil, e
 		}
-		v, e := deps.Plex.History(ctx, user, in.Limit, in.Before)
+		f := plexsync.HistoryFilter{Search: activity.ParseSearch(in.Q), Type: in.Type, Limit: in.Limit, Before: in.Before}
+		if in.HistoryDays != (HistoryDays{}) {
+			if deps.Activity == nil {
+				return nil, noActivity()
+			}
+			f.From, f.To = deps.Activity.DayRange(in.From, in.To, in.Days)
+		}
+		v, e := deps.Plex.History(ctx, user, f)
+		if deps.Activity != nil {
+			v.Today = deps.Activity.Today()
+			for i := range v.Items {
+				v.Items[i].Day = deps.Activity.Day(db.ParseTime(v.Items[i].ViewedAt))
+			}
+		}
 		return &PlexHistoryOutput{Body: v}, plexError(e)
 	})
 	huma.Register(h, huma.Operation{OperationID: "deletePlexHistory", Method: http.MethodDelete, Path: Prefix + "/plex-history/{historyId}", Summary: "Delete and suppress an imported event", DefaultStatus: http.StatusNoContent, Tags: []string{"plex"}}, func(ctx context.Context, in *PlexHistoryDeleteInput) (*struct{}, error) {

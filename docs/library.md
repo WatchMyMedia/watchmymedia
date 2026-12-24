@@ -216,10 +216,13 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   grouped into a row that links to the title. Plays brought from Plex are a second source.
   The search box matches any part of a title, `S02E03`, people, devices and the start of
   an IP address, and answers in milliseconds even over a quarter of a million plays.
+  Capitals and Latin letters' accents make no difference, nor does ß typed as ss.
   Rows expand to each play's stream detail; admins can delete rows and export CSV.
 - **Stats**: plays or time per day or month by type and by stream, a weekday-by-hour
   heatmap, most watched and most popular shows and movies, top people and devices, and the
-  most streams at once.
+  most streams at once. The last 30 days are today and the 29 before it, from midnight in the
+  server's time zone, and a play counts once it has ended. A resumed play is one viewing: the
+  heatmap has it at the hour it began, and History under the day it was last picked up.
 - **People**: a card for each person, opening their last play, watch time, devices and
   addresses.
 - **Downloads**: what is downloading to phones and tablets now, and every download kept, with
@@ -227,7 +230,16 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
 
 Each play also keeps its own lines from the server's log, cleaned of addresses, paths and
 names, for as long as Activity keeps the play; with AI on, an admin can ask why it stalled
-([A play's log](ai.md#activity-a-plays-log-and-why-a-play-stuttered)).
+([A play's log](ai.md#activity-a-plays-log-and-why-a-play-stuttered)). Where it jumped and
+where it waited for the server, how often and how long, and how long it took to start are kept
+with it too. A viewing counts as having had trouble once it waited five seconds in all, or three
+times; the start doesn't count, nor does waiting for other sound, subtitles or another quality you
+picked, nor a wait of under five seconds straight after a jump. A wait after a change the app made by
+itself does count. A play cut off by a crash or a power cut isn't known to have waited or not.
+
+The reasons plays were converted count the plays whose sound or picture was converted, not those
+only repackaged, which play the file as it is. One converted only for Boost dialogue or Reduce
+loud sounds counts under that setting.
 
 The Activity API also reports complete server-prepared ranges and lead for HLS
 plays, even when a short ffmpeg run ends before its first progress update.

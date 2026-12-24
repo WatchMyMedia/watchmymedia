@@ -463,6 +463,45 @@ Activity. The handler never waits and never reads the database: the
 playback manager logs while holding its own lock, so a session is told
 apart from its play in the keeper's goroutine.
 
+**Trouble, conversions and their reasons.** Each has one definition, which
+the history's rows, its filters, its export and the statistics all read:
+`troubled` (`internal/activity/play_events.go`) for a viewing that had
+trouble, `converted` and `conversionKinds` (`converted.go`) for a play the
+server converted and why. A reason's kind comes from its words
+(`playback.ReasonKindsOf`), so SQL asks Go for it through the function
+`play_has_reason`, which `converted.go` registers with the driver for every
+connection. Only the server's own connections have it: keep it out of
+indexes, views and triggers, or `sqlite3` can't open the database's tables.
+A play's jumps, waits and changes of stream come from `follow` and
+`changed`, once: they go to `play_events` with the play's next write (the
+last when the server stops; a crash loses up to 30 seconds of them) and, on
+the event bus, to its log. The wait for a change is excused only when the
+viewer made it, which `Choice.chosenOver` (`activity.go`) says. Players make
+changes by themselves too: subtitles they draw, a quality kept for each
+network, audio switched inside the file. So a new thing a person can pick
+goes into `Choice` with what tells their pick from the player's, and when in
+doubt it is no pick. How often a play waited is written once, with its end
+(`updateLast`): `NULL` says nobody knows, never that it played well.
+
+**Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
+function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know
+no capitals but the English alphabet's. The same goes for it as for
+`play_has_reason`. It folds as the trigram index's tokenizer does, so History
+finds the same by the index as without, and so does the history imported from
+Plex, which has none. The tokenizer keeps ß, ı and İ apart from ss and i:
+titles with one are in an index of their own (`FoldedApart`), read beside it.
+
+**Days in history and statistics.** `local_day`, set when the play starts,
+is the day a play belongs to. A number of days (`days`) is today and the
+ones before it on the server's calendar, everywhere: `firstDay` is the
+first of them and `since` the moment it started (`stats.go`). Both
+histories take their dates and `days` through `DayRange`. Don't count back
+in hours, or a period's total stops being the sum of its days; only a
+person's "Last 24 hours" does. A play still running is in no total
+(`finished`): the daily ones take it in when it ends. Statistics can
+outlive trimmed plays, so past the retention the series has days that the
+cards, which read plays, no longer count.
+
 **Episodes named after files.** A numbered file whose show is known but
 whose season or episode TMDB does not list is linked to an episode of that
 show at its numbers, titled with the file's name (`episodes.file_named`,

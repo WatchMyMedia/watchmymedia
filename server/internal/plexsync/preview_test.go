@@ -286,17 +286,18 @@ func TestPreviewWritesNothing(t *testing.T) {
 func TestPreviewGoesStale(t *testing.T) {
 	e, c, _ := previewEnv(t)
 	ctx := t.Context()
-	p, err := e.svc.StartPreview(ctx, c.ID)
+	var p PlexPreview
+	var err, again error
+	// Plex answers nothing meanwhile, so the first can't finish before the
+	// second start, which would then replace it.
+	e.f.Set(func(*plextest.Fake) {
+		p, err = e.svc.StartPreview(ctx, c.ID)
+		_, again = e.svc.StartPreview(ctx, c.ID)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = e.svc.StartPreview(ctx, c.ID)
-	if err == nil {
-		// It may already have finished; a second start is then allowed.
-		t.Log("the first preview finished before the second start")
-	} else {
-		wantCode(t, err, Conflict, "preview_running")
-	}
+	wantCode(t, again, Conflict, "preview_running")
 	e.waitPreview(c, p.ID)
 	if err := e.q.DeleteUser(ctx, e.viewer); err != nil {
 		t.Fatal(err)

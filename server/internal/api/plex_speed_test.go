@@ -13,6 +13,33 @@ import (
 	"watchmymedia/server/internal/watchstate"
 )
 
+// TestPlexHistorySpeed times a long imported history. Its newest page is asked
+// for over and over, so that costs what the page does, however long it is.
+func TestPlexHistorySpeed(t *testing.T) {
+	if testing.Short() || raceEnabled {
+		t.Skip("seeds a long history; timing budgets require an uninstrumented run")
+	}
+	srv, _ := newPlexTestServer(t, nil)
+	if _, err := srv.conn.ExecContext(t.Context(), `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+		INSERT INTO plex_history_events (machine_identifier, source_epoch, user_id, plex_user_id, source_key, fingerprint, item_type, title, show_title, season, episode, viewed_at, imported_at)
+		SELECT 'm', 1, 1, 1, i, 'f', 'episode', 'Winter ' || i, 'The Show ' || (i % 300), 1, i % 20, strftime('%Y-%m-%dT%H:%M:%fZ', '2026-12-01', '-' || i || ' hours'), '2026-12-01T00:00:00Z' FROM n`); err != nil {
+		t.Fatal(err)
+	}
+	strict := os.Getenv("WMM_HOME_STRICT") == "1"
+	for _, c := range []struct {
+		name, query string
+		budget      time.Duration
+	}{
+		{"newest page", "", 3 * time.Millisecond},
+		{"a title word", "?q=winter", 40 * time.Millisecond},
+		{"no match", "?q=summer", 40 * time.Millisecond},
+	} {
+		page := func() { getOK(t, srv.client, srv.URL+"/api/plex-history"+c.query) }
+		page() // the first counts them
+		report(t, strict, c.name, medianOf(t, page), c.budget)
+	}
+}
+
 // TestPlexImportHomeSpeed exercises the browser's real Home request burst
 // while the same database accepts import batches. Reading must not wait for a
 // background write transaction, and importing must not overwhelm page latency.
