@@ -2,6 +2,7 @@ import { withConfirm } from './withConfirm'
 import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from './client'
 import type { components } from './schema'
+import type { HistoryFilters } from './activity'
 import { invalidateWatch } from './watch'
 import { authScope } from '../lib/authScope'
 import { plexHistoryCursor, type PlexHistoryPage, type PlexHistoryPages } from '../lib/plexHistory'
@@ -223,8 +224,8 @@ export function useRebaselinePlex(id: number) {
 
 const personalHistoryKey = (userId?: number) => ['plex', 'history', userId ?? 'me', authScope()] as const
 
-/** What narrows a person's titles from Plex: words, movies or shows, and the first and last day. */
-export type PlexHistoryFilters = { q?: string; type?: 'movie' | 'episode'; from?: string; to?: string }
+/** What narrows a person's titles from Plex, meaning what they mean in History: words, movies or shows, and so many days or the first and last. */
+export type PlexHistoryFilters = Pick<HistoryFilters, 'q' | 'days' | 'from' | 'to'> & { type?: 'movie' | 'episode' }
 
 /** Only the newest page polls or reacts to imported-history notifications. */
 export const plexHistoryQuery = (userId?: number, filters: PlexHistoryFilters = {}) =>
@@ -236,7 +237,8 @@ export const plexHistoryQuery = (userId?: number, filters: PlexHistoryFilters = 
 
 export const plexHistoryPagesQuery = (userId?: number, head?: PlexHistoryPage, filters: PlexHistoryFilters = {}) =>
   infiniteQueryOptions({
-    queryKey: [...personalHistoryKey(userId), 'pages', filters],
+    // So many days are other ones once the server's day turns: what was read for them before isn't theirs any more.
+    queryKey: [...personalHistoryKey(userId), 'pages', filters, filters.days ? head?.today : undefined],
     initialPageParam: 0,
     queryFn: async ({ pageParam, signal }) => unwrap(await api.GET('/api/plex-history', { params: { query: { ...filters, userId, before: pageParam || undefined, limit: 50 } }, signal })),
     getNextPageParam: (_last, pages, _lastParam, pageParams) => plexHistoryCursor(head, { pages, pageParams }),

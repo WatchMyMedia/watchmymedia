@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { historyQuery } from '../../api/activity'
 import type { PlexHistoryItem } from '../../api/plex'
 import { ago, answer, holdClock, MIN, robin, sam, summary } from '../../testing/household'
 import { choose, draw, fakeServer, menuItems, pass, person, press, settle, type as typeInto } from '../../testing/press'
@@ -58,8 +57,7 @@ describe('What came from Plex', () => {
 
   it('searches, and narrows to movies or shows and to dates, from the address', async () => {
     const p = await draw(<PlexHistory search={{ user: 2, q: 'kites', type: 'episode', days: 7 }} />)
-    // Its list has no count of days, so a period is asked for by its first one.
-    expect(server.to('GET', '/api/plex-history')[0].query).toEqual({ userId: '2', q: 'kites', type: 'episode', from: '2026-12-17', limit: '50' })
+    expect(asked()[0]).toEqual({ userId: '2', q: 'kites', type: 'episode', days: '7', limit: '50' })
     expect(p.words()).toContain('3 titles Sam watched in Plex in the last 7 days')
     await press(p.button(/^What Shows/))
     expect(menuItems()).toEqual(['Movies and shows', 'Movies', 'Shows'])
@@ -73,34 +71,32 @@ describe('What came from Plex', () => {
     expect(p.router.state.location.search).toMatchObject({ user: 2, q: 'ferry' })
   })
 
-  describe('where it is still the 23rd here, and the next day on the server already', () => {
-    beforeEach(() => answer(server, { '/api/plex-history': { items: [brought(5, { day: '2026-12-24', viewedAt: ago(5) }), brought(4, { day: '2026-12-23', viewedAt: ago(60) })], total: 2, today: '2026-12-24' } }))
-
-    it('goes by the server’s days, for its headings and for a period', async () => {
-      const p = await draw(FromAddress, { path: '/activity/plex-history' })
+  it('asks once for a period, whatever day it is here, and lists it by the server’s days', async () => {
+    answer(server, { '/api/plex-history': { items: [brought(5, { day: '2026-12-24' }), brought(4, { day: '2026-12-23' })], total: 2, today: '2026-12-24' } })
+    for (const day of [23, 24, 25]) {
+      holdClock(new Date(2026, 11, day, 18, 0))
+      server.sent.length = 0
+      const p = await draw(FromAddress, { path: '/activity/plex-history?days=7' })
+      expect(asked()).toEqual([{ days: '7', limit: '50' }])
       expect(days()).toEqual(['Today', 'Yesterday'])
-      await press(p.button(/^When/))
-      await choose('Last 7 days')
-      expect(asked().map((q) => q!.from)).toEqual([undefined, '2026-12-18'])
-    })
+      expect(p.words()).toContain('2 titles you watched in Plex in the last 7 days')
+    }
+  })
 
-    it('asks once for a period where a history read before has said which day it is', async () => {
-      const p = await draw(<PlexHistory search={{}} />)
-      server.sent.length = 0
-      await draw(<PlexHistory search={{ user: 2, days: 7 }} />, { qc: p.qc })
-      expect(asked().map((q) => q!.from)).toEqual(['2026-12-18'])
-      // The other source says so as well.
-      const other = await draw(() => null)
-      other.qc.setQueryData(historyQuery({ days: 7 }).queryKey, { pages: [{ items: [], total: 0, totalCapped: false, playedMs: 0, today: '2026-12-24' }], pageParams: [''] })
-      server.sent.length = 0
-      await draw(<PlexHistory search={{ days: 7 }} />, { qc: other.qc })
-      expect(asked().map((q) => q!.from)).toEqual(['2026-12-18'])
-    })
-
-    it('has only this browser’s day to ask by at first where nothing has, and puts it right', async () => {
-      await draw(<PlexHistory search={{ days: 7 }} />)
-      expect(asked().map((q) => q!.from)).toEqual(['2026-12-17', '2026-12-18'])
-    })
+  it('drops the earlier days of a period as the server’s day turns, and only then', async () => {
+    let today = '2026-12-23'
+    server.on('GET', '/api/plex-history', (req) => ({ status: 200, body: req.query?.before ? { items: [brought(3)], today } : { items: [brought(5), brought(4)], next: 4, total: 3, today } }))
+    const again = async (p: Awaited<ReturnType<typeof draw>>) => {
+      void p.qc.refetchQueries({ predicate: ({ queryKey }) => queryKey.includes('head') })
+      await settle()
+      return /Part 3/.test(p.words())
+    }
+    const p = await draw(<PlexHistory search={{ days: 7 }} />)
+    await press(p.button('Show earlier days'))
+    expect(await again(p)).toBe(true)
+    today = '2026-12-24'
+    expect(await again(p)).toBe(false)
+    expect(p.maybeButton('Show earlier days')).toBeDefined()
   })
 
   it('goes by this browser’s days where the server gives none, and on past midnight', async () => {
