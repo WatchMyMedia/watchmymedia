@@ -46,11 +46,11 @@ export function relativeTime(iso: string | undefined | null, now = Date.now()): 
   return `${Math.round(d / 365)} y ago`
 }
 
-/** A server's sentence as one of ours: a capital first, a full stop last. */
+/** A server's sentence as one of ours: a capital first, but for a program that is written without one, and a full stop last. */
 export function sentence(text: string): string {
   const t = text.trim()
   if (!t) return t
-  const capital = t[0].toUpperCase() + t.slice(1)
+  const capital = /^ffmpeg\b/.test(t) ? t : t[0].toUpperCase() + t.slice(1)
   return /[.!?…]$/.test(capital) ? capital : `${capital}.`
 }
 

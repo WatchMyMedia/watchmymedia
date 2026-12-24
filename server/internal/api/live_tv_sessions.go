@@ -216,7 +216,7 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		}
 		return nil, liveError(err)
 	})
-	huma.Register(h, op("getLiveTVActivity", "GET", "/live-tv/activity", "Live TV sessions, separate from file history"), func(ctx context.Context, _ *struct{}) (*LiveTVActivityOutput, error) {
+	huma.Register(h, oftenAsked(op("getLiveTVActivity", "GET", "/live-tv/activity", "Live TV sessions, separate from file history")), func(ctx context.Context, _ *struct{}) (*LiveTVActivityOutput, error) {
 		owner, err := viewer(ctx)
 		if err != nil {
 			return nil, err

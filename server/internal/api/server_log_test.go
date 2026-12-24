@@ -15,6 +15,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 
 	"watchmymedia/server/internal/activity"
@@ -29,6 +32,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/livetv"
+	"watchmymedia/server/internal/livetv/guide"
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
 	"watchmymedia/server/internal/logline"
@@ -213,7 +217,7 @@ func TestLogRoutes(t *testing.T) {
 	e := newLogServer(t)
 	var s LogState
 	e.do(200, "GET", "/state", "", &s)
-	if s.Detailed.On || s.Key != nil || s.LastRun != nil || !slices.Equal(s.Detailed.Parts, []string{"playback", "live-tv"}) || s.Detailed.AppsSending != 0 ||
+	if s.Detailed.On || s.Key != nil || s.LastRun != nil || !slices.Equal(s.Detailed.Parts, []LogPart{"playback", "live-tv"}) || s.Detailed.AppsSending != 0 ||
 		s.Kept != (LogKept{14, 20_000, 7, 100_000}) {
 		t.Fatalf("at first: %+v", s)
 	}
@@ -229,14 +233,14 @@ func TestLogRoutes(t *testing.T) {
 	e.do(404, "GET", "/lines?found=77", "", nil)
 
 	s = e.turnOn("library")
-	if !s.Detailed.On || !slices.Equal(s.Detailed.Parts, []string{"library"}) || !s.Detailed.Until.Equal(e.clock().Add(time.Hour)) || !s.Detailed.Since.Equal(e.clock()) {
+	if !s.Detailed.On || !slices.Equal(s.Detailed.Parts, []LogPart{"library"}) || !s.Detailed.Until.Equal(e.clock().Add(time.Hour)) || !s.Detailed.Since.Equal(e.clock()) {
 		t.Fatalf("turned on: %+v", s.Detailed)
 	}
 	e.do(200, "PUT", "/detailed", `{"action":"addHour"}`, &s)
 	if !s.Detailed.Until.Equal(e.clock().Add(2 * time.Hour)) {
 		t.Errorf("an hour more: %+v", s.Detailed)
 	}
-	if s = e.turnOn(); !slices.Equal(s.Detailed.Parts, []string{"playback", "live-tv"}) {
+	if s = e.turnOn(); !slices.Equal(s.Detailed.Parts, []LogPart{"playback", "live-tv"}) {
 		t.Errorf("turned on with no parts chosen: %+v", s.Detailed)
 	}
 
@@ -470,7 +474,7 @@ func TestLogKeyEnds(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		end  func(e *logEnv, maker *http.Client)
-		says string
+		says LogEnding
 	}{
 		"ended by hand":    {func(e *logEnv, _ *http.Client) { e.do(204, "DELETE", "/key", "", nil) }, "key-ended"},
 		"another was made": {func(e *logEnv, _ *http.Client) { e.key() }, "key-ended"},
@@ -913,15 +917,19 @@ func TestStrangersSayNothing(t *testing.T) {
 	// And every route there is, with it in each place its path has for
 	// something and as what is asked. One that takes something from whoever
 	// isn't signed in is tried above with that too.
-	routes := 0
+	routes, often := 0, askedOftenPaths(e.api)
 	if err := chi.Walk(e.Config.Handler.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if method == http.MethodConnect || method == http.MethodOptions || method == http.MethodTrace {
 			return nil
 		}
+		escaped, at := url.PathEscape(says(" ")), pathParam.ReplaceAllString(route, "1")
+		q := sent{method: method, path: strings.ReplaceAll(pathParam.ReplaceAllString(route, escaped), "*", escaped) + "?" + escaped + "=" + escaped}
+		if method == http.MethodGet && exemptPath(at) && slices.Contains(often, route) {
+			send(q) // answered, so there is no line of it
+			return nil
+		}
 		routes++
-		escaped := url.PathEscape(says(" "))
-		status, _ := try(route, sent{method: method, path: strings.ReplaceAll(pathParam.ReplaceAllString(route, escaped), "*", escaped) + "?" + escaped + "=" + escaped})
-		at := pathParam.ReplaceAllString(route, "1")
+		status, _ := try(route, q)
 		if exemptPath(at) && method != http.MethodGet && method != http.MethodHead && !tried[method+" "+at] {
 			t.Errorf("%s %s needs no sign-in (%d): send it the sentence in what it takes", method, route, status)
 		}
@@ -1116,6 +1124,18 @@ func TestLogKeyAwayFromHome(t *testing.T) {
 	if e.do(200, "GET", "/state", "", &s); s.Key == nil {
 		t.Error("the key went with it")
 	}
+	if r := e.follow(made.Key, "", remoteHTTPS...); r.res.StatusCode != 403 {
+		t.Errorf("asking again from away: %d", r.res.StatusCode)
+	}
+	if r := e.follow(made.Key, ""); r.res.StatusCode != 200 {
+		t.Errorf("asking again at home: %d", r.res.StatusCode)
+	}
+	if r := doJSON(t, e.client, "PUT", e.URL+"/api/settings", `{"remoteAdmin":true}`, nil); r.StatusCode != 200 {
+		t.Fatalf("turning it on again: %d %s", r.StatusCode, r.Body)
+	}
+	if r := e.follow(made.Key, "", remoteHTTPS...); r.res.StatusCode != 200 {
+		t.Errorf("from away, once it is on again: %d", r.res.StatusCode)
+	}
 }
 
 // A member reads none of it, nor hears that it changed; the admin does.
@@ -1241,7 +1261,7 @@ func TestLogKeyReadsNobody(t *testing.T) {
 // ones are kept only while detailed logging covers their part.
 func TestRequestLines(t *testing.T) {
 	t.Parallel()
-	e := newLogServer(t)
+	e := newLogServer(t, withTuner(t))
 	get := func(path string) { t.Helper(); doJSON(t, e.client, "GET", e.URL+path, "", nil) }
 	e.lines("")
 	get("/api/libraries")
@@ -1267,11 +1287,14 @@ func TestRequestLines(t *testing.T) {
 		t.Errorf("a request without a sign-in: %+v", l)
 	}
 	e.turnOn("everything")
-	for path, want := range map[string]struct{ part, path string }{
+	for path, want := range map[string]struct {
+		part LogPart
+		path string
+	}{
 		"/api/libraries/1/files":  {"library", "/api/libraries/1/files"},
 		"/api/home":               {"library", "/api/home"},
-		"/api/activity":           {"playback", "/api/activity"},
-		"/api/live-tv/activity":   {"live-tv", "/api/live-tv/activity"},
+		"/api/history":            {"playback", "/api/history"},
+		"/api/live-tv/recordings": {"live-tv", "/api/live-tv/recordings"},
 		"/api/auth/sessions":      {"sign-in", "/api/auth/sessions"},
 		"/api/settings/workers":   {"workers", "/api/settings/workers"},
 		"/api/settings":           {"everything", "/api/settings"},
@@ -1291,15 +1314,284 @@ func TestRequestLines(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", path, l, want)
 		}
 	}
-	// Reading the log adds nothing to it.
+	// Reading the log adds nothing to it, and nor does what a page asks as
+	// long as it is open, unless that fails.
 	n := e.lines("?limit=1")[0].ID
 	e.do(200, "GET", "/state", "", nil)
 	e.do(200, "GET", "/found", "", nil)
-	if now := e.lines("?limit=1")[0].ID; now != n {
-		t.Errorf("reading the log added %d lines", now-n)
+	e.do(200, "GET", "/found/copy", "", nil)
+	often := askedOftenPaths(e.api)
+	for _, path := range often {
+		if r := doJSON(t, e.client, "GET", e.URL+path, "", nil); r.StatusCode != http.StatusOK {
+			t.Errorf("%s: %d %s", path, r.StatusCode, r.Body)
+		}
 	}
-	if !strings.Contains(e.file.String(), "path=/api/log/state") {
-		t.Error("the log itself lost the request")
+	if now := e.lines("?limit=1")[0].ID; now != n {
+		t.Errorf("looking added %d lines: %+v", now-n, e.lines(fmt.Sprintf("?after=%d", n)))
+	}
+	for _, path := range append([]string{"/api/log/state"}, often...) {
+		if !strings.Contains(e.file.String(), " path="+path+" ") {
+			t.Errorf("the log itself lost %s", path)
+		}
+		if r := doJSON(t, &http.Client{}, "GET", e.URL+path, "", nil); r.StatusCode == http.StatusOK && path == "/api/health" {
+			continue // anyone may ask it
+		}
+		if l := e.lines("?limit=1")[0]; !strings.Contains(l.Text, " path="+path+" status=401 ") {
+			t.Errorf("a refused %s is kept as %q", path, l.Text)
+		}
+	}
+}
+
+// A request that only looks is kept when it is slow or fails, and only it is
+// left out when it isn't.
+func TestWhichRequestsAreKept(t *testing.T) {
+	t.Parallel()
+	log := requestLog{slog.New(slog.DiscardHandler), slog.New(slog.DiscardHandler), slog.New(slog.DiscardHandler)}
+	r, h := New(Deps{})
+	routes := routeTable{}
+	routes.add(r, h, logline.Everything)
+	for _, c := range []struct {
+		method, path string
+		failed, slow bool
+		want         *slog.Logger
+	}{
+		{"GET", "/api/activity", false, false, log.alone},
+		{"GET", "/api/live-tv/activity", false, false, log.alone},
+		{"GET", "/api/log", false, false, log.alone},
+		{"GET", "/api/log/lines", false, false, log.alone},
+		{"GET", "/api/activity", false, true, log.usual},
+		{"GET", "/api/live-tv/activity", true, false, log.usual},
+		{"GET", "/api/log/lines", false, true, log.usual},
+		{"POST", "/api/activity", false, false, log.detailed},
+		{"PUT", "/api/log/detailed", false, false, log.detailed},
+		{"PUT", "/api/live-tv/reminders", false, false, log.detailed},
+		{"GET", "/api/live-tv/guide", false, false, log.detailed},
+		{"GET", "/api/libraries", false, false, log.detailed},
+		{"GET", "", false, false, log.detailed}, // no such route
+	} {
+		if log.of(routes.onlyLooks(c.method, c.path), c.failed, c.slow) != c.want {
+			t.Errorf("%s %s, failed %v, slow %v", c.method, c.path, c.failed, c.slow)
+		}
+	}
+}
+
+// askedOftenPaths are the paths of the operations marked askedOften, as the
+// API's description has them.
+func askedOftenPaths(h huma.API) (paths []string) {
+	for path, item := range h.OpenAPI().Paths {
+		if item.Get != nil && item.Get.Extensions[askedOften] == true {
+			paths = append(paths, path)
+		}
+	}
+	slices.Sort(paths)
+	return paths
+}
+
+// What a page asks often is marked in the API's description as it is served,
+// on GETs only, and the docs list the same.
+func TestAskedOftenIsSaid(t *testing.T) {
+	t.Parallel()
+	_, h := New(Deps{})
+	raw, err := json.Marshal(h.OpenAPI())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for path, item := range doc.Paths {
+		for method, op := range item {
+			var marks map[string]json.RawMessage
+			if json.Unmarshal(op, &marks) != nil || marks[askedOften] == nil { // not an operation, as a path's parameters
+				continue
+			}
+			if said = append(said, path); method != "get" || string(marks[askedOften]) != "true" {
+				t.Errorf("%s %s is marked %s", method, path, marks[askedOften])
+			}
+		}
+	}
+	slices.Sort(said)
+	if want := askedOftenPaths(h); len(said) == 0 || !slices.Equal(said, want) {
+		t.Errorf("the description marks %q, want %q", said, want)
+	}
+	docs, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "server-log.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A Windows checkout ends the guide's lines its own way.
+	_, list, _ := strings.Cut(strings.ReplaceAll(string(docs), "\r\n", "\n"), "These are:\n")
+	list, _, _ = strings.Cut(list, "The API's description marks them")
+	var listed []string
+	for _, m := range regexp.MustCompile("`(/api/[^`]+)`").FindAllStringSubmatch(list, -1) {
+		listed = append(listed, m[1])
+	}
+	slices.Sort(listed)
+	if !slices.Equal(listed, said) {
+		t.Errorf("docs/server-log.md lists %q, want %q", listed, said)
+	}
+}
+
+// What was found, to be given to somebody else, is read as the log's key
+// reads it: a machine goes by its stand-in wherever its name is, and only
+// there, and whatever a thing is about is named.
+func TestFoundAsTheKeyReadsIt(t *testing.T) {
+	t.Parallel()
+	e := newLogServer(t, quiet)
+	_, u := securityTestUser(t, e.testEnv, "Rosalind")
+	asked := func() (c LogFoundCopy, raw string) {
+		t.Helper()
+		if err := e.kept.Flush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		r := e.do(200, "GET", "/found/copy", "", &c)
+		return c, string(r.Body)
+	}
+	if c, _ := asked(); c.On || c.More || c.Things == nil || len(c.Things) != 0 {
+		t.Errorf("before it was ever on: %+v", c)
+	}
+	e.turnOn("everything")
+	key := e.key()
+	id, err := e.acts.Begin(t.Context(), activity.Start{UserID: u.ID, UserName: u.Name, RecordHistory: true,
+		Device: activity.DeviceFrom("tv-1", "Rosalind's bedroom TV", "WatchMyMedia for Android TV", "Android", "3.4.0", ""), IP: netip.MustParseAddr("203.0.113.77"),
+		FileID: 1, Item: activity.Item{Type: "file", Title: "Heat"}, DurationMs: 600_000, Stream: activity.Stream{Mode: "direct"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workers := logline.In(e.log, logline.Scope{Part: logline.Workers})
+	live := logline.In(e.log, logline.Scope{Part: logline.LiveTV})
+	workers.Info("worker joined", "worker", "mac")
+	workers.Info("worker joined", "worker", "robins-attic-pc")
+	workers.Warn("a macbook job moved from the machine", logline.CodeKey, logline.CodeWorkerLeft, "worker", "mac", "next", "robins-attic-pc")
+	live.Warn("not opened", logline.CodeKey, logline.CodeRefused, "channel", "7.1 Fictional News", serverlog.WhyKey, "every tuner is in use")
+	live.Warn("not opened", logline.CodeKey, logline.CodeRefused, "channel", "mac Movies", serverlog.WhyKey, "every tuner is in use")
+	e.log.Error("playback segment not ready", logline.CodeKey, logline.CodePartFailed, "play", id)
+	e.do(201, "POST", "/marks", `{"note":"Rosalind says the mac stopped"}`, nil)
+
+	c, raw := asked()
+	kinds := make([]LogKind, len(c.Things))
+	byKind := map[LogKind][]LogFoundLines{}
+	for i, of := range c.Things {
+		kinds[i] = of.Found.Kind
+		byKind[kinds[i]] = append(byKind[kinds[i]], of)
+		if len(of.Lines) == 0 || of.More || of.Found.Lines != int64(len(of.Lines)) {
+			t.Errorf("%s has %d lines of %d, more %v", kinds[i], len(of.Lines), of.Found.Lines, of.More)
+		}
+	}
+	if !c.On || c.More || len(kinds) != 5 || kinds[0] != "part-failed" || kinds[4] != "mark" {
+		t.Fatalf("on %v, more %v: %q", c.On, c.More, kinds)
+	}
+	if bad := regexp.MustCompile(`\bmac\b|attic|Rosalind|bedroom|"viewing"|"person"`).FindString(raw); bad != "" {
+		t.Errorf("it has %q:\n%s", bad, raw)
+	}
+	// The same stand-ins as whoever follows with the key is told.
+	r := e.follow(key, "")
+	mac, pc := r.until("worker joined").Machine, r.until("worker joined").Machine
+	left := byKind["worker"][0]
+	if want := "a macbook job moved from the machine worker=" + mac + " next=" + pc; left.Found.Text != want || left.Lines[0].Text != want ||
+		left.Found.Machine != mac || left.Lines[0].Machine != mac {
+		t.Errorf("a machine that left: %+v, want %q", left, want)
+	}
+	if of := byKind["refused"]; len(of) != 2 || of[1].Found.Channel != "7.1 Fictional News" || of[1].Lines[0].Channel != "7.1 Fictional News" || of[1].Found.Text != "every tuner is in use" ||
+		of[0].Found.Channel != mac+" Movies" || of[0].Lines[0].Channel != mac+" Movies" {
+		t.Errorf("refused channels: %+v", of)
+	}
+	if of := byKind["part-failed"][0]; of.Found.Play != id || of.Lines[0].Device != "WatchMyMedia for Android TV" {
+		t.Errorf("a play's: %+v", of)
+	}
+	if of := byKind["mark"][0]; of.Found.Text != "someone says the "+mac+" stopped" {
+		t.Errorf("a marked moment: %+v", of.Found)
+	}
+	// An admin still reads the names.
+	var found LogFoundList
+	e.do(200, "GET", "/found", "", &found)
+	i := slices.IndexFunc(found.Found, func(f LogFound) bool { return f.Kind == "worker" })
+	if f := found.Found[i]; f.Text != "a macbook job moved from the machine worker=mac next=robins-attic-pc" || f.Machine != "mac" {
+		t.Errorf("an admin reads %+v", f)
+	}
+	if f := found.Found[0]; f.Viewing == nil || f.Viewing.Person != "Rosalind" {
+		t.Errorf("an admin reads %+v", f)
+	}
+}
+
+// A copy of a lot has the worst of it, and the newest lines of each, and
+// says that there is more.
+func TestFoundCopyHasRoom(t *testing.T) {
+	t.Parallel()
+	e := newLogServer(t, quiet)
+	e.turnOn("everything")
+	asked := func() (c LogFoundCopy) {
+		t.Helper()
+		if err := e.kept.Flush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		e.do(200, "GET", "/found/copy", "", &c)
+		return c
+	}
+	for i := range 600 {
+		e.kept.Take(&logline.Line{At: e.clock(), Part: logline.Everything, Source: logline.SourceServer, Text: fmt.Sprint("line ", i)})
+	}
+	e.do(201, "POST", "/marks", `{}`, nil)
+	c := asked()
+	if of := c.Things[0]; c.More || len(c.Things) != 1 || len(of.Lines) != copiedOfOne || !of.More || of.Found.Lines != 601 || of.Lines[0].Source != "mark" || of.Lines[1].Text != "line 599" {
+		t.Errorf("one with 601 lines: %d lines, more %v of %+v", len(of.Lines), of.More, of.Found)
+	}
+	for i := range copiedLines/copiedThings + 1 {
+		for play := range copiedThings + 3 {
+			e.pass(time.Millisecond)
+			e.kept.Take(&logline.Line{At: e.clock(), Level: slog.LevelError, Part: logline.Playback, Source: logline.SourceServer, Code: logline.CodePartFailed,
+				Play: fmt.Sprint("p", play), Text: fmt.Sprint("playback segment not ready segment=", i)})
+		}
+	}
+	c = asked()
+	if !c.More || len(c.Things) != copiedThings {
+		t.Fatalf("%d things, more %v", len(c.Things), c.More)
+	}
+	for i, of := range c.Things {
+		if want := fmt.Sprint("p", copiedThings+2-i); of.Found.Play != want || !of.More || len(of.Lines) != copiedLines/copiedThings ||
+			!strings.HasSuffix(of.Lines[0].Text, " segment="+fmt.Sprint(copiedLines/copiedThings)) || of.Lines[0].Play != want {
+			t.Errorf("%d is of %s, want %s: %d lines, more %v, first %q", i, of.Found.Play, want, len(of.Lines), of.More, of.Lines[0].Text)
+		}
+	}
+}
+
+// The API's types have each of the log's own words, and each reason for
+// ending is told in words.
+func TestLogWordsInTheAPI(t *testing.T) {
+	t.Parallel()
+	_, h := New(Deps{})
+	schemas := h.OpenAPI().Components.Schemas.Map()
+	enum := func(of, field string) []any {
+		s := schemas[of].Properties[field]
+		if s != nil && s.Items != nil {
+			s = s.Items
+		}
+		if s == nil || s.Type != huma.TypeString {
+			t.Fatalf("%s.%s is %+v", of, field, s)
+		}
+		return s.Enum
+	}
+	for _, c := range []struct {
+		of, field string
+		want      []any
+	}{
+		{"LogEnd", "ended", oneOfWords(serverlog.Endings).Enum},
+		{"LogFound", "kind", oneOfWords(serverlog.Kinds).Enum},
+		{"LogLine", "part", oneOfWords(logline.Parts).Enum},
+		{"LogDetailed", "parts", oneOfWords(logline.Parts).Enum},
+		{"LogRun", "parts", oneOfWords(logline.Parts).Enum},
+	} {
+		if got := enum(c.of, c.field); len(got) == 0 || !slices.Equal(got, c.want) {
+			t.Errorf("%s.%s is one of %v, want %v", c.of, c.field, got, c.want)
+		}
+	}
+	for _, why := range serverlog.Endings {
+		if logEndings[why] == "" {
+			t.Errorf("nothing says what %s means", why)
+		}
 	}
 }
 
@@ -1480,19 +1772,27 @@ func TestWaitsAreFoundAsActivityTellsThem(t *testing.T) {
 	}
 }
 
+// withTuner gives a test server a tuner to watch Live TV with.
+func withTuner(t *testing.T) func(*Deps) {
+	return func(d *Deps) {
+		tuner := httptest.NewServer(hdhrtest.New(nil))
+		t.Cleanup(tuner.Close)
+		d.LiveTV = livetv.New(d.Queries, d.Settings, func(a string) (*hdhomerun.Client, error) { return hdhomerun.New(a, hdhrtest.Transport(tuner.URL)) })
+		d.Playback = playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 4, slog.New(slog.DiscardHandler))
+		d.LiveSessions = livetv.NewSessions(d.LiveTV, d.Playback, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), Validate: LiveSignIn(d.Auth)})
+		d.Guide = guide.New(d.Queries, d.Settings, d.LiveTV, guide.Options{ArtDir: t.TempDir()})
+		t.Cleanup(d.LiveSessions.Close)
+	}
+}
+
 // A channel refused for want of a tuner says which, so it can be found.
 func TestRefusedChannelIsLogged(t *testing.T) {
 	t.Parallel()
-	tuner := httptest.NewServer(hdhrtest.New(nil))
-	t.Cleanup(tuner.Close)
 	log, logged := linetest.New()
 	var live *livetv.Service
 	srv := newTestServerWith(t, func(d *Deps) {
-		live = livetv.New(d.Queries, d.Settings, func(a string) (*hdhomerun.Client, error) { return hdhomerun.New(a, hdhrtest.Transport(tuner.URL)) })
-		pm := playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 4, slog.New(slog.DiscardHandler))
-		d.Log, d.LiveTV, d.Playback = log, live, pm
-		d.LiveSessions = livetv.NewSessions(live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), Validate: LiveSignIn(d.Auth)})
-		t.Cleanup(d.LiveSessions.Close)
+		withTuner(t)(d)
+		d.Log, live = log, d.LiveTV
 	})
 	source, err := live.Add(t.Context(), "tuner.test", "")
 	if err != nil {

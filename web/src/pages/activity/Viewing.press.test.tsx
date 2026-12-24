@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { features, playLog, status } from '../../lib/ai/standIns'
 import { ago, answer, coast, converted, historyPage, holdClock, kites, MIN, sam, streamed, viewing } from '../../testing/household'
-import { choose, dialog, draw, fakeServer, menuItems, openPanel, panel, person, press } from '../../testing/press'
+import { choose, dialog, draw, fakeServer, menuItems, openPanel, panel, person, plainHttp, press } from '../../testing/press'
 import * as words from '../../lib/oneViewing'
 import { Viewing } from './Viewing'
 
@@ -180,6 +180,28 @@ describe('A viewing', () => {
     // The other sitting has lines of its own.
     await press(document.querySelector('[role="group"][aria-label="Sitting"] button')!)
     expect(p.words()).toContain('start of 8')
+  })
+
+  it('has a jump in the server’s lines by the word it has for one above them', async () => {
+    const told = lines(9)
+    answer(server, { '/api/history/plays/{id}/log': { ...told, lines: [{ ...told.lines[0], area: 'seek', text: 'to 1:00:00' }] } })
+    await draw(<Viewing groupId={9} />)
+    await openPanel(/log for this viewing/)
+    expect(document.querySelector('pre')!.textContent).toMatch(/^\S+ jump +to 1:00:00$/)
+  })
+
+  it('has a link to itself, from its menu, and says whether it was copied', async () => {
+    const browser = plainHttp()
+    const p = await draw(<Viewing groupId={9} playId={8} />, { path: '/activity/history/9/8' })
+    const copies = async () => {
+      await press(p.button('More'))
+      await choose('Copy a link to this viewing')
+      return document.querySelector('[role="status"]')!.textContent
+    }
+    expect(await copies()).toBe('Link copied')
+    expect(browser.copied).toEqual([`${location.origin}/activity/history/9`])
+    browser.allowed = false
+    expect(await copies()).toBe('Couldn’t copy the link')
   })
 
   it('hands focus to the lines once all of them are shown', async () => {

@@ -18,12 +18,12 @@ import { Waiting } from '../../components/ai/Waiting'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { Poster } from '../../components/Poster'
 import { errorText } from '../../components/settings/hooks'
+import { useCopy } from '../../components/useCopy'
 import { useNow } from '../../components/useNow'
 import { deviceWords, ENDED_WORDS, NETWORK_WORDS, placeWords, sentShort, timeWords, waitWords, watchedWords } from '../../lib/activityWords'
 import { explainedMadeBy, explainOffer, linesNote, logFile, logLine } from '../../lib/ai/playLog'
 import { failureCause, hasFeature, isAIUnavailable } from '../../lib/ai/words'
 import { clock } from '../../lib/clock'
-import { copyText } from '../../lib/copyText'
 import { dayKey, spanWords, whenShort } from '../../lib/days'
 import { formatBytes } from '../../lib/format'
 import { autoRows, encoderWords, streamQuality } from '../../lib/streamWords'
@@ -164,24 +164,21 @@ function Actions({ groupId, viewing: v, admin }: { groupId: number; viewing: Sit
   const manage = useActivityManage()
   const navigate = useNavigate()
   const [asking, setAsking] = useState(false)
-  const [copied, setCopied] = useState<'yes' | 'no' | null>(null)
+  const { copied, refused, copy } = useCopy()
   const { item, user } = v
   const page = episodeLink(item) ?? itemLink(item)
   const history = item.type === 'episode' ? item.episodeId && { episode: item.episodeId } : item.movieId && { movie: item.movieId }
   const box = useRef<HTMLDivElement>(null)
-  const copy = async () => {
-    if (box.current) setCopied((await copyText(new URL(`/activity/history/${groupId}`, location.href).href, box.current)) ? 'yes' : 'no')
-  }
   const items: MoreItem[] = [
     ...(admin && user.id ? [{ label: `${user.name}’s activity`, link: { to: '/activity/users/$userId' as const, params: { userId: String(user.id) } } }] : []),
     ...(history ? [{ label: `Every viewing of this ${item.type}`, link: { to: '/activity/history' as const, search: history } }] : []),
-    { label: 'Copy a link to this viewing', onSelect: () => void copy() },
+    { label: 'Copy a link to this viewing', onSelect: () => box.current && void copy(new URL(`/activity/history/${groupId}`, location.href).href, box.current) },
     ...(manage ? [{ label: 'Delete this viewing…', divider: true, onSelect: () => setAsking(true) }] : []),
   ]
   return (
     <div ref={box} className="flex flex-wrap items-center gap-2">
       <span role="status" className="text-[13px] text-neutral-400 empty:sr-only">
-        {copied === 'yes' ? 'Link copied' : copied === 'no' ? 'Couldn’t copy the link' : ''}
+        {copied ? 'Link copied' : refused ? 'Couldn’t copy the link' : ''}
       </span>
       {page && (
         <Link {...page} className={smallButton}>

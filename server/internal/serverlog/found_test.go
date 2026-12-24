@@ -143,6 +143,10 @@ func TestRules(t *testing.T) {
 			if ids == 0 {
 				ids = int(c.times)
 			}
+			if hidden := logline.Marked(f.Text, func(string) string { return "?" }); f.Machine != "" && strings.Contains(hidden, f.Machine) {
+				t.Errorf("a machine's name isn't marked in %q", hidden)
+			}
+			f.Text = logline.Marked(f.Text, nil)
 			if f.Kind != c.kind || f.Text != c.text || f.Times != c.times || len(f.Lines) != ids || f.Title == "" || f.Severity == "" || f.First.After(f.Last) {
 				t.Errorf("found %+v", f)
 			}
@@ -182,6 +186,22 @@ func TestFoundOrder(t *testing.T) {
 	want := []string{"part-failed play-1part-f", "part-failed play-2part-f", "slow-start play-2took 1", "stalled play-1stalle", "mark second", "mark first"}
 	if !slices.Equal(got, want) {
 		t.Errorf("found %q, want %q", got, want)
+	}
+	// Things found in the same instant are newest first too, by their lines:
+	// they are saved together, in no order.
+	channels := []string{"1", "2", "3", "4", "5", "6", "7", "8"}
+	for _, channel := range channels {
+		e.in(logline.LiveTV).Warn("not opened", logline.CodeKey, logline.CodeRefused, "channel", channel)
+	}
+	var refused []string
+	for _, f := range e.found() {
+		if f.Kind == Refused {
+			refused = append(refused, f.Channel)
+		}
+	}
+	slices.Reverse(channels)
+	if !slices.Equal(refused, channels) {
+		t.Errorf("refused in one instant: %q, want %q", refused, channels)
 	}
 }
 

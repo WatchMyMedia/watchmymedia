@@ -143,6 +143,9 @@ export function eventInvalidations(qc: QueryClient): EventInvalidations {
     // worker joined or left (sent to admins, API level 48): Transcoding and
     // Add a worker learn of it here, with nothing asked on a timer.
     'workers.changed': () => void invalidateWorkers(qc),
+    // Detailed logging was turned on or off or found something, or the log's
+    // key was made or ended (sent to admins): Activity's Log tab.
+    'log.changed': () => void qc.invalidateQueries({ queryKey: ['log'] }),
   }
 }
 

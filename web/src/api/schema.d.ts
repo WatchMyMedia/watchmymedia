@@ -2799,7 +2799,7 @@ export interface paths {
         };
         /**
          * Follow the server's log (admin, or the log's key)
-         * @description The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line says why the reply ended: {"ended": reason, "text": in words, "last": the last line it came to}, where reason is detailed-logging-ended, key-ended, signed-out, replaced, too-slow, server-stopping or failed. Two readers at most: a third is answered 429, unless it comes with the log's key and so did one of the two, whose place it takes. The log's key opens this route and no other.
+         * @description The newest 200 lines, or every one after `after`, then each line as it is kept: one JSON object a line, each a LogLine, with an empty line every 15 seconds while nothing is logged. The last line, a LogEnd, says why the reply ended. Two readers at most: a third is answered 429, unless it comes with the log's key and so did one of the two, whose place it takes. The log's key opens this route and no other.
          */
         get: operations["followLog"];
         put?: never;
@@ -2862,6 +2862,26 @@ export interface paths {
          * @description What the server's rules found in the log while detailed logging is on, or the last time it was. No AI reads the log.
          */
         get: operations["getLogFound"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/log/found/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What detailed logging found, with its lines, to give to somebody else (admin)
+         * @description The worst 20 things and the newest lines of each, as the log's key would read them: no person, a device by its kind and a machine by a stand-in for its name.
+         */
+        get: operations["copyLogFound"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10003,11 +10023,21 @@ export interface components {
             lines: number;
             on: boolean;
             /** @description What it covers while on, or would when turned on with no parts chosen. */
-            parts: string[];
+            parts: ("playback" | "live-tv" | "library" | "sign-in" | "workers" | "everything")[];
             /** Format: date-time */
             since?: string;
             /** Format: date-time */
             until?: string;
+        };
+        LogEnd: {
+            /** @enum {string} */
+            ended: "detailed-logging-ended" | "key-ended" | "signed-out" | "replaced" | "too-slow" | "server-stopping" | "failed";
+            /**
+             * Format: int64
+             * @description The last line it came to: ask again with after set to it to carry on, where that helps.
+             */
+            last: number;
+            text: string;
         };
         LogFound: {
             channel?: string;
@@ -10019,10 +10049,10 @@ export interface components {
              */
             id: number;
             /**
-             * @description part-failed, player-error, server-error, other-service, waited, slow-start, refused, slow-answers, stalled, worker, lines-lost or mark. A plain string.
              * @example part-failed
+             * @enum {string}
              */
-            kind: string;
+            kind: "part-failed" | "player-error" | "server-error" | "other-service" | "waited" | "slow-start" | "refused" | "slow-answers" | "stalled" | "worker" | "lines-lost" | "mark";
             /** Format: date-time */
             lastAt: string;
             /**
@@ -10043,6 +10073,21 @@ export interface components {
             /** @example A part of the video could not be made */
             title: string;
             viewing?: components["schemas"]["LogViewing"];
+        };
+        LogFoundCopy: {
+            /** @description There are more things than these. */
+            more: boolean;
+            /** @description These are being found now; otherwise they are the last time's. */
+            on: boolean;
+            /** @description The worst first, as getLogFound has them: 20 at most. */
+            things: components["schemas"]["LogFoundLines"][];
+        };
+        LogFoundLines: {
+            found: components["schemas"]["LogFound"];
+            /** @description Newest first. */
+            lines: components["schemas"]["LogLine"][];
+            /** @description It has older lines that were left out. */
+            more: boolean;
         };
         LogFoundList: {
             /** @description Errors, then warnings, then marks; the newest first within each. */
@@ -10133,7 +10178,7 @@ export interface components {
             endedAt: string;
             /** Format: int64 */
             found: number;
-            parts: string[];
+            parts: ("playback" | "live-tv" | "library" | "sign-in" | "workers" | "everything")[];
             /** Format: date-time */
             startedAt: string;
         };
@@ -22245,7 +22290,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-ndjson": unknown;
+                    "application/x-ndjson": components["schemas"]["LogLine"] | components["schemas"]["LogEnd"];
                 };
             };
             /** @description Error */
@@ -22337,6 +22382,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogFoundList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    copyLogFound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogFoundCopy"];
                 };
             };
             /** @description Error */

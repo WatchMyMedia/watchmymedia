@@ -33,6 +33,9 @@ const (
 	Marked       Kind = "mark"
 )
 
+// Kinds is every kind.
+var Kinds = []Kind{PartFailed, PlayerError, ServerError, OtherService, Waited, SlowStart, Refused, SlowAnswers, Stalled, WorkerLeft, LostLines, Marked}
+
 // Severity is how much a found thing matters.
 type Severity string
 
@@ -91,7 +94,8 @@ type rule struct {
 	// about says what the line's thing is about, one found thing for each;
 	// ok is false for a line that is none.
 	about func(f *finder, k *Line) (about string, ok bool)
-	// text is what to say of it, "" for the line's own.
+	// text is what to say of it, "" for the line's own. Its line has the
+	// machines' names marked.
 	text func(f *finder, k *Line) string
 	// with are the lines the thing has besides k; more says each is once
 	// more that it happened.
@@ -158,7 +162,9 @@ type Found struct {
 	Kind     Kind
 	Severity Severity
 	Title    string
-	// Text is a sentence's worth on what happened, from its newest line.
+	// Text is a sentence's worth on what happened, from its newest line. A
+	// machine's name in it, in Channel or in Recording is marked, as in a
+	// line (logline.Marked).
 	Text string
 	// What it is about, as a line's; "" for none.
 	Play, Session, Channel, Recording, Machine string
@@ -209,10 +215,12 @@ func newFinder() *finder {
 }
 
 // look runs the rules over kept lines, and saves and tells what they found.
-func (l *Log) look(m *Mode, kept []Line) {
+// The rules read a line plain; what they found says it as marked does, the
+// same line with the machines' names in it marked.
+func (l *Log) look(m *Mode, kept, marked []Line) {
 	f := l.finder
 	for i := range kept {
-		f.see(&kept[i])
+		f.see(&kept[i], &marked[i])
 	}
 	ctx := context.Background()
 	var dirty []*Found
@@ -260,8 +268,8 @@ func (l *Log) look(m *Mode, kept []Line) {
 	}
 }
 
-// see runs the rules over one line.
-func (f *finder) see(k *Line) {
+// see runs the rules over one line, k, which is also marked.
+func (f *finder) see(k, marked *Line) {
 	f.remember(k)
 	for _, t := range f.things {
 		// The lines after a mark are found with it too.
@@ -278,12 +286,12 @@ func (f *finder) see(k *Line) {
 		if !ok {
 			continue
 		}
-		f.add(r, k, about)
+		f.add(r, k, marked, about)
 		return
 	}
 }
 
-func (f *finder) add(r *rule, k *Line, about string) {
+func (f *finder) add(r *rule, k, marked *Line, about string) {
 	key := string(r.kind) + " " + about
 	t := f.things[key]
 	if t == nil {
@@ -291,14 +299,14 @@ func (f *finder) add(r *rule, k *Line, about string) {
 			return
 		}
 		t = &Found{Kind: r.kind, Severity: kinds[r.kind].severity, Title: kinds[r.kind].title, about: about, First: k.At,
-			Play: k.Play, Channel: k.Channel, Recording: k.Recording, Machine: k.Machine}
+			Play: k.Play, Channel: marked.Channel, Recording: marked.Recording, Machine: k.Machine}
 		f.things[key] = t
 	}
 	t.dirty, t.news = true, true
 	t.Last, t.Session = k.At, k.Session
-	t.Text = k.Text
+	t.Text = marked.Text
 	if r.text != nil {
-		t.Text = cmp.Or(r.text(f, k), k.Text)
+		t.Text = cmp.Or(r.text(f, marked), marked.Text)
 	}
 	if r.kind == Marked {
 		t.Times, t.Lines = 1, []int64{max(k.around, 1), k.ID}
@@ -443,7 +451,18 @@ func foundFromRow(r db.LogFound) Found {
 }
 
 // worst sorts errors first, then warnings, then marks, and the newest
-// first within each.
+// first within each. Two last seen in the same instant go by their newest
+// lines: their own ids say nothing, as things found together are saved in
+// no order.
 func worst(a, b Found) int {
-	return cmp.Or(cmp.Compare(slices.Index(severities, a.Severity), slices.Index(severities, b.Severity)), b.Last.Compare(a.Last), cmp.Compare(b.ID, a.ID))
+	return cmp.Or(cmp.Compare(slices.Index(severities, a.Severity), slices.Index(severities, b.Severity)), b.Last.Compare(a.Last),
+		cmp.Compare(b.newest(), a.newest()), cmp.Compare(b.ID, a.ID))
+}
+
+// newest is the id of the thing's newest line, 0 with none.
+func (f *Found) newest() int64 {
+	if len(f.Lines) == 0 {
+		return 0
+	}
+	return f.Lines[len(f.Lines)-1]
 }

@@ -2,6 +2,7 @@
 // a model about them: what is sent, what came back, and the lines it points to.
 
 import type { AIStatus, PlayLog } from '../../api/ai'
+import { areaWords } from '../logParts'
 import { inWords } from '../wording'
 import { providerWords, splitSends } from './words'
 
@@ -56,7 +57,7 @@ const two = (n: number) => String(n).padStart(2, '0')
 /** One line as the log shows it: "20:19:57 convert     run 2: first segment …". */
 export function logLine(l: Pick<Line, 'at' | 'area' | 'text'>): string {
   const d = new Date(l.at)
-  return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())} ${l.area.padEnd(11)} ${l.text}`
+  return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())} ${areaWords(l.area).padEnd(11)} ${l.text}`
 }
 
 /** Every line, for Download. */

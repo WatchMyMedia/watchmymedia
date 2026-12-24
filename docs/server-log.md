@@ -41,10 +41,10 @@ This log has people's names and addresses in it. It never has a password, an API
 
 ## The log the server keeps
 
-The server also keeps a copy of its log in its database, so an admin can read it from anywhere
-the server can be reached, without a way into the machine. `log.level` doesn't change what it
-keeps. Every line is cleaned before it is kept, as
-[What is in it](#what-is-in-it-and-what-isnt) says.
+The server also keeps a copy of its log in its database, so an admin can read it in the web app,
+under **Activity › Log**, from anywhere server settings open, without a way into the machine.
+`log.level` doesn't change what it keeps. Every line is cleaned before it is kept, as [What is in
+it](#what-is-in-it-and-what-isnt) says.
 
 | | What | For how long | At most |
 |---|---|---|---|
@@ -52,6 +52,18 @@ keeps. Every line is cleaned before it is kept, as
 | While detailed logging is on | `debug` lines too, and a line for every request, for the parts of the server you chose | 7 days | 100,000 lines |
 
 The oldest go first. The kept log is left out of [backups](install.md#backups).
+
+Requests that only look have no line when they go well: those that read this log, and what the web
+app asks again on a timer for as long as a page is open. A page left open would otherwise fill the
+log with its own questions. These are:
+
+- `/api/activity` and `/api/live-tv/activity`, every few seconds: what is playing
+- `/api/live-tv/capabilities` and `/api/live-tv/channels`, every 30 seconds
+- `/api/live-tv/reminders`, every 10 minutes
+- `/api/health`, every 30 seconds, which Docker asks too
+
+The API's description marks them with `x-asked-often`. One that is refused, fails or is slow has its
+line as any other.
 
 Requests that end alike are counted: the first three a minute are kept, then one line that says
 how many more there were. What is logged about requests from anyone who isn't signed in has limits
@@ -64,7 +76,7 @@ follows the log.
 ## Detailed logging
 
 Detailed logging is for the time you are trying to see something go wrong. An admin turns it on
-for an hour, for one or more parts of the server:
+in **Activity › Log** for an hour, for one or more parts of the server:
 
 | Part | In the API |
 |---|---|
@@ -81,9 +93,10 @@ log itself stays as it was: only the kept copy has the extra lines.
 
 ## Follow it with a key
 
-While detailed logging is on, an admin can make a key that reads the kept log and does nothing
-else. Give it to an assistant such as Claude Code, or a script, on a computer of yours, and it
-can follow the log while you use the apps:
+While detailed logging is on, an admin can make a key there that reads the kept log and does nothing
+else. **Copy the command** has the line below with your server's address, and **Copy a prompt for
+Claude** has it with what an assistant needs to know. Give it to an assistant such as Claude Code,
+or a script, on a computer of yours, and it can follow the log while you use the apps:
 
 ```sh
 curl -N --oauth2-bearer "$WMM_LOG_KEY" http://192.0.2.10:27587/api/log
@@ -103,18 +116,19 @@ ended, and which line it came to:
 {"ended":"server-stopping","text":"The server is stopping. Ask again in a moment with after set to last.","last":48213}
 ```
 
-| Ended | Why |
-|---|---|
-| `detailed-logging-ended` | Its time was up, or an admin turned it off. The key ended with it |
-| `key-ended` | An admin ended the key or made another, or something else in [About the key](#follow-it-with-a-key) ended it |
-| `replaced` | Another reader with the same key took this one's place |
-| `signed-out` | The sign-in that was reading ended (an admin can follow the log without a key), or admin settings away from home were turned off for a reader that is away |
-| `too-slow` | The reader fell too far behind |
-| `server-stopping` | The server is stopping or restarting |
-| `failed` | The log couldn't be read, or the server couldn't look up whether the key still stands, three times in a row |
+| Ended | Why | Does the key still work? | Ask again? |
+|---|---|---|---|
+| `detailed-logging-ended` | Its time was up, or an admin turned it off | No, it ended too | No. An admin turns detailed logging on and makes a new key |
+| `key-ended` | An admin ended the key or made another, or something else in [About the key](#follow-it-with-a-key) ended it | No | No. An admin makes a new key |
+| `signed-out` | For a reader with the key: it is away from home, and admin settings away from home were turned off. For an admin who follows the log without a key: their sign-in ended | Yes, at home. Away, once those settings are on again | Not by itself: from where it was it is refused with 403 until somebody turns them on |
+| `replaced` | Both places were taken when another reader with the key began, so the oldest with it, this one, made way | Yes | Not by itself: it would take the place back from the other. Stop that one first |
+| `too-slow` | The reader fell too far behind | Yes | Yes, at once |
+| `server-stopping` | The server is stopping or restarting | Yes, after the restart too | Yes, in a moment |
+| `failed` | The log couldn't be read, or the server couldn't look up whether the key still stands, three times in a row | Yes, unless the next answer is 401 | Yes, in a moment |
 
-After the last four, carry on where you were with `after`, the last `id` you read. Nothing is
-missed and nothing comes twice:
+After the last three, carry on where you were with `after`, the last `id` you read. Nothing is
+missed and nothing comes twice. A reply that breaks off with no last line, as when the network does,
+is carried on the same way; an answer of 401 says that the key has ended.
 
 ```sh
 curl -N --oauth2-bearer "$WMM_LOG_KEY" "http://192.0.2.10:27587/api/log?after=48213"
@@ -144,20 +158,21 @@ About the key:
 
 ## Mark a moment, and what the server finds
 
-When you see something go wrong, mark it. A mark is a line in the log with your note, and the
-lines of the two minutes either side of it are kept for their time even if the log is full. There is
-room for 20,000 such lines beside the others, and as many again of detailed logging's: past that the
-oldest count to the log's own limit again. Marking never makes the log keep less.
+When you see something go wrong, press **Mark this moment**. A mark is a line in the log with your
+note, and the lines of the two minutes either side of it are kept for their time even if the log is
+full. There is room for 20,000 such lines beside the others, and as many again of detailed
+logging's: past that the oldest count to the log's own limit again. Marking never makes the log keep
+less.
 
 While detailed logging is on, the server also looks through the lines as it keeps them, and lists
-what went wrong: a part of a video that could not be made, a request that failed on the server, another
-service that didn't answer (TMDB, Sonarr or a tuner, by name), a play whose picture waited so long
-or so often that Activity marks it as trouble, a slow start, a play, a channel or a recording refused because everything is in use, a connection
-that stalled, answers that took too long, trouble with a worker. An answer given on purpose, such as
-"try again in a moment", isn't one of them, and nor is what a player asked for and then dropped, as
-it does each time somebody seeks. The same thing happening again adds to
-the one already listed. These are rules in the server's own code: no AI reads the log unless you
-give one the key.
+what went wrong at the top of the page: a part of a video that could not be made, a request that
+failed on the server, another service that didn't answer (TMDB, Sonarr or a tuner, by name), a play
+whose picture waited so long or so often that Activity marks it as trouble, a slow start, a play, a
+channel or a recording refused because everything is in use, a connection that stalled, answers that
+took too long, trouble with a worker. An answer given on purpose, such as "try again in a moment",
+isn't one of them, and nor is what a player asked for and then dropped, as it does each time
+somebody seeks. The same thing happening again adds to the one already listed. These are rules in
+the server's own code: no AI reads the log unless you give one the key.
 
 ## What is in it, and what isn't
 
@@ -203,7 +218,7 @@ Whoever reads with the key gets less than an admin does: no person at all, a dev
 ("WatchMyMedia for Android TV", or "another app" for one the server doesn't know) and not the name
 you gave it, and a stand-in such as `machine-4f1c09ab` for a worker's name, wherever in a line that
 is. The stand-in is the same on every line until detailed logging ends, and another the next time.
-The download is the same.
+The download and the copy of what was found are the same.
 
 Turning detailed logging on or off, and making or ending a key, are logged with who did it.
 
@@ -216,10 +231,11 @@ All but the first are for admins, at home or
 | Route | What it does |
 |---|---|
 | `GET /api/log` | Follow the log, as above: an admin's sign-in or the key |
-| `GET /api/log/lines` | A page of lines, newest first: `before`, `part`, `level`, `found`, `limit` |
+| `GET /api/log/lines` | A page of lines, newest first. `after` and `before` are the ids to read between, `usual=true` leaves out what only detailed logging kept, and `part`, `level`, `found` and `limit` choose too |
 | `GET /api/log/state` | Whether detailed logging is on, until when, the key's name and when it was last used |
 | `PUT /api/log/detailed` | `{"action":"turnOn","parts":["playback"]}`, `{"action":"addHour"}` or `{"action":"turnOff"}` |
 | `POST /api/log/key`, `DELETE /api/log/key` | Make a key with a `name`, and end it |
 | `POST /api/log/marks` | Mark this moment, with a `note` if you like |
 | `GET /api/log/found` | What the server found |
+| `GET /api/log/found/copy` | The worst 20 of those with their newest lines, to give to somebody else: nobody named in it, as the key reads it |
 | `GET /api/log/download` | The last hour as a text file, with nobody named in it |
