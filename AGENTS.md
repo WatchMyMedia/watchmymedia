@@ -253,8 +253,8 @@ read (`server/internal/workers/testdata/` and
   `apple` job), and the apps build only when the client or their own code
   changed. The scripts only a release or a person runs (`version.sh`,
   `generate.sh`, `live-tv-fixture.py`) don't start them either.
-- On `main`, a pull request's merge does not build the Apple apps again:
-  the pull request's run just did, and the repeat was a fifth of all job
+- On `main`, pull requests' merges do not build the Apple apps again:
+  each pull request's run just did, and the repeat was a fifth of all job
   time. They build there only when their Swift package pins
   (`apple/project.yml`, the Kit's `Package.swift` and `Package.resolved`)
   or their own job changed, which is when `main` has a cache to save. So
@@ -263,7 +263,8 @@ read (`server/internal/workers/testdata/` and
   requests touch the same Apple code, update the second from `main` before
   merging it. The script knows a pull request's merge by GitHub's merge
   commit; a squash merge, a commit pushed straight to `main` and a merge
-  made by hand all build the apps, since no run has.
+  made by hand all build the apps, since no run has, and so does any of
+  them among the merges a run on `main` covers.
 - The Mac updater's tests (`server/internal/workers/macupdate`) are a step
   of the `server-macos` job that runs only when that folder or
   `server/internal/workers/floor/`, the one package of the server its code
@@ -275,6 +276,18 @@ read (`server/internal/workers/testdata/` and
   run `go test ./internal/workers/macupdate` on a Mac or start CI by hand,
   which runs everything. `changes_test.py` fails when the updater's code
   imports a package of the server the rule doesn't name.
+
+A run on `main` is never cancelled. A newer push to a pull request cancels
+its older run, but a run on `main` is the only one that saves the caches and
+that checks a merge beside the others, and from 1 to 24 December 2026 the
+next merge cancelled 68 of 216 of them, 58 with jobs cut short that no later
+run ran again. So a second merge waits for the run that is going, and a
+third replaces the one waiting. The `changes` job makes up for the merges
+whose runs never started: on `main` it measures from the commit of the last
+run that finished, not from the commit before the push, and prints which.
+Merging three pull requests in a row therefore costs two runs, the second
+covering the last two, and the second starts when the first ends. A manual
+run is in a group of its own.
 
 The `scripts` job is the exception: it takes seconds, its tests read files
 across the repository, and it runs for every change. When a new job or input

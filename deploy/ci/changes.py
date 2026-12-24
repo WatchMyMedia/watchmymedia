@@ -14,8 +14,14 @@ its answer (`needs.changes.outputs.<area>`). A job runs when:
   - a job that needs its output runs (ALSO);
   - the run was started by hand, or there is no commit to compare with.
 
-On main, a pull request's merge does not build the Apple apps again (ONCE):
-the pull request's own run just did. Any other push there builds them.
+On main a run is never cancelled, and one that waits for another is
+replaced by a newer one. So a push there is measured from the commit of
+main's last run that finished (FINISHED, newest first), not from the commit
+before the push: the merges whose own runs never started are then inside
+this run's changes. Without such a run it is the commit before the push.
+
+On main, pull requests' merges do not build the Apple apps again (ONCE):
+each pull request's own run just did. Any other commit there builds them.
 
 An area can be one step of a job: mac-updater is the Mac updater's tests in
 server-macos, which the rest of that job runs without.
@@ -26,7 +32,7 @@ the repository, and it runs for every change.
 In the changes job the event comes from the environment:
 
     EVENT=pull_request python3 -I deploy/ci/changes.py
-    EVENT=push BEFORE=<sha> python3 -I deploy/ci/changes.py
+    EVENT=push BEFORE=<sha> FINISHED='<sha> <sha>' python3 -I deploy/ci/changes.py
 
 Here, it prints what a pull request from this branch would run:
 
@@ -217,13 +223,28 @@ def have(commit):
     return subprocess.run(['git', 'cat-file', '-e', commit + '^{commit}'], capture_output=True).returncode == 0
 
 
-def base_of(event, before):
+def finished_before(commits):
+    """The first of the commits main's runs finished on that this one follows, or None."""
+    head = git('rev-parse', 'HEAD').strip()
+    for commit in commits:
+        if (re.fullmatch(r'[0-9a-f]{40}', commit) and commit != head and have(commit)
+                and subprocess.run(['git', 'merge-base', '--is-ancestor', commit, 'HEAD'],
+                                   capture_output=True).returncode == 0):
+            return commit
+    return None
+
+
+def base_of(event, before, finished=()):
     """The commit a run's changes are measured from, or None without one."""
     if event == 'pull_request':
         # The commit checked out merges the pull request into its base
         # branch, and its first parent is that branch (fetch-depth: 2).
         parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split()[1:]
         return parents[0] if len(parents) == 2 else None
+    if event == 'push':
+        last = finished_before(finished)
+        if last:
+            return last
     if event == 'push' and before.strip('0'):
         if not have(before):
             subprocess.run(['git', 'fetch', '--quiet', '--no-tags', '--depth=1', 'origin', before], capture_output=True)
@@ -231,11 +252,15 @@ def base_of(event, before):
     return None
 
 
-def merges_a_pull_request(before):
-    """Whether a push is one pull request's merge onto the commit before it, as GitHub makes it."""
-    parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split()[1:]
-    return (len(parents) == 2 and parents[0] == before
-            and git('log', '-1', '--format=%s').startswith('Merge pull request #'))
+def merges_pull_requests(base):
+    """Whether everything on this branch since base is pull requests' merges, as GitHub makes them."""
+    commits = [line.split('\t', 1) for line in
+               git('log', '--first-parent', '--format=%P%x09%s', f'{base}..HEAD').splitlines()]
+    # Each one a merge, and the oldest made onto base: a clone that stops
+    # short of base, or a base this branch only reaches sideways, is not it.
+    return (bool(commits) and commits[-1][0].split()[:1] == [base]
+            and all(len(parents.split()) == 2 and subject.startswith('Merge pull request #')
+                    for parents, subject in commits))
 
 
 def plan_from(base, merged=False):
@@ -256,16 +281,18 @@ def main(argv):
         why = everything('a manual run')
     elif event:
         before = os.environ.get('BEFORE', '')
-        base = base_of(event, before)
+        base = base_of(event, before, os.environ.get('FINISHED', '').split())
         why = plan_from(base) if base else everything('there is no earlier commit to compare with')
-        if base and event == 'push' and merges_a_pull_request(before):
-            merged = plan_from(base, merged=True)
-            built = {area for area in why if why[area] and not merged[area]}
-            why = merged
+        if base and event == 'push':
+            print(f"since {base[:8]}, {'the commit before this push' if base == before else 'where the last run finished'}\n")
+            if merges_pull_requests(base):
+                merged = plan_from(base, merged=True)
+                built = {area for area in why if why[area] and not merged[area]}
+                why = merged
     else:
         why = plan_from(git('merge-base', argv[1] if len(argv) > 1 else 'origin/main', 'HEAD').strip())
     answers = {area: f'runs: {reason(started)}' if started else
-               "skipped: the pull request's run built it" if area in built else 'skipped'
+               "skipped: the pull requests' runs built it" if area in built else 'skipped'
                for area, started in why.items()}
     width = max(map(len, answers))
     for area, answer in answers.items():

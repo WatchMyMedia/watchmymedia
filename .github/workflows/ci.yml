@@ -11,11 +11,18 @@ on:
         type: boolean
         default: false
 
-# A newer push to the same branch or pull request cancels the older run, so
-# the runners do not spend time on commits nobody will look at.
+# A newer push to a pull request cancels the older run, so the runners do
+# not spend time on commits nobody will look at. On main no run is cancelled:
+# a run there is the only one that saves the caches and that checks a merge
+# beside the others, and from 1 to 24 December 2026 the next merge cancelled
+# 68 of 216, 58 of them with jobs cut short that no later run ran again. A
+# second push to main waits for the run that is going and a third replaces
+# the one waiting; the changes job measures from the last run that finished,
+# so the merges between are in the run that does start. A manual run is in a
+# group of its own, so it neither waits for those nor is replaced by one.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-manual' || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Every job runs on GitHub's own machines, fresh for each job. This
 # repository is public, so a pull request from anyone runs here: no job may
@@ -30,10 +37,15 @@ jobs:
   # each part is made from, and prints why each one runs. A change to a job
   # here runs that job, not the others; a change to what they all share (the
   # triggers, the permissions, the concurrency group) and a manual run run
-  # everything. On main, a pull request's merge does not build the Apple apps
-  # again: the pull request's own run just did.
+  # everything. On main, pull requests' merges do not build the Apple apps
+  # again: each pull request's own run just did.
   changes:
     runs-on: ubuntu-latest
+    # actions: read is for one step, on a push to main: it lists this
+    # workflow's runs there.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       server: ${{ steps.areas.outputs.server }}
       race: ${{ steps.areas.outputs.race }}
@@ -51,18 +63,34 @@ jobs:
       macos-app: ${{ steps.areas.outputs.macos-app }}
       mac-updater: ${{ steps.areas.outputs.mac-updater }}
     steps:
-      # Two commits deep: a pull request's changes are those between the
-      # commit checked out, which merges it into its base branch, and that
-      # commit's first parent. A push's are those since the commit before it,
-      # which the script fetches when it is further back.
+      # Two commits deep for a pull request: its changes are those between
+      # the commit checked out, which merges it into its base branch, and
+      # that commit's first parent. A push to main gets the whole history
+      # (70 MB): its changes are those since main's last run that finished,
+      # which can be several merges back, and the script reads each of them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name != 'push' && 2 || 0 }}
+      # The commits main's runs finished on, newest first. A run that was
+      # cancelled, or replaced while it waited, is not one of them. Without
+      # the list the script measures from the commit before the push.
+      - name: List the commits main's runs finished on
+        id: finished
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commits=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch=main -f event=push -f status=completed -f per_page=50 \
+            --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .head_sha] | join(" ")')
+          echo "commits=$commits" >> "$GITHUB_OUTPUT"
       - name: Find what changed
         id: areas
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          FINISHED: ${{ steps.finished.outputs.commits }}
         run: python3 -I deploy/ci/changes.py
 
   # The Mac menu bar app (macos/): its Swift tests, on the image the release
