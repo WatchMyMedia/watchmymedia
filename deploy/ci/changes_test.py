@@ -304,16 +304,45 @@ class WorkflowEditsTest(unittest.TestCase):
         # The scripts job waits for nothing and runs for every change.
         self.assertNotRegex(ci['scripts'], r'(?m)^    (needs|if):')
 
-    def test_the_changes_job_reads_the_change_from_git_alone(self):
+    def test_the_changes_job_reads_the_change_from_git_and_mains_runs(self):
         job = jobs()['changes']
-        self.assertIn('        with:\n          fetch-depth: 2\n', job)
+        # A pull request's clone is two commits deep; a push to main gets
+        # every commit, to read the merges since the last run that finished.
+        self.assertIn("        with:\n          fetch-depth: ${{ github.event_name != 'push' && 2 || 0 }}\n", job)
         self.assertIn('        id: areas\n        env:\n          EVENT: ${{ github.event_name }}\n'
-                      '          BEFORE: ${{ github.event.before }}\n        run: python3 -I deploy/ci/changes.py\n', job)
-        # No action and no token decide what runs, and nothing a pull
-        # request's author writes (a title, a branch name) reaches the shell.
+                      '          BEFORE: ${{ github.event.before }}\n'
+                      '          FINISHED: ${{ steps.finished.outputs.commits }}\n'
+                      '        run: python3 -I deploy/ci/changes.py\n', job)
+        # No action decides what runs, and nothing a pull request's author
+        # writes (a title, a branch name) reaches the shell.
         self.assertEqual(1, job.count('uses: '))
-        for word in ('permissions:', 'pull-requests', 'github.head_ref', 'github.event.pull_request', 'paths-filter'):
+        for word in ('pull-requests', 'github.head_ref', 'github.event.pull_request', 'paths-filter'):
             self.assertNotIn(word, workflow() if word == 'paths-filter' else job)
+        # The token is read-only and is given to one step, which only a push
+        # to main runs: it lists the commits main's runs finished on, and a
+        # run that was cancelled or replaced while it waited is not one. A
+        # pull request's own script never gets it. If the list can't be
+        # had, the script measures from the commit before the push.
+        self.assertIn('    permissions:\n      contents: read\n      actions: read\n    outputs:\n', job)
+        self.assertEqual(1, job.count('github.token'))
+        step = job.split('      - name: List the commits main\'s runs finished on\n', 1)[1].split('\n      - ', 1)[0]
+        self.assertIn("        id: finished\n        if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n"
+                      '        continue-on-error: true\n        env:\n          GH_TOKEN: ${{ github.token }}\n', step)
+        self.assertIn('gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"', step)
+        self.assertIn('-f branch=main -f event=push -f status=completed', step)
+        self.assertIn('select(.conclusion == "success" or .conclusion == "failure") | .head_sha', step)
+        self.assertNotIn('-X POST', step)
+
+    def test_main_finishes_the_runs_it_starts(self):
+        # A pull request's newer push cancels its older run. On main none is
+        # cancelled: a second push waits and a third replaces the one
+        # waiting, which the changes job makes up for. A manual run is in a
+        # group of its own, so a push neither replaces it nor waits for it.
+        shared = workflow().split('\njobs:\n', 1)[0]
+        self.assertIn("concurrency:\n"
+                      "  group: ci-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-manual' || '' }}\n"
+                      "  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n", shared)
+        self.assertEqual(1, workflow().count('cancel-in-progress:'))
 
 
 class RunTest(unittest.TestCase):
@@ -348,13 +377,13 @@ class RunTest(unittest.TestCase):
         self.git('commit', '--quiet', '--message', message)
         return self.git('rev-parse', 'HEAD')
 
-    def checkout(self, ref):
-        """A clone two commits deep at ref, as actions/checkout makes with fetch-depth: 2."""
+    def checkout(self, ref, depth=2):
+        """A clone at ref as actions/checkout makes it: two commits deep, or with depth 0 all of them."""
         clone = self.root / f'clone-{len(list(self.root.iterdir()))}'
         clone.mkdir()
         self.git('init', '--quiet', cwd=clone)
         self.git('remote', 'add', 'origin', self.origin.as_uri(), cwd=clone)
-        self.git('fetch', '--quiet', '--no-tags', '--depth=2', 'origin', ref, cwd=clone)
+        self.git('fetch', '--quiet', '--no-tags', *([f'--depth={depth}'] if depth else []), 'origin', ref, cwd=clone)
         self.git('checkout', '--quiet', '--detach', 'FETCH_HEAD', cwd=clone)
         return clone
 
@@ -378,6 +407,15 @@ class RunTest(unittest.TestCase):
         self.write({'web/src/App.tsx': '\n'})
         self.commit('Something else lands on main')
         self.git('merge', '--quiet', '--no-ff', '--message', message, 'topic')
+        return self.git('rev-parse', 'HEAD')
+
+    def merge(self, number, files):
+        """A pull request with a change, merged into main as GitHub merges one."""
+        self.git('checkout', '--quiet', '-b', f'topic-{number}')
+        self.write(files)
+        self.commit('Change')
+        self.git('checkout', '--quiet', 'main')
+        self.git('merge', '--quiet', '--no-ff', '--message', f'Merge pull request #{number} from WatchMyMedia/topic', f'topic-{number}')
         return self.git('rev-parse', 'HEAD')
 
     def test_a_pull_request_runs_for_its_own_changes_not_mains(self):
@@ -436,9 +474,61 @@ class RunTest(unittest.TestCase):
         # The push that merges it builds the rest again, whose caches main saves.
         ran, printed = self.run_script(clone, EVENT='push', BEFORE=before)
         self.assertEqual({'android'}, ran)
-        self.assertRegex(printed, r"(?m)^apple +skipped: the pull request's run built it$")
-        self.assertRegex(printed, r"(?m)^apple-tv +skipped: the pull request's run built it$")
+        self.assertRegex(printed, r"(?m)^apple +skipped: the pull requests' runs built it$")
+        self.assertRegex(printed, r"(?m)^apple-tv +skipped: the pull requests' runs built it$")
         self.assertRegex(printed, r'(?m)^server +skipped$')
+
+    def test_a_push_to_main_runs_for_everything_since_the_last_run_that_finished(self):
+        # Three merges, quickly. The first one's run was cancelled by the
+        # second, as it used to be, or replaced while it waited; the
+        # second's too. The third's run is the first to finish since.
+        first = self.merge(1, {'server/main.go': 'package main\n\nfunc main() {}\n', 'apple/App/Home.swift': '\n'})
+        second = self.merge(2, {'android/app.kt': 'class App\n'})
+        third = self.merge(3, {'CHANGELOG.md': 'Notes\n'})
+        clone = self.checkout(third, depth=0)
+        # From the commit before the push alone: nothing, and the server and
+        # Android changes are never run on main.
+        self.assertEqual(set(), self.run_script(clone, EVENT='push', BEFORE=second)[0])
+        ran, printed = self.run_script(clone, EVENT='push', BEFORE=second, FINISHED=self.first)
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'web', 'android'}, ran)
+        self.assertIn(f'since {self.first[:8]}, where the last run finished\n', printed)
+        # Each of the three is a pull request's merge, whose run built the Apple apps.
+        self.assertRegex(printed, r"(?m)^apple +skipped: the pull requests' runs built it$")
+        # The newest finished run that this commit follows: not its own from
+        # an earlier attempt, not one on a commit main no longer has, and
+        # nothing that is not a commit.
+        self.git('checkout', '--quiet', '-b', 'elsewhere', self.first)
+        self.write({'web/src/App.tsx': '\n'})
+        elsewhere = self.commit('Not on main')
+        self.git('checkout', '--quiet', 'main')
+        clone = self.checkout(third, depth=0)
+        self.git('fetch', '--quiet', '--no-tags', 'origin', elsewhere, cwd=clone)
+        finished = ' '.join([third, elsewhere, 'f' * 40, '--output=x', first, self.first])
+        ran, printed = self.run_script(clone, EVENT='push', BEFORE=second, FINISHED=finished)
+        self.assertEqual({'android'}, ran)
+        self.assertIn(f'since {first[:8]}, where the last run finished\n', printed)
+        # None of them usable: the commit before the push, as without a list.
+        ran, printed = self.run_script(clone, EVENT='push', BEFORE=second, FINISHED=f'{third} {elsewhere} {"f" * 40}')
+        self.assertEqual(set(), ran)
+        self.assertIn(f'since {second[:8]}, the commit before this push\n', printed)
+
+    def test_main_builds_the_apple_apps_when_a_commit_since_was_not_a_pull_requests_merge(self):
+        self.merge(1, {'apple/App/Home.swift': '\n'})
+        self.write({'apple/TV/Home.swift': '\n'})
+        self.commit('Straight to main')
+        third = self.merge(3, {'android/app.kt': 'class App\n'})
+        clone = self.checkout(third, depth=0)
+        ran, printed = self.run_script(clone, EVENT='push', BEFORE=self.git('rev-parse', third + '^1'), FINISHED=self.first)
+        self.assertEqual({'apple', 'apple-tv', 'android'}, ran)
+        # Three merges in a clone that stops short of the commit they are
+        # measured from: they can't all be read, so the apps are built.
+        self.git('reset', '--quiet', '--hard', self.first)
+        for number in (4, 5):
+            self.merge(number, {f'apple/App/Page{number}.swift': '\n'})
+        third = self.merge(6, {'apple/App/Page6.swift': '\n'})
+        self.assertEqual(set(), self.run_script(self.checkout(third, depth=0), EVENT='push', FINISHED=self.first)[0])
+        self.assertEqual({'apple'}, self.run_script(self.checkout(third), EVENT='push', BEFORE=self.first,
+                                                    FINISHED=self.first)[0])
 
     def test_a_merge_on_main_builds_the_apple_apps_for_new_package_pins(self):
         merge = self.pull_request({'apple/App/Home.swift': '\n', 'apple/Kit/Package.resolved': '{}\n'})

@@ -544,7 +544,8 @@ class WorkflowIsolationTest(unittest.TestCase):
                 if name not in removing:
                     self.assertNotIn('actions: write', job)
                     self.assertNotIn('drop-replaced-caches.sh', job)
-                    self.assertNotIn('github.token', job)
+                    # The changes job lists main's runs with a token that reads.
+                    self.assertEqual(name == 'changes', 'github.token' in job)
                     continue
                 self.assertIn('    permissions:\n      contents: read\n      actions: write\n    steps:\n', job)
                 self.assertEqual(1, job.count('github.token'))
