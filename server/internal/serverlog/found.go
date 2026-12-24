@@ -64,8 +64,8 @@ var kinds = map[Kind]struct {
 var severities = []Severity{Error, Warning, Mark}
 
 const (
-	// longWait is a wait worth finding, and longStart a start.
-	longWait  = 5 * time.Second
+	// longStart is a start worth finding. Which waits are is Activity's to
+	// say (logline.CodeTrouble).
 	longStart = 10 * time.Second
 	// SlowAnswer is an answer slow enough that its request is kept in the
 	// usual log. slowTimes of them for one page within slowWithin are
@@ -93,8 +93,10 @@ type rule struct {
 	about func(f *finder, k *Line) (about string, ok bool)
 	// text is what to say of it, "" for the line's own.
 	text func(f *finder, k *Line) string
-	// with are the lines the thing has besides k.
-	with func(f *finder, k *Line) []int64
+	// with are the lines the thing has besides k; more says each is once
+	// more that it happened.
+	with func(f *finder, k *Line) []seen
+	more bool
 	// again reports whether another line has told of the same already: k is
 	// the thing's too, but it happened no more often.
 	again func(f *finder, k *Line) bool
@@ -122,17 +124,13 @@ var rules = []rule{
 		text: func(_ *finder, k *Line) string {
 			return fmt.Sprintf("%s didn't answer (%s)", cmp.Or(k.Attr(WhyKey), "another service"), page(&k.Line))
 		}},
-	{kind: Waited, code: logline.CodeWaited, about: func(f *finder, k *Line) (string, bool) {
-		waited, starting := f.waited(k)
-		return k.Play, waited >= longWait && !starting
-	}},
-	{kind: SlowStart, code: logline.CodeWaited, about: func(f *finder, k *Line) (string, bool) {
-		waited, starting := f.waited(k)
-		return k.Play, waited >= longStart && starting
-	}, text: func(f *finder, k *Line) string {
-		waited, _ := f.waited(k)
-		return tookToStart(waited)
-	}, again: func(f *finder, k *Line) bool { return f.timed.get(k.Play) }}, // the server timed it too
+	// A play that has had trouble, by its waits: those before the one that
+	// made it so are the thing's too.
+	{kind: Waited, code: logline.CodeTrouble, about: play, more: true, with: func(f *finder, k *Line) []seen { return f.waits.get(k.Play) }},
+	{kind: SlowStart, code: logline.CodeFirstPicture, about: func(_ *finder, k *Line) (string, bool) {
+		return k.Play, tookToShow(k) >= longStart
+	}, text: func(_ *finder, k *Line) string { return tookToStart(tookToShow(k)) },
+		again: func(f *finder, k *Line) bool { return f.timed.get(k.Play) }}, // the server timed it too
 	{kind: SlowStart, code: logline.CodeSlowStart, about: func(f *finder, k *Line) (string, bool) {
 		about, _ := play(f, k)
 		return about, total(k) >= longStart
@@ -144,7 +142,7 @@ var rules = []rule{
 		return page(&k.Line), k.Session == "" && f.slow(k)
 	}, text: func(f *finder, k *Line) string {
 		return fmt.Sprintf("%s took %s or more", page(&k.Line), SlowAnswer)
-	}, with: func(f *finder, k *Line) []int64 { return f.slowLines(page(&k.Line)) }},
+	}, more: true, with: func(f *finder, k *Line) []seen { return f.slows.get(page(&k.Line)) }},
 	{kind: Stalled, code: logline.CodeStalled, about: play},
 	{kind: WorkerLeft, code: logline.CodeWorkerLeft, about: func(_ *finder, k *Line) (string, bool) { return cmp.Or(k.Machine, k.Play, k.Session), true }},
 	{kind: LostLines, code: logline.CodeLinesLost, about: func(*finder, *Line) (string, bool) { return "", true }},
@@ -187,26 +185,27 @@ func (f *Found) Count() int64 {
 // finder runs the rules over a run's lines and remembers what they need.
 type finder struct {
 	things map[string]*Found
-	// started is when plays began: a wait that began with one is its start.
-	started *lately[time.Time]
+	// waits are a play's waits that count.
+	waits *lately[[]seen]
 	// timed are the plays whose slow start the server timed itself.
 	timed *lately[bool]
 	// failed is the line that says why a request failed, by its request ID:
 	// it comes before the request's own.
-	failed *lately[int64]
+	failed *lately[seen]
 	// slows are the slow answers of each page within slowWithin.
-	slows *lately[[]slowAnswer]
+	slows *lately[[]seen]
 	// failing is set while what was found can't be saved.
 	failing bool
 }
 
-type slowAnswer struct {
+// seen is a line the rules remember.
+type seen struct {
 	at time.Time
 	id int64
 }
 
 func newFinder() *finder {
-	return &finder{things: map[string]*Found{}, started: newLately[time.Time](), timed: newLately[bool](), failed: newLately[int64](), slows: newLately[[]slowAnswer]()}
+	return &finder{things: map[string]*Found{}, waits: newLately[[]seen](), timed: newLately[bool](), failed: newLately[seen](), slows: newLately[[]seen]()}
 }
 
 // look runs the rules over kept lines, and saves and tells what they found.
@@ -305,24 +304,23 @@ func (f *finder) add(r *rule, k *Line, about string) {
 		t.Times, t.Lines = 1, []int64{max(k.around, 1), k.ID}
 		return
 	}
-	ids := []int64{k.ID}
+	lines := []seen{{k.At, k.ID}}
 	if r.with != nil {
-		ids = append(r.with(f, k), k.ID)
+		lines = append(slices.Clone(r.with(f, k)), lines...)
 	}
 	fresh := int64(0)
-	for _, id := range ids {
-		if slices.Contains(t.Lines, id) {
+	for _, s := range lines {
+		if slices.Contains(t.Lines, s.id) {
 			continue
 		}
 		fresh++
-		t.Lines = append(t.Lines, id)
+		t.Lines = append(t.Lines, s.id)
 		if len(t.Lines) > linesKept {
 			t.Lines = slices.Delete(t.Lines, linesFirst, linesFirst+1)
 		}
 	}
-	if r.kind == SlowAnswers {
-		// The ones that made it enough of them count too.
-		t.First = earliest(t.First, f.slows.get(about)[0].at)
+	if r.more {
+		t.First = earliest(t.First, lines[0].at)
 		t.Times += fresh
 		return
 	}
@@ -339,17 +337,17 @@ func (f *finder) remember(k *Line) {
 	switch k.Code {
 	case logline.CodeAnswerWhy:
 		if id := k.Attr("req_id"); id != "" {
-			f.failed.put(id, k.ID)
+			f.failed.put(id, seen{k.At, k.ID})
 		}
-	case logline.CodePlayStarted:
-		f.started.put(k.Play, k.At)
+	case logline.CodeWaited:
+		f.waits.put(k.Play, some(f.waits.get(k.Play), k))
 	}
 }
 
 // answered is the line that says why the request k is of failed.
-func answered(f *finder, k *Line) []int64 {
-	if id := f.failed.get(k.Attr("req_id")); id != 0 {
-		return []int64{id}
+func answered(f *finder, k *Line) []seen {
+	if why := f.failed.get(k.Attr("req_id")); why.id != 0 {
+		return []seen{why}
 	}
 	return nil
 }
@@ -362,39 +360,30 @@ func total(k *Line) time.Duration {
 
 func tookToStart(d time.Duration) string { return fmt.Sprintf("took %.1f s to start", d.Seconds()) }
 
-// waited is how long the player says in k that its picture waited, 0 for a
-// line that is no wait, and whether that was the play starting.
-func (f *finder) waited(k *Line) (long time.Duration, starting bool) {
+// tookToShow is how long a play took to show its first picture: as its player
+// timed it, which is what Activity shows, or as long as it said it waited.
+func tookToShow(k *Line) time.Duration {
 	var w struct {
-		WaitedMs int64 `json:"waitedMs"`
+		WaitedMs  int64 `json:"waitedMs"`
+		StartupMs int64 `json:"startupMs"`
 	}
-	if k.Play == "" || json.Unmarshal([]byte(k.Data), &w) != nil {
-		return 0, false
-	}
-	long = time.Duration(w.WaitedMs) * time.Millisecond
-	start := f.started.get(k.Play)
-	return long, !start.IsZero() && k.At.Add(-long).Sub(start) <= time.Second
+	_ = json.Unmarshal([]byte(k.Data), &w)
+	return time.Duration(cmp.Or(w.StartupMs, w.WaitedMs)) * time.Millisecond
 }
 
 // slow notes a slow answer, and reports whether its page has had enough of
 // them lately.
 func (f *finder) slow(k *Line) bool {
 	p := page(&k.Line)
-	was := slices.DeleteFunc(f.slows.get(p), func(s slowAnswer) bool { return k.At.Sub(s.at) > slowWithin })
-	was = append(was, slowAnswer{k.At, k.ID})
-	if len(was) > slowTimes {
-		was = slices.Delete(was, 0, len(was)-slowTimes)
-	}
+	was := some(slices.DeleteFunc(f.slows.get(p), func(s seen) bool { return k.At.Sub(s.at) > slowWithin }), k)
 	f.slows.put(p, was)
 	return len(was) >= slowTimes
 }
 
-func (f *finder) slowLines(p string) []int64 {
-	var ids []int64
-	for _, s := range f.slows.get(p) {
-		ids = append(ids, s.id)
-	}
-	return ids
+// some is of with k, the newest few of them.
+func some(of []seen, k *Line) []seen {
+	of = append(of, seen{k.At, k.ID})
+	return slices.Delete(of, 0, max(len(of)-slowTimes, 0))
 }
 
 // page is what a request asked for, whichever title or play it was of: its

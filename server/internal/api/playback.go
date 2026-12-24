@@ -312,12 +312,13 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	// (subtitleMode auto).
 	user, signedIn := auth.UserFrom(ctx)
 	preferences := defaultTrackPreferences()
+	var soundSaved time.Time
 	if signedIn {
 		p, err := loadPreferences(ctx, deps, user.ID)
 		if err != nil {
 			return nil, err
 		}
-		in.Body.Effects = p.Audio.Effects()
+		in.Body.Effects, soundSaved = p.Audio.Effects(), p.Audio.SoundSaved
 		if in.Body.SubtitleMode == "auto" || in.Body.AudioIndex == nil {
 			// An episode starts the way the person last picked for its show.
 			if preferences, err = withShowTracks(ctx, deps, user.ID, row.ID, p.tracks()); err != nil {
@@ -570,6 +571,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	if deps.Activity != nil && signedIn {
 		stream := streamInfo(info, filepath.Ext(row.Path), d, in.Body)
 		stream.Encoder = encoder
+		stream.Choice = viewerChoice(ctx, d, originalRequest, soundSaved)
 		if d.Adaptive != nil {
 			original := in.Body
 			original.Profile = uncappedRequest.Profile

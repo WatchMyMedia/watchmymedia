@@ -1300,55 +1300,95 @@ func TestRequestLines(t *testing.T) {
 	}
 }
 
-// A wait the player reported reaches the kept log through the play's own
-// lines, and is found.
-func TestWaitIsFound(t *testing.T) {
+// Waits are found where Activity says a play had trouble, and nowhere else:
+// it alone decides which count, so the two never tell a play differently.
+func TestWaitsAreFoundAsActivityTellsThem(t *testing.T) {
 	t.Parallel()
-	e := newLogServer(t)
-	e.turnOn()
-	id, err := e.acts.Begin(t.Context(), activity.Start{UserID: 1, UserName: "admin", RecordHistory: true, Device: activity.DeviceFrom("tv", "", "", "", "", "x"),
-		IP: netip.MustParseAddr("127.0.0.1"), FileID: 1, Item: activity.Item{Type: "file", Title: "Heat"}, DurationMs: 3_600_000, Stream: activity.Stream{Mode: "direct"}})
-	if err != nil {
-		t.Fatal(err)
+	const s = time.Second
+	type beat struct {
+		after time.Duration
+		pos   time.Duration
+		state string
 	}
-	pos := int64(0)
-	beat := func(state string, after time.Duration) {
-		t.Helper()
-		e.pass(after)
-		if state == activity.StatePlaying {
-			pos += after.Milliseconds()
+	const play, wait = activity.StatePlaying, activity.StateBuffering
+	// times are n waits of a length, 20 s apart, from 100 s in.
+	times := func(n int, long time.Duration) (beats []beat) {
+		beats = []beat{{0, 0, wait}, {s, 0, play}}
+		for at := time.Duration(0); n > 0; n-- {
+			beats = append(beats, beat{20 * s, at + 20*s, wait}, beat{long, at + 20*s, play})
+			at += 20 * s
 		}
-		if _, err := e.acts.Heartbeat(t.Context(), id, 1, 1, activity.Report{State: state, PositionMs: pos}); err != nil {
-			t.Fatal(err)
-		}
+		return beats
 	}
-	beat(activity.StatePlaying, 0)
-	for range 3 {
-		beat(activity.StatePlaying, 5*time.Second)
-	}
-	// The play's log hears of a beat a moment after it was sent, and may
-	// then read the clock too late: the wait is made again until it is seen
-	// at its length.
-	long := func() bool {
-		return slices.ContainsFunc(e.lines("?part=playback"), func(l LogLine) bool { return strings.HasPrefix(l.Text, "waited 7.0 s") })
-	}
-	for try := 0; !long(); try++ {
-		if try == 100 {
-			t.Fatalf("no wait of 7 seconds in %+v", e.lines("?part=playback"))
-		}
-		beat(activity.StatePlaying, 5*time.Second)
-		beat(activity.StateBuffering, 0)
-		time.Sleep(20 * time.Millisecond)
-		beat(activity.StatePlaying, 7*time.Second)
-		time.Sleep(20 * time.Millisecond)
-	}
-	var found LogFoundList
-	e.do(200, "GET", "/found", "", &found)
-	// One that ran into the play's start is found as a slow start besides.
-	if !slices.ContainsFunc(found.Found, func(f LogFound) bool {
-		return f.Kind == "waited" && f.Play == id && f.Viewing != nil && strings.HasPrefix(f.Text, "waited ")
-	}) {
-		t.Errorf("found %+v", found)
+	for name, c := range map[string]struct {
+		beats     []beat
+		startupMs int64
+		// waits are how many are found, 0 for no trouble, and starts what is
+		// said of the start.
+		waits  int64
+		starts string
+	}{
+		"a long wait":                    {beats: times(1, 5*s), waits: 1},
+		"a shorter one":                  {beats: times(1, 4*s)},
+		"three short ones":               {beats: times(3, s), waits: 3},
+		"two that come to enough":        {beats: times(2, 3*s), waits: 2},
+		"and more after it":              {beats: times(5, 2*s), waits: 5},
+		"after jumps":                    {beats: []beat{{s, 0, play}, {10 * s, 600 * s, wait}, {3 * s, 600 * s, play}, {10 * s, 1200 * s, wait}, {4 * s, 1200 * s, play}, {10 * s, 1800 * s, wait}, {4 * s, 1800 * s, play}}},
+		"a jump that took long":          {beats: []beat{{s, 0, play}, {10 * s, 600 * s, wait}, {6 * s, 600 * s, play}}, waits: 1},
+		"the start":                      {beats: []beat{{0, 0, wait}, {8 * s, 0, play}}},
+		"a slow start":                   {beats: []beat{{0, 0, wait}, {11 * s, 0, play}}, starts: "took 11.0 s to start"},
+		"the start as a player timed it": {beats: []beat{{0, 0, wait}, {8 * s, 0, play}}, startupMs: 12_400, starts: "took 12.4 s to start"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newLogServer(t)
+			e.turnOn()
+			id, err := e.acts.Begin(t.Context(), activity.Start{UserID: 1, UserName: "admin", RecordHistory: true, Device: activity.DeviceFrom("tv", "", "", "", "", "x"),
+				IP: netip.MustParseAddr("127.0.0.1"), FileID: 1, Item: activity.Item{Type: "file", Title: "Lantern Bay"}, DurationMs: 3_600_000, Stream: activity.Stream{Mode: "direct"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, b := range append(c.beats, beat{time.Minute, c.beats[len(c.beats)-1].pos + time.Minute, activity.StateStopped}) {
+				e.pass(b.after)
+				r := activity.Report{State: b.state, PositionMs: b.pos.Milliseconds()}
+				if b.state == play {
+					r.StartupMs = c.startupMs
+				}
+				if _, err := e.acts.Heartbeat(t.Context(), id, 1, 1, r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for by := time.Now().Add(20 * time.Second); !slices.ContainsFunc(e.lines("?part=playback"), func(l LogLine) bool { return strings.HasPrefix(l.Text, "play stopped") }); time.Sleep(time.Millisecond) {
+				if time.Now().After(by) {
+					t.Fatalf("the play's log has %+v", e.lines("?part=playback"))
+				}
+			}
+			page, err := e.acts.History(t.Context(), activity.Filter{Ungrouped: true})
+			if err != nil || len(page.Items) != 1 || page.Items[0].Waits == nil {
+				t.Fatalf("%+v %v", page, err)
+			}
+			var found LogFoundList
+			e.do(200, "GET", "/found", "", &found)
+			var waits int64
+			starts := ""
+			for _, f := range found.Found {
+				switch {
+				case f.Play != id || f.Viewing == nil:
+					t.Errorf("found %+v", f)
+				case f.Kind == "waited":
+					waits = f.Times
+					if f.Lines != waits || !strings.HasPrefix(f.Text, "waited ") || f.LastAt.Sub(f.FirstAt) < time.Duration(waits-1)*20*s {
+						t.Errorf("found %+v", f)
+					}
+				case f.Kind == "slow-start":
+					starts = f.Text
+				}
+			}
+			row := page.Items[0]
+			if waits != c.waits || starts != c.starts || row.Trouble != (waits > 0) || waits > 0 && *row.Waits != waits {
+				t.Errorf("found %d waits and %q, want %d and %q; Activity has %d, trouble %v", waits, starts, c.waits, c.starts, *row.Waits, row.Trouble)
+			}
+		})
 	}
 }
 

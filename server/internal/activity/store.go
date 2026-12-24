@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,13 +29,19 @@ type values struct {
 	stream      Stream
 	bytes       int64
 	auto        string
+	waits       int64
+	waitedMs    int64
+	startupMs   int64
+	// happened are the events along the play not saved yet.
+	happened []PlayEvent
 }
 
 func (p *live) values() values {
 	return values{
 		row: p.row, state: p.state, lastSeen: p.lastSeen, playedMs: p.playedMs, pausedMs: p.pausedMs, bufferingMs: p.bufferingMs,
 		startPos: p.startPos, pos: p.pos, maxPos: p.maxPos, durationMs: p.durationMs, completed: p.completed, stream: p.stream, bytes: p.bytes,
-		auto: autoText(p.auto.record()),
+		auto: autoText(p.auto.record()), waits: p.along.waits, waitedMs: p.along.waitedMs, startupMs: p.auto.startupMs,
+		happened: slices.Clone(p.along.unsaved),
 	}
 }
 
@@ -60,6 +67,15 @@ func (t *Tracker) localTime(at time.Time) (day string, hour, weekday int) {
 	l := at.In(t.loc)
 	return l.Format(time.DateOnly), l.Hour(), int(l.Weekday())
 }
+
+// Day is the server's day a moment is on, YYYY-MM-DD, and Today the one it
+// is: what history lists plays under, wherever they were watched.
+func (t *Tracker) Day(at time.Time) string {
+	day, _, _ := t.localTime(at)
+	return day
+}
+
+func (t *Tracker) Today() string { return t.Day(t.now()) }
 
 // insert writes a new play with its device and history item.
 func (t *Tracker) insert(ctx context.Context, p *live) (row, device int64, err error) {
@@ -124,14 +140,32 @@ func (t *Tracker) insert(ctx context.Context, p *live) (row, device int64, err e
 	return row, deviceID.Int64, tx.Commit()
 }
 
-// write saves a running play's progress.
-func (t *Tracker) write(ctx context.Context, v values) {
-	if v.row == 0 || t.db == nil {
-		return
+// save writes a running play's progress and the events it brought, together.
+// The request that reported them may be gone by now, which is no reason to
+// lose them. What a write that fails had, the next one has again.
+func (t *Tracker) save(ctx context.Context, p *live, v values) {
+	if v.row != 0 && t.db != nil {
+		if err := t.write(context.WithoutCancel(ctx), v, updateRow); err != nil {
+			t.log.Warn("could not save play", "row", v.row, "err", err)
+			return
+		}
 	}
-	if err := updateRow(ctx, t.db, v); err != nil {
-		t.log.Warn("could not save play", "row", v.row, "err", err)
+	t.mu.Lock()
+	p.along.saved(v.happened)
+	t.mu.Unlock()
+}
+
+// write updates a running play's row, with updateRow or updateLast.
+func (t *Tracker) write(ctx context.Context, v values, update func(context.Context, execer, values) error) error {
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
+	defer func() { _ = tx.Rollback() }()
+	if err := update(ctx, tx, v); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 type execer interface {
@@ -174,6 +208,22 @@ func updateRow(ctx context.Context, x execer, v values) error {
 		v.state, db.FormatTime(v.lastSeen), v.playedMs, v.pausedMs, v.bufferingMs,
 		v.startPos, v.pos, v.maxPos, v.durationMs, db.BoolInt(v.completed),
 		s.Mode, jsonText(s.Reasons), jsonText(s.Source), jsonText(s.Stream), s.Encoder, s.Quality, v.auto, v.bytes, v.row)
+	if err != nil {
+		return err
+	}
+	return saveEvents(ctx, x, v.row, v.happened)
+}
+
+// updateLast is updateRow for a play's last write, with how it waited, which
+// nothing says before. A play closed after a crash, or whose end the database
+// never took, is then not known to have waited or not, rather than taken for
+// one that didn't.
+func updateLast(ctx context.Context, x execer, v values) error {
+	if err := updateRow(ctx, x, v); err != nil {
+		return err
+	}
+	_, err := x.ExecContext(ctx, `UPDATE plays SET waits = ?, waited_ms = ?, startup_ms = NULLIF(?, 0) WHERE id = ? AND stopped_at IS NULL`,
+		v.waits, v.waitedMs, v.startupMs, v.row)
 	return err
 }
 
@@ -203,7 +253,7 @@ func (t *Tracker) lastStream(ctx context.Context, publicID string, userID int64)
 // finish ends a play row: dropped if it was too short to count, otherwise
 // stopped, grouped with the play it resumes, and added to the daily totals.
 // v carries the final in-memory state; nil finishes the row as stored (for
-// plays left open by a crash).
+// plays the last run left open).
 func (t *Tracker) finish(ctx context.Context, v *values, at time.Time, reason string) error {
 	return t.finishRow(ctx, v.row, v, at, reason)
 }
@@ -216,7 +266,7 @@ func (t *Tracker) finishRow(ctx context.Context, row int64, v *values, at time.T
 	}
 	defer func() { _ = tx.Rollback() }()
 	if v != nil {
-		if err := updateRow(ctx, tx, *v); err != nil {
+		if err := updateLast(ctx, tx, *v); err != nil {
 			return err
 		}
 	}
@@ -258,27 +308,27 @@ func (t *Tracker) finishRow(ctx context.Context, row int64, v *values, at time.T
 // own group. It returns the days whose totals changed.
 func group(ctx context.Context, tx *sql.Tx, row int64, enabled bool) ([]string, error) {
 	var (
-		userID              sql.NullInt64
-		itemID, start, play int64
-		startedAt, day      string
+		userID         sql.NullInt64
+		itemID, start  int64
+		startedAt, day string
 	)
-	err := tx.QueryRowContext(ctx, `SELECT user_id, history_item_id, start_position_ms, played_ms, started_at, local_day FROM plays WHERE id = ?`, row).
-		Scan(&userID, &itemID, &start, &play, &startedAt, &day)
+	err := tx.QueryRowContext(ctx, `SELECT user_id, history_item_id, start_position_ms, started_at, local_day FROM plays WHERE id = ?`, row).
+		Scan(&userID, &itemID, &start, &startedAt, &day)
 	if err != nil {
 		return nil, err
 	}
-	days := []string{day}
+	days, groupID, groupStarted := []string{day}, row, startedAt
 	if enabled && userID.Valid {
 		var (
-			prevID, groupID, count, groupPlayed, end, completed int64
-			groupStarted, prevDay                               string
+			prevID, prevGroup, end, completed int64
+			prevStarted, prevDay              string
 		)
 		err := tx.QueryRowContext(ctx, `
-			SELECT id, group_id, group_count, group_started_at, group_played_ms, end_position_ms, completed, local_day
+			SELECT id, group_id, group_started_at, end_position_ms, completed, local_day
 			FROM plays
 			WHERE history_item_id = ? AND user_id = ? AND group_latest = 1 AND id <> ? AND started_at <= ?
 			ORDER BY started_at DESC, id DESC LIMIT 1`, itemID, userID.Int64, row, startedAt).
-			Scan(&prevID, &groupID, &count, &groupStarted, &groupPlayed, &end, &completed, &prevDay)
+			Scan(&prevID, &prevGroup, &prevStarted, &end, &completed, &prevDay)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 		case err != nil:
@@ -287,15 +337,30 @@ func group(ctx context.Context, tx *sql.Tx, row int64, enabled bool) ([]string, 
 			if _, err := tx.ExecContext(ctx, `UPDATE plays SET group_latest = 0 WHERE id = ?`, prevID); err != nil {
 				return nil, err
 			}
-			_, err := tx.ExecContext(ctx, `
-				UPDATE plays SET group_id = ?, group_latest = 1, group_started_at = ?, group_played_ms = ?, group_count = ? WHERE id = ?`,
-				groupID, groupStarted, groupPlayed+play, count+1, row)
-			return append(days, prevDay), err
+			days, groupID, groupStarted = append(days, prevDay), prevGroup, prevStarted
 		}
 	}
-	_, err = tx.ExecContext(ctx, `
-		UPDATE plays SET group_id = id, group_latest = 1, group_started_at = started_at, group_played_ms = played_ms, group_count = 1 WHERE id = ?`, row)
-	return days, err
+	if _, err := tx.ExecContext(ctx, `UPDATE plays SET group_id = ?, group_latest = 1, group_started_at = ? WHERE id = ?`, groupID, groupStarted, row); err != nil {
+		return nil, err
+	}
+	return days, totalGroup(ctx, tx, groupID, row)
+}
+
+// totalGroup puts a group's totals on its newest play. How it waited is
+// NULL, for not known, when a play of it from before that was kept doesn't
+// say, unless what the others waited is trouble by itself; so is how long
+// it took to start when one doesn't say.
+func totalGroup(ctx context.Context, tx *sql.Tx, groupID, latest int64) error {
+	//nolint:gosec // G202: the rule joined in is fixed text; every value is a bound argument.
+	_, err := tx.ExecContext(ctx, `
+		UPDATE plays SET (group_played_ms, group_count, group_waits, group_waited_ms, group_startup_ms) = (
+			SELECT ms, n, IIF(told, waits, NULL), IIF(told, waited, NULL), IIF(starts = n, startup, NULL) FROM (
+				SELECT *, known = n OR `+troubled("waits", "waited")+` AS told FROM (
+					SELECT SUM(played_ms) AS ms, COUNT(*) AS n, COUNT(waits) AS known, SUM(waits) AS waits, SUM(waited_ms) AS waited,
+						COUNT(startup_ms) AS starts, SUM(startup_ms) AS startup
+					FROM plays WHERE group_id = ? AND stopped_at IS NOT NULL)))
+		WHERE id = ?`, groupID, latest)
+	return err
 }
 
 // regroup recomputes a group after some of its rows were deleted: the
@@ -305,19 +370,16 @@ func regroup(ctx context.Context, tx *sql.Tx, groupID int64) ([]string, error) {
 	type r struct {
 		id      int64
 		started string
-		played  int64
 		day     string
 	}
-	rs, err := readAll(ctx, tx, func(rows *sql.Rows, x *r) error { return rows.Scan(&x.id, &x.started, &x.played, &x.day) },
-		`SELECT id, started_at, played_ms, local_day FROM plays WHERE group_id = ? AND stopped_at IS NOT NULL ORDER BY started_at, id`, groupID)
+	rs, err := readAll(ctx, tx, func(rows *sql.Rows, x *r) error { return rows.Scan(&x.id, &x.started, &x.day) },
+		`SELECT id, started_at, local_day FROM plays WHERE group_id = ? AND stopped_at IS NOT NULL ORDER BY started_at, id`, groupID)
 	if err != nil || len(rs) == 0 {
 		return nil, err
 	}
 	first, last := rs[0], rs[len(rs)-1]
-	var sum int64
 	days := make([]string, 0, len(rs))
 	for _, x := range rs {
-		sum += x.played
 		days = append(days, x.day)
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -325,8 +387,7 @@ func regroup(ctx context.Context, tx *sql.Tx, groupID int64) ([]string, error) {
 		first.id, last.id, first.started, groupID); err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE plays SET group_played_ms = ?, group_count = ? WHERE id = ?`, sum, len(rs), last.id)
-	return days, err
+	return days, totalGroup(ctx, tx, first.id, last.id)
 }
 
 // rebuildDays recomputes the daily totals of the given days from plays,
@@ -508,8 +569,7 @@ func (t *Tracker) Trim(ctx context.Context) (int64, error) {
 // trimCutoff is the first local day a retention of days keeps: Trim
 // deletes the finished plays that started on an earlier day.
 func (t *Tracker) trimCutoff(days int) string {
-	cutoff, _, _ := t.localTime(t.now().AddDate(0, 0, -days))
-	return cutoff
+	return t.Day(t.now().AddDate(0, 0, -days))
 }
 
 // CountOlderThan is how many plays Trim would delete now with a retention

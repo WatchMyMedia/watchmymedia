@@ -292,3 +292,55 @@ func TestTheWarnedViewerGivesWay(t *testing.T) {
 		t.Fatalf("the warning didn't move to the viewer who now gives way: %+v", late.view)
 	}
 }
+
+// The tuners in use are the recordings' and shared channels', and those of
+// viewers with a stream of their own: not a second viewer of a channel, nor
+// one who left, nor any of a device that is off.
+func TestTunersInUse(t *testing.T) {
+	t.Parallel()
+	conn, q := dbtest.Open(t)
+	server := httptest.NewServer(hdhrtest.New(nil))
+	defer server.Close()
+	live := New(q, settings.New(q), func(a string) (*hdhomerun.Client, error) { return hdhomerun.New(a, hdhrtest.Transport(server.URL)) })
+	inUse := func(when string, want *Tuners) {
+		t.Helper()
+		got, err := live.Tuners(t.Context())
+		if err != nil || (got == nil) != (want == nil) || got != nil && *got != *want {
+			t.Errorf("%s: %+v, %v; want %+v", when, got, err, want)
+		}
+	}
+	inUse("with no device", nil)
+	src, err := live.Add(t.Context(), "tuner.test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inUse("with nobody playing sessions yet", &Tuners{Total: 2})
+	manager := NewSessions(live, nil, SessionOptions{})
+	defer manager.Close()
+	release, err := live.ReserveRecording(t.Context(), "recording", src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inUse("recording", &Tuners{InUse: 1, Total: 2})
+	viewer := func(id string, shared bool, ended time.Time) {
+		done := make(chan struct{})
+		close(done)
+		manager.mu.Lock()
+		manager.items[id] = &session{view: SessionView{ID: id}, sourceID: src.ID, shared: shared, endedAt: ended, ctx: t.Context(), cancel: func() {}, done: done}
+		manager.mu.Unlock()
+	}
+	viewer("watches the recording", true, time.Time{})
+	viewer("left", false, time.Now())
+	inUse("with someone watching along", &Tuners{InUse: 1, Total: 2})
+	viewer("watches another", false, time.Time{})
+	inUse("with another channel", &Tuners{InUse: 2, Total: 2})
+	if _, err := live.ReserveViewerSource(t.Context(), "third", src.ID); !errors.Is(err, hdhomerun.Busy) {
+		t.Errorf("a third channel on two tuners: %v", err)
+	}
+	release()
+	inUse("the recording over", &Tuners{InUse: 1, Total: 2})
+	if _, err := conn.ExecContext(t.Context(), `UPDATE live_tv_sources SET enabled = 0`); err != nil {
+		t.Fatal(err)
+	}
+	inUse("turned off", nil)
+}

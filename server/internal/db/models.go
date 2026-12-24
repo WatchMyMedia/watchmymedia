@@ -811,6 +811,23 @@ type Play struct {
 	GroupPlayedMs   int64   `json:"group_played_ms"`
 	GroupCount      int64   `json:"group_count"`
 	Auto            string  `json:"auto"`
+	Waits           *int64  `json:"waits"`
+	WaitedMs        *int64  `json:"waited_ms"`
+	StartupMs       *int64  `json:"startup_ms"`
+	GroupWaits      *int64  `json:"group_waits"`
+	GroupWaitedMs   *int64  `json:"group_waited_ms"`
+	GroupStartupMs  *int64  `json:"group_startup_ms"`
+}
+
+type PlayEvent struct {
+	PlayID      int64  `json:"play_id"`
+	N           int64  `json:"n"`
+	Kind        string `json:"kind"`
+	At          string `json:"at"`
+	PositionMs  int64  `json:"position_ms"`
+	ToMs        *int64 `json:"to_ms"`
+	WaitedMs    int64  `json:"waited_ms"`
+	AfterJumpMs *int64 `json:"after_jump_ms"`
 }
 
 type PlayExplanation struct {

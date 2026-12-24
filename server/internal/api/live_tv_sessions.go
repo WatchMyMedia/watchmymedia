@@ -57,6 +57,7 @@ type LiveTVActivityOutput struct {
 	Body struct {
 		Items      []livetv.SessionView `json:"items" nullable:"false"`
 		Recordings []dvr.Recording      `json:"recordings,omitempty" required:"false" nullable:"false"`
+		Tuners     *livetv.Tuners       `json:"tuners,omitempty" required:"false" doc:"For admins: how many of the server's tuners are in use. Absent without a tuner."`
 	}
 }
 
@@ -242,6 +243,11 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 			for i := range out.Body.Recordings {
 				r := &out.Body.Recordings[i]
 				r.CanCancel = ownsRecording(a, r.UserID)
+			}
+		}
+		if owner.Admin && deps.LiveTV != nil {
+			if out.Body.Tuners, err = deps.LiveTV.Tuners(ctx); err != nil {
+				return nil, err
 			}
 		}
 		return &out, nil

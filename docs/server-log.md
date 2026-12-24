@@ -151,8 +151,8 @@ oldest count to the log's own limit again. Marking never makes the log keep less
 
 While detailed logging is on, the server also looks through the lines as it keeps them, and lists
 what went wrong: a part of a video that could not be made, a request that failed on the server, another
-service that didn't answer (TMDB, Sonarr or a tuner, by name), a wait in the middle of a play, a
-slow start, a play, a channel or a recording refused because everything is in use, a connection
+service that didn't answer (TMDB, Sonarr or a tuner, by name), a play whose picture waited so long
+or so often that Activity marks it as trouble, a slow start, a play, a channel or a recording refused because everything is in use, a connection
 that stalled, answers that took too long, trouble with a worker. An answer given on purpose, such as
 "try again in a moment", isn't one of them, and nor is what a player asked for and then dropped, as
 it does each time somebody seeks. The same thing happening again adds to

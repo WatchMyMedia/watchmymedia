@@ -135,6 +135,7 @@ type Service struct {
 	// changedItems is how many items each connection's last run skipped
 	// as changed in Plex, so the warning comes when the number moves.
 	changedItems map[int64]int
+	totals       historyTotals
 	// indexReads is when the send worker last read each library to index
 	// it, by connection and section.
 	indexReads map[string]time.Time

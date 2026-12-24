@@ -22,10 +22,13 @@ const (
 	CodeServiceFailed = "service-failed"
 	// CodeRefused is a play, a channel or a recording there was no room for.
 	CodeRefused = "refused"
-	// CodePlayStarted and CodeWaited are a play's: its start, and a wait of
-	// its player's, whose data say how long.
-	CodePlayStarted = "play-started"
-	CodeWaited      = "waited"
+	// CodeWaited is a wait of a player's that counts, and CodeTrouble one
+	// with which its play has had trouble, both as Activity decides it.
+	CodeWaited  = "waited"
+	CodeTrouble = "trouble"
+	// CodeFirstPicture is a play's first picture, whose data say how long it
+	// took to come.
+	CodeFirstPicture = "first-picture"
 	// CodeSlowStart is a start that took long, by the server's own timing.
 	CodeSlowStart = "slow-start"
 	// CodeStalled is a connection that took no more data and was reset.

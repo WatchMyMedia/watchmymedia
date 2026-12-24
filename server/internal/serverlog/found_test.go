@@ -45,15 +45,13 @@ func TestRules(t *testing.T) {
 		}
 	}
 	failed, slow := logline.CodeAnswerFailed, logline.CodeAnswerSlow
-	waited := func(ms string) line {
+	waited := func(code, data string) line {
 		return func(e *env) {
 			e.Take(&logline.Line{At: e.clock(), Level: slog.LevelWarn, Part: logline.Playback, Area: logline.AreaPlay, Source: logline.SourceServer,
-				Play: "play-1", Code: logline.CodeWaited, Text: "waited", Data: `{"positionMs":0,"waitedMs":` + ms + `}`})
+				Play: "play-1", Code: code, Text: "waited", Data: data})
 		}
 	}
-	started := func(e *env) {
-		e.Take(&logline.Line{At: e.clock(), Part: logline.Playback, Source: logline.SourceServer, Play: "play-1", Code: logline.CodePlayStarted, Text: "play started at 0:00"})
-	}
+	wait, trouble, first := waited(logline.CodeWaited, `{}`), waited(logline.CodeTrouble, `{}`), logline.CodeFirstPicture
 	pass := func(d time.Duration) line { return func(e *env) { e.pass(d) } }
 	times := func(n int, l line) line {
 		return func(e *env) {
@@ -76,24 +74,26 @@ func TestRules(t *testing.T) {
 		"a segment that never came": {lines: []line{times(3, coded(logline.Playback, warn, logline.CodePartFailed, "playback segment not ready", "session", "session-1", "segment", 4))}, kind: PartFailed, text: "playback segment not ready segment=4", times: 3},
 		"a channel whose encoder":   {lines: []line{coded(logline.LiveTV, fault, logline.CodePartFailed, "live encoder failed", "session", "l1", "channel", "KXYZ"), log(logline.LiveTV, warn, "live session failed", "session", "l1", "channel", "KXYZ", "reason", "encoder_failed")}, kind: PartFailed, text: "live encoder failed channel=KXYZ", times: 1},
 		// The words are nobody's but the reader's.
-		"the same said otherwise":     {lines: []line{coded(logline.Playback, fault, logline.CodePartFailed, "a run went wrong", "session", "session-1")}, kind: PartFailed, text: "a run went wrong", times: 1},
-		"the same words of another":   {lines: []line{log(logline.Library, warn, "request failed", "request", 3), log(logline.Library, warn, "playback run failed", "session", "session-1")}},
-		"a part answered 500":         {lines: []line{coded(logline.Library, fault, logline.CodeAnswerWhy, "request failed", "req_id", "box/AbCdEfGhIj-000001", "err", "disk"), request(500, "3ms", failed, "session", "session-1")}, kind: PartFailed, text: "http method=GET path=/api/shows/12/seasons status=500 dur=3ms req_id=AbCdEfGhIj-000001", times: 1, ids: 2},
-		"a part that isn't there":     {lines: []line{request(404, "3ms", "", "session", "session-1")}},
-		"a part nobody waits for":     {lines: []line{times(3, request(499, "3ms", "", "session", "session-1"))}},
-		"an answer of 500":            {lines: []line{coded(logline.Library, fault, logline.CodeAnswerWhy, "request failed", "req_id", "box/AbCdEfGhIj-000001", "err", "disk"), request(500, "3ms", failed)}, kind: ServerError, text: "http method=GET path=/api/shows/12/seasons status=500 dur=3ms req_id=AbCdEfGhIj-000001", times: 1, ids: 2},
-		"an answer of 404":            {lines: []line{request(404, "3ms", "")}},
-		"try again in a moment":       {lines: []line{times(3, request(503, "3ms", "", "retry_after", "2"))}},
-		"a panic":                     {lines: []line{coded(logline.Everything, fault, failed, "request panicked", "path", "/api/shows/1", "panic", "nil map")}, kind: ServerError, text: "request panicked path=1 panic=nil map", times: 1},
-		"another service":             {lines: []line{times(2, request(502, "3ms", logline.CodeServiceFailed, WhyKey, "Sonarr"))}, kind: OtherService, text: "Sonarr didn't answer (GET /api/shows/…/seasons)", times: 2},
-		"a long wait":                 {lines: []line{started, pass(time.Minute), waited("5200")}, kind: Waited, text: "waited", times: 1},
-		"a long wait, not from start": {lines: []line{waited("5200")}, kind: Waited, text: "waited", times: 1},
-		"a short wait":                {lines: []line{started, pass(time.Minute), waited("4900")}},
-		"the wait a play starts with": {lines: []line{started, pass(8 * time.Second), waited("8000")}},
-		"a long one":                  {lines: []line{started, pass(11 * time.Second), waited("11000")}, kind: SlowStart, text: "took 11.0 s to start", times: 1},
+		"the same said otherwise":   {lines: []line{coded(logline.Playback, fault, logline.CodePartFailed, "a run went wrong", "session", "session-1")}, kind: PartFailed, text: "a run went wrong", times: 1},
+		"the same words of another": {lines: []line{log(logline.Library, warn, "request failed", "request", 3), log(logline.Library, warn, "playback run failed", "session", "session-1")}},
+		"a part answered 500":       {lines: []line{coded(logline.Library, fault, logline.CodeAnswerWhy, "request failed", "req_id", "box/AbCdEfGhIj-000001", "err", "disk"), request(500, "3ms", failed, "session", "session-1")}, kind: PartFailed, text: "http method=GET path=/api/shows/12/seasons status=500 dur=3ms req_id=AbCdEfGhIj-000001", times: 1, ids: 2},
+		"a part that isn't there":   {lines: []line{request(404, "3ms", "", "session", "session-1")}},
+		"a part nobody waits for":   {lines: []line{times(3, request(499, "3ms", "", "session", "session-1"))}},
+		"an answer of 500":          {lines: []line{coded(logline.Library, fault, logline.CodeAnswerWhy, "request failed", "req_id", "box/AbCdEfGhIj-000001", "err", "disk"), request(500, "3ms", failed)}, kind: ServerError, text: "http method=GET path=/api/shows/12/seasons status=500 dur=3ms req_id=AbCdEfGhIj-000001", times: 1, ids: 2},
+		"an answer of 404":          {lines: []line{request(404, "3ms", "")}},
+		"try again in a moment":     {lines: []line{times(3, request(503, "3ms", "", "retry_after", "2"))}},
+		"a panic":                   {lines: []line{coded(logline.Everything, fault, failed, "request panicked", "path", "/api/shows/1", "panic", "nil map")}, kind: ServerError, text: "request panicked path=1 panic=nil map", times: 1},
+		"another service":           {lines: []line{times(2, request(502, "3ms", logline.CodeServiceFailed, WhyKey, "Sonarr"))}, kind: OtherService, text: "Sonarr didn't answer (GET /api/shows/…/seasons)", times: 2},
+		// Which waits count, and when they are trouble, is Activity's to say.
+		"a wait that is trouble":      {lines: []line{trouble}, kind: Waited, text: "waited", times: 1},
+		"waits that became trouble":   {lines: []line{wait, pass(time.Minute), wait, waited("", `{}`), pass(time.Minute), trouble, trouble}, kind: Waited, text: "waited", times: 4},
+		"waits that are none":         {lines: []line{wait, wait, waited("", `{"waitedMs":60000}`)}},
+		"the wait a play starts with": {lines: []line{waited(first, `{"waitedMs":8000}`)}},
+		"a long one":                  {lines: []line{waited(first, `{"waitedMs":11000}`)}, kind: SlowStart, text: "took 11.0 s to start", times: 1},
+		"a long one by the player":    {lines: []line{waited(first, `{"waitedMs":8000,"startupMs":12000}`)}, kind: SlowStart, text: "took 12.0 s to start", times: 1},
 		"a slow start":                {lines: []line{coded(logline.Playback, warn, logline.CodeSlowStart, "slow playback start", "session", "session-1", "total_ms", 12_340)}, kind: SlowStart, text: "took 12.3 s to start", times: 1},
 		"a slow start told of twice": {lines: []line{coded(logline.Playback, warn, logline.CodeSlowStart, "slow playback start", "session", "session-1", "total_ms", 12_340),
-			started, pass(13 * time.Second), waited("13000")}, kind: SlowStart, text: "took 13.0 s to start", times: 1, ids: 2},
+			waited(first, `{"waitedMs":13000}`)}, kind: SlowStart, text: "took 13.0 s to start", times: 1, ids: 2},
 		"two slow starts":          {lines: []line{times(2, coded(logline.Playback, warn, logline.CodeSlowStart, "slow playback start", "session", "session-1", "total_ms", 12_340))}, kind: SlowStart, text: "took 12.3 s to start", times: 2},
 		"a start not so slow":      {lines: []line{coded(logline.Playback, warn, logline.CodeSlowStart, "slow playback start", "session", "session-1", "total_ms", 9_000)}},
 		"no tuner":                 {lines: []line{coded(logline.LiveTV, warn, logline.CodeRefused, "every tuner is in use", "channel", "KXYZ")}, kind: Refused, text: "every tuner is in use channel=KXYZ", times: 1},
@@ -212,7 +212,7 @@ func TestFoundKeepsSomeLines(t *testing.T) {
 func TestRulesReadWhatIsLogged(t *testing.T) {
 	t.Parallel()
 	read := map[string]bool{ // what remember reads
-		logline.CodeAnswerWhy: true, logline.CodePlayStarted: true,
+		logline.CodeAnswerWhy: true, logline.CodeWaited: true,
 	}
 	for _, r := range rules {
 		if r.code != "" {
@@ -282,12 +282,13 @@ func TestRulesReadWhatIsLogged(t *testing.T) {
 		"CodeRefused": {
 			"api/noted_errors.go noRoom", "api/live_tv_sessions.go registerLiveTVSessions", "livetv/sessions.go fail", "livetv/dvr/recorder.go copy", "livetv/dvr/service.go plan",
 		},
-		"CodePlayStarted": {"playlog/keeper.go activity"},
-		"CodeWaited":      {"playlog/keeper.go activity"},
-		"CodeSlowStart":   {"playback/starttiming.go Log"},
-		"CodeStalled":     {"api/stalled_media.go resetStalledMedia"},
-		"CodeWorkerLeft":  {"workers/server.go dropLocked", "playback/machine.go moveLocked", "playback/vod.go launchLocked"},
-		"CodeLinesLost":   {"serverlog/serverlog.go flush", "playlog/keeper.go write"},
+		"CodeFirstPicture": {"playlog/keeper.go activity"},
+		"CodeWaited":       {"playlog/keeper.go activity"},
+		"CodeTrouble":      {"playlog/keeper.go activity"},
+		"CodeSlowStart":    {"playback/starttiming.go Log"},
+		"CodeStalled":      {"api/stalled_media.go resetStalledMedia"},
+		"CodeWorkerLeft":   {"workers/server.go dropLocked", "playback/machine.go moveLocked", "playback/vod.go launchLocked"},
+		"CodeLinesLost":    {"serverlog/serverlog.go flush", "playlog/keeper.go write"},
 	} {
 		slices.Sort(where)
 		slices.Sort(logged[name])

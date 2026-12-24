@@ -1326,3 +1326,38 @@ func TestMigrationRetriesTimedOutThumbnails(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Migration 70 says nothing of how an earlier play went, and takes a play's
+// events away with it.
+func TestMigrationKeepsHowPlaysWent(t *testing.T) {
+	t.Parallel()
+	provider, q := migrateTo(t, 69)
+	ctx := t.Context()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := q.db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO history_items (id, item_type, item_id, title) VALUES (1, 'movie', 1, 'Heat')`)
+	exec(`INSERT INTO plays (id, public_id, user_name, history_item_id, item_type, started_at, last_seen_at, mode, local_day, local_hour, local_weekday, group_id, buffering_ms)
+		VALUES (1, 'a', 'ann', 1, 'movie', '2026-12-01T20:00:00.000Z', '2026-12-01T21:00:00.000Z', 'direct', '2026-12-01', 20, 2, 1, 9000)`)
+	if _, err := provider.UpTo(ctx, 70); err != nil {
+		t.Fatal(err)
+	}
+	var said, events int
+	if err := q.db.QueryRowContext(ctx, `SELECT COUNT(COALESCE(waits, waited_ms, startup_ms, group_waits, group_waited_ms, group_startup_ms)) FROM plays`).Scan(&said); err != nil || said != 0 {
+		t.Errorf("%d earlier plays say how they went, %v", said, err)
+	}
+	exec(`INSERT INTO play_events (play_id, n, kind, at, position_ms, waited_ms) VALUES (1, 1, 'wait', '2026-12-01T20:10:00.000Z', 600000, 9000)`)
+	exec(`DELETE FROM plays WHERE id = 1`)
+	if err := q.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM play_events`).Scan(&events); err != nil || events != 0 {
+		t.Errorf("%d events outlived their play, %v", events, err)
+	}
+	if _, err := provider.DownTo(ctx, 69); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 70); err != nil {
+		t.Fatal(err)
+	}
+}

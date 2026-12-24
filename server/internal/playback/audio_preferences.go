@@ -3,6 +3,7 @@ package playback
 import (
 	"cmp"
 	"strings"
+	"time"
 
 	"golang.org/x/text/language"
 
@@ -19,6 +20,8 @@ type AudioPreferences struct {
 	// strength added later doesn't break an app that reads them.
 	DialogueBoost    string `json:"dialogueBoost" required:"false" doc:"Boost dialogue: off, medium or high. While it or reduceLoudSounds is on, the server converts the sound of every play of this person's except downloads (API level 35)."`
 	ReduceLoudSounds string `json:"reduceLoudSounds" required:"false" doc:"Reduce loud sounds: off, medium or high (API level 35)."`
+	// SoundSaved is when either of those two was last saved.
+	SoundSaved time.Time `json:"-"`
 }
 
 // Effects are the sound settings as a play's request carries them.

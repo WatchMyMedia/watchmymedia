@@ -24,6 +24,7 @@ func (s *Service) publishHistory(user int64) {
 }
 
 func (s *Service) publishHistoryChange(user int64, change PlexHistoryChanged) {
+	s.totals.changed(user)
 	if s.bus != nil {
 		s.bus.Publish(events.Event{Type: "plex.history.changed", Data: change, To: &events.Audience{UserID: user, Private: true}})
 	}
