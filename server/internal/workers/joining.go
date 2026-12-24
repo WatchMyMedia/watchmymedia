@@ -71,7 +71,10 @@ func (c *Client) Run(ctx context.Context) error {
 		restart()
 		switch {
 		case served.Err() != nil:
-			c.set(func(st *ControlStatus) { st.State = Stopping })
+			c.stMu.Lock()
+			c.st.State = Stopping
+			c.bumpLocked()
+			c.stMu.Unlock()
 			return served.Err()
 		case ctx.Err() != nil || c.draining.Load():
 			return nil // drained
@@ -127,11 +130,13 @@ func (c *Client) gone(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, ErrRemoved):
 		c.log.Warn("this machine was removed from the server: it asks to join again when told to, or when it starts again")
-		c.forgetKey()
-		c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Removed, "", "", nil })
+		c.set(ctx, func(st *ControlStatus) {
+			c.forgetKeyLocked()
+			st.State, st.Error, st.Code, st.ExpiresAt = Removed, "", "", nil
+		})
 	case errors.Is(err, ErrServerChanged):
 		c.log.Warn("the server no longer knows this machine, or isn't the one it joined: it asks to join again when told to, and `watchmymedia worker leave` forgets the server it followed")
-		c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Removed, ErrChanged, "", nil })
+		c.set(ctx, func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Removed, ErrChanged, "", nil })
 	default:
 		return err
 	}
@@ -171,7 +176,7 @@ func (c *Client) detected(ctx context.Context) error {
 	select {
 	case <-c.detectDone:
 	default:
-		c.set(func(st *ControlStatus) { st.State = Testing })
+		c.set(ctx, func(st *ControlStatus) { st.State = Testing })
 		select {
 		case <-c.detectDone:
 		case <-ctx.Done():
@@ -209,12 +214,12 @@ func (c *Client) find(ctx context.Context) bool {
 			if ctx.Err() != nil {
 				return false
 			}
-			c.unreachable()
+			c.unreachable(ctx)
 			retry = time.After(wait)
 			wait = min(2*wait, time.Minute)
 		}
 		if ref.Address == "" {
-			c.set(func(st *ControlStatus) { st.State, st.Error = Finding, "" })
+			c.set(ctx, func(st *ControlStatus) { st.State, st.Error = Finding, "" })
 		}
 		if !watching && (!c.given() || ref.ID != "") && c.cfg.Watch != nil {
 			watching = true
@@ -226,7 +231,7 @@ func (c *Client) find(ctx context.Context) bool {
 		case <-retry:
 			retry = nil
 		case found = <-lists:
-			c.set(func(st *ControlStatus) { st.Servers = found })
+			c.set(ctx, func(st *ControlStatus) { st.Servers = found })
 			switch {
 			case ref.ID != "":
 				if f, ok := c.onlyOne(found, ref); ok && f.Address != ref.Address && c.answers(ctx, f) {
@@ -305,7 +310,7 @@ func (c *Client) refind(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case found := <-lists:
-			c.set(func(st *ControlStatus) { st.Servers = found })
+			c.set(ctx, func(st *ControlStatus) { st.Servers = found })
 			if f, ok := c.onlyOne(found, ref); ok && f.Address != ref.Address && c.answers(ctx, f) {
 				c.log.Info("worker found its server at another address", "server", f.Name, "address", f.Address)
 				return
@@ -346,15 +351,18 @@ func (c *Client) answers(ctx context.Context, ref ServerRef) bool {
 		}
 		ref.ID, ref.Name, ref.Version = cmp.Or(info.ID, ref.ID), cmp.Or(info.Name, ref.Name), info.Version
 	}
-	c.follow(ref)
-	return true
+	return c.follow(ctx, ref)
 }
 
 // follow makes ref the server the worker joins, kept for its next run with
-// the key pinned for it, which a server of another ID doesn't keep.
-func (c *Client) follow(ref ServerRef) {
+// the key pinned for it, which a server of another ID doesn't keep. It
+// reports false, and follows nothing, when ctx ended first (set).
+func (c *Client) follow(ctx context.Context, ref ServerRef) bool {
 	c.stMu.Lock()
 	defer c.stMu.Unlock()
+	if ctx.Err() != nil {
+		return false
+	}
 	if ref.ID != c.server.ID && c.server.ID != "" {
 		c.pin, c.approved = nil, false
 	}
@@ -376,6 +384,7 @@ func (c *Client) follow(ref ServerRef) {
 	}
 	c.noteVersionLocked(version)
 	c.bumpLocked()
+	return true
 }
 
 // settleAddressLocked ends the trial of the pinned server's new address
@@ -418,17 +427,19 @@ func (c *Client) ask(ctx context.Context) error {
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case err == nil:
-			c.approvedNow("")
+			c.approvedNow(ctx, "")
 			return nil
 		case errors.Is(err, ErrRemoved):
 			// Its key was revoked: it asks with a new one.
-			c.forgetKey()
+			if !c.set(ctx, func(*ControlStatus) { c.forgetKeyLocked() }) {
+				return ctx.Err()
+			}
 			c.makeOwnKey()
 			continue
 		case errors.Is(err, ErrServerChanged):
 			return err
 		case errors.As(err, &refused):
-			wait = c.refused(refused.why)
+			wait = c.refused(ctx, refused.why)
 		case errors.Is(err, errUnknown):
 			// The ask names the hello just said: none when the machine has
 			// no key to say one with.
@@ -442,7 +453,7 @@ func (c *Client) ask(ctx context.Context) error {
 				return nil
 			}
 		default:
-			c.unreachable()
+			c.unreachable(ctx)
 			c.log.Warn("worker can't reach the server to ask to join; trying again", "server", c.serverRef().Address, "err", err)
 			c.refind(ctx)
 			wait = 10 * time.Second
@@ -458,7 +469,7 @@ func (c *Client) ask(ctx context.Context) error {
 // its answer: 0 once the machine is approved, else how long to wait
 // before asking again.
 func (c *Client) askOnce(ctx context.Context, fresh *unknownHere) (time.Duration, error) {
-	c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
+	c.set(ctx, func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
 	made, why, err := c.request(ctx, fresh)
 	switch {
 	case ctx.Err() != nil:
@@ -467,12 +478,12 @@ func (c *Client) askOnce(ctx context.Context, fresh *unknownHere) (time.Duration
 		if errors.Is(err, ErrServerChanged) {
 			return 0, err
 		}
-		c.unreachable()
+		c.unreachable(ctx)
 		c.log.Warn("worker can't reach the server to ask to join; trying again", "server", c.serverRef().Address, "err", err)
 		c.refind(ctx)
 		return 10 * time.Second, nil
 	case why != nil:
-		return c.refused(*why), nil
+		return c.refused(ctx, *why), nil
 	}
 	approved, again := c.await(ctx, made)
 	switch {
@@ -543,7 +554,7 @@ func (c *Client) request(ctx context.Context, fresh *unknownHere) (askReply, *as
 
 // refused shows why a request was refused, and returns how long to wait
 // before asking again.
-func (c *Client) refused(why askRefusal) time.Duration {
+func (c *Client) refused(ctx context.Context, why askRefusal) time.Duration {
 	wait := time.Duration(why.RetryAfter) * time.Second
 	var setup SetupError
 	state := Asking
@@ -554,9 +565,6 @@ func (c *Client) refused(why askRefusal) time.Duration {
 		setup = ErrProxied
 	case refusedVersion:
 		setup = ErrVersion
-		c.stMu.Lock()
-		c.offeredVersionLocked(why.ServerVersion)
-		c.stMu.Unlock()
 	case refusedBusy:
 		setup = ErrBusy
 	case refusedTurnedAway:
@@ -568,10 +576,13 @@ func (c *Client) refused(why askRefusal) time.Duration {
 		wait = askAgainIn
 	}
 	c.log.Warn("worker can't ask to join yet", "why", why.Error, "detail", why.Message, "asks_again_in", wait.Round(time.Second))
-	c.set(func(st *ControlStatus) { st.State, st.Error = state, setup })
-	c.stMu.Lock()
-	c.retryAt = time.Now().Add(wait)
-	c.stMu.Unlock()
+	c.set(ctx, func(st *ControlStatus) {
+		if why.Error == refusedVersion {
+			c.offeredVersionLocked(why.ServerVersion)
+		}
+		st.State, st.Error = state, setup
+		c.retryAt = time.Now().Add(wait)
+	})
 	return wait
 }
 
@@ -629,7 +640,7 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 	for _, line := range askingLines(c.serverRef(), name, made.Code) {
 		c.log.Info(line)
 	}
-	c.set(func(st *ControlStatus) {
+	c.set(ctx, func(st *ControlStatus) {
 		st.State, st.Error, st.Code, st.Request = Waiting, "", made.Code, made.ID
 		// The machine's apps read it on the machine's clock.
 		exp := made.until
@@ -648,7 +659,7 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 			// it can say so.
 			answered = true
 			c.log.Info("this machine's request is no longer waiting")
-			c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, ErrExpired, "", nil })
+			c.set(ctx, func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, ErrExpired, "", nil })
 			return false, time.Second
 		case status == http.StatusForbidden:
 			// Answered only to the address it asked from: this machine's
@@ -657,7 +668,7 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 			answered = true
 			c.log.Info("this machine's address changed while it waited; asking again")
 			// Not waiting with a code until it asks again, for a second.
-			c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
+			c.set(ctx, func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, "", "", nil })
 			return false, time.Second
 		case err != nil:
 			c.log.Warn("worker can't hear whether it was approved; asking again", "err", err)
@@ -669,20 +680,20 @@ func (c *Client) await(ctx context.Context, made askReply) (approved bool, again
 			// whether it was approved, before it asks again.
 			answered = true
 			c.log.Info("this machine's request is no longer waiting")
-			c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, ErrExpired, "", nil })
+			c.set(ctx, func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Asking, ErrExpired, "", nil })
 			return false, time.Second
 		case a.State == answerApproved:
 			answered = true
-			c.approvedNow(a.Name)
+			c.approvedNow(ctx, a.Name)
 			return true, 0
 		case a.State == answerTurnedAway:
 			answered = true
 			wait := max(time.Duration(a.RetryAfter)*time.Second, time.Second)
 			c.log.Info("an admin turned this machine away", "asks_again_in", wait)
-			c.stMu.Lock()
-			c.retryAt = time.Now().Add(wait)
-			c.stMu.Unlock()
-			c.set(func(st *ControlStatus) { st.State, st.Code, st.ExpiresAt = TurnedAway, "", nil })
+			c.set(ctx, func(st *ControlStatus) {
+				st.State, st.Code, st.ExpiresAt = TurnedAway, "", nil
+				c.retryAt = time.Now().Add(wait)
+			})
 			return false, wait
 		}
 	}
@@ -766,16 +777,17 @@ func (c *Client) Redeem(ctx context.Context, request, grant string) error {
 
 // approvedNow notes that an admin approved this machine, and the name it
 // joins as ("" for the one it has).
-func (c *Client) approvedNow(name string) {
-	c.stMu.Lock()
-	c.approved = true
-	if name != "" {
-		c.known.Name = name
+func (c *Client) approvedNow(ctx context.Context, name string) {
+	if c.set(ctx, func(st *ControlStatus) {
+		c.approved = true
+		if name != "" {
+			c.known.Name = name
+		}
+		c.saveServerLocked()
+		st.State, st.Code, st.ExpiresAt, st.Error = Testing, "", nil, ""
+	}) {
+		c.log.Info("this machine was approved: joining", "name", c.Name())
 	}
-	c.saveServerLocked()
-	c.stMu.Unlock()
-	c.log.Info("this machine was approved: joining", "name", c.Name())
-	c.set(func(st *ControlStatus) { st.State, st.Code, st.ExpiresAt, st.Error = Testing, "", nil, "" })
 }
 
 // writeSecret writes s to path, readable only by this user, whole.
@@ -995,12 +1007,20 @@ func (c *Client) settingsLocked() Settings {
 	return set
 }
 
-// set changes the status, and tells those waiting for a change.
-func (c *Client) set(change func(*ControlStatus)) {
+// set changes the status for the attempt ctx is of, and tells those
+// waiting for a change. It changes nothing, and reports false, once ctx
+// ended: the worker was told to leave, to ask again or to follow another
+// server (restartLocked), and what the attempt still hears is of before.
+// change runs under stMu.
+func (c *Client) set(ctx context.Context, change func(*ControlStatus)) bool {
 	c.stMu.Lock()
 	defer c.stMu.Unlock()
+	if ctx.Err() != nil {
+		return false
+	}
 	change(&c.st)
 	c.bumpLocked()
+	return true
 }
 
 // touch tells those waiting that what the status is filled in from
@@ -1023,13 +1043,13 @@ func (c *Client) bumpLocked() {
 }
 
 // joinedNow notes that the worker joined.
-func (c *Client) joinedNow() {
-	c.set(func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Joined, "", "", nil })
+func (c *Client) joinedNow(ctx context.Context) {
+	c.set(ctx, func(st *ControlStatus) { st.State, st.Error, st.Code, st.ExpiresAt = Joined, "", "", nil })
 }
 
 // unreachable notes that the server didn't answer.
-func (c *Client) unreachable() {
-	c.set(func(st *ControlStatus) { st.State, st.Error = Unreachable, ErrNoAnswer })
+func (c *Client) unreachable(ctx context.Context) {
+	c.set(ctx, func(st *ControlStatus) { st.State, st.Error = Unreachable, ErrNoAnswer })
 }
 
 // testing notes that the worker tests what it converts with again.
@@ -1228,9 +1248,10 @@ func (c *Client) AskAgain(newMachine bool) ControlStatus {
 	c.left = false
 	c.st.State, c.st.Error, c.st.Code, c.st.ExpiresAt = Asking, "", "", nil
 	c.bumpLocked()
+	c.restartLocked()
+	st = c.statusLocked()
 	c.stMu.Unlock()
-	c.restartAttempt()
-	return c.Status()
+	return st
 }
 
 // Follow follows a server, by its ID as announced on the network or by its
@@ -1254,17 +1275,17 @@ func (c *Client) Follow(choice ServerChoice) (ControlStatus, error) {
 	now := c.serverRef()
 	if (choice.ID != "" && choice.ID == now.ID) || (choice.ID == "" && choice.Address == now.Address) {
 		c.stMu.Lock()
+		defer c.stMu.Unlock()
 		left := c.left
 		c.left, c.chosen = false, true
 		if choice.Address != "" && choice.Address != c.server.Address {
 			c.server.Address = choice.Address
 			c.saveServerLocked()
 		}
-		c.stMu.Unlock()
 		if left || !c.joined.Load() {
-			c.restartAttempt()
+			c.restartLocked()
 		}
-		return c.Status(), nil
+		return c.statusLocked(), nil
 	}
 	c.stMu.Lock()
 	// A key the app handed over with no server it was approved by (the Mac
@@ -1280,12 +1301,14 @@ func (c *Client) Follow(choice ServerChoice) (ControlStatus, error) {
 			}
 			cancel()
 		}
-		c.forgetKey()
-		c.forgetServer()
 	}
 	c.stMu.Lock()
+	defer c.stMu.Unlock()
 	if handed {
 		c.approved, c.unproven = true, true
+	} else {
+		c.forgetKeyLocked()
+		c.forgetServerLocked()
 	}
 	for _, f := range c.st.Servers {
 		if choice.ID != "" && f.ID == choice.ID && choice.Address == "" {
@@ -1300,9 +1323,8 @@ func (c *Client) Follow(choice ServerChoice) (ControlStatus, error) {
 	c.st.Error, c.st.Code, c.st.ExpiresAt = "", "", nil
 	c.st.State = Finding
 	c.bumpLocked()
-	c.stMu.Unlock()
-	c.restartAttempt()
-	return c.Status(), nil
+	c.restartLocked()
+	return c.statusLocked(), nil
 }
 
 // Leave takes the worker off its server: the server removes it, and
@@ -1317,9 +1339,10 @@ func (c *Client) Leave(ctx context.Context) ControlStatus {
 	} else {
 		c.log.Warn("worker left its server, which could not be told: remove it on the server's Transcoding page", "server", c.serverRef().Address)
 	}
-	c.forgetKey()
-	c.forgetServer()
 	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	c.forgetKeyLocked()
+	c.forgetServerLocked()
 	c.left = true
 	c.known, c.knownSet, c.pending = Settings{}, false, SettingsChange{}
 	c.serverState, c.allowSoftware = "", false
@@ -1328,9 +1351,9 @@ func (c *Client) Leave(ctx context.Context) ControlStatus {
 		c.st.Error = ErrLeftOffline
 	}
 	c.bumpLocked()
-	c.stMu.Unlock()
-	c.restartAttempt()
-	return c.Status()
+	c.restartLocked()
+	// Read before the next attempt starts, which clears left_offline.
+	return c.statusLocked()
 }
 
 // tellLeave asks the server to remove the worker: on its connection while
@@ -1402,8 +1425,10 @@ func (c *Client) Retest() ControlStatus {
 	return c.Status()
 }
 
-// restartAttempt ends what the worker is doing, for Run to start again.
-func (c *Client) restartAttempt() {
+// restartLocked ends what the worker is doing, for Run to start again.
+// Under stMu, with the change it is for, so that what is ending can't
+// change the status, the server or the key after it (set).
+func (c *Client) restartLocked() {
 	if restart := c.restart.Load(); restart != nil {
 		(*restart)()
 	}

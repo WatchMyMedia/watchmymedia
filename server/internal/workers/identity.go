@@ -221,13 +221,18 @@ func (c *Client) makeOwnKey() {
 // worker's configuration gives, is kept.
 func (c *Client) forgetKey() {
 	c.stMu.Lock()
+	defer c.stMu.Unlock()
+	c.forgetKeyLocked()
+}
+
+// forgetKeyLocked is forgetKey, under stMu.
+func (c *Client) forgetKeyLocked() {
 	text := ""
 	if c.own != nil {
 		text = c.keyText
 		c.own, c.keyText = nil, ""
 	}
 	c.approved = false
-	c.stMu.Unlock()
 	if c.cfg.KeyFile == "" || text == "" {
 		return
 	}
@@ -236,14 +241,13 @@ func (c *Client) forgetKey() {
 	}
 }
 
-// forgetServer forgets the server the worker follows, with its pinned key.
-func (c *Client) forgetServer() {
-	c.stMu.Lock()
+// forgetServerLocked forgets the server the worker follows, with its
+// pinned key. Under stMu.
+func (c *Client) forgetServerLocked() {
 	c.server, c.fixed, c.pin, c.approved = ServerRef{}, false, nil, false
 	// What the server said it runs was its own.
 	c.proven, c.offered = "", ""
 	c.writeUpdateLocked("")
-	c.stMu.Unlock()
 	if c.cfg.Dir != "" {
 		_ = os.Remove(filepath.Join(c.cfg.Dir, serverFile))
 	}

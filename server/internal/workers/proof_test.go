@@ -649,12 +649,12 @@ func TestWorkerStatusExtras(t *testing.T) {
 	}
 
 	before := time.Now()
-	c.refused(askRefusal{Error: refusedBusy, RetryAfter: 60})
+	c.refused(t.Context(), askRefusal{Error: refusedBusy, RetryAfter: 60})
 	if st := c.Status(); st.Error != ErrBusy || st.RetryAt == nil || st.RetryAt.Before(before.Add(58*time.Second)) || st.RetryAt.After(before.Add(61*time.Second)) {
 		t.Errorf("busy: %+v", st.RetryAt)
 	}
 	_ = c.refusal(http.StatusConflict, &askRefusal{Error: refusedDuplicate, DuplicateFrom: "192.0.2.51"})
-	c.set(func(st *ControlStatus) { st.State, st.Error = Unreachable, ErrDuplicate })
+	c.set(t.Context(), func(st *ControlStatus) { st.State, st.Error = Unreachable, ErrDuplicate })
 	if st := c.Status(); st.DuplicateFrom != "192.0.2.51" || st.RetryAt != nil {
 		t.Errorf("a duplicate: %+v", st)
 	}

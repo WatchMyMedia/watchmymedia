@@ -295,7 +295,7 @@ func (c *Client) joinAndServe(ctx context.Context) error {
 		case errors.Is(err, ErrRefused), errors.Is(err, ErrRemoved), errors.Is(err, ErrServerChanged):
 			return err
 		case errors.As(err, &refused):
-			if !sleep(ctx, c.refused(refused.why)) {
+			if !sleep(ctx, c.refused(ctx, refused.why)) {
 				return ctx.Err()
 			}
 			continue
@@ -307,13 +307,13 @@ func (c *Client) joinAndServe(ctx context.Context) error {
 			continue
 		case errors.Is(err, errDuplicate):
 			c.log.Warn("worker refused: another copy of this machine is joined to the server; trying again", "err", err)
-			c.set(func(st *ControlStatus) { st.State, st.Error = Unreachable, ErrDuplicate })
+			c.set(ctx, func(st *ControlStatus) { st.State, st.Error = Unreachable, ErrDuplicate })
 			if !sleep(ctx, 30*time.Second) {
 				return ctx.Err()
 			}
 			continue
 		case err != nil:
-			c.unreachable()
+			c.unreachable(ctx)
 			c.log.Warn("worker can't reach the server; trying again", "server", c.serverRef().Address, "err", err, "in", wait)
 			if failures++; failures%3 == 0 {
 				// The router may have given the server another address.
@@ -328,7 +328,7 @@ func (c *Client) joinAndServe(ctx context.Context) error {
 		wait, failures = time.Second, 0
 		c.token.Store(&token)
 		c.joined.Store(true)
-		c.joinedNow()
+		c.joinedNow(ctx)
 		caps := c.caps.Load()
 		c.log.Info("worker joined", "server", c.serverRef().Address, "name", c.Name(), "encoder", caps.Encoder, "hwaccel", caps.HWAccel)
 		if c.draining.Load() {
@@ -350,7 +350,7 @@ func (c *Client) joinAndServe(ctx context.Context) error {
 		if ctx.Err() != nil || c.draining.Load() {
 			return ctx.Err()
 		}
-		c.unreachable()
+		c.unreachable(ctx)
 		c.log.Warn("worker lost the server; joining again", "err", err)
 		if !sleep(ctx, time.Second) {
 			return ctx.Err()

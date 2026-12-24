@@ -280,7 +280,7 @@ func TestControlStatusHeld(t *testing.T) {
 		}
 		go func() {
 			time.Sleep(time.Second)
-			c.set(func(st *ControlStatus) { st.State = Asking })
+			c.set(t.Context(), func(st *ControlStatus) { st.State = Asking })
 		}()
 		if st, took := get(rev); took != time.Second || st.Rev != rev+1 || st.State != Asking {
 			t.Errorf("changed: %+v after %v", st, took)
@@ -586,7 +586,7 @@ func TestControlKeepsTheUsersHeldStatus(t *testing.T) {
 			t.Errorf("%d of the connections sending nothing closed, not the oldest alone", n)
 		}
 		if !cut {
-			c.set(func(st *ControlStatus) { st.State = Asking })
+			c.set(t.Context(), func(st *ControlStatus) { st.State = Asking })
 			synctest.Wait()
 			if s := <-held; s != http.StatusOK {
 				t.Errorf("the held status once it changed: %d", s)
