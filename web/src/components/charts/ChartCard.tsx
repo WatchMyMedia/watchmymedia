@@ -1,52 +1,37 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Failed, Heading, type Asked } from '../activity/Parts'
+import { thumb } from '../thumb'
 
 /**
- * A chart's frame: its heading, a note and a key, and its table view, the
- * accessible twin that shows every value without hovering. asTable, from
- * the page, turns every chart into its table at once; without it the card
- * has its own Table button.
+ * A chart under its heading, with a note or a key beside it, and one press to
+ * the same numbers as a table: every value, without hovering. Asking again
+ * keeps the last drawing, dimmed, so nothing jumps; a request that failed says
+ * so in the chart's place, with Try again.
  */
-export function ChartCard({
-  title,
-  subtitle,
-  chart,
-  table,
-  dimmed = false,
-  asTable: pageTable,
-  keys,
-  className = '',
-}: {
-  title: string
-  subtitle?: string
-  chart: React.ReactNode
-  table: React.ReactNode
-  dimmed?: boolean
-  asTable?: boolean
-  keys?: React.ReactNode
-  className?: string
-}) {
-  const [ownTable, setOwnTable] = useState(false)
-  const asTable = pageTable ?? ownTable
+export function ChartSection({ id, title, note, of, chart, table, className = '' }: { id: string; title: string; note?: ReactNode; of: Asked & { data: unknown; isPlaceholderData: boolean }; chart: ReactNode; table: ReactNode; className?: string }) {
+  const [asTable, setAsTable] = useState(false)
+  const drawn = of.data !== undefined
   return (
-    <figure className={`panel m-0 min-w-0 px-5 pb-4 pt-[18px] ${className}`}>
-      <figcaption className="rowh mb-4">
-        <h2>{title}</h2>
-        {subtitle && <span className="note">{subtitle}</span>}
-        {keys && <span className="ml-auto flex flex-wrap gap-4">{keys}</span>}
-        {pageTable === undefined && (
-          <button type="button" onClick={() => setOwnTable((t) => !t)} aria-pressed={asTable} className={`btn btn-sm btn-ghost ${keys ? '' : 'ml-auto'}`}>
-            {asTable ? 'Chart' : 'Table'}
+    <section aria-labelledby={id} className={`min-w-0 ${className}`}>
+      <Heading id={id} title={title} note={note}>
+        {drawn && (
+          // Its words say what a press shows, so it isn't also said to be pressed.
+          <button type="button" onClick={() => setAsTable((t) => !t)} className={`more underline decoration-line-3 underline-offset-[3px] ${thumb}`}>
+            {asTable ? 'See the chart' : 'See these as a table'}
           </button>
         )}
-      </figcaption>
-      {/* Refetching keeps the last render, dimmed, so nothing jumps. */}
-      <div className={`transition-opacity ${dimmed ? 'opacity-50' : ''}`}>{asTable ? <div className="max-h-80 overflow-auto">{table}</div> : chart}</div>
-    </figure>
+      </Heading>
+      {drawn || !of.isError ? (
+        <div className={`panel mt-3.5 p-[18px] transition-opacity ${of.isPlaceholderData ? 'opacity-50' : ''}`}>{drawn && (asTable ? <div className="max-h-80 overflow-auto">{table}</div> : chart)}</div>
+      ) : (
+        <Failed of={of} />
+      )}
+    </section>
   )
 }
 
 /** A series' key: its colour and its name. */
-export function Key({ color, children }: { color: string; children: React.ReactNode }) {
+export function Key({ color, children }: { color: string; children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-[7px] text-[13px] text-neutral-300">
       <i aria-hidden="true" className="block size-3 rounded-[3px]" style={{ background: color }} />

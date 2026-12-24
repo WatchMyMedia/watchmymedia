@@ -1,7 +1,9 @@
-// 1 January 2023 was a Sunday: day d of the week is 1 + d January.
-export const weekday = (d: number, style: 'short' | 'long' = 'short') => new Date(2023, 0, 1 + d).toLocaleDateString(undefined, { weekday: style })
+import { dateFormat } from '../../lib/dateFormat'
 
-export const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' })
+// 1 January 2023 was a Sunday: day d of the week is 1 + d January.
+export const weekday = (d: number, style: 'short' | 'long' = 'short') => dateFormat({ weekday: style }).format(new Date(2023, 0, 1 + d))
+
+export const hourLabel = (h: number) => dateFormat({ hour: 'numeric' }).format(new Date(2000, 0, 1, h))
 
 /** 0, 950, 1.2K, 12K. */
 export function compact(n: number): string {

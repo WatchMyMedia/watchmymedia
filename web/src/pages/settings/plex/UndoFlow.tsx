@@ -5,7 +5,7 @@ import { FlowFrame } from '../../../components/settings/Flow'
 import { LoadingRows } from '../../../components/settings/Frame'
 import { useGo } from '../../../components/settings/hooks'
 import { count, UNDO_STEPS, undoMessage, undoStep } from '../../../lib/plexSettings'
-import { when } from '../../activity/shared'
+import { whenShort } from '../../../lib/days'
 import { FlowWaiting, ListCard, Metrics, PlexNote } from './parts'
 import { plexCrumbs, plexHref, useClock, usePlexConnection } from './state'
 
@@ -51,7 +51,7 @@ function Undo({ connection, runId, step }: { connection: PlexConnection; runId: 
     go(href('check'))
   }
 
-  const from = run.data ? when(run.data.startedAt) : 'this import'
+  const from = run.data ? whenShort(run.data.startedAt) : 'this import'
   if (runId <= 0 || run.isError)
     return (
       <FlowFrame tab="plex" crumbs={crumbs} steps={UNDO_STEPS} current="check" title="Undo an import" next={{ label: 'Back to Plex', href: plexHref() }}>

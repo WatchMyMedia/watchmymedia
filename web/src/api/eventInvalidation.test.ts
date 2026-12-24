@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver, type QueryObserverOptions } from '@tanstack/react-query'
+import { InfiniteQueryObserver, QueryClient, QueryObserver, type QueryObserverOptions } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { askQuery, sceneQuery } from './ai'
 import { eventInvalidations, invalidateAfterReconnect } from './eventInvalidation'
@@ -36,6 +36,26 @@ describe('library.changed', () => {
       eventInvalidations(qc)['library.changed'](data)
       expect(stale(qc)).toHaveLength(7)
     }
+  })
+})
+
+describe('activity.stopped', () => {
+  it('reads a list of History again while it holds one page, and only marks it stale once it holds more', async () => {
+    const qc = new QueryClient()
+    const page = { items: [], total: 0 }
+    const asked: string[] = []
+    const shown = (name: string, pages: number) => {
+      const queryKey = ['activity', 'history', { q: name }, 50]
+      qc.setQueryData(queryKey, { pages: Array.from({ length: pages }, () => page), pageParams: Array.from({ length: pages }, (_, i) => (i ? `c${i}` : '')) })
+      return new InfiniteQueryObserver(qc, { queryKey, staleTime: Infinity, initialPageParam: '', getNextPageParam: () => 'more', queryFn: async ({ pageParam }) => { asked.push(`${name} ${pageParam}`); return page } }).subscribe(() => {})
+    }
+    const cards = new QueryObserver(qc, { queryKey: ['activity', 'cards'], initialData: {}, staleTime: Infinity, queryFn: async () => { asked.push('cards'); return {} } }).subscribe(() => {})
+    const off = [shown('one', 1), shown('three', 3), cards]
+    eventInvalidations(qc)['activity.stopped']({})
+    expect(qc.getQueryState(['activity', 'history', { q: 'three' }, 50])!.isInvalidated).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(asked.sort()).toEqual(['cards', 'one '])
+    off.forEach((o) => o())
   })
 })
 

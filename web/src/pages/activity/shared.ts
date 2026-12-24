@@ -1,4 +1,4 @@
-import type { HistoryFilters } from '../../api/activity'
+import type { HistoryFilters, Reason } from '../../api/activity'
 import { useAuth } from '../../authContext'
 
 /** True for an admin, who sees everyone's activity from any network. */
@@ -13,64 +13,87 @@ export function useActivityManage(): boolean {
   return (auth.user?.isAdmin ?? false) && auth.adminAllowed
 }
 
-/** History filters as the URL holds them; days is a preset counted back from today. */
-export type HistorySearch = HistoryFilters & { days?: number }
+/** History as the URL holds it: its filters, and fold for a run of episodes shown one by one. */
+export type HistorySearch = Omit<HistoryFilters, 'dayTotals'> & { fold?: false }
 
-export const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v !== '' && !Number.isNaN(Number(v)) ? Number(v) : undefined)
-export const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
-export const oneOf = <T extends string>(v: unknown, xs: readonly T[]) => (xs.includes(v as T) ? (v as T) : undefined)
+/** The most the server takes of each: the letters of a search, and the days of a period. */
+export const LONGEST_SEARCH = 200
+const MOST_DAYS = 36_500
+
+/** A whole number from 1 up, which every id and count of days in an address is; anything else says nothing. */
+export function positive(v: unknown): number | undefined {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v !== '' ? Number(v) : NaN
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined
+}
+
+/** A search as typed, as much of it as the server takes. */
+const words = (v: unknown) => (typeof v === 'string' && v !== '' ? [...v].slice(0, LONGEST_SEARCH).join('') : undefined)
+
+/** A day of the calendar as "2026-12-01". Anything else says nothing, as the 31st of February does: it is read as some other day. */
+function day(v: unknown): string | undefined {
+  if (typeof v !== 'string' || !/^[1-9]\d{3}-\d\d-\d\d$/.test(v)) return undefined
+  const at = new Date(`${v}T00:00Z`)
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(v) ? v : undefined
+}
+
+const oneOf = <T extends string>(v: unknown, xs: readonly T[]) => (xs.includes(v as T) ? (v as T) : undefined)
+const yes = (v: unknown) => (v === true || v === 'true' ? true : undefined)
+
+const REASONS: readonly Reason[] = ['video-format', 'resolution', 'bitrate', 'smaller', 'audio-format', 'audio-channels', 'audio-track', 'container', 'subtitles', 'sound-settings', 'other']
 
 export function validateHistorySearch(s: Record<string, unknown>): HistorySearch {
+  const asked = positive(s.days)
+  const days = asked && asked <= MOST_DAYS ? asked : undefined
+  // A period counted back from today has its own first and last day; two days the wrong way round are the days between them.
+  const dates = days ? [] : [day(s.from), day(s.to)]
+  const [from, to] = dates[0] && dates[1] ? dates.sort() : dates
   return {
-    q: str(s.q),
-    user: num(s.user),
-    device: num(s.device),
+    q: words(s.q),
+    user: positive(s.user),
+    device: positive(s.device),
     type: oneOf(s.type, ['movie', 'episode', 'file'] as const),
     mode: oneOf(s.mode, ['direct', 'remux', 'audio', 'transcode'] as const),
     network: oneOf(s.network, ['local', 'tailnet', 'remote'] as const),
-    from: str(s.from),
-    to: str(s.to),
-    days: num(s.days),
+    days,
+    from,
+    to,
     completed: oneOf(s.completed, ['true', 'false'] as const),
-    movie: num(s.movie),
-    show: num(s.show),
-    episode: num(s.episode),
-    grouped: s.grouped === false || s.grouped === 'false' ? false : undefined,
+    trouble: yes(s.trouble),
+    reason: oneOf(s.reason, REASONS),
+    movie: positive(s.movie),
+    show: positive(s.show),
+    episode: positive(s.episode),
+    fold: s.fold === false || s.fold === 'false' ? false : undefined,
   }
 }
 
-/** A local calendar day, offset from today. */
-export function day(offset: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() + offset)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** What came from Plex, as the URL holds it: whose, and what of it. */
+export type PlexSearch = Pick<HistorySearch, 'user' | 'q' | 'days' | 'from' | 'to'> & { type?: 'movie' | 'episode' }
+
+export function validatePlexSearch(s: Record<string, unknown>): PlexSearch {
+  const { user, q, days, from, to, type } = validateHistorySearch(s)
+  return { user, q, days, from, to, type: type === 'file' ? undefined : type }
 }
 
-export function toFilters(s: HistorySearch): HistoryFilters {
-  const { days, ...rest } = s
-  return days ? { ...rest, from: day(-(days - 1)), to: undefined } : rest
+/** One person's downloads, of everyone's. */
+export type PersonSearch = { user?: number }
+
+export function validatePersonSearch(s: Record<string, unknown>): PersonSearch {
+  return { user: positive(s.user) }
 }
 
-/** "21:04" today, "Mon 21:04" this week, else "28 Oct 2026, 21:04". */
-export function when(iso: string): string {
-  const d = new Date(iso)
-  const now = new Date()
-  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  if (d.toDateString() === now.toDateString()) return `Today ${time}`
-  if (now.getTime() - d.getTime() < 6 * 86_400_000) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`
-  return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })}, ${time}`
-}
+/** The periods Stats has, in days; 0 is all time. */
+export const PERIODS: readonly number[] = [7, 30, 90, 365, 0]
 
 /** Stats' choices in the address; time watched is the default measure, so by names plays only. */
 export type StatsSearch = { days?: number; by?: 'plays'; user?: number }
 
 export function validateStatsSearch(s: Record<string, unknown>): StatsSearch {
   const days = Number(s.days)
-  const user = Number(s.user)
   return {
-    days: [7, 30, 90, 365, 0].includes(days) && s.days !== undefined && s.days !== '' ? days : undefined,
+    days: PERIODS.includes(days) && s.days !== undefined && s.days !== '' ? days : undefined,
     by: s.by === 'plays' ? 'plays' : undefined,
-    user: Number.isFinite(user) && user > 0 ? user : undefined,
+    user: positive(s.user),
   }
 }
 

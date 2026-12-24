@@ -1,11 +1,11 @@
 import { environmentManager, focusManager, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workersHubLookingQuery, WORKERS_LOOK_EVERY_MS } from '../api/workers'
-import { activityCapacity, kindsLine, nowSentence } from './activityWords'
+import { activityCapacity, nowSentence } from './activityWords'
 import {
   addStep, APP_ANSWER_MS, appDownload, approvedFor, approvedWords, grantInUseWords, grantKeptWords, grantReturn, grantStandsWords, requestOutcome, grantWords, notApprovedWords, signOutFailedWords, approveStepWords, approveWords, arrived, askedAgo, askedAtWords, askingFrom, askingTitle, capacity, checkDraft, chooseStart,
   codeFieldWords, dockerGpuOf, dockerLine, draftChanged, duplicateWords, joinsWithKey, encoderNameWords, fileRequest, freeKeyName, gpuFault, hubStatus, installWords, joinCode, joinedWords, joinPrintout, joinReadyWords,
-  joinStep, keyLine, limitChoices, limitLine, machineActivityLine, MOST_PLAYS, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removedWords, removeMachineWords, requestGoneWords,
+  joinStep, keyLine, limitChoices, limitLine, MOST_PLAYS, machineKind, makeKeyRefusal, noWorkersYet, placeOf, readyWords, removedWords, removeMachineWords, requestGoneWords,
   nameLikeWords, notSeenSince, renameRefusal, requestRefusalWords, revokeWords, sameResults, seenIn, settingsNote, startDraft, stepsFor, systemWords, turnedAwayWords, typedCode, waitedWords, wrongCodeWords, waitingFor, waitingReasons, workerChecks,
   versionWords, foldStopped, foldedWords, workerLede, workerLine, workerPagePoll, workerPill, workerProblemWords, keptJoin, takePlaysWords, playsForWords, askingSlots, askingSlotWords, holdFor, holdLine, holdsListed, untilWords,
 } from './workers'
@@ -299,19 +299,14 @@ describe('Activity with workers', () => {
     expect(activityCapacity({ ...t, serverTakesPlays: false })).toEqual({ used: 4, limit: 3 })
   })
 
-  it('says the server and its workers are keeping up, and which conversions are on workers', () => {
+  it('says the server and its workers are keeping up', () => {
     const play = (id: number) => ({ user: { id, name: `Viewer ${id}` }, state: 'playing', stream: { mode: 'transcode' }, transcode: { speed: 2.4 } })
     const plays = [play(1), play(2)] as never
     expect(nowSentence({ plays, live: [], transcoder: t }).headline).toContain('The server and its workers are keeping up.')
     expect(nowSentence({ plays, live: [], transcoder: { ...t, sessions: 2 } }).headline).toContain('Every machine’s converting share is in use.')
-    expect(kindsLine(['video', 'video', 'original'], 2)).toBe('1 playing the original · 2 being converted, all on workers')
-    expect(kindsLine(['video', 'video'], 1)).toBe('2 being converted, 1 on workers')
   })
 
-  it('gives each machine its line', () => {
-    expect(machineActivityLine({ state: 'ready', encoder: 'h264_qsv', hwaccel: 'qsv' }, ['Harbor Nine', 'The Long Orbit'])).toBe('Quick Sync · Harbor Nine, The Long Orbit')
-    expect(machineActivityLine({ state: 'paused', encoder: 'h264_qsv' }, [])).toBe('Takes no plays until you turn it back on')
-    expect(machineActivityLine({ state: 'no_gpu', encoder: 'libx264' }, [])).toBe('Takes no plays until its GPU can be used')
+  it('names what a machine converts with', () => {
     expect(encoderNameWords('h264_videotoolbox')).toBe('VideoToolbox')
     expect(encoderNameWords('libx264')).toBe('Software encoder')
   })

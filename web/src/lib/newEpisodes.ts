@@ -49,6 +49,11 @@ export function episodeCode(e: Numbered): string {
   return `S${e.season} E${e.number}`
 }
 
+/** An episode as a listing numbers it: "S2 E4", and "2026 E14" for a season numbered by its year. */
+export function listedCode(season: number, number: number): string {
+  return season >= 1000 ? `${season} E${number}` : episodeCode({ season, number })
+}
+
 /** "S3 E7 to E9" in one season, "S2 E10 to S3 E2" across seasons. */
 export function episodeRange(first: Numbered, last: Numbered): string {
   return first.season === last.season ? `${episodeCode(first)} to E${last.number}` : `${episodeCode(first)} to ${episodeCode(last)}`

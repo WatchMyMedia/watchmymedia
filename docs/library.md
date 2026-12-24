@@ -127,8 +127,9 @@ the UI.
 `/` home (hero, recently added and aired rows), `/tv` and `/movies` (rows plus a filterable,
 sortable grid, and for a movie library its collections), `/search`, `/shows/:id` with season
 pages, `/movies/:id`, `/people/:personId` (a cast member's movies and shows in the library),
-and `/play/:fileId` for the player. `/activity` is Now playing, with History, Stats and Users tabs (see
-Activity below). `/settings` is Settings, a tab per page: Playback and Account & devices for
+and `/play/:fileId` for the player. `/activity` is Now playing, with History, Stats, People and
+Downloads beside it, a page for every viewing (`/activity/history/:id`) and one for each person
+(`/activity/users/:id`); see Activity below. `/settings` is Settings, a tab per page: Playback and Account & devices for
 everyone, then General, Libraries, Users, Watch history, Transcoding, Security and
 Backups for admins (`/admin` redirects there), and
 `/libraries/:id/files` is the diagnostics view with scan/match controls and the fix-match
@@ -201,41 +202,61 @@ bytes are counted where they are sent, and ffmpeg reports its own speed. Admins 
 in the top bar from anywhere they sign in; stopping a play, deleting history and revoking a
 download also work over HTTPS while remote admin is on, or from `network.admin_networks`:
 
-- **Now playing**: a sentence first (how many are watching, and whether the server keeps
-  up), then who is watching what, on which device and network, the position and when it
-  ends, and how it streams in words. Under each play's Stream details: direct play, direct
-  stream or transcode with the reasons, bandwidth and the
-  transcoder's lead, the speed the player measures and its stalls, and Automatic quality's
-  changes (or, at a fixed quality, the step down it would have taken). Negotiated switches
-  show proposed, applied, failed or canceled outcomes. An admin can stop a play
-  with a message, which the viewer sees. With [transcoding workers](workers.md), admins
-  also see which machine converts each play and whether it reads the file itself, and each
-  worker's share in use beside the server's.
+- **Now playing**: a sentence first (how many are watching, and whether the server keeps up),
+  then a row for each play and each Live TV channel: who, on which device, at home or away, how
+  far in and when it ends, and in plain words how it plays and why. Stream details, closed
+  until asked for, has the file beside what is sent, the rate, how it started and waited, the
+  conversion's speed and lead, Automatic quality's changes (or, at a fixed quality, the step
+  down it would have taken) and the server's reasons as it gave them. The menu at the end of a
+  row opens the title or the person and, last, lets an admin stop the play with a message the
+  viewer sees. Under the plays are the recordings running, what was watched earlier today, and
+  what records next while nothing does. Beside them, admins see what the server has in use:
+  conversions, sending away from home, the Live TV tuners and who holds them, and space for
+  converted files, and with [transcoding workers](workers.md) each machine's share, or why it is
+  taking no plays.
+- **History**: every viewing by day, newest first, with each day's total, and each viewing
+  saying whether it was finished or where it stopped, and a mark if it kept its viewer waiting.
+  Filter has **Had trouble**, for those alone. A viewing is one watch of one title, in as many
+  sittings as it took. Episodes of a
+  show watched one after another fold into a line that opens in place; More has a switch for
+  that, the CSV export and, last and for admins, deleting viewings. Search matches any part of a
+  title, `S02E03`, people, devices and the start of an IP address, and answers in milliseconds
+  even over a quarter of a million plays. Capitals and Latin letters' accents make no
+  difference, nor does ß typed as ss. What was brought from Plex is History's other source,
+  searched by title and narrowed by date: titles and when they were watched, as Plex says
+  nothing of how long or how.
+- **A viewing** has a page of its own: how it went in a sentence, the parts of the title that
+  were watched with its jumps, waits and changes in order, each sitting, the stream's details, and
+  the same person's other viewings of it. A viewing from before the server kept those says so.
+  Admins also see the server's own lines for it. An old link to a play's log opens its viewing at
+  those lines.
+- **Stats**: for 7, 30 or 90 days, 12 months or all time, by time watched or by viewings: the
+  figures beside those of the period before, each day by movies and episodes, how things played
+  and why some were converted, a weekday-by-hour heatmap, the devices used most, and the shows,
+  movies and people watched most. A reason opens the viewings it counts in History. Each chart can
+  be read as a table.
+- **People**: a table of who watched last, what, and how much, which titles and mostly on what in
+  the last 30 days, with whoever hasn't watched, and whoever's history is off, folded into a line
+  under it. A person's page has how much they watch, what they watched lately and watch most, their
+  devices and what those hold as downloads.
+- **Downloads**: what each phone and tablet holds to watch without a connection, whose it is,
+  how much space it takes and what is on its way, for everyone or one person, with Revoke for
+  one title or for everything on a device (see [Offline downloads](apps.md#offline-downloads)).
+  Transfer details, under a device that is fetching, has how fast each file is being sent and
+  made, by which encoder, and since when.
 
-- **History**: every play, newest first and grouped by day, with resumed plays of one item
-  grouped into a row that links to the title. Plays brought from Plex are a second source.
-  The search box matches any part of a title, `S02E03`, people, devices and the start of
-  an IP address, and answers in milliseconds even over a quarter of a million plays.
-  Capitals and Latin letters' accents make no difference, nor does ß typed as ss.
-  Rows expand to each play's stream detail; admins can delete rows and export CSV.
-- **Stats**: plays or time per day or month by type and by stream, a weekday-by-hour
-  heatmap, most watched and most popular shows and movies, top people and devices, and the
-  most streams at once. The last 30 days are today and the 29 before it, from midnight in the
-  server's time zone, and a play counts once it has ended. A resumed play is one viewing: the
-  heatmap has it at the hour it began, and History under the day it was last picked up.
-- **People**: a card for each person, opening their last play, watch time, devices and
-  addresses.
-- **Downloads**: what is downloading to phones and tablets now, and every download kept, with
-  Revoke (see [Offline downloads](apps.md#offline-downloads)).
-
-Each play also keeps its own lines from the server's log, cleaned of addresses, paths and
-names, for as long as Activity keeps the play; with AI on, an admin can ask why it stalled
+Each play keeps its own lines from the server's log, cleaned of addresses, paths and names, for
+as long as Activity keeps the play; with AI on, an admin can ask why it played as it did
 ([A play's log](ai.md#activity-a-plays-log-and-why-a-play-stuttered)). Where it jumped and
 where it waited for the server, how often and how long, and how long it took to start are kept
 with it too. A viewing counts as having had trouble once it waited five seconds in all, or three
 times; the start doesn't count, nor does waiting for other sound, subtitles or another quality you
 picked, nor a wait of under five seconds straight after a jump. A wait after a change the app made by
 itself does count. A play cut off by a crash or a power cut isn't known to have waited or not.
+
+A period counts whole days in the server's time zone: the last 30 days are today and the 29
+before it, and a play counts once it has ended. A resumed play is one viewing: History has it
+under the day it was last picked up, and by viewings the heatmap has it at the hour it began.
 
 The reasons plays were converted count the plays whose sound or picture was converted, not those
 only repackaged, which play the file as it is. One converted only for Boost dialogue or Reduce
@@ -244,12 +265,12 @@ loud sounds counts under that setting.
 The Activity API also reports complete server-prepared ranges and lead for HLS
 plays, even when a short ffmpeg run ends before its first progress update.
 These ranges describe media ready on the server, not the viewer's player buffer.
-The admin Activity screen includes temporary playback bytes and free-space
-headroom alongside remote upload reservations and recent delivery.
+More numbers, under Now playing's server column, has the encoders by name, how much was sent
+lately and how many downloads are being made smaller.
 
 Everyone gets "My history" in the account menu; for people who aren't admins it opens their
 own Now playing, History and Stats only.
-Movie and show pages show who watched them. Under Settings → Activity: the shortest play to
-keep (two minutes, unless it reached the credits), grouping, how long to keep history,
-and whether everyone may see what is playing now. Each user has a "Record history" switch.
-History stays on the server.
+Movie and show pages show who watched them. Settings › Watch history has the shortest play to
+keep (two minutes, unless it reached the credits), whether carrying on later counts as one
+viewing, how long to keep history, and whether everyone may see what is playing now. Each user
+has a "Record history" switch, in Settings › Users. History stays on the server.

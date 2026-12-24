@@ -25,8 +25,8 @@ rebuilding the Plex server, updates pause until an admin checks it.
 Saved import results explain what was applied, kept or skipped. Pause, cancellation
 and retry keep completed changes; **Undo imported watch marks** removes only marks
 that still belong to that import and leaves later local choices alone. Earlier
-viewings from Plex have their own page under Activity and remain separate from
-WatchMyMedia playback totals. History follows each person’s recording setting and
+viewings from Plex are under **Brought from Plex** in Activity › History, and remain
+separate from WatchMyMedia playback totals. History follows each person’s recording setting and
 the server’s retention limit; clearing or deleting it prevents the old events
 returning. Missing Plex history never invents plays or durations. PIN-protected
 profiles, arbitrary episode ordering and complete lifetime history are not promised.

@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query'
+import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query'
 import { watchEventInvalidator } from './watch'
 import { invalidatePlexState, plexHistoryEventInvalidator, resetPlexHistoryPages, type PlexHistoryChanged } from './plex'
 import { invalidatePlexSending } from './plexSending'
@@ -51,6 +51,20 @@ export function markScoresStale(qc: QueryClient) {
   for (const key of SCORED) void qc.invalidateQueries({ queryKey: [key], refetchType: 'none' })
 }
 
+/** Whether a list that is read a page at a time holds more than its first one. */
+const pastFirstPage = ({ state }: Query) => ((state.data as Partial<InfiniteData<unknown>> | undefined)?.pages?.length ?? 0) > 1
+
+/**
+ * What a play ending refetches: everything of Activity, but for a list read
+ * past its first page, which would ask for all of its pages again each time
+ * anyone stops watching. That is marked stale: it is read again when it is
+ * next opened, or once whoever is reading it is back at its top.
+ */
+function invalidateActivity(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: ['activity'], predicate: (q) => !pastFirstPage(q) })
+  void qc.invalidateQueries({ queryKey: ['activity'], predicate: pastFirstPage, refetchType: 'none' })
+}
+
 /**
  * Every server event (GET /api/events) that changes what the query cache
  * holds, and the queries each refetches. The web app's EventSource
@@ -76,7 +90,7 @@ export function eventInvalidations(qc: QueryClient): EventInvalidations {
     // statistics change only when a play ends.
     'activity.started': livePlays,
     'activity.updated': livePlays,
-    'activity.stopped': () => void qc.invalidateQueries({ queryKey: ['activity'] }),
+    'activity.stopped': () => invalidateActivity(qc),
     // The user's progress or watched marks changed, on this screen or another:
     // sent once saved, so Continue watching refetches what was just stored.
     'watch.changed': watchEventInvalidator(qc),

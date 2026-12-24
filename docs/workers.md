@@ -408,7 +408,7 @@ there that later is missing or of another size has the folder checked again.
 To see which a worker uses, open it in Settings › Transcoding: each library folder it has
 been offered says whether it reads the files itself or through this server, and why (it has
 no such file, its file is another size, or its copy differs from the server's). For admins,
-Activity says it on each play a worker converts. The server's log has a line, `worker reads a
+Activity says it in the Stream details of each play a worker converts. The server's log has a line, `worker reads a
 library folder`, whenever a worker's answer for a folder changes.
 
 ## Which machine takes a play

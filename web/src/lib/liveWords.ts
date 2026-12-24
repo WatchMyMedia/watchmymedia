@@ -2,6 +2,7 @@ import type { components } from '../api/schema'
 import { filterLiveChannels } from './liveTV'
 import { joinNames, reasonWords } from './liveRecordings'
 import { timeOfDay } from './liveGuide'
+import { listedCode } from './newEpisodes'
 
 // The live pages' words and groupings: the guide's one search box, the
 // player's "0:31 behind" and Playback info, and Recordings' shows, days,
@@ -172,7 +173,7 @@ export function groupRecordings(items: readonly Recording[], rules: readonly Rec
 
 /** "S2 E7 · The Night Train", "The Night Train", or the date it aired for a daily show. */
 export function recordingEpisodeWords(r: Pick<Recording, 'season' | 'episode' | 'episodeTitle' | 'start'>, locale?: string): string {
-  const code = r.season != null && r.episode != null ? (r.season >= 1000 ? `${r.season} E${r.episode}` : `S${r.season} E${r.episode}`) : ''
+  const code = r.season != null && r.episode != null ? listedCode(r.season, r.episode) : ''
   const words = [code, r.episodeTitle ?? ''].filter(Boolean).join(' · ')
   return words || new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'short', day: 'numeric' }).format(ms(r.start))
 }

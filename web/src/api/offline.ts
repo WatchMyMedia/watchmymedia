@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { downloadsPoll } from '../lib/offline'
+import { fewAtATime } from '../lib/fewAtATime'
 import { api, unwrap } from './client'
 import { requestOptionsQuery } from './requests'
 import type { components } from './schema'
@@ -24,6 +24,9 @@ export function useUpdateOfflineSettings() {
   })
 }
 
+/** How often the downloads list refetches: often while something downloads. */
+export const downloadsPoll = (transfers: number) => (transfers > 0 ? 3_000 : 30_000)
+
 /** Everyone's downloads and the transfers now, for Activity › Downloads (admins). */
 export const offlineDownloadsQuery = queryOptions({
   queryKey: ['offline', 'downloads', 'all'],
@@ -32,11 +35,15 @@ export const offlineDownloadsQuery = queryOptions({
   refetchInterval: (q) => downloadsPoll(q.state.data?.transfers.length ?? 0),
 })
 
-/** Revoke a download: its device deletes it at its next sync. */
-export function useRevokeDownload() {
+/**
+ * Revoke downloads: their devices delete them at their next sync. Several go a
+ * few at a time and stop at the first that fails, so the answer says which were
+ * revoked, and why no more were.
+ */
+export function useRevokeDownloads() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (id: string) => unwrap(await api.DELETE('/api/offline/downloads/{id}', { params: { path: { id }, query: { revoke: true } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['offline', 'downloads'] }),
+    mutationFn: (ids: readonly string[]) => fewAtATime(ids, 3, async (id) => unwrap(await api.DELETE('/api/offline/downloads/{id}', { params: { path: { id }, query: { revoke: true } } }))),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['offline', 'downloads'] }),
   })
 }
