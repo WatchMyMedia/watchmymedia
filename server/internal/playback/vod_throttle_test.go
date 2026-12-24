@@ -23,6 +23,19 @@ func runState(s *Session) (paused bool, reached int64, pieces int) {
 	return paused, reached, len(s.vod.pieces)
 }
 
+// pausedAhead waits for s's run to have paused ahead of the player, for as
+// long as the run goes on converting.
+func pausedAhead(t *testing.T, s *Session, what string) {
+	t.Helper()
+	eventuallyWhile(t, what, func() int64 {
+		var ms int64
+		for _, r := range s.Preparation().Ranges {
+			ms += r.EndMs - r.StartMs
+		}
+		return ms
+	}, func() bool { p, _, _ := runState(s); return p && !s.vod.running() })
+}
+
 // pauseOnBoundary leaves session s as a run paused at the start of segment
 // k leaves it: the pieces end there, and nothing after was made. The
 // session's first run makes the whole file, because the test's window ahead
@@ -605,7 +618,7 @@ func TestVODThrottle(t *testing.T) {
 	}
 
 	// Segment 0 asked for (to 6 s): ffmpeg stops some 30 s past it.
-	eventually(t, "the run did not pause", func() bool { p, _, _ := runState(s); return p && !s.vod.running() })
+	pausedAhead(t, s, "the run did not pause")
 	_, reached, _ := runState(s)
 	if reached < 36e6 || reached > 90e6 {
 		t.Errorf("paused at %d ms, want a little past 36000", reached/1000)
@@ -632,7 +645,7 @@ func TestVODThrottle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Stop(s2.ID)
-	eventually(t, "the run at 90 s did not pause", func() bool { p, _, _ := runState(s2); return p && !s2.vod.running() })
+	pausedAhead(t, s2, "the run at 90 s did not pause")
 	s2.vod.waitStopped()
 	ahead := func() []string {
 		s2.vod.mu.Lock()

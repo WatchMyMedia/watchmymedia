@@ -16,7 +16,7 @@ spec.loader.exec_module(changes)
 
 # The areas each job waits for. scripts runs for every change, and
 # windows-signing only when asked by hand.
-GATES = {'server': ['server'], 'server-macos': ['server'], 'server-race': ['race'], 'contract': ['contract'],
+GATES = {'server': ['server'], 'server-macos': ['server', 'mac-updater'], 'server-race': ['race'], 'contract': ['contract'],
          'web': ['web'], 'samsung': ['samsung'], 'lg': ['lg'], 'docker': ['docker'], 'android': ['android'],
          'apple': ['apple', 'apple-api'], 'apple-tv': ['apple-tv'], 'windows-server': ['windows'],
          'windows-live-tv': ['windows'], 'windows-app': ['windows'], 'windows-update': ['windows'], 'linux-packages': ['linux-packages'],
@@ -82,8 +82,17 @@ class RulesTest(unittest.TestCase):
                 # The server's files the Mac app's tests read run them too.
                 (['server/internal/workers/testdata/plays-choices.json'], {'server', 'race', 'contract', 'docker', 'windows', 'web', 'macos-app'}),
                 (['server/internal/workers/macupdate/testdata/service-constraint.json'],
-                 {'server', 'race', 'contract', 'docker', 'windows', 'web', 'macos-app'}),
-                (['server/internal/workers/claim/claim.go'], {'server', 'race', 'contract', 'docker', 'windows', 'web'}),
+                 server | {'macos-app', 'mac-updater'}),
+                # The Mac updater's tests run for its own code and the one
+                # package that is built from, not for what is beside it or
+                # what calls it.
+                (['server/internal/workers/macupdate/system_darwin.go'], server | {'mac-updater'}),
+                (['server/internal/workers/macupdate/stage_darwin_test.go'], server | {'mac-updater'}),
+                (['server/internal/workers/floor/floor.go'], server | {'mac-updater'}),
+                (['server/internal/workers/claim/claim.go'], server),
+                (['server/internal/workers/control.go', 'server/internal/playback/session.go'], server),
+                (['server/cmd/server/update_darwin.go'], server | {'linux-packages'}),
+                (['server/go.mod', 'server/go.sum'], server),
                 (['deploy/ci/baseline_profile.py'], {'android'}),
                 (['deploy/ci/docker-smoke.sh'], {'docker'}),
                 (['brand/export/windows/tray-light.ico'], {'windows', 'web'}),
@@ -158,6 +167,25 @@ class RulesTest(unittest.TestCase):
                     self.assertNotRegex(name, r'^(\./|/)|[*?\[]|//')
                     found = ROOT / name
                     self.assertTrue(found.is_dir() if name.endswith('/') else found.is_file(), 'is not there')
+
+    def test_the_mac_updaters_area_names_what_its_code_is_built_from(self):
+        # Its tests run only for the area's files, so a package of the
+        # server that its code comes to import has to be named there too.
+        folder = ROOT / 'server/internal/workers/macupdate'
+        code = [path for path in sorted(folder.glob('*.go')) if not path.name.endswith('_test.go')]
+        self.assertTrue(code)
+        imported = {name for path in code for name in re.findall(r'"watchmymedia/(server/[\w/]+)"', path.read_text())}
+        self.assertEqual({'server/internal/workers/floor'}, imported)
+        names = changes.AREAS['mac-updater']
+        self.assertIn('server/internal/workers/macupdate/', names)
+        for package in sorted(imported):
+            with self.subTest(package=package):
+                self.assertIn(package + '/', names)
+        # The step is one of the server's macOS job, which a change to
+        # either starts: nothing the area names is outside the server's.
+        for name in names:
+            with self.subTest(name=name):
+                self.assertTrue(any(changes.matches(name, listed) for listed in changes.AREAS['server']))
 
     def test_what_an_area_leaves_to_another_job_starts_that_job(self):
         # The TV app's files are in web/, and only the TV jobs build them:
@@ -361,12 +389,27 @@ class RunTest(unittest.TestCase):
 
     def test_a_pull_request_that_changes_one_job_runs_that_job(self):
         text = workflow()
-        server_macos = "    if: needs.changes.outputs.server == 'true'\n    runs-on: macos-26\n"
+        server_macos = ("    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.mac-updater == 'true'\n"
+                        "    runs-on: macos-26\n")
         self.assertEqual(1, text.count(server_macos))
         merge = self.pull_request({changes.WORKFLOW: text.replace(server_macos, server_macos.replace('macos-26', 'macos-27'))})
         ran, printed = self.run_script(self.checkout(merge), EVENT='pull_request')
-        self.assertEqual({'server'}, ran)
+        # The job, with its step for the Mac updater.
+        self.assertEqual({'server', 'mac-updater'}, ran)
         self.assertRegex(printed, r'(?m)^server +runs: its job in ci\.yml$')
+
+    def test_the_mac_updaters_tests_run_for_its_code_and_not_the_servers(self):
+        merge = self.pull_request({'server/main.go': 'package main\n\nfunc main() {}\n',
+                                   'server/internal/workers/control.go': 'package workers\n'})
+        ran, printed = self.run_script(self.checkout(merge), EVENT='pull_request')
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'web'}, ran)
+        self.assertRegex(printed, r'(?m)^mac-updater +skipped$')
+        # Its own code, pushed to main: the server's jobs, and its tests.
+        self.write({'server/internal/workers/macupdate/system_darwin.go': 'package macupdate\n'})
+        after = self.commit('Change the updater')
+        ran, printed = self.run_script(self.checkout(after), EVENT='push', BEFORE=merge)
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'web', 'mac-updater'}, ran)
+        self.assertRegex(printed, r'(?m)^mac-updater +runs: server/internal/workers/macupdate/system_darwin\.go$')
 
     def test_a_push_runs_for_everything_since_the_commit_before_it(self):
         self.write({'server/main.go': 'package main\n\nfunc main() {}\n'})

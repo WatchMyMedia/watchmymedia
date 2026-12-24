@@ -280,7 +280,7 @@ func TestRemoteMachinePlays(t *testing.T) {
 		if s.vod.machine != Machine(machine) {
 			t.Fatalf("the session runs on %v", s.vod.machine)
 		}
-		eventually(t, "the run did not pause ahead of the player", func() bool { p, _, _ := runState(s); return p && !s.vod.running() })
+		pausedAhead(t, s, "the run did not pause ahead of the player")
 		order := make([]int, s.vod.Segments())
 		for k := range order {
 			order[k] = k
@@ -626,7 +626,7 @@ func TestPlayLeavesItsMachine(t *testing.T) {
 	}
 	paused := func(t *testing.T, m *Manager, s *Session) {
 		t.Helper()
-		eventually(t, "the run did not pause ahead of the player", func() bool { p, _, _ := runState(s); return p && !s.vod.running() })
+		pausedAhead(t, s, "the run did not pause ahead of the player")
 	}
 	order := make([]int, 20)
 	for k := range order {
