@@ -60,6 +60,7 @@ import media.watchmy.client.model.LiveSearchHit
 import media.watchmy.client.model.LiveSession
 import media.watchmy.client.model.LiveSessionState
 import media.watchmy.client.model.LiveTarget
+import media.watchmy.client.model.LogEvent
 import media.watchmy.client.model.MediaToken
 import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.forLiveTV
@@ -437,31 +438,25 @@ internal class RealLivePlaybackGateway(
         return reply.toModel(base)
     }
 
-    override suspend fun heartbeat(sessionId: String, paused: Boolean, interacted: Boolean): LiveSession {
-        if (access == null) return bind().heartbeat(sessionId, paused, interacted)
+    override suspend fun heartbeat(sessionId: String, paused: Boolean, interacted: Boolean, measurement: LiveMeasurement?, events: List<LogEvent>?): LiveSession {
+        if (access == null) return bind().heartbeat(sessionId, paused, interacted, measurement, events)
         requireCurrent()
-        val body = LiveTVHeartbeatInputBody(paused = paused, interacted = interacted.takeIf { it })
-        val (base, reply) = access.call { base, client -> base to LiveTvApi(base, client).heartbeatLiveTV(sessionId, body) }
-        return reply.toModel(base)
-    }
-
-    override suspend fun heartbeatMeasured(sessionId: String, paused: Boolean, interacted: Boolean, measurement: LiveMeasurement): LiveSession {
-        if (access == null) return bind().heartbeatMeasured(sessionId, paused, interacted, measurement)
-        requireCurrent()
-        if (!access.features().liveAutomatic) return heartbeat(sessionId, paused, interacted)
+        val measured = measurement?.takeIf { access.features().liveAutomatic }
         val body = LiveTVHeartbeatInputBody(
             paused = paused, interacted = interacted.takeIf { it },
-            state = when (measurement.state) {
+            state = when (measured?.state) {
                 LivePlaybackState.Playing -> LiveTVHeartbeatInputBody.State.playing
                 LivePlaybackState.Paused -> LiveTVHeartbeatInputBody.State.paused
                 LivePlaybackState.Buffering -> LiveTVHeartbeatInputBody.State.buffering
+                null -> null
             },
-            bufferedMs = measurement.bufferedMs?.coerceAtLeast(0),
-            throughputBps = measurement.throughputBps?.takeIf { it > 0 },
-            throughputAgeMs = measurement.throughputAgeMs?.takeIf { it >= 0 },
-            stalls = measurement.stalls?.coerceAtLeast(0),
-            switchGeneration = measurement.switchGeneration?.takeIf { it > 0 },
-            switchFailedGeneration = measurement.switchFailedGeneration?.takeIf { it > 0 },
+            bufferedMs = measured?.bufferedMs?.coerceAtLeast(0),
+            throughputBps = measured?.throughputBps?.takeIf { it > 0 },
+            throughputAgeMs = measured?.throughputAgeMs?.takeIf { it >= 0 },
+            stalls = measured?.stalls?.coerceAtLeast(0),
+            switchGeneration = measured?.switchGeneration?.takeIf { it > 0 },
+            switchFailedGeneration = measured?.switchFailedGeneration?.takeIf { it > 0 },
+            events = events?.map { it.toApi() },
         )
         val (base, reply) = access.call { base, client -> base to LiveTvApi(base, client).heartbeatLiveTV(sessionId, body) }
         return reply.toModel(base)
@@ -604,6 +599,7 @@ private fun LiveTVSessionView.toModel(base: String): LiveSession {
         automatic = automatic == true, actualQuality = StreamQuality.byId(actualQuality), outputGeneration = outputGeneration ?: 0,
         directive = next, mode = mode, modeReason = modeReason, switchStatus = switchStatus,
         replacing = replacing?.takeIf { it.isNotBlank() },
+        wantsEvents = wantsEvents(wants),
     )
 }
 

@@ -3,6 +3,7 @@ package media.watchmy.client.core.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -30,6 +31,7 @@ import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.TRICKPLAY_API_LEVEL
 import media.watchmy.client.model.CHAPTERS_API_LEVEL
 import media.watchmy.client.model.Chapter
+import media.watchmy.client.model.LogEvent
 import media.watchmy.client.model.Trickplay
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -333,6 +335,46 @@ class PlaybackGatewayTest {
         val plain = h.body(server.last("PUT /api/files/4/progress"))
         // Left out rather than null: a server older than a field refuses it even as null.
         assertTrue("no measurements, no fields", listOf("throughputBps", "stalls", "stallMs", "startupMs").none { it in plain })
+    }
+
+    @Test
+    fun `a report has events only when they are there to send, and its answer says whether to`() = runBlocking {
+        val reply = """{"positionMs":5000,"durationMs":200000,"completed":false,"updatedAt":"2026-10-29T13:09:35Z"%s}"""
+        server.on(
+            "PUT /api/files/4/progress",
+            json(reply.format("")),
+            json(reply.format(""","wants":["events"]""")),
+            json(reply.format(""","wants":["thumbnails","events"]""")),
+            json(reply.format(""","wants":["thumbnails"]""")),
+        )
+        val report = ProgressReport(4, 5_000, 200_000, "d2081dfed30c2b6c", PlayState.Playing, 1_200)
+        assertFalse(gateway.reportProgress(report).wantsEvents)
+        // Left out: a server older than the field refuses the report.
+        assertFalse("events" in h.body(server.last("PUT /api/files/4/progress")))
+
+        assertTrue(gateway.reportProgress(report.copy(events = emptyList())).wantsEvents)
+        assertEquals("nothing happened, and that is said", "[]", h.body(server.last("PUT /api/files/4/progress"))["events"].toString())
+
+        val events = listOf(
+            LogEvent(LogEvent.Kind.Started, agoMs = 9_200, tookMs = 3_140),
+            LogEvent(LogEvent.Kind.Waited, tookMs = 2_523, positionMs = 120_625, afterJump = true),
+            LogEvent(LogEvent.Kind.Jumped, agoMs = 2_524, positionMs = 13_189, toMs = 120_625),
+            LogEvent(LogEvent.Kind.Quality, from = "Automatic", to = "720p", why = "picked in the player"),
+            LogEvent(LogEvent.Kind.Error, agoMs = 120, positionMs = 33_217, code = "ERROR_CODE_IO_BAD_HTTP_STATUS", message = "HTTP 404", recovered = false),
+            LogEvent(LogEvent.Kind.Track, track = LogEvent.Track.Sound, to = "English · AAC 2.0"),
+            LogEvent(LogEvent.Kind.Track, agoMs = 3_000, track = LogEvent.Track.Subtitles, to = "off"),
+        )
+        assertTrue("among words this app doesn't know", gateway.reportProgress(report.copy(events = events)).wantsEvents)
+        assertEquals(
+            Json.parseToJsonElement(
+                """[{"kind":"started","agoMs":9200,"tookMs":3140},{"kind":"waited","agoMs":0,"tookMs":2523,"positionMs":120625,"afterJump":true},
+                {"kind":"jumped","agoMs":2524,"positionMs":13189,"toMs":120625},{"kind":"quality","agoMs":0,"from":"Automatic","to":"720p","why":"picked in the player"},
+                {"kind":"error","agoMs":120,"positionMs":33217,"code":"ERROR_CODE_IO_BAD_HTTP_STATUS","message":"HTTP 404","recovered":false},
+                {"kind":"track","agoMs":0,"track":"sound","to":"English · AAC 2.0"},{"kind":"track","agoMs":3000,"track":"subtitles","to":"off"}]""",
+            ),
+            h.body(server.last("PUT /api/files/4/progress"))["events"],
+        )
+        assertFalse("only words it doesn't know", gateway.reportProgress(report).wantsEvents)
     }
 
     @Test

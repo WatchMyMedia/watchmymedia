@@ -38,6 +38,7 @@ import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.ClientInfo
 import media.watchmy.client.model.DecisionRequest
 import media.watchmy.client.model.DecisionSubtitle
+import media.watchmy.client.model.LogEvent
 import media.watchmy.client.model.MediaToken
 import media.watchmy.client.model.OnlineSubtitles
 import media.watchmy.client.model.PlayRequest
@@ -144,7 +145,6 @@ class RealPlaybackController(
     override val player: StateFlow<Player?> = host.player
 
     private var viewing: Viewing? = null
-    private var generation = 0
     private val choice = QualityChoice(preferences, network)
 
     /** What decisions ask for ([choice]), as of the last one. */
@@ -164,13 +164,25 @@ class RealPlaybackController(
     private val outbox = Channel<Outgoing>(Channel.UNLIMITED)
 
     private sealed interface Outgoing {
-        data class Report(val report: ProgressReport, val generation: Int) : Outgoing
+        /** [of]: whose play it is, which may no longer be the one playing when it goes out. */
+        class Report(val report: ProgressReport, val of: Viewing) : Outgoing
 
         data class EndSession(val sessionId: String) : Outgoing
     }
 
     /** One file being watched: from [start] (or the next episode starting) until it stops. */
-    private class Viewing(var request: PlayRequest, val generation: Int) {
+    private class Viewing(var request: PlayRequest) {
+        /** What the player tells the server's log, while the answers to this play's reports ask for it. */
+        var log: LogEvents? = null
+
+        /** When the play was asked for; null once it has waited for the viewer, who left before its first picture. */
+        var beganAt: Long? = null
+
+        /** When its first picture came, and how long that took from [beganAt]. The first load it can come from is [firstLoad]. */
+        var shownAt: Long? = null
+        var tookMs: Long? = null
+        var firstLoad = 0
+
         /** What an Automatic step change goes back to if it fails: the decision before it, and where it had got to. */
         data class Previous(val decision: PlaybackDecision, val atMs: Long)
 
@@ -361,6 +373,7 @@ class RealPlaybackController(
         val v = active() ?: return
         // A seek ends a scrub where it lands: the scrubber's release.
         val scrubbed = v.scrubFromMs != null
+        val from = position(v)
         v.scrubFromMs = null
         val d = v.decision
         if (d != null) {
@@ -368,6 +381,7 @@ class RealPlaybackController(
             // Back before the credits: offer the Next Episode card again.
             if (d.upNextMs > 0 && target < d.upNextMs) v.creditsDismissed = false
             d.segments.filterTo(v.seekedInto) { target >= it.startMs && target < it.endOr(duration(d)) }
+            v.log?.jumped(from, target)
             seekWithin(v, target)
         }
         // After the seek, made exactly in scrubbing mode: the sound comes back and the play goes on from there.
@@ -389,6 +403,7 @@ class RealPlaybackController(
             val quick = d.protocol == StreamProtocol.File || d.isOffline
             if (!quick || !p.canScrub || v.loading || v.error != null || d.growing != null || v.parkedAtMs != null) return
             v.scrubFromMs = position(v)
+            v.log?.paused()
             p.setScrubbing(true)
         }
         p.seekTo(v.streamClock.playerPosition(positionMs.coerceIn(0, duration(d))))
@@ -557,6 +572,7 @@ class RealPlaybackController(
         // A sender's step above the person's highest quality (Cast Connect) plays at that quality.
         val q = (if (quality == StreamQuality.Auto && !preferences.autoQuality.value) StreamQuality.Original else quality).within(preferences.qualityCap.value)
         if (q == this.quality) return
+        active()?.log?.quality(this.quality, q, PICKED)
         this.quality = q
         choice.pick(q, scope)
         _state.update { it.copy(quality = q) }
@@ -697,7 +713,9 @@ class RealPlaybackController(
     private fun active(): Viewing? = viewing?.takeIf { !it.stopped && !it.adminStopped }
 
     private fun begin(request: PlayRequest) {
-        val v = Viewing(request, ++generation)
+        val v = Viewing(request)
+        v.beganAt = clock.elapsedMs()
+        v.firstLoad = host.loads + 1
         // A play handed over from a TV keeps its tracks.
         v.selectedAudio = request.audioIndex
         v.audioChosen = request.audioIndex != null
@@ -705,6 +723,7 @@ class RealPlaybackController(
         v.subtitleManuallyChosen = request.subtitleId != null || request.subtitleMode == SubtitleRequestMode.Off
         viewing = v
         ensurePlayer()
+        media?.watchLoads(null)
         host.followVisibility(::onVisibility)
         if (!preferencesLoaded) {
             preferencesLoaded = true
@@ -830,7 +849,9 @@ class RealPlaybackController(
         switchGeneration: Long? = null,
     ): PlaybackDecision {
         // Onto mobile data or off it since the last decision: this one takes that network's default.
+        val before = quality
         quality = choice.current()
+        v.log?.quality(before, quality)
         // Automatic has no caps: the device's own profile, and the server picks the step.
         val device = withContext(io) { profileProvider.current() }.capped(quality).narrowed(v.videoNarrowing)
         val profile = if (v.playerSelectsAudio) device else device.copy(selectsAudioTrack = null)
@@ -884,7 +905,7 @@ class RealPlaybackController(
     }
 
     private fun apply(v: Viewing, decided: PlaybackDecision, requestedStartMs: Long, playWhenReady: Boolean = true,
-                      qualitySwitch: QualityChange? = null) {
+                      qualitySwitch: QualityChange? = null, why: String? = qualitySwitch?.message) {
         if (viewing !== v || v.stopped || v.adminStopped) return
         // A growing recording counts on from what the server had recorded, by this device's monotonic clock.
         val d = decided.growing?.let { decided.copy(growing = it.anchored(decided.durationMs, clock.elapsedMs())) } ?: decided
@@ -895,6 +916,7 @@ class RealPlaybackController(
         // A reload's old stream played on meanwhile: the new one starts where it got to.
         val start = (v.pendingPositionMs ?: if (previous != null) position(v) else requestedStartMs).coerceIn(0, duration(d))
         val streamClock = StreamClock.of(d)
+        v.log?.quality(previous?.autoStep, d.autoStep, why)
         v.decision = d
         v.subtitles = d.subtitles.map { it.option }
         v.streamClock = streamClock
@@ -1158,6 +1180,7 @@ class RealPlaybackController(
         v.soundBusy = null
         v.soundLoad = null
         v.error = e.message?.takeIf { it.isNotBlank() } ?: "Could not start playback."
+        v.log?.gaveUp()
         refresh(0)
     }
 
@@ -1216,6 +1239,7 @@ class RealPlaybackController(
         val d = v.decision ?: return
         val end = segment.endOr(duration(d))
         if (end < duration(d) - END_SLACK_MS) {
+            v.log?.jumped(position(v), end)
             seekWithin(v, end)
             return
         }
@@ -1263,6 +1287,8 @@ class RealPlaybackController(
         if (backgrounded) return
         backgrounded = true
         val v = active() ?: return
+        // How long the first picture takes from here on is the viewer's doing.
+        if (v.shownAt == null) v.beganAt = null
         // Away with the scrubber held: as a drag cancelled, back to where it began.
         if (v.scrubFromMs != null) cancelScrub()
         val d = v.decision ?: return
@@ -1318,7 +1344,12 @@ class RealPlaybackController(
 
     private fun onPlayerError(failure: PlayerFailure) {
         val v = active() ?: return
-        if (v.decision == null || v.loading) return
+        if (v.decision == null) return
+        if (v.loading) {
+            // The stream on its way is what is tried after this one.
+            v.log?.error(failure.fault, AfterError.Reloaded)
+            return
+        }
         if (failure.kind == PlayerFailure.Kind.Subtitle) {
             val d = v.decision ?: return
             val id = failure.subtitleId ?: return
@@ -1338,7 +1369,7 @@ class RealPlaybackController(
         Log.w(TAG, "Player error: ${failure.detail}")
         // A failure ends a scrub: what follows (a new load, the error) acts from where the player got to.
         dropScrub(v)
-        if (restorePrevious(v)) return
+        if (restorePrevious(v, failure)) return
         // A switch with nothing to go back to: it failed, and the error is handled as any other.
         if (v.switch.awaitingFrame) {
             v.switch.reject()
@@ -1354,6 +1385,7 @@ class RealPlaybackController(
         if (narrowing != null) {
             Log.w(TAG, "The video decoder failed on ${video?.mimeType} ${video?.width}x${video?.height}; asking again with $narrowing")
             v.videoNarrowing = narrowing
+            v.log?.error(failure.fault, AfterError.Reloaded)
             reload(v)
             return
         }
@@ -1361,26 +1393,30 @@ class RealPlaybackController(
         // without it, so the server converts the audio. Once per codec, then as any error.
         val codec = failure.audioMimeType?.takeIf { failure.kind == PlayerFailure.Kind.Decoder }?.let(::decodedAudioCodec)
         if (codec != null && profileProvider.decoderFailed(codec)) {
+            v.log?.error(failure.fault, AfterError.Reloaded)
             reload(v)
             return
         }
         if (failure.recoverable() && v.recoveries < MAX_RECOVERIES) {
             v.recoveries++
             v.recoveredAt = clock.elapsedMs()
+            v.log?.error(failure.fault, AfterError.Reloaded)
             reload(v, newToken = failure.httpStatus == 401 || failure.httpStatus == 403)
             return
         }
         v.error = errorMessage(failure)
+        v.log?.error(failure.fault, AfterError.Stopped)
         refresh(0)
     }
 
     /** Back to the stream before a failed step change, where it had got to; false when there is none to go back to. */
-    private fun restorePrevious(v: Viewing): Boolean {
+    private fun restorePrevious(v: Viewing, failure: PlayerFailure? = null): Boolean {
         val previous = v.switch.pending?.fallback ?: return false
+        v.log?.error(failure?.fault, AfterError.Reloaded)
         v.switch.reject()
         v.pendingPositionMs = previous.atMs
         v.stepMessage = stillPlayingNote(previous.decision.autoStep ?: StreamQuality.Original)
-        apply(v, previous.decision, previous.atMs, playWhenReady = true)
+        apply(v, previous.decision, previous.atMs, playWhenReady = true, why = NEW_STREAM_FAILED)
         v.stepMessage?.let { showNote(v, it) }
         v.stepMessage = null
         refresh(0)
@@ -1439,6 +1475,7 @@ class RealPlaybackController(
                 // Stopped, not paused: Play's new load keeps playing as the viewer had it.
                 p.stop()
                 v.error = STUCK_MESSAGE
+                v.log?.gaveUp()
                 refresh(0)
             }
         }
@@ -1474,6 +1511,7 @@ class RealPlaybackController(
             v.everReady = true
             v.loadReady = true
             if (v.startupMs == null) v.startupMs = now - v.askedAt
+            showed(v)
         }
         if (v.request.recordingId == null && v.everReady && !v.searchedOnline && !d.isOffline) searchOnline(v)
         if (v.request.recordingId == null && v.everReady && preferencesReady && !v.attemptedAutomaticSubtitle) downloadAutomaticSubtitle(v)
@@ -1491,6 +1529,11 @@ class RealPlaybackController(
         // A moment of ready inside a stuck wait is not playing on.
         if (status == PlayerStatus.Playing && v.stuckMs == 0L && v.unsticks > 0 && now - v.unstuckAt >= RECOVERY_RESET_MS) v.unsticks = 0
         val stuck = stuck(v, p, status, dtMs)
+        v.log?.let {
+            // Paused, a picture that isn't there keeps nobody waiting. A moment of ready may be part of a stuck wait, or its end.
+            it.sees(if (p.playWhenReady) status else PlayerStatus.Paused, moved = v.stuckMs == 0L)
+            tellTracks(v, it)
+        }
 
         var forceBeat = false
         if (!v.watched && d.watchedAtMs > 0 && pos >= d.watchedAtMs) {
@@ -1639,6 +1682,8 @@ class RealPlaybackController(
         val d = v.decision ?: return false
         val playId = v.playId ?: return false
         if (v.stopped || v.adminStopped) return false
+        // The picture's last wait ends here, not when the queue gets to the report.
+        if (state.last) v.log?.paused()
         // After "closed", nothing but the final "stopped" until the app is back.
         if (backgrounded && state != PlayState.Closed && state != PlayState.Stopped) return false
         v.lastReported = state
@@ -1659,22 +1704,29 @@ class RealPlaybackController(
             startupMs = startup,
             recordingId = v.request.recordingId,
         )
-        outbox.trySend(Outgoing.Report(report, v.generation))
+        outbox.trySend(Outgoing.Report(report, v))
         return true
     }
 
     private suspend fun deliver(message: Outgoing) {
         when (message) {
             is Outgoing.Report -> {
-                val reply = attempt("heartbeat") { withContext(io) { gateway.reportProgress(message.report) } } ?: return
-                onReply(message.generation, message.report, reply)
+                val v = message.of
+                // Taken as the report goes out: it can have waited here behind a slow one, and an event is told by how long ago it was.
+                val told = v.log?.take(last = message.report.state.last)
+                val report = if (told != null) message.report.copy(events = told.events) else message.report
+                val reply = attempt("heartbeat") { withContext(io) { gateway.reportProgress(report) } }
+                // After "stopped" no report of this play follows to bring any.
+                v.log = if (report.state == PlayState.Stopped) null else heard(v.log, reply?.wantsEvents, told) { logOf(v) }
+                if (viewing === v) media?.watchLoads(v.log)
+                if (reply != null) onReply(v, report, reply)
             }
             is Outgoing.EndSession -> attempt("stop session") { withContext(io) { gateway.stopSession(message.sessionId) } }
         }
     }
 
-    private fun onReply(generation: Int, report: ProgressReport, reply: ProgressReply) {
-        val v = viewing?.takeIf { it.generation == generation } ?: return
+    private fun onReply(v: Viewing, report: ProgressReport, reply: ProgressReply) {
+        if (viewing !== v) return
         if (v.switch.reported(report.switchGeneration, report.switchFailedGeneration)) {
             v.stepMessage?.let { showNote(v, it) }
             v.stepMessage = null
@@ -1686,6 +1738,29 @@ class RealPlaybackController(
         reply.newPlayId?.let { v.playId = it }
         reply.stopMessage?.let { adminStop(v, it) }
         reply.qualityChange?.let { changeStep(v, it) }
+    }
+
+    // --- the server's log ---
+
+    /** What [v]'s player tells the server's log, from the first answer that asks. */
+    private fun logOf(v: Viewing) = LogEvents(
+        clock, v.shownAt, v.tookMs, _state.value.status, position = { position(v) },
+    ).also { tellTracks(v, it) }
+
+    /** The play's first picture is up: its first frame, or, for a play that has none, the player playing. */
+    private fun showed(v: Viewing) {
+        if (v.shownAt != null) return
+        val now = clock.elapsedMs()
+        v.shownAt = now
+        v.tookMs = v.beganAt?.let { now - it }
+        v.log?.showed(v.tookMs, _state.value.status)
+    }
+
+    /** The sound and subtitles as the viewer has them, by their labels: [log] tells a change, whoever made it. */
+    private fun tellTracks(v: Viewing, log: LogEvents) {
+        v.decision?.audio?.firstOrNull { it.index == v.selectedAudio }?.let { log.track(LogEvent.Track.Sound, it.index, it.label) }
+        val subtitle = v.selectedSubtitle
+        log.track(LogEvent.Track.Subtitles, subtitle, subtitle?.let { id -> v.subtitles.firstOrNull { it.id == id }?.label })
     }
 
     /**
@@ -1767,6 +1842,7 @@ class RealPlaybackController(
 
         override fun onFirstFrame(load: Int) {
             val v = active() ?: return
+            if (load >= v.firstLoad) showed(v)
             // The new sound plays: its row settles.
             val sound = v.soundLoad?.takeIf { load >= it }?.also {
                 v.soundBusy = null
@@ -1897,6 +1973,9 @@ class RealPlaybackController(
         }
         return SideloadedSubtitle(t.option.id, token?.signing(url) ?: url, mime, t.option.label, t.option.language, timingMs)
     }
+
+    /** A play's last report, for now or for good. */
+    private val PlayState.last: Boolean get() = this == PlayState.Stopped || this == PlayState.Closed
 
     private inline fun <T> attempt(what: String, block: () -> T): T? = try {
         block()

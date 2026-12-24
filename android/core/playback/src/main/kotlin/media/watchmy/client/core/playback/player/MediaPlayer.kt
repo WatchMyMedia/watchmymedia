@@ -93,7 +93,25 @@ data class PlayerSource(
 data class FailedVideo(val mimeType: String, val width: Int, val height: Int)
 
 /**
- * Why the player stopped. [detail] is for logs and the fallback message.
+ * An error by the player's own [code] ("ERROR_CODE_IO_BAD_HTTP_STATUS") and
+ * in its [words], as the server's log is told it: a status as "HTTP 404",
+ * and nothing of the device or of an address.
+ */
+data class PlayerFault(val code: String, val words: String? = null)
+
+/** Told of the loads a player tries again by itself, while the server's log asks ([MediaPlayer.watchLoads]). */
+interface LoadLog {
+    /** A load failed, whether or not it is tried again. False when it is one more try of an error already told. */
+    fun loadFailed(fault: PlayerFault): Boolean
+
+    /** What failed with [code] has loaded after all. */
+    fun gotPast(code: String)
+}
+
+/**
+ * Why the player stopped. [detail] is for logs and the fallback message,
+ * [fault] what the server's log is told: null for a failure the player didn't
+ * report as an error of its own (an optional subtitle).
  * [audioMimeType] is the format the audio renderer was playing when it was
  * the one that failed ("audio/eac3"), and null for any other failure;
  * [video] likewise for the video renderer.
@@ -105,6 +123,7 @@ data class PlayerFailure(
     val audioMimeType: String? = null,
     val subtitleId: String? = null,
     val video: FailedVideo? = null,
+    val fault: PlayerFault? = null,
 ) {
     enum class Kind { Network, Http, Decoder, Audio, Source, Subtitle, BehindLiveWindow, Other }
 }
@@ -160,6 +179,9 @@ interface MediaPlayer {
     fun seekToLiveEdge() = Unit
 
     fun setListener(listener: Listener?)
+
+    /** Tells [log] of loads that fail and of what is got past, until it is null again: as while nobody asks, when the player does nothing about them. */
+    fun watchLoads(log: LoadLog?) = Unit
 
     fun load(source: PlayerSource)
 

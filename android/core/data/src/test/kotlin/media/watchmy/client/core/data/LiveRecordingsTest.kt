@@ -6,6 +6,7 @@ import kotlinx.coroutines.withTimeout
 import media.watchmy.client.core.data.TestServer.Companion.json
 import media.watchmy.client.core.data.TestServer.Companion.noContent
 import media.watchmy.client.model.*
+import media.watchmy.client.model.LogEvent
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -143,8 +144,11 @@ class LiveRecordingsTest {
         assertFalse(decision.vod)
         assertEquals(3_600_000L, decision.growing!!.plannedMs)
         assertFalse(h.body(server.last("POST /api/live-tv/recordings/r1/playback")).containsKey("playlist"))
-        server.on("PUT /api/live-tv/recordings/r1/progress", json("""{"completed":false,"positionMs":60000,"durationMs":600000,"updatedAt":"2026-11-04T20:01:00Z"}"""))
-        h.services.playbackGateway.reportProgress(ProgressReport(0, 60_000, 600_000, "a1", PlayState.Playing, 5_000, recordingId = "r1"))
+        server.on("PUT /api/live-tv/recordings/r1/progress", json("""{"completed":false,"positionMs":60000,"durationMs":600000,"updatedAt":"2026-11-04T20:01:00Z","wants":["events"]}"""))
+        val answer = h.services.playbackGateway.reportProgress(ProgressReport(0, 60_000, 600_000, "a1", PlayState.Playing, 5_000, recordingId = "r1",
+            events = listOf(LogEvent(LogEvent.Kind.Started, tookMs = 900))))
+        assertTrue(answer.wantsEvents)
+        assertEquals("""[{"kind":"started","agoMs":0,"tookMs":900}]""", h.body(server.last("PUT /api/live-tv/recordings/r1/progress"))["events"].toString())
         assertEquals(1, server.requests("PUT /api/live-tv/recordings/r1/progress").size)
         assertTrue(server.requests.none { it.path.orEmpty().contains("/files/0") })
     }

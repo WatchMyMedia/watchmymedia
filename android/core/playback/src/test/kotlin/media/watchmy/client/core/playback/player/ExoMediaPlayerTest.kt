@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.ParserException
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionParameters
@@ -81,12 +82,42 @@ class ExoMediaPlayerTest {
     fun `a refused segment gives its HTTP status`() {
         val forbidden = HttpDataSource.InvalidResponseCodeException(403, "Forbidden", null, emptyMap(), DataSpec(Uri.parse("http://x/a.ts")), ByteArray(0))
         val failure = failureOf(ExoPlaybackException.createForSource(forbidden, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
-        assertEquals(PlayerFailure(PlayerFailure.Kind.Http, failure.detail, 403), failure)
+        assertEquals(PlayerFailure(PlayerFailure.Kind.Http, failure.detail, 403, fault = PlayerFault("ERROR_CODE_IO_BAD_HTTP_STATUS", "HTTP 403")), failure)
         assertTrue(failure.detail.startsWith("ERROR_CODE_IO_BAD_HTTP_STATUS"))
 
         val unknown = failureOf(PlaybackException("bad status", IOException(), PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
         assertEquals(PlayerFailure.Kind.Http, unknown.kind)
         assertNull("The cause carries no status", unknown.httpStatus)
+    }
+
+    @Test
+    fun `an error's words are the format's, the parser's or the network error's name, and never an address`() {
+        fun wordsOf(cause: IOException, code: Int) = failureOf(ExoPlaybackException.createForSource(cause, code)).fault
+        val spec = DataSpec(Uri.parse("http://192.168.1.20:8096/api/files/1/stream?access_token=t"))
+        val refused = HttpDataSource.HttpDataSourceException(
+            java.net.ConnectException("Failed to connect to /192.168.1.20:8096 from /192.168.1.61"), spec,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, HttpDataSource.HttpDataSourceException.TYPE_OPEN,
+        )
+        val named = PlayerFault("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", "ConnectException")
+        assertEquals(named, wordsOf(refused, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+        assertEquals("the same while it is tried again", named, faultOf(refused))
+
+        // As OkHttp gives a time out, and Media3 one of its own thread's.
+        val late = java.net.SocketTimeoutException("timeout").apply { initCause(java.net.SocketException("Socket closed")) }
+        assertEquals("SocketTimeoutException", faultOf(HttpDataSource.HttpDataSourceException(IOException(late), spec, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, HttpDataSource.HttpDataSourceException.TYPE_READ)).words)
+        assertEquals("IOException", faultOf(IOException("Canceled")).words)
+
+        val broken = ParserException.createForMalformedContainer("Invalid NAL length", null)
+        val said = PlayerFault("ERROR_CODE_PARSING_CONTAINER_MALFORMED", broken.message)
+        assertEquals(said, wordsOf(broken, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED))
+        assertEquals(said, faultOf(broken))
+        val list = ParserException.createForMalformedManifest("Input does not start with the #EXTM3U header.", null)
+        assertEquals("ERROR_CODE_PARSING_MANIFEST_MALFORMED", faultOf(list).code)
+
+        val hevc = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).setWidth(3840).setHeight(2160).build()
+        val decoder = failureOf(renderer(hevc, PlaybackException.ERROR_CODE_DECODING_FAILED)).fault!!
+        assertEquals("ERROR_CODE_DECODING_FAILED", decoder.code)
+        assertTrue(decoder.words!!, "video/hevc" in decoder.words!!)
     }
 
     @Test

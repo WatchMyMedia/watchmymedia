@@ -104,6 +104,7 @@ internal class RealPlaybackGateway(
             switchGeneration = report.switchGeneration?.takeIf { recovery && it > 0 },
             switchFailedGeneration = report.switchFailedGeneration?.takeIf { recovery && it > 0 },
             stalls = report.stalls?.toLong()?.coerceAtLeast(0), stallMs = report.stallMs?.coerceAtLeast(0), startupMs = report.startupMs?.takeIf { it > 0 },
+            events = report.events?.map { it.toApi() },
         )
         val recordingId = report.recordingId
         val reply = server.call { base, client ->
@@ -120,6 +121,7 @@ internal class RealPlaybackGateway(
             newPlayId = reply.playId?.takeIf { it.isNotBlank() && it != report.playId },
             qualityChange = step?.takeIf { it != StreamQuality.Auto }?.let { QualityChange(it, directive.message?.takeIf { m -> m.isNotBlank() },
                 directive.generation?.takeIf { recovery && it > 0 }) },
+            wantsEvents = wantsEvents(reply.wants),
         )
     }
 

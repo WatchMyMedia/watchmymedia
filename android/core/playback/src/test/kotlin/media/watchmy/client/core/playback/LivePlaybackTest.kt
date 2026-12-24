@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import media.watchmy.client.core.playback.player.PlayerFailure
+import media.watchmy.client.core.playback.player.PlayerFault
 import media.watchmy.client.core.playback.player.PlayerPhase
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.ClientInfo
@@ -26,6 +27,8 @@ import media.watchmy.client.model.PlaybackProfile
 import media.watchmy.client.model.LiveSession
 import media.watchmy.client.model.LiveSessionState
 import media.watchmy.client.model.LiveTarget
+import media.watchmy.client.model.LogEvent
+import media.watchmy.client.model.LogEvent.Kind
 import media.watchmy.client.model.MediaToken
 import media.watchmy.client.model.PlayerStatus
 import media.watchmy.client.model.StreamQuality
@@ -954,7 +957,7 @@ class LivePlaybackTest {
     }
 
     private data class Request(val target: LiveTarget, val quality: StreamQuality, val id: String)
-    private data class Beat(val id: String, val paused: Boolean, val interacted: Boolean)
+    private data class Beat(val id: String, val paused: Boolean, val interacted: Boolean, val events: List<LogEvent>? = null)
     private class Gateway(private val clock: Clock) : LivePlaybackGateway {
         override val active = MutableStateFlow(true)
         override val isCurrent get() = active.value
@@ -1034,6 +1037,8 @@ class LivePlaybackTest {
         var stopError: Exception? = null
         var heartbeatError: Exception? = null
         var nextReply: LiveSession? = null
+        /** Whether a heartbeat's answer asks for what the player tells. */
+        var asks = false
         var initialState = LiveSessionState.Playing
         var tokenLifetime = 6 * 60 * 60_000L
         private var tokens = 0
@@ -1057,15 +1062,12 @@ class LivePlaybackTest {
             statusCalls++
             return nextReply ?: allocated.getValue(sessionId)
         }
-        override suspend fun heartbeat(sessionId: String, paused: Boolean, interacted: Boolean): LiveSession {
-            beats += Beat(sessionId, paused, interacted)
+        override suspend fun heartbeat(sessionId: String, paused: Boolean, interacted: Boolean, measurement: LiveMeasurement?, events: List<LogEvent>?): LiveSession {
+            beats += Beat(sessionId, paused, interacted, events)
+            measurement?.let { measurements += it }
             beforeHeartbeat()
             heartbeatError?.let { throw it }
-            return nextReply ?: allocated.getValue(sessionId).copy(paused = paused)
-        }
-        override suspend fun heartbeatMeasured(sessionId: String, paused: Boolean, interacted: Boolean, measurement: LiveMeasurement): LiveSession {
-            measurements += measurement
-            return heartbeat(sessionId, paused, interacted)
+            return (nextReply ?: allocated.getValue(sessionId).copy(paused = paused)).copy(wantsEvents = asks)
         }
         var beforeStop: suspend () -> Unit = {}
         override suspend fun stop(sessionId: String) {
@@ -1188,4 +1190,355 @@ class LivePlaybackTest {
         h.close()
     }
 
+    // --- what the player tells the server's log ---
+
+    /** Starts [target] on a server that asks, and lets its first heartbeat be answered. Its picture comes half a second after the pick. */
+    private fun TestScope.asked(h: Harness, target: LiveTarget = ONE) {
+        h.gateway.asks = true
+        h.media.readyOnLoad = false
+        h.controller.start(target)
+        advance(500)
+        h.media.ready()
+        advance(10_500)
+    }
+
+    private fun TestScope.advance(ms: Long) {
+        advanceTimeBy(ms)
+        runCurrent()
+    }
+
+    private val Harness.told: List<LogEvent> get() = gateway.beats.flatMap { it.events.orEmpty() }
+
+    private fun Harness.told(session: String): List<Pair<Kind, Long?>> = gateway.beats.filter { it.id == session }.flatMap { it.events.orEmpty() }.map { it.kind to it.tookMs }
+
+    private fun failure(kind: PlayerFailure.Kind = PlayerFailure.Kind.Decoder, code: String = "ERROR_CODE_DECODING_FAILED") =
+        PlayerFailure(kind, code, fault = PlayerFault(code))
+
+    @Test fun `a channel nobody asks sends no events, makes nothing to hold them and no last heartbeat`() = runTest {
+        val h = harness()
+        h.controller.start(ONE)
+        advance(10_500)
+        h.controller.goLive()
+        h.controller.pause()
+        advance(1_000)
+        h.controller.play()
+        advance(10_000)
+        assertTrue(h.gateway.beats.size > 3)
+        assertNull(h.media.loadLog)
+        val beats = h.gateway.beats.size
+        h.media.fail(failure())
+        runCurrent()
+        assertEquals(beats, h.gateway.beats.size)
+        assertTrue(h.gateway.beats.all { it.events == null })
+        assertTrue(h.gateway.allocated.isEmpty())
+        h.close()
+    }
+
+    @Test fun `every heartbeat after an answer that asks has events, at a fixed quality as in Automatic`() = runTest {
+        for (quality in listOf(StreamQuality.FullHd, StreamQuality.Auto)) {
+            val h = harness()
+            h.gateway.automatic = true
+            h.preferences.quality.value = quality
+            asked(h)
+            advance(20_000)
+            assertEquals(quality == StreamQuality.Auto, h.gateway.measurements.isNotEmpty())
+            val lists = h.gateway.beats.map { it.events }
+            assertNull("The first isn't asked yet", lists.first())
+            assertTrue(lists.drop(1).none { it == null })
+            assertEquals(emptyList<LogEvent>(), lists.last())
+            assertEquals(listOf(Kind.Started to 500L), h.told.map { it.kind to it.tookMs })
+            h.gateway.asks = false
+            advance(20_000)
+            assertNull(h.gateway.beats.last().events)
+            assertNull(h.media.loadLog)
+            h.close()
+        }
+    }
+
+    @Test fun `only a heartbeat's answer asks or stops asking, not a status answer`() = runTest {
+        for (waits in listOf(false, true)) {
+            val h = harness()
+            h.gateway.statusWaits = waits
+            h.gateway.initialState = LiveSessionState.Starting
+            h.gateway.asks = true
+            h.controller.start(ONE)
+            advance(3_000)
+            val statuses = h.gateway.statusCalls + h.gateway.waits.size
+            assertTrue(statuses > 0)
+            // Playing by a status answer, which says nothing of events.
+            h.gateway.nextReply = h.gateway.view().copy(state = LiveSessionState.Playing)
+            h.gateway.played.complete(Unit)
+            advance(1_000)
+            assertEquals(PlayerStatus.Playing, h.controller.state.value.status)
+            advance(10_000)
+            assertEquals(listOf(Kind.Started), h.told.map { it.kind })
+            h.close()
+        }
+        val h = harness()
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(ONE)
+        advance(1_000)
+        assertEquals("One heartbeat, not asked", 1, h.gateway.beats.size)
+        h.gateway.nextReply = h.gateway.view().copy(state = LiveSessionState.Playing, wantsEvents = true)
+        advance(1_000)
+        assertEquals(PlayerStatus.Playing, h.controller.state.value.status)
+        assertNull(h.media.loadLog)
+        h.close()
+    }
+
+    @Test fun `a channel's waits, jumps, steps and errors have no place in it`() = runTest {
+        val h = harness()
+        asked(h)
+        h.media.buffer()
+        advance(1_500)
+        h.media.ready()
+        runCurrent()
+        h.controller.goLive()
+        advance(1_500)
+        h.gateway.allocated.replaceAll { _, s -> s.copy(actualQuality = StreamQuality.FullHd) }
+        advance(10_000)
+        h.gateway.allocated.replaceAll { _, s -> s.copy(actualQuality = StreamQuality.Hd) }
+        advance(10_000)
+        repeat(3) { h.media.loadLog!!.loadFailed(PlayerFault("ERROR_CODE_IO_BAD_HTTP_STATUS", "HTTP 503")) }
+        advance(10_000)
+        assertEquals(
+            listOf(
+                LogEvent(Kind.Waited, tookMs = 1_500), LogEvent(Kind.Jumped), LogEvent(Kind.Quality, from = "1080p", to = "720p"),
+                LogEvent(Kind.Error, code = "ERROR_CODE_IO_BAD_HTTP_STATUS", message = "HTTP 503"),
+            ),
+            h.told.drop(1).map { it.copy(agoMs = 0) },
+        )
+        h.close()
+    }
+
+    @Test fun `resuming after a pause longer than the buffer is a jump back to live, and a short one is none`() = runTest {
+        val h = harness()
+        asked(h)
+        h.controller.pause()
+        advance(5_000)
+        h.controller.play()
+        advance(10_500)
+        assertEquals(listOf(Kind.Started), h.told.map { it.kind })
+        h.controller.pause()
+        advance(h.controller.state.value.session!!.bufferSeconds * 1_000L)
+        h.controller.play()
+        advance(10_500)
+        assertEquals(listOf(Kind.Started, Kind.Jumped), h.told.map { it.kind })
+        h.close()
+    }
+
+    @Test fun `the buffer expiring is an error, a jump back to live and a wait`() = runTest {
+        val h = harness()
+        asked(h)
+        h.media.fail(failure(PlayerFailure.Kind.BehindLiveWindow, "ERROR_CODE_BEHIND_LIVE_WINDOW"))
+        h.media.buffer()
+        advance(2_000)
+        h.media.ready()
+        advance(10_000)
+        assertEquals(
+            listOf(Triple(Kind.Error, null, "ERROR_CODE_BEHIND_LIVE_WINDOW"), Triple(Kind.Jumped, null, null), Triple(Kind.Waited, 2_000L, null)),
+            h.told.drop(1).map { Triple(it.kind, it.tookMs, it.code) },
+        )
+        assertTrue("A jump away from it isn't getting past it", h.told.none { it.recovered == true })
+        h.close()
+    }
+
+    @Test fun `the buffer expiring while it is paused keeps nobody waiting`() = runTest {
+        val h = harness()
+        asked(h)
+        h.controller.pause()
+        advance(1_000)
+        h.media.fail(failure(PlayerFailure.Kind.BehindLiveWindow, "ERROR_CODE_BEHIND_LIVE_WINDOW"))
+        h.media.buffer()
+        advance(20_000)
+        h.media.ready()
+        h.controller.play()
+        advance(10_500)
+        assertEquals(listOf(Kind.Started, Kind.Error, Kind.Jumped), h.told.map { it.kind })
+        h.close()
+    }
+
+    @Test fun `a channel an error ended tells of it with one last heartbeat before the tuner goes back`() = runTest {
+        val h = harness()
+        asked(h)
+        var beatWhile = -1
+        h.gateway.beforeHeartbeat = { beatWhile = h.gateway.allocated.size }
+        val beats = h.gateway.beats.size
+        h.media.fail(failure())
+        runCurrent()
+        assertEquals(beats + 1, h.gateway.beats.size)
+        assertEquals(listOf(Triple(Kind.Error, "ERROR_CODE_DECODING_FAILED", false)), h.gateway.beats.last().events?.map { Triple(it.kind, it.code, it.recovered) })
+        assertEquals("while it still had the tuner", 1, beatWhile)
+        assertTrue(h.gateway.allocated.isEmpty())
+        // Nothing follows at once: the next channel begins not asked.
+        assertNull(h.media.loadLog)
+        h.controller.start(TWO)
+        runCurrent()
+        advance(250)
+        assertNull(h.gateway.beats.first { it.id != "session-0" }.events)
+        h.close()
+    }
+
+    @Test fun `the tuner waits one second at most for the last heartbeat`() = runTest {
+        val h = harness()
+        asked(h)
+        h.gateway.beforeHeartbeat = { CompletableDeferred<Unit>().await() }
+        h.media.fail(failure())
+        advance(999)
+        assertEquals(1, h.gateway.allocated.size)
+        advance(1)
+        assertTrue(h.gateway.allocated.isEmpty())
+        h.close()
+    }
+
+    @Test fun `leaving gives the tuner back at once, with nothing told and nothing waited for`() = runTest {
+        for (leave in listOf<Harness.() -> Unit>({ controller.stop() }, { visibility.set(false) }, { controller.release() })) {
+            val h = harness()
+            asked(h)
+            h.controller.goLive()
+            runCurrent()
+            val beats = h.gateway.beats.size
+            h.leave()
+            runCurrent()
+            assertEquals(beats, h.gateway.beats.size)
+            assertTrue(h.gateway.allocated.isEmpty())
+            h.close()
+
+            // Also during the second a failure's last heartbeat has.
+            val failed = harness()
+            asked(failed)
+            failed.gateway.beforeHeartbeat = { CompletableDeferred<Unit>().await() }
+            failed.media.fail(failure())
+            advance(300)
+            assertEquals(1, failed.gateway.allocated.size)
+            failed.leave()
+            runCurrent()
+            assertTrue(failed.gateway.allocated.isEmpty())
+            failed.close()
+        }
+    }
+
+    @Test fun `a refused heartbeat ends the channel, and no other follows it with events`() = runTest {
+        val h = harness()
+        asked(h)
+        h.media.buffer()
+        advance(1_000)
+        h.media.ready()
+        val refused = CompletableDeferred<Unit>()
+        h.gateway.beforeHeartbeat = { refused.await(); throw ApiException(422, "unknown_field") }
+        advance(10_000)
+        val beats = h.gateway.beats.size
+        assertEquals(listOf(Kind.Waited), h.gateway.beats.last().events?.map { it.kind })
+        // Something more happens while the server makes up its mind.
+        h.media.buffer()
+        advance(1_000)
+        h.media.ready()
+        runCurrent()
+        refused.complete(Unit)
+        runCurrent()
+        assertEquals(PlayerStatus.Error, h.controller.state.value.status)
+        assertEquals(beats, h.gateway.beats.size)
+        assertTrue(h.gateway.allocated.isEmpty())
+        h.close()
+    }
+
+    @Test fun `another account gets no last heartbeat of this one's`() = runTest {
+        val h = harness()
+        asked(h)
+        h.controller.goLive()
+        runCurrent()
+        val beats = h.gateway.beats.size
+        h.gateway.active.value = false
+        runCurrent()
+        assertEquals(beats, h.gateway.beats.size)
+        h.close()
+    }
+
+    @Test fun `the channel that follows is asked as this one was, and this one's last events wait for nothing`() = runTest {
+        for (changes in listOf(false, true)) {
+            val h = harness()
+            h.gateway.changes = changes
+            asked(h)
+            h.media.buffer()
+            advance(1_000)
+            // Its last heartbeat gets no answer.
+            h.gateway.beforeHeartbeat = { if (h.gateway.beats.last().id == "session-0") CompletableDeferred<Unit>().await() }
+            h.controller.start(TWO)
+            advance(500)
+            assertEquals("The next one is asked for at once", "two", h.gateway.allocated.values.last().channel.id)
+            advance(2_500)
+            h.media.ready()
+            advance(10_500)
+            assertEquals("session-1", h.controller.state.value.session?.id)
+            assertEquals(listOf(Kind.Started to 500L, Kind.Waited to 1_000L), h.told("session-0"))
+            assertEquals("timed from the pick, and nothing of the one before", listOf(Kind.Started to 3_000L), h.told("session-1"))
+            assertTrue(h.gateway.beats.filter { it.id == "session-1" }.none { it.events == null })
+            h.close()
+        }
+    }
+
+    @Test fun `what the channel being left still loads isn't told of the one it changes to`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        asked(h)
+        assertNotNull(h.media.loadLog)
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(TWO)
+        advance(1_000)
+        assertNull("The player still shows the old one", h.media.loadLog)
+        h.media.fail(failure())
+        advance(1_000)
+        assertEquals(emptyList<Pair<Kind, Long?>>(), h.told("session-1"))
+        h.gateway.nextReply = h.gateway.view().copy(state = LiveSessionState.Playing)
+        advance(1_000)
+        assertNotNull(h.media.loadLog)
+        h.close()
+    }
+
+    @Test fun `Stay goes on with the channel's picture, which is no first one`() = runTest {
+        val h = harness()
+        h.gateway.changes = true
+        asked(h)
+        h.gateway.initialState = LiveSessionState.Starting
+        h.controller.start(TWO)
+        advance(1_000)
+        h.controller.stay()
+        advance(20_500)
+        assertEquals("session-0", h.controller.state.value.session?.id)
+        assertEquals(emptyList<LogEvent>(), h.gateway.beats.last().events)
+        assertEquals(listOf(Kind.Started), h.told.map { it.kind })
+        h.close()
+    }
+
+    @Test fun `a picked quality is the first event of its session`() = runTest {
+        val h = harness()
+        asked(h)
+        h.controller.selectQuality(StreamQuality.Hd)
+        advance(500)
+        h.media.ready()
+        advance(10_500)
+        assertEquals(2, h.gateway.requests.size)
+        val events = h.gateway.beats.filter { it.id == "session-1" }.flatMap { it.events.orEmpty() }.map { it.copy(agoMs = 0) }
+        assertEquals(listOf(LogEvent(Kind.Quality, from = "1080p", to = "720p", why = "picked in the player"), LogEvent(Kind.Started, tookMs = 500)), events)
+        h.close()
+    }
+
+    @Test fun `an output that fails is told as an error, got past once the old one plays`() = runTest {
+        val h = harness()
+        h.gateway.automatic = true
+        h.preferences.quality.value = StreamQuality.Auto
+        asked(h)
+        h.media.renderOnReady = false
+        h.gateway.nextReply = h.gateway.view().copy(directive = LiveOutputDirective(2, "http://srv/new/live.m3u8", "1080", "720", "bandwidth"))
+        advance(10_000)
+        assertEquals("http://srv/new/live.m3u8", h.media.loads.last().url)
+        h.media.fail(failure())
+        advance(1_000)
+        h.media.ready()
+        advance(10_000)
+        assertEquals(1, h.told.count { it.kind == Kind.Error && it.code == "ERROR_CODE_DECODING_FAILED" })
+        assertTrue(h.told.none { it.recovered == false })
+        assertEquals(1, h.gateway.requests.size)
+        h.close()
+    }
 }
