@@ -98,8 +98,10 @@ func (l *Line) inPart(p logline.Part) bool {
 
 // Filter chooses lines for a page of them.
 type Filter struct {
-	// Before is the id to read older lines than; 0 starts at the newest.
-	Before int64
+	// After and Before are the ids to read lines between; 0 is no bound.
+	After, Before int64
+	// Usual leaves out what is kept only because detailed logging was on.
+	Usual bool
 	// Part is one part; "" or Everything is every one.
 	Part logline.Part
 	// Level is the least level, slog.LevelDebug for every one.
@@ -107,6 +109,11 @@ type Filter struct {
 	// Found is a found thing's id, for its lines alone; 0 is every line.
 	Found int64
 	Limit int
+}
+
+// has reports whether k is one of the lines f chooses, but for Found and Limit.
+func (f *Filter) has(k *Line) bool {
+	return k.ID > f.After && k.ID < f.Before && k.Level >= f.Level && k.inPart(f.Part) && !(f.Usual && k.Detailed)
 }
 
 // Lines is a page of the kept lines, newest first.
@@ -125,19 +132,21 @@ func (l *Log) Lines(ctx context.Context, f Filter) ([]Line, error) {
 	case f.Found != 0:
 		return l.foundLines(ctx, f)
 	case f.Level >= slog.LevelWarn:
-		rows, err = q.ListLogWarningsBefore(ctx, db.ListLogWarningsBeforeParams{Before: f.Before, Level: int64(f.Level), Part: string(part), Count: limit})
+		rows, err = q.ListLogWarningsBefore(ctx, db.ListLogWarningsBeforeParams{After: f.After, Before: f.Before, Level: int64(f.Level), Part: string(part), Usual: db.BoolInt(f.Usual), Count: limit})
+	case f.Usual:
+		rows, err = q.ListUsualLogLinesBefore(ctx, db.ListUsualLogLinesBeforeParams{After: f.After, Before: f.Before, Level: int64(f.Level), Part: string(part), Count: limit})
 	case part != "":
-		rows, err = q.ListLogLinesOfPartBefore(ctx, db.ListLogLinesOfPartBeforeParams{Part: string(part), ID: f.Before, Level: int64(f.Level), Limit: limit})
+		rows, err = q.ListLogLinesOfPartBefore(ctx, db.ListLogLinesOfPartBeforeParams{Part: string(part), After: f.After, Before: f.Before, Level: int64(f.Level), Count: limit})
 		if err != nil {
 			return nil, err
 		}
 		var marks []db.LogLine
-		marks, err = q.ListLogMarksBefore(ctx, db.ListLogMarksBeforeParams{ID: f.Before, Limit: limit})
+		marks, err = q.ListLogMarksBefore(ctx, db.ListLogMarksBeforeParams{After: f.After, Before: f.Before, Count: limit})
 		rows = append(rows, marks...)
 		slices.SortFunc(rows, func(a, b db.LogLine) int { return cmp.Compare(b.ID, a.ID) })
 		rows = rows[:min(len(rows), f.Limit)]
 	default:
-		rows, err = q.ListLogLinesBefore(ctx, db.ListLogLinesBeforeParams{ID: f.Before, Level: int64(f.Level), Limit: limit})
+		rows, err = q.ListLogLinesBefore(ctx, db.ListLogLinesBeforeParams{After: f.After, Before: f.Before, Level: int64(f.Level), Count: limit})
 	}
 	return linesFromRows(rows), err
 }
@@ -150,32 +159,16 @@ func (l *Log) foundLines(ctx context.Context, f Filter) ([]Line, error) {
 		return nil, err
 	}
 	t := foundFromRow(row)
-	keep := func(k *Line) bool { return k.ID < f.Before && k.inPart(f.Part) && k.Level >= f.Level }
 	if t.Kind != Marked {
 		rows, err := l.o.Queries.ListLogLinesByID(ctx, t.Lines)
-		lines := slices.DeleteFunc(linesFromRows(rows), func(k Line) bool { return !keep(&k) })
+		lines := slices.DeleteFunc(linesFromRows(rows), func(k Line) bool { return !f.has(&k) })
 		return lines[:min(len(lines), f.Limit)], err
 	}
 	if len(t.Lines) != 2 {
 		return nil, nil
 	}
-	from, before := t.Lines[0], min(f.Before, t.Lines[1]+1)
-	var lines []Line
-	for len(lines) < f.Limit && before > from {
-		rows, err := l.o.Queries.ListLogLinesBefore(ctx, db.ListLogLinesBeforeParams{ID: before, Level: int64(f.Level), Limit: readSome})
-		if err != nil {
-			return nil, err
-		}
-		if len(rows) == 0 {
-			break
-		}
-		for _, k := range linesFromRows(rows) {
-			if before = k.ID; k.ID >= from && keep(&k) && len(lines) < f.Limit {
-				lines = append(lines, k)
-			}
-		}
-	}
-	return lines, nil
+	f.Found, f.After, f.Before = 0, max(f.After, t.Lines[0]-1), min(f.Before, t.Lines[1]+1)
+	return l.Lines(ctx, f)
 }
 
 // Mark adds a line that marks this moment, with a note of MaxNote

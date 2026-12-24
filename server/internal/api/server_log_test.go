@@ -1300,6 +1300,91 @@ func TestRequestLines(t *testing.T) {
 	}
 }
 
+// A page that has some of the log asks for what has come since, which is
+// nothing at all when nothing has, and is told when that is more than it
+// asked for. The usual log is there without what detailed logging added.
+func TestWhatHasComeSince(t *testing.T) {
+	t.Parallel()
+	e := newLogServer(t)
+	e.turnOn("everything")
+	lib := logline.In(e.log, logline.Scope{Part: logline.Library})
+	ask := func(query string) (texts []string, page LogLines) {
+		t.Helper()
+		if err := e.kept.Flush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		e.do(200, "GET", "/lines"+query, "", &page)
+		if page.Lines == nil {
+			t.Fatal("no lines is not an empty list")
+		}
+		for _, l := range page.Lines {
+			texts = append(texts, l.Text)
+		}
+		return texts, page
+	}
+	say := func(from, to int) {
+		for i := from; i <= to; i++ {
+			lib.Info(fmt.Sprint("scanned ", i))
+			for range 3 {
+				lib.Debug("a step")
+			}
+		}
+	}
+	say(1, 3)
+	_, page := ask("")
+	newest := page.Lines[0].ID
+	since := func(rest string) (texts []string, page LogLines) {
+		t.Helper()
+		return ask(fmt.Sprintf("?after=%d%s", newest, rest))
+	}
+	if got, page := since(""); len(got) != 0 || page.More {
+		t.Errorf("since the newest: %q, more %v", got, page.More)
+	}
+	say(4, 8)
+	if got, page := since("&level=info"); !slices.Equal(got, []string{"scanned 8", "scanned 7", "scanned 6", "scanned 5", "scanned 4"}) || page.More {
+		t.Errorf("since then: %q, more %v", got, page.More)
+	}
+	if got, page := since(""); len(got) != 20 || page.More {
+		t.Errorf("since then, with every step: %q, more %v", got, page.More)
+	}
+	// Exactly as many as were asked for are all there are.
+	if got, page := since("&level=info&limit=5"); len(got) != 5 || page.More {
+		t.Errorf("as many as there are: %q, more %v", got, page.More)
+	}
+	// More than that: the newest, and the rest by going back to what there was.
+	got, page := since("&level=info&limit=2")
+	if !slices.Equal(got, []string{"scanned 8", "scanned 7"}) || !page.More {
+		t.Errorf("two of them: %q, more %v", got, page.More)
+	}
+	for page.More {
+		var older []string
+		older, page = since(fmt.Sprintf("&level=info&limit=2&before=%d", page.Lines[len(page.Lines)-1].ID))
+		got = append(got, older...)
+	}
+	if !slices.Equal(got, []string{"scanned 8", "scanned 7", "scanned 6", "scanned 5", "scanned 4"}) {
+		t.Errorf("going back to what there was: %q", got)
+	}
+
+	// Each request's line and each step is the time's alone.
+	for _, query := range []string{"", "&part=library", "&level=debug"} {
+		got, page := ask("?usual=true&limit=8" + query)
+		if strings.Contains(strings.Join(got, "|"), "a step") || !slices.Contains(got, "scanned 8") || !slices.Contains(got, "scanned 4") {
+			t.Errorf("the usual log%s: %q", query, got)
+		}
+		for _, l := range page.Lines {
+			if l.Detailed {
+				t.Errorf("the usual log%s has %+v", query, l)
+			}
+		}
+	}
+	if got, _ := ask("?usual=false&limit=8"); !slices.Contains(got, "a step") {
+		t.Errorf("with usual false: %q", got)
+	}
+	for _, query := range []string{"?after=-1", "?after=x", "?usual=maybe"} {
+		e.do(422, "GET", "/lines"+query, "", nil)
+	}
+}
+
 // Waits are found where Activity says a play had trouble, and nowhere else:
 // it alone decides which count, so the two never tell a play differently.
 func TestWaitsAreFoundAsActivityTellsThem(t *testing.T) {

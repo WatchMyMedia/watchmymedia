@@ -12,24 +12,38 @@ SELECT CAST(COALESCE(MAX(id), 0) AS INTEGER) FROM log_lines;
 SELECT * FROM log_lines WHERE id > ? ORDER BY id LIMIT ?;
 
 -- name: ListLogLinesBefore :many
-SELECT * FROM log_lines WHERE id < ? AND level >= ? ORDER BY id DESC LIMIT ?;
+-- The newest lines between two, neither of them among these. The others that
+-- end in Before read the same from an index of fewer.
+SELECT * FROM log_lines WHERE id > sqlc.arg(after) AND id < sqlc.arg(before) AND level >= sqlc.arg(level)
+ORDER BY id DESC LIMIT sqlc.arg(count);
 
 -- name: ListLogLinesOfPartBefore :many
 SELECT * FROM log_lines INDEXED BY log_lines_part_idx
-WHERE part = ? AND id < ? AND level >= ? ORDER BY id DESC LIMIT ?;
+WHERE part = sqlc.arg(part) AND id > sqlc.arg(after) AND id < sqlc.arg(before) AND level >= sqlc.arg(level)
+ORDER BY id DESC LIMIT sqlc.arg(count);
+
+-- name: ListUsualLogLinesBefore :many
+-- Those kept without detailed logging too, which can be few among a great
+-- many of a time it was on. part is '' for every part; a marked moment
+-- belongs to each.
+SELECT * FROM log_lines INDEXED BY log_lines_usual_idx
+WHERE depth & 1 = 0 AND id > sqlc.arg(after) AND id < sqlc.arg(before) AND level >= sqlc.arg(level)
+    AND (CAST(sqlc.arg(part) AS TEXT) = '' OR part = sqlc.arg(part) OR source = 'mark')
+ORDER BY id DESC LIMIT sqlc.arg(count);
 
 -- name: ListLogWarningsBefore :many
 -- Warnings and errors, or errors alone: few among many lines, so they are
--- read from their own index. part is '' for every part.
+-- read from their own index. part is '' for every part, and usual 1 for
+-- those kept without detailed logging too.
 SELECT * FROM log_lines INDEXED BY log_lines_warnings_idx
-WHERE level >= 4 AND id < sqlc.arg(before) AND level >= sqlc.arg(level)
-    AND (CAST(sqlc.arg(part) AS TEXT) = '' OR part = sqlc.arg(part))
+WHERE level >= 4 AND id > sqlc.arg(after) AND id < sqlc.arg(before) AND level >= sqlc.arg(level)
+    AND (CAST(sqlc.arg(part) AS TEXT) = '' OR part = sqlc.arg(part)) AND (CAST(sqlc.arg(usual) AS INTEGER) = 0 OR depth & 1 = 0)
 ORDER BY id DESC LIMIT sqlc.arg(count);
 
 -- name: ListLogMarksBefore :many
 -- Marked moments, which belong to every part.
 SELECT * FROM log_lines INDEXED BY log_lines_marks_idx
-WHERE source = 'mark' AND id < ? ORDER BY id DESC LIMIT ?;
+WHERE source = 'mark' AND id > sqlc.arg(after) AND id < sqlc.arg(before) ORDER BY id DESC LIMIT sqlc.arg(count);
 
 -- name: ListLogLinesByID :many
 SELECT * FROM log_lines WHERE id IN (sqlc.slice(ids)) ORDER BY id DESC;

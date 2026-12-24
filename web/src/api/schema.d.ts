@@ -10125,7 +10125,7 @@ export interface components {
         LogLines: {
             /** @description Newest first. */
             lines: components["schemas"]["LogLine"][];
-            /** @description There may be older ones. */
+            /** @description There are older ones that were asked for: the next page is the same request with before as the last line's id. */
             more: boolean;
         };
         LogRun: {
@@ -22414,8 +22414,12 @@ export interface operations {
     listLogLines: {
         parameters: {
             query?: {
-                /** @description Lines older than this one: the last of the page before. */
+                /** @description Only lines newer than this one: the newest there already is, to ask for what has come since. Still the newest of them first, so when there are more than limit the ones left out are the oldest: ask for them with before as well. */
+                after?: number;
+                /** @description Only lines older than this one: the last of the page before. With after, the lines between the two. */
                 before?: number;
+                /** @description Only what is kept with detailed logging off too: no line with detailed. */
+                usual?: boolean;
                 /** @description One part's lines, with every marked moment. */
                 part?: "playback" | "live-tv" | "library" | "sign-in" | "workers" | "everything";
                 /** @description The least level. */

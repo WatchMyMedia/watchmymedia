@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -378,6 +379,95 @@ func TestSince(t *testing.T) {
 	stop := errors.New("gone")
 	if err := e.Since(t.Context(), e.at(-time.Hour), func([]Line) error { return stop }); !errors.Is(err, stop) {
 		t.Errorf("a reader that went: %v", err)
+	}
+}
+
+// A page has the newest of the lines asked for, whatever is asked for
+// together, and going back from page to page until one ends at what there is
+// already misses none and has none twice.
+func TestPagesOfLines(t *testing.T) {
+	t.Parallel()
+	e := start(t, nil)
+	e.on(logline.Everything)
+	parts := []logline.Part{logline.Playback, logline.Library, logline.Everything}
+	for i := range 90 {
+		switch {
+		case i%30 == 17:
+			if _, err := e.Mark(t.Context(), fmt.Sprint("mark ", i), e.admin); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			e.Take(&logline.Line{At: e.clock(), Part: parts[i%3], Source: logline.SourceServer, Text: fmt.Sprint("line ", i),
+				Level: []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelInfo, slog.LevelWarn, slog.LevelError}[i%5], Detailed: i%5 == 0 || i%7 == 0, Outside: i%11 == 0})
+		}
+		e.pass(5 * time.Second)
+	}
+	every := e.all(Filter{})
+	if len(every) != 90 {
+		t.Fatalf("%d lines", len(every))
+	}
+	slices.Reverse(every)
+	things := e.found()
+	var mark Found
+	for _, f := range things {
+		if f.Kind == Marked {
+			mark = f
+		}
+	}
+	around := func(k *Line) bool { return k.ID >= mark.Lines[0] && k.ID <= mark.Lines[1] }
+	ids := func(lines []Line) (ids []int64) {
+		for _, l := range lines {
+			ids = append(ids, l.ID)
+		}
+		return ids
+	}
+	tried := 0
+	for _, part := range append(parts, "") {
+		for _, level := range []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError} {
+			for _, usual := range []bool{false, true} {
+				for _, found := range []int64{0, mark.ID} {
+					for _, after := range []int64{0, 1, 40, 71, 89, 90, 500} {
+						for _, before := range []int64{0, 1, 41, 72, 91} {
+							f := Filter{After: after, Before: before, Usual: usual, Part: part, Level: level, Found: found, Limit: 1000}
+							var want []Line
+							for _, k := range every {
+								if k.ID > after && (before == 0 || k.ID < before) && k.Level >= level && !(usual && k.Detailed) && (found == 0 || around(&k)) &&
+									(part == "" || part == logline.Everything || k.Part == part || k.Source == logline.SourceMark) {
+									want = append(want, k)
+								}
+							}
+							got, err := e.Lines(t.Context(), f)
+							if err != nil {
+								t.Fatal(err)
+							}
+							if !slices.Equal(ids(got), ids(want)) {
+								t.Fatalf("%+v: %v, want %v", f, ids(got), ids(want))
+							}
+							f.Limit = 7
+							var paged []Line
+							for {
+								page, err := e.Lines(t.Context(), f)
+								if err != nil {
+									t.Fatal(err)
+								}
+								if len(page) == 0 {
+									break
+								}
+								paged = append(paged, page...)
+								f.Before = page[len(page)-1].ID
+							}
+							if !slices.Equal(ids(paged), ids(want)) {
+								t.Fatalf("%+v page by page: %v, want %v", f, ids(paged), ids(want))
+							}
+							tried += len(want)
+						}
+					}
+				}
+			}
+		}
+	}
+	if tried == 0 {
+		t.Error("nothing was asked for")
 	}
 }
 

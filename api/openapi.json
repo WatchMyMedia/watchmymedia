@@ -10266,7 +10266,7 @@
             "type": "array"
           },
           "more": {
-            "description": "There may be older ones.",
+            "description": "There are older ones that were asked for: the next page is the same request with before as the last line's id.",
             "type": "boolean"
           }
         },
@@ -34700,15 +34700,37 @@
         "operationId": "listLogLines",
         "parameters": [
           {
-            "description": "Lines older than this one: the last of the page before.",
+            "description": "Only lines newer than this one: the newest there already is, to ask for what has come since. Still the newest of them first, so when there are more than limit the ones left out are the oldest: ask for them with before as well.",
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "description": "Only lines newer than this one: the newest there already is, to ask for what has come since. Still the newest of them first, so when there are more than limit the ones left out are the oldest: ask for them with before as well.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only lines older than this one: the last of the page before. With after, the lines between the two.",
             "explode": false,
             "in": "query",
             "name": "before",
             "schema": {
-              "description": "Lines older than this one: the last of the page before.",
+              "description": "Only lines older than this one: the last of the page before. With after, the lines between the two.",
               "format": "int64",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only what is kept with detailed logging off too: no line with detailed.",
+            "explode": false,
+            "in": "query",
+            "name": "usual",
+            "schema": {
+              "description": "Only what is kept with detailed logging off too: no line with detailed.",
+              "type": "boolean"
             }
           },
           {

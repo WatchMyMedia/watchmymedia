@@ -116,7 +116,9 @@ type FollowLogInput struct {
 }
 
 type LogLinesInput struct {
-	Before int64  `query:"before" required:"false" minimum:"0" doc:"Lines older than this one: the last of the page before."`
+	After  int64  `query:"after" required:"false" minimum:"0" doc:"Only lines newer than this one: the newest there already is, to ask for what has come since. Still the newest of them first, so when there are more than limit the ones left out are the oldest: ask for them with before as well."`
+	Before int64  `query:"before" required:"false" minimum:"0" doc:"Only lines older than this one: the last of the page before. With after, the lines between the two."`
+	Usual  bool   `query:"usual" required:"false" doc:"Only what is kept with detailed logging off too: no line with detailed."`
 	Part   string `query:"part" required:"false" enum:"playback,live-tv,library,sign-in,workers,everything" doc:"One part's lines, with every marked moment."`
 	Level  string `query:"level" required:"false" enum:"debug,info,warning,error" doc:"The least level."`
 	Found  int64  `query:"found" required:"false" minimum:"0" doc:"Only the lines of one found thing, by its id."`
@@ -126,7 +128,7 @@ type LogLinesInput struct {
 // LogLines is a page of the log.
 type LogLines struct {
 	Lines []LogLine `json:"lines" nullable:"false" doc:"Newest first."`
-	More  bool      `json:"more" doc:"There may be older ones."`
+	More  bool      `json:"more" doc:"There are older ones that were asked for: the next page is the same request with before as the last line's id."`
 }
 
 type LogLinesOutput struct{ Body LogLines }
@@ -272,15 +274,17 @@ func registerServerLog(h huma.API, deps Deps) {
 		if l == nil {
 			return nil, logErr(serverlog.ErrStopped)
 		}
-		lines, err := l.Lines(ctx, serverlog.Filter{Before: in.Before, Part: logline.Part(in.Part), Level: logLevel(in.Level), Found: in.Found, Limit: in.Limit})
+		// One more than the page has says whether there is another.
+		lines, err := l.Lines(ctx, serverlog.Filter{After: in.After, Before: in.Before, Usual: in.Usual, Part: logline.Part(in.Part), Level: logLevel(in.Level), Found: in.Found, Limit: in.Limit + 1})
 		if err != nil {
 			return nil, logErr(err)
 		}
-		out, err := adminReader(deps).lines(ctx, lines)
+		more := len(lines) > in.Limit
+		out, err := adminReader(deps).lines(ctx, lines[:min(len(lines), in.Limit)])
 		if err != nil {
 			return nil, err
 		}
-		return &LogLinesOutput{Body: LogLines{Lines: out, More: len(lines) == in.Limit}}, nil
+		return &LogLinesOutput{Body: LogLines{Lines: out, More: more}}, nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{

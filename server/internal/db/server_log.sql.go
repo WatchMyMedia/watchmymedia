@@ -458,17 +458,26 @@ func (q *Queries) ListLogLinesAfter(ctx context.Context, arg ListLogLinesAfterPa
 }
 
 const listLogLinesBefore = `-- name: ListLogLinesBefore :many
-SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines WHERE id < ? AND level >= ? ORDER BY id DESC LIMIT ?
+SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines WHERE id > ?1 AND id < ?2 AND level >= ?3
+ORDER BY id DESC LIMIT ?4
 `
 
 type ListLogLinesBeforeParams struct {
-	ID    int64 `json:"id"`
-	Level int64 `json:"level"`
-	Limit int64 `json:"limit"`
+	After  int64 `json:"after"`
+	Before int64 `json:"before"`
+	Level  int64 `json:"level"`
+	Count  int64 `json:"count"`
 }
 
+// The newest lines between two, neither of them among these. The others that
+// end in Before read the same from an index of fewer.
 func (q *Queries) ListLogLinesBefore(ctx context.Context, arg ListLogLinesBeforeParams) ([]LogLine, error) {
-	rows, err := q.db.QueryContext(ctx, listLogLinesBefore, arg.ID, arg.Level, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listLogLinesBefore,
+		arg.After,
+		arg.Before,
+		arg.Level,
+		arg.Count,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -563,22 +572,25 @@ func (q *Queries) ListLogLinesByID(ctx context.Context, ids []int64) ([]LogLine,
 
 const listLogLinesOfPartBefore = `-- name: ListLogLinesOfPartBefore :many
 SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines INDEXED BY log_lines_part_idx
-WHERE part = ? AND id < ? AND level >= ? ORDER BY id DESC LIMIT ?
+WHERE part = ?1 AND id > ?2 AND id < ?3 AND level >= ?4
+ORDER BY id DESC LIMIT ?5
 `
 
 type ListLogLinesOfPartBeforeParams struct {
-	Part  string `json:"part"`
-	ID    int64  `json:"id"`
-	Level int64  `json:"level"`
-	Limit int64  `json:"limit"`
+	Part   string `json:"part"`
+	After  int64  `json:"after"`
+	Before int64  `json:"before"`
+	Level  int64  `json:"level"`
+	Count  int64  `json:"count"`
 }
 
 func (q *Queries) ListLogLinesOfPartBefore(ctx context.Context, arg ListLogLinesOfPartBeforeParams) ([]LogLine, error) {
 	rows, err := q.db.QueryContext(ctx, listLogLinesOfPartBefore,
 		arg.Part,
-		arg.ID,
+		arg.After,
+		arg.Before,
 		arg.Level,
-		arg.Limit,
+		arg.Count,
 	)
 	if err != nil {
 		return nil, err
@@ -647,17 +659,18 @@ func (q *Queries) ListLogMachines(ctx context.Context) ([]LogMachine, error) {
 
 const listLogMarksBefore = `-- name: ListLogMarksBefore :many
 SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines INDEXED BY log_lines_marks_idx
-WHERE source = 'mark' AND id < ? ORDER BY id DESC LIMIT ?
+WHERE source = 'mark' AND id > ?1 AND id < ?2 ORDER BY id DESC LIMIT ?3
 `
 
 type ListLogMarksBeforeParams struct {
-	ID    int64 `json:"id"`
-	Limit int64 `json:"limit"`
+	After  int64 `json:"after"`
+	Before int64 `json:"before"`
+	Count  int64 `json:"count"`
 }
 
 // Marked moments, which belong to every part.
 func (q *Queries) ListLogMarksBefore(ctx context.Context, arg ListLogMarksBeforeParams) ([]LogLine, error) {
-	rows, err := q.db.QueryContext(ctx, listLogMarksBefore, arg.ID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listLogMarksBefore, arg.After, arg.Before, arg.Count)
 	if err != nil {
 		return nil, err
 	}
@@ -850,25 +863,30 @@ func (q *Queries) ListLogPlays(ctx context.Context, plays []string) ([]ListLogPl
 
 const listLogWarningsBefore = `-- name: ListLogWarningsBefore :many
 SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines INDEXED BY log_lines_warnings_idx
-WHERE level >= 4 AND id < ?1 AND level >= ?2
-    AND (CAST(?3 AS TEXT) = '' OR part = ?3)
-ORDER BY id DESC LIMIT ?4
+WHERE level >= 4 AND id > ?1 AND id < ?2 AND level >= ?3
+    AND (CAST(?4 AS TEXT) = '' OR part = ?4) AND (CAST(?5 AS INTEGER) = 0 OR depth & 1 = 0)
+ORDER BY id DESC LIMIT ?6
 `
 
 type ListLogWarningsBeforeParams struct {
+	After  int64  `json:"after"`
 	Before int64  `json:"before"`
 	Level  int64  `json:"level"`
 	Part   string `json:"part"`
+	Usual  int64  `json:"usual"`
 	Count  int64  `json:"count"`
 }
 
 // Warnings and errors, or errors alone: few among many lines, so they are
-// read from their own index. part is ” for every part.
+// read from their own index. part is ” for every part, and usual 1 for
+// those kept without detailed logging too.
 func (q *Queries) ListLogWarningsBefore(ctx context.Context, arg ListLogWarningsBeforeParams) ([]LogLine, error) {
 	rows, err := q.db.QueryContext(ctx, listLogWarningsBefore,
+		arg.After,
 		arg.Before,
 		arg.Level,
 		arg.Part,
+		arg.Usual,
 		arg.Count,
 	)
 	if err != nil {
@@ -930,6 +948,70 @@ func (q *Queries) ListOpenLogRuns(ctx context.Context) ([]LogRun, error) {
 			&i.AfterLine,
 			&i.Salt,
 			&i.EndedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsualLogLinesBefore = `-- name: ListUsualLogLinesBefore :many
+SELECT id, at, level, part, area, source, depth, near_mark, play, session, channel, recording, machine, user_id, text, data FROM log_lines INDEXED BY log_lines_usual_idx
+WHERE depth & 1 = 0 AND id > ?1 AND id < ?2 AND level >= ?3
+    AND (CAST(?4 AS TEXT) = '' OR part = ?4 OR source = 'mark')
+ORDER BY id DESC LIMIT ?5
+`
+
+type ListUsualLogLinesBeforeParams struct {
+	After  int64  `json:"after"`
+	Before int64  `json:"before"`
+	Level  int64  `json:"level"`
+	Part   string `json:"part"`
+	Count  int64  `json:"count"`
+}
+
+// Those kept without detailed logging too, which can be few among a great
+// many of a time it was on. part is ” for every part; a marked moment
+// belongs to each.
+func (q *Queries) ListUsualLogLinesBefore(ctx context.Context, arg ListUsualLogLinesBeforeParams) ([]LogLine, error) {
+	rows, err := q.db.QueryContext(ctx, listUsualLogLinesBefore,
+		arg.After,
+		arg.Before,
+		arg.Level,
+		arg.Part,
+		arg.Count,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LogLine{}
+	for rows.Next() {
+		var i LogLine
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Level,
+			&i.Part,
+			&i.Area,
+			&i.Source,
+			&i.Depth,
+			&i.NearMark,
+			&i.Play,
+			&i.Session,
+			&i.Channel,
+			&i.Recording,
+			&i.Machine,
+			&i.UserID,
+			&i.Text,
+			&i.Data,
 		); err != nil {
 			return nil, err
 		}

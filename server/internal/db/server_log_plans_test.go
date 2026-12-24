@@ -13,7 +13,6 @@ func TestServerLogQueriesUseIndexes(t *testing.T) {
 	t.Parallel()
 	conn, _ := openTest(t)
 	slice := func(q, name string) string { return strings.ReplaceAll(q, "/*SLICE:"+name+"*/?", "1, 2") }
-	const byID = "SEARCH log_lines USING INTEGER PRIMARY KEY (rowid<?)"
 	for name, c := range map[string]struct {
 		q string
 		// uses is a step the plan must have.
@@ -23,10 +22,11 @@ func TestServerLogQueriesUseIndexes(t *testing.T) {
 	}{
 		"NewestLogLine":            {q: newestLogLine, uses: "SEARCH log_lines"},
 		"ListLogLinesAfter":        {q: listLogLinesAfter, uses: "SEARCH log_lines USING INTEGER PRIMARY KEY (rowid>?)"},
-		"ListLogLinesBefore":       {q: listLogLinesBefore, uses: byID},
-		"ListLogLinesOfPartBefore": {q: listLogLinesOfPartBefore, uses: "SEARCH log_lines USING INDEX log_lines_part_idx (part=? AND rowid<?)"},
-		"ListLogWarningsBefore":    {q: listLogWarningsBefore, uses: "SEARCH log_lines USING INDEX log_lines_warnings_idx (id<?)"},
-		"ListLogMarksBefore":       {q: listLogMarksBefore, uses: "SEARCH log_lines USING INDEX log_lines_marks_idx (id<?)"},
+		"ListLogLinesBefore":       {q: listLogLinesBefore, uses: "SEARCH log_lines USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"},
+		"ListLogLinesOfPartBefore": {q: listLogLinesOfPartBefore, uses: "SEARCH log_lines USING INDEX log_lines_part_idx (part=? AND rowid>? AND rowid<?)"},
+		"ListUsualLogLinesBefore":  {q: listUsualLogLinesBefore, uses: "SEARCH log_lines USING INDEX log_lines_usual_idx (id>? AND id<?)"},
+		"ListLogWarningsBefore":    {q: listLogWarningsBefore, uses: "SEARCH log_lines USING INDEX log_lines_warnings_idx (id>? AND id<?)"},
+		"ListLogMarksBefore":       {q: listLogMarksBefore, uses: "SEARCH log_lines USING INDEX log_lines_marks_idx (id>? AND id<?)"},
 		"ListLogLinesByID":         {q: slice(listLogLinesByID, "ids"), uses: "SEARCH log_lines USING INTEGER PRIMARY KEY (rowid=?)"},
 		// These three stop at the first line that will do.
 		"FirstLogLineSince":    {q: firstLogLineSince, uses: "SCAN l", small: []string{"SCAN l"}},

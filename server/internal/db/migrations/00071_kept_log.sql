@@ -37,9 +37,10 @@ CREATE TABLE log_lines (
     data      TEXT
 );
 -- Both end in the row's id, so each reads its lines in order: those with one
--- limit, and those of one part.
+-- limit, those of one part, and those the usual log has.
 CREATE INDEX log_lines_limit_idx ON log_lines (depth, near_mark);
 CREATE INDEX log_lines_part_idx ON log_lines (part);
+CREATE INDEX log_lines_usual_idx ON log_lines (id) WHERE depth & 1 = 0;
 CREATE INDEX log_lines_warnings_idx ON log_lines (id) WHERE level >= 4;
 CREATE INDEX log_lines_marks_idx ON log_lines (id) WHERE source = 'mark';
 
