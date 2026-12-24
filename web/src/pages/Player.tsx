@@ -201,8 +201,11 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const errorUp = useRef(false)
   useEffect(() => {
     errorUp.current = error !== null
-    if (error !== null) events.current?.gaveUp()
-  }, [error])
+    if (error === null) return
+    events.current?.gaveUp()
+    // What plays after this waited on the viewer: its first picture is timed from when they ask again.
+    meter.untimed()
+  }, [error, meter])
   const transferMeter = useRef(new TransferMeter())
   const pendingSwitch = useRef<{ generation: number; previous: Decision; restore: () => void; message: string } | null>(null)
   const failedGeneration = useRef<number | undefined>(undefined)

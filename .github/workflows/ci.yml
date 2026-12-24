@@ -49,6 +49,7 @@ jobs:
       apple-api: ${{ steps.areas.outputs.apple-api }}
       windows: ${{ steps.areas.outputs.windows }}
       macos-app: ${{ steps.areas.outputs.macos-app }}
+      mac-updater: ${{ steps.areas.outputs.mac-updater }}
     steps:
       # Two commits deep: a pull request's changes are those between the
       # commit checked out, which merges it into its base branch, and that
@@ -202,10 +203,11 @@ jobs:
   # VideoToolbox), with the Mac ffmpeg the releases ship. The other packages
   # run the same code on every system and are tested in the server job. The
   # server-race job runs on Linux, so the macOS-only code runs under the race
-  # detector here.
+  # detector here. The Mac updater's tests are a step of their own, which
+  # runs only when the updater's code changed.
   server-macos:
     needs: changes
-    if: needs.changes.outputs.server == 'true'
+    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.mac-updater == 'true'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -265,7 +267,17 @@ jobs:
         run: go clean -testcache
       - name: Test the packages with macOS code
         working-directory: server
-        run: go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback ./internal/livetv ./internal/livetv/dvr ./internal/stallreset ./internal/workers ./internal/workers/claim ./internal/workers/macupdate ./cmd/server
+        run: go test -skip 'Speed$' ./internal/ffexec ./internal/scanner ./internal/playback ./internal/livetv ./internal/livetv/dvr ./internal/stallreset ./internal/workers ./internal/workers/claim ./cmd/server
+      # The Mac updater attaches real disk images in its tests: minutes of a
+      # Mac, and macOS's own services can hold a disk they have only just
+      # been shown. So they run when the updater's code changed
+      # (deploy/ci/changes.py's mac-updater), not for every change to the
+      # server. Vet above still compiles them, and the package's tests that
+      # need no Mac run in the server job.
+      - name: Test the Mac updater
+        if: needs.changes.outputs.mac-updater == 'true'
+        working-directory: server
+        run: go test ./internal/workers/macupdate
       # GitHub's Macs are virtual machines, so say in the log whether the
       # VideoToolbox tests ran here or skipped for want of the hardware.
       - name: Report which VideoToolbox tests ran
