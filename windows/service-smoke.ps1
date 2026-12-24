@@ -13,6 +13,7 @@
 # Evidence: build/windows-service-smoke (an artifact) and the step summary.
 param([switch]$CIHost)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'service-process-lib.ps1')
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'This smoke requires disposable hosted Windows CI' }
 $root = Split-Path $PSScriptRoot -Parent
 $appDir = Join-Path $root $(if ($CIHost) { 'build/windows-ci-app' } else { 'build/windows-app' })
@@ -357,17 +358,17 @@ try {
   Note "Given access from the tray's grant, added and read: $($f.fileCount) file(s)"
 
   # 6. A crash: Windows starts the server again, a minute later.
-  $old = Service-PID
-  & taskkill.exe /F /PID $old | Out-Null
+  $killed = Service-Process $name
+  & taskkill.exe /F /PID (Service-PID) | Out-Null
   $t = Get-Date
   $deadline = (Get-Date).AddSeconds(150)
-  $new = 0
+  $now = $null
   while ((Get-Date) -lt $deadline) {
-    $new = Service-PID
-    if ($new -and $new -ne $old) { try { $null = Invoke-RestMethod "$base/api/server" -TimeoutSec 2; break } catch {} }
+    $now = try { Service-Process $name } catch { $null } # none until Windows starts it again
+    if ($now -and $now -ne $killed) { try { $null = Invoke-RestMethod "$base/api/server" -TimeoutSec 2; break } catch {} }
     Start-Sleep -Milliseconds 500
   }
-  if (!$new -or $new -eq $old) { throw 'Windows did not restart the server after it was killed' }
+  if (!$now -or $now -eq $killed) { throw 'Windows did not restart the server after it was killed' }
   Note "Killed the server: Windows restarted it and it answered after $([int]((Get-Date) - $t).TotalSeconds) s"
 
   # 7. Another app on its port: the service waits, then moves when asked.
@@ -430,12 +431,12 @@ try {
   Note "Switched again as the tray does: the service answers on port $port1"
 
   # 9. An update: the service stops, the files change, it starts again.
-  $pidBefore = Service-PID
+  $ran = Service-Process $name
   $p = Start-Process $installer -ArgumentList @('/S', ('/D=' + $install)) -Wait -PassThru
   if ($p.ExitCode -ne 0) { throw "Upgrade exit $($p.ExitCode)" }
   $info = Wait-Server $port1 120
   if ($info.id -ne $before.id) { throw 'The upgrade changed the server' }
-  if ((Service-PID) -eq $pidBefore) { throw 'The upgrade did not restart the service' }
+  if ((Service-Process $name) -eq $ran) { throw 'The upgrade did not restart the service' }
   if ((& sc.exe qc $name | Out-String) -notmatch 'AUTO_START\s+\(DELAYED\)') { throw 'The upgrade changed how the service starts' }
   Note 'Upgraded: the service stopped, was updated and answered again on its port'
 
