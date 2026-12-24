@@ -391,12 +391,11 @@ func TestPagesOfLines(t *testing.T) {
 	e.on(logline.Everything)
 	parts := []logline.Part{logline.Playback, logline.Library, logline.Everything}
 	for i := range 90 {
-		switch {
-		case i%30 == 17:
+		if i%30 == 17 {
 			if _, err := e.Mark(t.Context(), fmt.Sprint("mark ", i), e.admin); err != nil {
 				t.Fatal(err)
 			}
-		default:
+		} else {
 			e.Take(&logline.Line{At: e.clock(), Part: parts[i%3], Source: logline.SourceServer, Text: fmt.Sprint("line ", i),
 				Level: []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelInfo, slog.LevelWarn, slog.LevelError}[i%5], Detailed: i%5 == 0 || i%7 == 0, Outside: i%11 == 0})
 		}
@@ -431,7 +430,7 @@ func TestPagesOfLines(t *testing.T) {
 							f := Filter{After: after, Before: before, Usual: usual, Part: part, Level: level, Found: found, Limit: 1000}
 							var want []Line
 							for _, k := range every {
-								if k.ID > after && (before == 0 || k.ID < before) && k.Level >= level && !(usual && k.Detailed) && (found == 0 || around(&k)) &&
+								if k.ID > after && (before == 0 || k.ID < before) && k.Level >= level && (!usual || !k.Detailed) && (found == 0 || around(&k)) &&
 									(part == "" || part == logline.Everything || k.Part == part || k.Source == logline.SourceMark) {
 									want = append(want, k)
 								}

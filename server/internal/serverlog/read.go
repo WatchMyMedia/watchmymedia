@@ -113,7 +113,7 @@ type Filter struct {
 
 // has reports whether k is one of the lines f chooses, but for Found and Limit.
 func (f *Filter) has(k *Line) bool {
-	return k.ID > f.After && k.ID < f.Before && k.Level >= f.Level && k.inPart(f.Part) && !(f.Usual && k.Detailed)
+	return k.ID > f.After && k.ID < f.Before && k.Level >= f.Level && k.inPart(f.Part) && (!f.Usual || !k.Detailed)
 }
 
 // Lines is a page of the kept lines, newest first.
