@@ -53,6 +53,10 @@ keeps. Every line is cleaned before it is kept, as
 
 The oldest go first. The kept log is left out of [backups](install.md#backups).
 
+Requests that only look have no line when they go well: those that read this log, and the two that
+an open Activity page asks every few seconds (`/api/activity` and `/api/live-tv/activity`). A page
+left open would otherwise fill the log with its own questions.
+
 Requests that end alike are counted: the first three a minute are kept, then one line that says
 how many more there were. What is logged about requests from anyone who isn't signed in has limits
 of its own: 5,000 lines for 14 days, and as many of detailed logging's for 7. So nobody can push out
@@ -103,18 +107,19 @@ ended, and which line it came to:
 {"ended":"server-stopping","text":"The server is stopping. Ask again in a moment with after set to last.","last":48213}
 ```
 
-| Ended | Why |
-|---|---|
-| `detailed-logging-ended` | Its time was up, or an admin turned it off. The key ended with it |
-| `key-ended` | An admin ended the key or made another, or something else in [About the key](#follow-it-with-a-key) ended it |
-| `replaced` | Another reader with the same key took this one's place |
-| `signed-out` | The sign-in that was reading ended (an admin can follow the log without a key), or admin settings away from home were turned off for a reader that is away |
-| `too-slow` | The reader fell too far behind |
-| `server-stopping` | The server is stopping or restarting |
-| `failed` | The log couldn't be read, or the server couldn't look up whether the key still stands, three times in a row |
+| Ended | Why | Does the key still work? | Ask again? |
+|---|---|---|---|
+| `detailed-logging-ended` | Its time was up, or an admin turned it off | No, it ended too | No. An admin turns detailed logging on and makes a new key |
+| `key-ended` | An admin ended the key or made another, or something else in [About the key](#follow-it-with-a-key) ended it | No | No. An admin makes a new key |
+| `signed-out` | For a reader with the key: it is away from home, and admin settings away from home were turned off. For an admin who follows the log without a key: their sign-in ended | Yes, at home. Away, once those settings are on again | Not by itself: from where it was it is refused with 403 until somebody turns them on |
+| `replaced` | Two were reading with the key already and a third began, so the older of the two made way | Yes | Not by itself: it would take the place of one of the others. Stop one first |
+| `too-slow` | The reader fell too far behind | Yes | Yes, at once |
+| `server-stopping` | The server is stopping or restarting | Yes, after the restart too | Yes, in a moment |
+| `failed` | The log couldn't be read, or the server couldn't look up whether the key still stands, three times in a row | Yes, unless the next answer is 401 | Yes, in a moment |
 
-After the last four, carry on where you were with `after`, the last `id` you read. Nothing is
-missed and nothing comes twice:
+After the last three, carry on where you were with `after`, the last `id` you read. Nothing is
+missed and nothing comes twice. A reply that breaks off with no last line, as when the network does,
+is carried on the same way; an answer of 401 says that the key has ended.
 
 ```sh
 curl -N --oauth2-bearer "$WMM_LOG_KEY" "http://192.0.2.10:27587/api/log?after=48213"
@@ -203,7 +208,7 @@ Whoever reads with the key gets less than an admin does: no person at all, a dev
 ("WatchMyMedia for Android TV", or "another app" for one the server doesn't know) and not the name
 you gave it, and a stand-in such as `machine-4f1c09ab` for a worker's name, wherever in a line that
 is. The stand-in is the same on every line until detailed logging ends, and another the next time.
-The download is the same.
+The download and the copy of what was found are the same.
 
 Turning detailed logging on or off, and making or ending a key, are logged with who did it.
 
@@ -216,10 +221,11 @@ All but the first are for admins, at home or
 | Route | What it does |
 |---|---|
 | `GET /api/log` | Follow the log, as above: an admin's sign-in or the key |
-| `GET /api/log/lines` | A page of lines, newest first: `before`, `part`, `level`, `found`, `limit` |
+| `GET /api/log/lines` | A page of lines, newest first. `after` and `before` are the ids to read between, `usual=true` leaves out what only detailed logging kept, and `part`, `level`, `found` and `limit` choose too |
 | `GET /api/log/state` | Whether detailed logging is on, until when, the key's name and when it was last used |
 | `PUT /api/log/detailed` | `{"action":"turnOn","parts":["playback"]}`, `{"action":"addHour"}` or `{"action":"turnOff"}` |
 | `POST /api/log/key`, `DELETE /api/log/key` | Make a key with a `name`, and end it |
 | `POST /api/log/marks` | Mark this moment, with a `note` if you like |
 | `GET /api/log/found` | What the server found |
+| `GET /api/log/found/copy` | The worst 20 of those with their newest lines, to give to somebody else: nobody named in it, as the key reads it |
 | `GET /api/log/download` | The last hour as a text file, with nobody named in it |

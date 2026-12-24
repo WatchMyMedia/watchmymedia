@@ -158,7 +158,15 @@ func (l *Log) foundLines(ctx context.Context, f Filter) ([]Line, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := foundFromRow(row)
+	return l.linesOf(ctx, foundFromRow(row), f)
+}
+
+// LinesOf is the newest lines of a found thing, limit of them at most.
+func (l *Log) LinesOf(ctx context.Context, t Found, limit int) ([]Line, error) {
+	return l.linesOf(ctx, t, Filter{Before: math.MaxInt64, Level: slog.LevelDebug, Limit: limit})
+}
+
+func (l *Log) linesOf(ctx context.Context, t Found, f Filter) ([]Line, error) {
 	if t.Kind != Marked {
 		rows, err := l.o.Queries.ListLogLinesByID(ctx, t.Lines)
 		lines := slices.DeleteFunc(linesFromRows(rows), func(k Line) bool { return !f.has(&k) })
@@ -318,6 +326,9 @@ const (
 	// Failed: the log couldn't be read.
 	Failed Ending = "failed"
 )
+
+// Endings is every reason.
+var Endings = []Ending{ModeEnded, KeyEnded, SignedOut, Replaced, TooSlow, Stopping, Failed}
 
 // Reader is a place among Readers. Leave gives it back.
 type Reader struct {
