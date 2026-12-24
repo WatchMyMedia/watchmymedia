@@ -477,25 +477,100 @@ class WorkflowIsolationTest(unittest.TestCase):
             self.assertIn('          cache: false\n', setup)
         save_if = ("if: \"!cancelled() && runner.environment == 'github-hosted' && "
                    "github.event_name == 'push' && github.ref == 'refs/heads/main'\"")
-        cached = {'server', 'server-macos', 'server-race', 'contract', 'windows-server', 'windows-live-tv', 'windows-app'}
+        cached = {'server', 'server-macos', 'server-race', 'windows-server', 'windows-live-tv', 'windows-app'}
+        # The modules are one cache for every Go job on a system, saved by
+        # the job there that needs the most of them.
+        module_savers = {'server', 'server-macos', 'windows-server'}
         for name, job in jobs.items():
             with self.subTest(job=name):
-                if name not in cached:
+                if name not in cached | {'contract'}:
                     self.assertNotIn('go-cache', job)
                     continue
-                self.assertEqual(1, job.count('uses: actions/cache/restore@'))
-                self.assertEqual(1, job.count('uses: actions/cache/save@'))
+                self.assertEqual(2, job.count('uses: actions/cache/restore@'))
+                build, modules = job.split('uses: actions/cache/restore@')[1:]
+                self.assertIn('path: ${{ steps.go-cache.outputs.build }}\n', build)
+                self.assertNotIn('outputs.modules', build.split('\n      - ', 1)[0])
+                self.assertIn('path: ${{ steps.go-cache.outputs.modules }}\n', modules)
+                # main restores the exact modules or none, so what it saves
+                # holds nothing left from an older go.sum.
+                self.assertIn("restore-keys: ${{ github.ref != 'refs/heads/main' && "
+                              "steps.go-cache.outputs.modules-prefix || '' }}\n", modules)
+                self.assertIn('echo "modules-key=$modules$MODULES"', job)
+                if name == 'contract':
+                    # It compiles the server and nothing else, so it reads
+                    # the server job's caches and saves none.
+                    self.assertIn('job="go-server-$RUNNER_OS-$RUNNER_ARCH-"', job)
+                    self.assertNotIn('uses: actions/cache/save@', job)
+                    self.assertNotIn('drop-replaced-caches.sh', job)
+                    continue
+                self.assertIn('job="go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-"', job)
+                self.assertEqual(2 if name in module_savers else 1, job.count('uses: actions/cache/save@'))
                 save = job.split('uses: actions/cache/save@', 1)[1]
                 self.assertIn(save_if, save)
                 self.assertIn('key: ${{ steps.go-cache.outputs.key }}', save)
-                # The save comes last, after every step that fills the cache.
-                self.assertNotIn('\n      - ', save)
                 self.assertIn('echo "key=$prefix$SUMS-$GITHUB_SHA"', job)
-                if name != 'contract':
-                    self.assertIn("if: github.event_name != 'pull_request'\n"
-                                  "        working-directory: server\n"
-                                  "        run: go clean -testcache\n", job)
-                    self.assertLess(job.index('go clean -testcache'), job.index('go test'))
+                # The saves come last, after every step that fills the
+                # cache, and then the step that removes what they replace.
+                after = [step.splitlines()[0] for step in save.split('\n      - ')[1:]]
+                removing = 'name: Remove the caches ' + ('these replace' if name in module_savers else 'this one replaces')
+                self.assertEqual(removing, after[-1])
+                self.assertEqual(2 if name in module_savers else 1, len(after))
+                if name in module_savers:
+                    self.assertTrue(after[0].startswith('uses: actions/cache/save@'))
+                    modules_save = save.split('\n      - ')[1]
+                    self.assertIn("steps.go-modules.outputs.cache-hit != 'true' && runner.environment == 'github-hosted' && "
+                                  "github.event_name == 'push' && github.ref == 'refs/heads/main'", modules_save)
+                    self.assertIn('key: ${{ steps.go-cache.outputs.modules-key }}', modules_save)
+                self.assertIn("if: github.event_name != 'pull_request'\n"
+                              "        working-directory: server\n"
+                              "        run: go clean -testcache\n", job)
+                self.assertLess(job.index('go clean -testcache'), job.index('go test'))
+
+    def test_main_removes_the_caches_its_new_ones_replace(self):
+        # GitHub keeps 10 GB of caches and, past that, removes whatever was
+        # read longest ago. So a job on main removes its own older caches
+        # once the new one is saved. That takes actions: write, which only
+        # these jobs ask for, and only a push to main reaches the step; a
+        # fork's pull request gets a read-only token whatever a job asks.
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        jobs = dict(re.findall(r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)',
+                               workflow.split('jobs:\n', 1)[1]))
+        removing = {'server', 'server-macos', 'server-race', 'windows-server', 'windows-live-tv', 'windows-app'}
+        module_savers = {'server', 'server-macos', 'windows-server'}
+        main_only = ("if: \"!cancelled() && runner.environment == 'github-hosted' && "
+                     "github.event_name == 'push' && github.ref == 'refs/heads/main'\"")
+        for name, job in jobs.items():
+            with self.subTest(job=name):
+                if name not in removing:
+                    self.assertNotIn('actions: write', job)
+                    self.assertNotIn('drop-replaced-caches.sh', job)
+                    self.assertNotIn('github.token', job)
+                    continue
+                self.assertIn('    permissions:\n      contents: read\n      actions: write\n    steps:\n', job)
+                self.assertEqual(1, job.count('github.token'))
+                step = job.split('      - name: Remove the caches ', 1)[1]
+                self.assertNotIn('\n      - ', step)
+                self.assertIn(main_only, step)
+                self.assertIn('          GH_TOKEN: ${{ github.token }}\n', step)
+                self.assertIn('          KEY: ${{ steps.go-cache.outputs.key }}\n'
+                              '          PREFIX: ${{ steps.go-cache.outputs.job-prefix }}\n', step)
+                self.assertIn('deploy/ci/drop-replaced-caches.sh "$KEY" "$PREFIX"\n', step)
+                self.assertEqual(name in module_savers,
+                                 'deploy/ci/drop-replaced-caches.sh "$MODULES_KEY" "$MODULES_PREFIX"\n' in step)
+        self.assertEqual(len(removing), workflow.count('\n      actions: write\n'))
+        self.assertNotIn('write-all', workflow)
+        # Run by the Windows jobs under Git's bash, so checked out as it is.
+        self.assertIn('deploy/ci/drop-replaced-caches.sh text eol=lf\n', (ROOT / '.gitattributes').read_text())
+
+    def test_docker_layers_are_saved_only_by_main(self):
+        # A pull request's layers can be read by that pull request alone,
+        # and take room from the caches every run reads.
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        docker = re.search(r'(?ms)^  docker:\n(.*?)(?=^  [\w-]+:\n)', workflow).group(1)
+        self.assertIn('          cache-from: type=gha\n', docker)
+        self.assertIn("          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' "
+                      "&& 'type=gha,mode=max' || '' }}\n", docker)
+        self.assertEqual(1, workflow.count('cache-to:'))
 
     def test_gradle_caches_are_saved_only_by_main_on_hosted_runners(self):
         # setup-gradle caches Gradle's home and the configuration cache on
