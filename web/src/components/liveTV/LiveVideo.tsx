@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import Hls from 'hls.js'
+import Hls, { type ErrorData } from 'hls.js'
 import type { LiveSession } from '../../api/liveTV'
 import type { LiveTVController } from '../../lib/liveTVController'
 import { liveEdge } from '../../lib/liveTV'
 import { prefersNativeHls } from '../../lib/airplay'
 import { failureRoute, observedRendition } from '../../lib/play/adaptive'
+import { hlsFault, videoFault } from '../../lib/play/playerEvents'
 import { TransferMeter } from '../../lib/play/recovery'
 import { StallMeter, bufferedAhead } from '../../lib/play/rules'
 import { Icon } from '../Icon'
@@ -110,10 +111,11 @@ export function LiveVideo({ session, controller, shown, volume, muted, onState, 
     const seeked = () => { if (!element.paused && element.readyState >= 3) stalls.settled(Date.now()) }
     const frameFallback = () => { if (typeof element.requestVideoFrameCallback !== 'function' && hasPlayed && element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) firstFrame() }
     let failurePending = false
-    const failed = () => {
+    const failed = (data?: ErrorData) => {
       if (!active || failurePending) return
       failurePending = true
       const route = failureRoute(!!generationRef.current, !!adaptiveRef.current)
+      controller.eventsOf(session.id)?.error(data ? hlsFault(data) : videoFault(element.error), route === 'fail' ? false : undefined)
       if (route === 'switch' && generationRef.current) { controller.settleOutput(session.id, generationRef.current, true); return }
       if (route === 'family') { controller.reportPlayback(session.id, { state: "buffering", adaptiveFailed: true }); void controller.poll(true); return }
       // A removed playlist can mean an admin stopped this viewer, or that this
@@ -125,16 +127,22 @@ export function LiveVideo({ session, controller, shown, volume, muted, onState, 
         if (active && current.session?.id === session.id && (current.phase === 'playing' || current.phase === 'tuning')) void controller.abandon(session.id, 'encoder_failed')
       })
     }
+    const elementFailed = () => failed()
     const begin = () => { void element.play().catch((error: unknown) => { if (active && error instanceof DOMException && error.name === 'NotAllowedError') { setBlocked(true); controller.setPaused(session.id, true) } }) }
-    element.addEventListener('playing', play); element.addEventListener('pause', pause); element.addEventListener('waiting', stall); element.addEventListener('seeking', seeking); element.addEventListener('seeked', seeked); element.addEventListener('timeupdate', update); element.addEventListener('timeupdate', frameFallback); element.addEventListener('progress', update); element.addEventListener('volumechange', update); element.addEventListener('error', failed)
+    element.addEventListener('playing', play); element.addEventListener('pause', pause); element.addEventListener('waiting', stall); element.addEventListener('seeking', seeking); element.addEventListener('seeked', seeked); element.addEventListener('timeupdate', update); element.addEventListener('timeupdate', frameFallback); element.addEventListener('progress', update); element.addEventListener('volumechange', update); element.addEventListener('error', elementFailed)
     if (prefersNativeHls() && element.canPlayType('application/vnd.apple.mpegurl')) { element.src = sourceURL; element.addEventListener('loadedmetadata', begin, { once: true }) }
     else if (Hls.isSupported()) {
       hls = new Hls({ liveSyncDurationCount: 3, maxLiveSyncPlaybackRate: 1, maxBufferLength: 30, backBufferLength: 10 })
-      hls.on(Hls.Events.ERROR, (_event, data) => { if (data.fatal) failed() })
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (data.fatal) failed(data)
+        else controller.eventsOf(session.id)?.error(hlsFault(data), true)
+      })
       hls.on(Hls.Events.MANIFEST_PARSED, begin)
       const observe = () => {
         if (active && element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          const before = observed?.renditionHeight
           observed = observedRendition(adaptiveRef.current, element.videoHeight)
+          controller.eventsOf(session.id)?.quality(before, observed?.renditionHeight)
           update()
         }
       }
@@ -152,7 +160,7 @@ export function LiveVideo({ session, controller, shown, volume, muted, onState, 
     return () => {
       active = false
       refresh.current = () => undefined
-      element.removeEventListener('playing', play); element.removeEventListener('pause', pause); element.removeEventListener('waiting', stall); element.removeEventListener('seeking', seeking); element.removeEventListener('seeked', seeked); element.removeEventListener('timeupdate', update); element.removeEventListener('timeupdate', frameFallback); element.removeEventListener('progress', update); element.removeEventListener('volumechange', update); element.removeEventListener('error', failed); element.removeEventListener('loadedmetadata', begin)
+      element.removeEventListener('playing', play); element.removeEventListener('pause', pause); element.removeEventListener('waiting', stall); element.removeEventListener('seeking', seeking); element.removeEventListener('seeked', seeked); element.removeEventListener('timeupdate', update); element.removeEventListener('timeupdate', frameFallback); element.removeEventListener('progress', update); element.removeEventListener('volumechange', update); element.removeEventListener('error', elementFailed); element.removeEventListener('loadedmetadata', begin)
       hls?.destroy(); element.pause(); element.removeAttribute('src'); element.load()
     }
   }, [session.id, sourceURL, controller])

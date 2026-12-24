@@ -13,6 +13,7 @@ import { RECEIVER_WAIT_MS, liveCastMode, serverCastsLive } from '../lib/liveCast
 import { nowAndNext, showListings } from '../lib/liveGuide'
 import { LIVE_QUALITIES, liveEdge, liveQuality, liveViewingPrompt, pauseExpired, saveLiveQuality, savedLiveQuality } from '../lib/liveTV'
 import { LiveTVController } from '../lib/liveTVController'
+import { heard } from '../lib/play/playerEvents'
 import { liveNowPlaying } from '../lib/mediaSession'
 import { useMediaSession } from '../components/useMediaSession'
 import { parseVolume } from '../lib/liveWords'
@@ -68,7 +69,7 @@ export function LiveTVLayout() {
   const server = useQuery(serverQuery)
   const queryClient = useQueryClient()
   // From API level 42 the server changes channel in one request, keeping the channel left until the new one is read.
-  const [controller] = useState(() => new LiveTVController(liveTransport, undefined, { changesInOneCall: () => (queryClient.getQueryData(serverQuery.queryKey)?.apiLevel ?? 0) >= 42 }))
+  const [controller] = useState(() => new LiveTVController(liveTransport, undefined, { heard, changesInOneCall: () => (queryClient.getQueryData(serverQuery.queryKey)?.apiLevel ?? 0) >= 42 }))
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
   const listings = showListings(server.data?.apiLevel, caps.data)
   const channels = useQuery({ ...liveTVChannelsQuery, enabled: !!caps.data?.allowed && !!caps.data?.enabled })
@@ -194,20 +195,24 @@ export function LiveTVLayout() {
     if (value > 0) setMuted(false)
   }, [])
   const toggleMute = useCallback(() => setMuted((on) => !on), [])
+  const toLive = useCallback((element: HTMLVideoElement) => {
+    if (shownRef.current) controller.eventsOf(shownRef.current)?.jumped()
+    element.currentTime = liveEdge(element.seekable.start(0), element.seekable.end(element.seekable.length - 1))
+  }, [controller])
   const goLive = useCallback(() => {
     const element = shownVideo()
-    if (element?.seekable.length) { element.currentTime = liveEdge(element.seekable.start(0), element.seekable.end(element.seekable.length - 1)); void element.play().catch(() => setNotice('Press Play to resume.')) }
-  }, [shownVideo])
+    if (element?.seekable.length) { toLive(element); void element.play().catch(() => setNotice('Press Play to resume.')) }
+  }, [shownVideo, toLive])
   const togglePlay = useCallback(() => {
     const element = shownVideo()
     if (!element) return
     if (!element.paused) { element.pause(); return }
     if (element.seekable.length && pauseExpired(element.currentTime, element.seekable.start(0), element.seekable.end(element.seekable.length - 1))) {
-      element.currentTime = liveEdge(element.seekable.start(0), element.seekable.end(element.seekable.length - 1))
+      toLive(element)
       setNotice('Your pause passed the buffer. Resuming at live.')
     }
     void element.play().catch(() => setNotice('Playback could not resume. Try the channel again.'))
-  }, [shownVideo])
+  }, [shownVideo, toLive])
   const [pip, setPip] = useState(false)
   const togglePip = useCallback(() => {
     const element = shownVideo()

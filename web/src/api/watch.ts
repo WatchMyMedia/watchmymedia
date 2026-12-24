@@ -24,6 +24,8 @@ export type Beat = {
   stallMs?: number
   /** Sent once. */
   startupMs?: number
+  /** The player's events, only after an answer that asks for them (lib/play/playerEvents.ts). */
+  events?: components['schemas']['PlayerEvent'][]
 }
 
 const ms = (n: number | undefined) => (n === undefined || !Number.isFinite(n) ? undefined : Math.max(0, Math.round(n)))
@@ -55,6 +57,7 @@ export async function reportProgress(fileId: number, positionMs: number, duratio
               stalls: ms(beat.stalls),
               stallMs: ms(beat.stallMs),
               startupMs: ms(beat.startupMs),
+              events: beat.events,
             }
           : {}),
       }),

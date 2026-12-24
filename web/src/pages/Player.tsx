@@ -23,6 +23,7 @@ import { usableTrickplay } from '../lib/trickplay'
 import { NEXT_COUNTDOWN, SKIP_LABELS, StallMeter, activeSegment, beatDue, bufferedAhead, nextCardShowing, segmentEnd, segmentsAt, skipPlan, waitingAtJoint, type SkipMode } from '../lib/play/rules'
 import { AdaptiveFallback, failureRoute, observedRendition, requestAdaptive } from '../lib/play/adaptive'
 import { fileHlsBuffer, hlsStartPosition, resumePlan, timelineOffset } from '../lib/play/stream'
+import { PICKED, heard, hlsFault, videoFault, type PlayerEvents } from '../lib/play/playerEvents'
 import { TransferMeter, higherStep, switchGeneration } from '../lib/play/recovery'
 import { mediaToken, prefersNativeHls, useAirPlay, withToken } from '../lib/airplay'
 import { noteLocalPlay, useCast } from '../cast/sender'
@@ -31,7 +32,7 @@ import { backAfterNext } from '../lib/showPage'
 import { RemotePlayer } from './RemotePlayer'
 import { clock as clockText } from '../lib/clock'
 import { sessionChapters } from '../lib/play/chapters'
-import { DEFAULT_VOLUME, chosenSubtitle, episodeName, lastWithFile, parseVolume, playerTitle, previousInSeason, previousSeason, segmentMarks, stepVolume, timeLeftLine, volumeLabel, type VolumeSetting } from '../lib/play/words'
+import { DEFAULT_VOLUME, audioWords, chosenSubtitle, episodeName, lastWithFile, parseVolume, playerTitle, previousInSeason, previousSeason, segmentMarks, stepVolume, subtitleWords, timeLeftLine, volumeLabel, type VolumeSetting } from '../lib/play/words'
 import { CastButton } from '../components/Cast'
 import { InfoPanel, PlayerMoreMenu, PlayerSheet, SoundSection, TimingSection, TracksPanel } from '../components/PlayerPanels'
 import { CueLayer } from '../components/PlayerCues'
@@ -195,6 +196,8 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   // fragment (before that it gives its default).
   const [meter] = useState(() => new StallMeter())
   const measuredHls = useRef<Hls | null>(null)
+  // What this player tells the server, only while its answers ask.
+  const events = useRef<PlayerEvents>(undefined)
   const transferMeter = useRef(new TransferMeter())
   const pendingSwitch = useRef<{ generation: number; previous: Decision; restore: () => void; message: string } | null>(null)
   const failedGeneration = useRef<number | undefined>(undefined)
@@ -313,7 +316,8 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
         acceptedGeneration.current = undefined
         acceptedMessage.current = ''
       }
-      const install = (d: Decision, from: number, token: string, onFatal: (reason: string) => void) => {
+      // onFatal says whether playback goes on, with another stream.
+      const install = (d: Decision, from: number, token: string, onFatal: (reason: string) => boolean) => {
         const video = videoRef.current
         if (!video) return
         const src = token ? withToken(d.url, token) : d.url
@@ -338,12 +342,16 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             const hls = new Hls({ ...fileHlsBuffer, startPosition: hlsStartPosition(d, from), liveDurationInfinity: false })
             hlsRef.current = hls
             hls.on(Hls.Events.ERROR, (_e, data) => {
-              if (data.fatal && hlsRef.current === hls && active.current && sequence === loadSequence.current) onFatal(`Playback error: ${data.details}`)
+              if (hlsRef.current !== hls || !active.current || sequence !== loadSequence.current) return
+              const goesOn = data.fatal && onFatal(`Playback error: ${data.details}`)
+              events.current?.error(hlsFault(data), data.fatal ? (goesOn ? undefined : false) : true)
             })
             const observe = () => {
               if (hlsRef.current !== hls || !active.current || sequence !== loadSequence.current || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
+              const before = observed.current?.renditionHeight
               observed.current = observedRendition(d.adaptive, video.videoHeight)
               setObservedHeight(observed.current?.renditionHeight)
+              events.current?.quality(before, observed.current?.renditionHeight)
             }
             hls.on(Hls.Events.FRAG_CHANGED, observe)
             video.addEventListener('resize', observe)
@@ -414,7 +422,8 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             if (prev) {
               setDecision(prev)
               setNote(`Still playing at ${stepName(prev.auto?.step)}. Quality will retry later.`)
-              try { install(prev, from, '', (reason) => setError(reason)) }
+              events.current?.quality(d.auto?.step, prev.auto?.step, 'the new stream failed')
+              try { install(prev, from, '', (reason) => { setError(reason); return false }) }
               catch (e) { setError(e instanceof Error ? e.message : String(e)) }
             }
           }
@@ -430,6 +439,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
           setClock(performance.now())
           setStarting(false)
           setDecision(d)
+          events.current?.quality(prev?.auto?.step, d.auto?.step, o.switchMessage)
           // No explicit start: pick up where this user resumes.
           const resume = resuming ? resumePlan(d) : undefined
           if (resume?.again) return run(resume.fromMs / 1000, { ...o, resume: false }, d)
@@ -448,7 +458,9 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
               if (acceptedGeneration.current === o.switchGeneration) failedGeneration.current = o.switchGeneration
               acceptedGeneration.current = undefined
               setError(reason)
+              return false
             }
+            return true
           })
           acceptedGeneration.current = o.switchGeneration
           acceptedMessage.current = o.switchMessage ?? ''
@@ -499,6 +511,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       if (result.error) setSubNote(result.error)
       const track = result.track
       if (!track) return
+      events.current?.track('subtitles', subtitleWords(track))
       // Refetching the decision keeps VOD renditions, event cue shifts, burn-in,
       // quality and current position on their normal playback paths.
       void latestLoad.current(posRef.current, { subtitleId: track.id, resume: false })
@@ -530,7 +543,12 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
-    const onError = () => pendingSwitch.current?.restore()
+    const onError = () => {
+      // hls.js may yet play on: it says so itself.
+      const goesOn = !!pendingSwitch.current || !!hlsRef.current
+      pendingSwitch.current?.restore()
+      events.current?.error(videoFault(video.error), goesOn ? undefined : false)
+    }
     video.addEventListener('error', onError)
     return () => video.removeEventListener('error', onError)
   }, [])
@@ -608,8 +626,10 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       const throughputBps = recoveryEnabled ? transfer?.throughputBps : hls && measuredHls.current === hls ? hls.bandwidthEstimate : undefined
       const ack = state === 'playing' ? acceptedGeneration.current : undefined
       const failed = failedGeneration.current
+      const told = events.current?.take(state === 'stopped' || state === 'closed')
       return reportProgress(fileId, pos, dur, { playId: playIdRef.current, state, bufferedMs: bufRef.current * 1000, throughputBps,
-        ...observed.current, throughputAgeMs: transfer?.throughputAgeMs, switchGeneration: ack, switchFailedGeneration: failed, ...meter.report(now) }, recordingId).then((res) => {
+        ...observed.current, throughputAgeMs: transfer?.throughputAgeMs, switchGeneration: ack, switchFailedGeneration: failed, ...meter.report(now), events: told?.events }, recordingId).then((res) => {
+        events.current = heard(events.current, res, told, () => ({ firstAt: meter.firstAt, tookMs: meter.startupMs, position: () => posRef.current * 1000 }))
         if (res && ack && acceptedGeneration.current === ack) {
           acceptedGeneration.current = undefined
           if (pendingSwitch.current?.generation === ack) pendingSwitch.current = null
@@ -644,6 +664,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
     const onPlaying = () => {
       setStarted(true)
       meter.playing(Date.now())
+      events.current?.playing(meter.startupMs)
       report('playing')
     }
     const onWaiting = () => {
@@ -652,6 +673,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
         floorNoted.current = true
         setNote('Your connection is too slow to play this smoothly.')
       }
+      events.current?.waiting()
       report('buffering')
     }
     const onSeeking = () => meter.excuse()
@@ -668,6 +690,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
     }
     const onPause = () => {
       meter.paused(Date.now())
+      events.current?.paused()
       setPaused(true)
       if (!video.ended) report('paused')
     }
@@ -804,6 +827,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       setSubtitleId(id)
       keepForShow(id ? { kind: 'subtitle', language: decision.subtitles.find((s) => s.id === id)?.language } : { kind: 'off' })
       const t = decision.subtitles.find((s) => s.id === id)
+      events.current?.track('subtitles', t && subtitleWords(t))
       // Image subtitles need a burn-in session; text ones switch instantly.
       if (t?.burnInOnly || decision.burnIn || loading.current) void load(time, { subtitleId: id })
     }
@@ -819,6 +843,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       subtitleWork.choose(t.id)
       rememberSubtitle(subtitleWork.intent.request())
       keepForShow({ kind: 'subtitle', language: t.language ?? r.language })
+      events.current?.track('subtitles', subtitleWords(t))
       void qc.invalidateQueries({ queryKey: ['subtitleSearch', fileId] })
       setSubNote(null)
       // Use the latest position/quality and let the server shift event cues and
@@ -899,6 +924,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       const inside = segmentsAt(decision.segments, target, duration)
       if (inside.length) setSeekedInto((prev) => new Set([...prev, ...inside]))
     }
+    events.current?.jumped(posRef.current * 1000, target * 1000)
     if (offset === 0 && (decision.protocol === 'file' || decision.playlist === 'vod')) {
       video.currentTime = target
       return
@@ -1260,6 +1286,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
                 setPicked(q.id)
                 saveQuality(q)
                 setNote(null)
+                events.current?.quality(quality.id, q.id, PICKED)
                 void load(time, { quality: q, resume: false })
               }}
             />
@@ -1275,7 +1302,9 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             audioIndex={audioNow}
             onAudio={(idx) => {
               setAudioIndex(idx)
-              keepForShow({ kind: 'audio', language: decision.audioTracks.find((a) => a.index === idx)?.language })
+              const track = decision.audioTracks.find((a) => a.index === idx)
+              keepForShow({ kind: 'audio', language: track?.language })
+              if (track) events.current?.track('sound', audioWords(track))
               void load(time, { audioIndex: idx })
             }}
             remembered={neighbours.isEpisode ? neighbours.showTitle : undefined}

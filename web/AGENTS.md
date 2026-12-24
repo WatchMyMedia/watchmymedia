@@ -57,6 +57,8 @@ the user asks in this conversation; see Authority in the root file.
   queries stay fresh as long as the app's (`src/api/queryDefaults.ts`),
   so a read that must reach the server, though the last is fresh, says
   `staleTime: 0`, and a test sees it when it doesn't.
+  A test that draws a player takes hls.js and the browser's video from
+  `src/testing/standInVideo.ts` and says what they do.
 - **Activity's pages** are made from the shared parts in
   `src/components/activity/`: one row for a viewing (`ViewingRow.tsx`), one
   table, one strip of figures, one closed panel and one filter chip
@@ -696,6 +698,17 @@ the user asks in this conversation; see Authority in the root file.
   browser fires `waiting` there with plenty buffered past it: measure and
   count stalls with `bufferedAhead` and `waitingAtJoint` (`src/lib/play/rules.ts`),
   or Automatic sees stalls and a short buffer that block its recovery.
+- **What a player tells the server's log** is `src/lib/play/playerEvents.ts`,
+  for all four players: `Player.tsx`, the web's Live TV, and the TV app's
+  files and Live TV, the last two through `liveTVController.ts`. A play holds a
+  `PlayerEvents` only while the server's answers to its reports ask
+  (`heard`), so every call is `events?.waiting()` and the like, put where
+  the player already handles the thing: never add a listener, a timer or an
+  object that is there when nobody asks. A report that got no answer puts
+  its events back, and the next goes without. They are detail for the log:
+  waits that count are `StallMeter`'s. It imports only a type from hls.js
+  and stays in the players' own chunks, out of the first bundle. The Cast
+  receiver leaves the controller's `heard` out and tells none.
 - `deploy/fixture/adaptive_caf.py` is a visible local page for A2 adaptive
   checks on the development receiver ([deploy/fixture/streaming.md](../deploy/fixture/streaming.md)).
 - None of that proves a real Chromecast or TV behaves the same. Say so when a
