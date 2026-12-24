@@ -1,3 +1,17 @@
+// Patched versions of what the plugins bring (AGENTS.md, "Patched versions").
+buildscript {
+    dependencies {
+        constraints {
+            classpath(libs.bouncycastle.bcpkix)
+            classpath(libs.bouncycastle.bcprov)
+            classpath(libs.commons.lang3)
+            classpath(libs.guava)
+            classpath(libs.jdom2)
+            classpath(libs.jose4j)
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false

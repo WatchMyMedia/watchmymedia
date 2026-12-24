@@ -9,6 +9,7 @@ import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import media.watchmy.client.model.MediaToken
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -16,6 +17,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.OkHttpClient
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -137,6 +139,126 @@ class ExoMediaPlayerLoadTest {
         append(String.format(Locale.ROOT, "#EXT-X-START:TIME-OFFSET=%.3f,PRECISE=YES\n", 6.0 - first * 4.0))
         append("#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:$first\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"init.mp4\"\n")
         for (i in first until first + 8) append(String.format(Locale.ROOT, "#EXTINF:4.000000,\nseg%05d.m4s\n", i))
+    }
+
+    // --- loads that fail, for the server's log ---
+
+    /** What the player tells of its loads, as the collector takes it: an error already told is no new one until it is got past. */
+    private class Told : LoadLog {
+        val faults = mutableListOf<PlayerFault>()
+        val past = mutableListOf<String>()
+        private val open = mutableSetOf<String>()
+
+        override fun loadFailed(fault: PlayerFault): Boolean {
+            faults += fault
+            return open.add(fault.code)
+        }
+
+        override fun gotPast(code: String) {
+            past += code
+            open -= code
+        }
+    }
+
+    /** Serves the playlist once [refusals] requests for it were answered with 503. Its segments never answer. */
+    private fun busyPlaylist(refusals: Int): () -> Int {
+        val asked = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.requestUrl?.encodedPath?.endsWith("index.m3u8") != true -> MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+                asked.incrementAndGet() <= refusals -> MockResponse().setResponseCode(503)
+                else -> MockResponse().setHeader("Content-Type", "application/vnd.apple.mpegurl").setBody(eventPlaylist(0))
+            }
+        }
+        return asked::get
+    }
+
+    @Test
+    fun `each load that fails is told by the code and words of the error the player then stops on`() {
+        val told = Told()
+        player.watchLoads(told)
+        player.load(source(server.url("/api/files/2/stream?access_token=t").toString()))
+        until("the player to fail") { failures.isNotEmpty() }
+        assertTrue("Every try is", told.faults.size > 1)
+        assertEquals(setOf(PlayerFault("ERROR_CODE_IO_BAD_HTTP_STATUS", "HTTP 404")), told.faults.toSet())
+        assertEquals(told.faults.first(), failures.single().fault)
+        assertEquals(emptyList<String>(), told.past)
+    }
+
+    @Test
+    fun `a load that comes after all is told as got past once`() {
+        val asked = busyPlaylist(refusals = 1)
+        val told = Told()
+        player.watchLoads(told)
+        player.load(source(server.url("/api/playback/s1/index.m3u8").toString(), hls = true, live = true, playWhenReady = false))
+        until("the playlist, asked again as an event's is") { asked() >= 4 && told.past.isNotEmpty() }
+        assertEquals(listOf(PlayerFault("ERROR_CODE_IO_BAD_HTTP_STATUS", "HTTP 503")), told.faults)
+        assertEquals(listOf("ERROR_CODE_IO_BAD_HTTP_STATUS"), told.past)
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun `an error told before a report is got past after it, as the reports' answers go on asking`() {
+        // The player's third try is a second after its second.
+        val asked = busyPlaylist(refusals = 2)
+        val told = Told()
+        player.watchLoads(told)
+        player.load(source(server.url("/api/playback/s1/index.m3u8").toString(), hls = true, live = true, playWhenReady = false))
+        until("the refusal") { told.faults.isNotEmpty() }
+        assertEquals(emptyList<String>(), told.past)
+        player.watchLoads(told)
+        until("the playlist, asked again as an event's is") { asked() >= 5 }
+        assertEquals(listOf("ERROR_CODE_IO_BAD_HTTP_STATUS"), told.past)
+    }
+
+    @Test
+    fun `a file that breaks off again further on got past the first time, and one that breaks off where it did hasn't`() {
+        val file = checkNotNull(javaClass.classLoader?.getResourceAsStream("h264-320x240.mp4")).use { it.readBytes() }
+        // How much of the file each request in turn gets before the connection goes: all of it before the player knows its tracks.
+        for ((gets, past) in listOf(listOf(20, 0, 0) to 0, listOf(20, 20, 0) to 1)) {
+            val asked = AtomicInteger()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val from = request.getHeader("Range")?.substringAfter("bytes=")?.substringBefore("-")?.toInt() ?: 0
+                    val some = gets.getOrElse(asked.getAndIncrement()) { file.size }.coerceAtMost(file.size - from)
+                    return MockResponse().setResponseCode(if (from > 0) 206 else 200)
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setHeader("Content-Range", "bytes $from-${file.size - 1}/${file.size}")
+                        .setBody(Buffer().write(file, from, some))
+                        .setHeader("Content-Length", file.size - from)
+                        .apply { if (some < file.size - from) socketPolicy = SocketPolicy.DISCONNECT_AT_END }
+                }
+            }
+            val told = Told()
+            player.watchLoads(told)
+            player.load(source(server.url("/api/files/1/stream").toString()))
+            until("the whole file") { player.phase == PlayerPhase.Ended }
+            assertEquals("Each try of $gets", gets.size, told.faults.size)
+            assertEquals("Got past in $gets", past, told.past.size)
+        }
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun `nothing is told of loads while nobody asks, nor of another stream's than the one loaded`() {
+        val asked = busyPlaylist(refusals = 1)
+        val told = Told()
+        player.watchLoads(told)
+        player.watchLoads(null)
+        player.load(source(server.url("/api/playback/s1/index.m3u8").toString(), hls = true, live = true, playWhenReady = false))
+        until("the playlist") { asked() >= 3 }
+        assertEquals(emptyList<PlayerFault>(), told.faults)
+
+        // What the player did for the first stream, a refusal and a playlist that came, is still to be heard of.
+        busyPlaylist(refusals = Int.MAX_VALUE)
+        player.watchLoads(told)
+        player.load(source(server.url("/api/playback/s2/index.m3u8").toString(), hls = true, live = true, playWhenReady = false))
+        until("the refusal") { told.faults.isNotEmpty() }
+        busyPlaylist(refusals = 0)
+        player.load(source(server.url("/api/playback/s3/index.m3u8").toString(), hls = true, live = true, playWhenReady = false))
+        val exo = checkNotNull(player.media3)
+        until("the other playlist") { !exo.currentTimeline.isEmpty && !exo.currentTimeline.getWindow(0, Timeline.Window()).isPlaceholder }
+        assertEquals("Its coming gets past nothing", emptyList<String>(), told.past)
     }
 
     @Test

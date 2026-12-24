@@ -36,6 +36,7 @@ import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DataSource
+import java.io.IOException
 import okhttp3.Call
 
 /**
@@ -77,6 +78,9 @@ class ExoMediaPlayer(
 
     /** The audio format whose decoder reported an error during this load, if one did. */
     private var audioCodecFailed: String? = null
+
+    /** The loads that failed, while somebody asks ([watchLoads]). */
+    private var failedLoads: FailedLoads? = null
 
     init {
         val network = OkHttpDataSource.Factory(http).setUserAgent(userAgent)
@@ -152,6 +156,12 @@ class ExoMediaPlayer(
                     path?.endsWith(".m4s") == true) {
                     meter.completedMedia(loadEventInfo.bytesLoaded, loadEventInfo.loadDurationMs)
                 }
+                failedLoads?.came(loadEventInfo, mediaLoadData)
+            }
+
+            // Called for each try, whether or not another follows; [onPlayerError] says when none does.
+            override fun onLoadError(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData, error: IOException, wasCanceled: Boolean) {
+                failedLoads?.failed(error, loadEventInfo, mediaLoadData)
             }
 
             override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
@@ -232,10 +242,15 @@ class ExoMediaPlayer(
         this.listener = listener
     }
 
+    override fun watchLoads(log: LoadLog?) {
+        if (log !== failedLoads?.log) failedLoads = log?.let(::FailedLoads)
+    }
+
     @Volatile private var optionalSubtitles: List<SideloadedSubtitle> = emptyList()
 
     override fun load(source: PlayerSource) {
         audioCodecFailed = null
+        failedLoads?.newStream()
         optionalSubtitles = source.subtitles
         loadedText = LoadedText(source.subtitles.map { it.id }, source.embeddedSubtitles)
         val item = MediaItem.Builder()
@@ -473,9 +488,10 @@ internal fun frameRateOf(tracks: Tracks): Float? {
 @OptIn(UnstableApi::class)
 internal fun failureOf(error: PlaybackException): PlayerFailure {
     val detail = "${error.errorCodeName}: ${error.message}"
+    val fault = faultOf(error)
     val kind = when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
-            return PlayerFailure(PlayerFailure.Kind.Http, detail, (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode)
+            return PlayerFailure(PlayerFailure.Kind.Http, detail, (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode, fault = fault)
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
         PlaybackException.ERROR_CODE_TIMEOUT,
@@ -489,7 +505,7 @@ internal fun failureOf(error: PlaybackException): PlayerFailure {
     val format = (error as? ExoPlaybackException)?.takeIf { it.type == ExoPlaybackException.TYPE_RENDERER }?.rendererFormat
     val audio = format?.sampleMimeType?.takeIf(MimeTypes::isAudio)
     val video = format?.sampleMimeType?.takeIf(MimeTypes::isVideo)?.let { FailedVideo(it, format.width, format.height) }
-    return PlayerFailure(kind, detail, audioMimeType = audio, video = video)
+    return PlayerFailure(kind, detail, audioMimeType = audio, video = video, fault = fault)
 }
 
 /**

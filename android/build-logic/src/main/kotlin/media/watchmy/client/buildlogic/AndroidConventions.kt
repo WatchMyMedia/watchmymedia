@@ -50,6 +50,7 @@ internal fun Project.configureAndroid(android: CommonExtension) {
 
 /** The SDK levels, the instrumented-test runner, and Java 17 bytecode for Java and Kotlin. */
 internal fun Project.configureSdkAndJvm(android: CommonExtension) {
+    usePatchedVersions()
     android.compileSdk = COMPILE_SDK
     android.compileSdkMinor = COMPILE_SDK_MINOR
     android.defaultConfig.minSdk = MIN_SDK
@@ -58,5 +59,19 @@ internal fun Project.configureSdkAndJvm(android: CommonExtension) {
     android.compileOptions.targetCompatibility = JavaVersion.VERSION_17
     extensions.configure<KotlinAndroidProjectExtension> {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    }
+}
+
+/**
+ * Versions without the known vulnerabilities of those that Media3 (Guava,
+ * which is in the app) and Android lint (the rest) ask for (AGENTS.md,
+ * "Patched versions").
+ */
+private fun Project.usePatchedVersions() {
+    val constraints = dependencies.constraints
+    constraints.add("implementation", libs.library("guava"))
+    configurations.named { it == "androidLintTool" }.configureEach {
+        listOf("bouncycastle-bcpkix", "bouncycastle-bcprov", "commons-lang3", "guava", "httpclient")
+            .forEach { constraints.add(name, libs.library(it)) }
     }
 }

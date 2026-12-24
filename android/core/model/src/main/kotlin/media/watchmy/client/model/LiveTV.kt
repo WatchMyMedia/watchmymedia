@@ -109,6 +109,8 @@ data class LiveSession(
      * when the server ended it before this one started.
      */
     val replacing: String? = null,
+    /** In the answer to a heartbeat: the server wants the next ones to bring the player's events. Every other answer leaves it false, which says nothing. */
+    val wantsEvents: Boolean = false,
 )
 
 /** A prepared output of the same logical viewer and tuner. */
@@ -241,9 +243,13 @@ interface LivePlaybackGateway {
      * plays, fails or stops; other servers reply at once.
      */
     suspend fun awaitStatus(sessionId: String, waitMs: Long): LiveSession = status(sessionId)
-    suspend fun heartbeat(sessionId: String, paused: Boolean, interacted: Boolean): LiveSession
-    suspend fun heartbeatMeasured(sessionId: String, paused: Boolean, interacted: Boolean, measurement: LiveMeasurement): LiveSession =
-        heartbeat(sessionId, paused, interacted)
+
+    /**
+     * [measurement] is Automatic's, for a server that has it. [events] go at
+     * any quality, and only when the last heartbeat's answer asked
+     * ([LiveSession.wantsEvents]): null sends none.
+     */
+    suspend fun heartbeat(sessionId: String, paused: Boolean, interacted: Boolean, measurement: LiveMeasurement? = null, events: List<LogEvent>? = null): LiveSession
     suspend fun stop(sessionId: String)
     suspend fun mediaToken(): MediaToken
 }

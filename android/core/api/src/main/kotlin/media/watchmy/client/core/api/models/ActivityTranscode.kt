@@ -37,7 +37,9 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param positionMs File position ffmpeg has encoded up to.
  * @param speed Encoding speed as a multiple of real time; 0 before ffmpeg reports.
+ * @param machine Admins: the transcoding worker converting the play, by name; absent when this server converts it.
  * @param preparation
+ * @param reads Admins: how that worker reads the file: direct, itself, or server, sent by this server. Absent until the worker has said.
  */
 @Serializable
 
@@ -51,11 +53,44 @@ data class ActivityTranscode (
     @SerialName(value = "speed")
     val speed: kotlin.Double,
 
+    /* Admins: the transcoding worker converting the play, by name; absent when this server converts it. */
+    @SerialName(value = "machine")
+    val machine: kotlin.String? = null,
+
     @SerialName(value = "preparation")
-    val preparation: Preparation? = null
+    val preparation: Preparation? = null,
+
+    /* Admins: how that worker reads the file: direct, itself, or server, sent by this server. Absent until the worker has said. */
+    @SerialName(value = "reads")
+    val reads: ActivityTranscode.Reads? = null
 
 ) {
 
+    /**
+     * Admins: how that worker reads the file: direct, itself, or server, sent by this server. Absent until the worker has said.
+     *
+     * Values: direct,server,unknown_default_open_api
+     */
+    @Serializable(with = ReadsSerializer::class)
+    enum class Reads(val value: kotlin.String) {
+        @SerialName(value = "direct") direct("direct"),
+        @SerialName(value = "server") server("server"),
+        @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
+
+    internal object ReadsSerializer : KSerializer<Reads> {
+        override val descriptor = kotlin.String.serializer().descriptor
+
+        override fun deserialize(decoder: Decoder): Reads {
+            val value = decoder.decodeSerializableValue(kotlin.String.serializer())
+            return Reads.entries.firstOrNull { it.value == value }
+                ?: Reads.unknown_default_open_api
+        }
+
+        override fun serialize(encoder: Encoder, value: Reads) {
+            encoder.encodeSerializableValue(kotlin.String.serializer(), value.value)
+        }
+    }
 
 }
 

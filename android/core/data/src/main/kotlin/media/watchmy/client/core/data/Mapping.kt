@@ -14,6 +14,7 @@ import media.watchmy.client.model.HomeData
 import media.watchmy.client.model.ItemKind
 import media.watchmy.client.model.LibrarySummary
 import media.watchmy.client.model.LibraryTotals
+import media.watchmy.client.model.LogEvent
 import media.watchmy.client.model.MediaVersion
 import media.watchmy.client.model.MovieDetail
 import media.watchmy.client.model.Trailer
@@ -66,6 +67,7 @@ import media.watchmy.client.core.api.models.MovieDetail as ApiMovieDetail
 import media.watchmy.client.core.api.models.MovieTrailer as ApiMovieTrailer
 import media.watchmy.client.core.api.models.PairingInfo as ApiPairingInfo
 import media.watchmy.client.core.api.models.PlaybackPlan as ApiPlaybackPlan
+import media.watchmy.client.core.api.models.PlayerEvent as ApiPlayerEvent
 import media.watchmy.client.core.api.models.SearchEpisode as ApiSearchEpisode
 import media.watchmy.client.core.api.models.Season as ApiSeason
 import media.watchmy.client.core.api.models.SeasonDetail as ApiSeasonDetail
@@ -669,3 +671,24 @@ internal fun media.watchmy.client.core.api.models.PersonTitle.toTitle(): media.w
     )
     return media.watchmy.client.model.PersonTitle(item, character.orNullIfBlank())
 }
+
+/** Whether the answer to a player's report asks for its events with the next ones: a list of words, of which others may come. */
+internal fun wantsEvents(wants: List<String>?): Boolean = wants?.contains("events") == true
+
+internal fun LogEvent.toApi() = ApiPlayerEvent(
+    kind = when (kind) {
+        LogEvent.Kind.Started -> ApiPlayerEvent.Kind.started
+        LogEvent.Kind.Waited -> ApiPlayerEvent.Kind.waited
+        LogEvent.Kind.Jumped -> ApiPlayerEvent.Kind.jumped
+        LogEvent.Kind.Quality -> ApiPlayerEvent.Kind.quality
+        LogEvent.Kind.Error -> ApiPlayerEvent.Kind.error
+        LogEvent.Kind.Track -> ApiPlayerEvent.Kind.track
+    },
+    agoMs = agoMs, positionMs = positionMs, toMs = toMs, tookMs = tookMs, afterJump = afterJump, from = from, to = to, why = why,
+    track = when (track) {
+        LogEvent.Track.Sound -> ApiPlayerEvent.Track.sound
+        LogEvent.Track.Subtitles -> ApiPlayerEvent.Track.subtitles
+        null -> null
+    },
+    code = code, message = message, recovered = recovered,
+)

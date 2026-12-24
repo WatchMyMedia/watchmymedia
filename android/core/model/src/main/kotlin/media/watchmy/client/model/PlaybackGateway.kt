@@ -255,6 +255,8 @@ data class ProgressReport(
     /** From asking for this decision to its first frame; sent once. */
     val startupMs: Long? = null,
     val recordingId: String? = null,
+    /** What the player saw since the last report, while the server asks for it: empty when nothing, and null (not sent) unless it asked. */
+    val events: List<LogEvent>? = null,
 )
 
 data class ProgressReply(
@@ -265,6 +267,8 @@ data class ProgressReply(
     val newPlayId: String?,
     /** Automatic: the server wants the stream at another step. */
     val qualityChange: QualityChange? = null,
+    /** The server wants the next reports to bring [ProgressReport.events]; false: no more of them. */
+    val wantsEvents: Boolean = false,
 )
 
 /**

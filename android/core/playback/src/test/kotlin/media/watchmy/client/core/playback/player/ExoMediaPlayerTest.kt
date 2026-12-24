@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.ParserException
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionParameters
@@ -13,6 +14,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser
 import java.io.IOException
 import media.watchmy.client.model.DevicePlayback
 import media.watchmy.client.model.MediaToken
@@ -81,12 +83,75 @@ class ExoMediaPlayerTest {
     fun `a refused segment gives its HTTP status`() {
         val forbidden = HttpDataSource.InvalidResponseCodeException(403, "Forbidden", null, emptyMap(), DataSpec(Uri.parse("http://x/a.ts")), ByteArray(0))
         val failure = failureOf(ExoPlaybackException.createForSource(forbidden, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
-        assertEquals(PlayerFailure(PlayerFailure.Kind.Http, failure.detail, 403), failure)
+        assertEquals(PlayerFailure(PlayerFailure.Kind.Http, failure.detail, 403, fault = PlayerFault("ERROR_CODE_IO_BAD_HTTP_STATUS", "HTTP 403")), failure)
         assertTrue(failure.detail.startsWith("ERROR_CODE_IO_BAD_HTTP_STATUS"))
 
         val unknown = failureOf(PlaybackException("bad status", IOException(), PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
         assertEquals(PlayerFailure.Kind.Http, unknown.kind)
         assertNull("The cause carries no status", unknown.httpStatus)
+    }
+
+    @Test
+    fun `an error's words are the parser's or the network error's name, and never an address`() {
+        fun wordsOf(cause: IOException, code: Int) = failureOf(ExoPlaybackException.createForSource(cause, code)).fault
+        val spec = DataSpec(Uri.parse("http://192.168.1.20:8096/api/files/1/stream?access_token=t"))
+        val refused = HttpDataSource.HttpDataSourceException(
+            java.net.ConnectException("Failed to connect to /192.168.1.20:8096 from /192.168.1.61"), spec,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, HttpDataSource.HttpDataSourceException.TYPE_OPEN,
+        )
+        val named = PlayerFault("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", "ConnectException")
+        assertEquals(named, wordsOf(refused, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+        assertEquals("the same while it is tried again", named, faultOf(refused))
+
+        // As OkHttp gives a time out, and Media3 one of its own thread's.
+        val late = java.net.SocketTimeoutException("timeout").apply { initCause(java.net.SocketException("Socket closed")) }
+        assertEquals("SocketTimeoutException", faultOf(HttpDataSource.HttpDataSourceException(IOException(late), spec, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, HttpDataSource.HttpDataSourceException.TYPE_READ)).words)
+        assertEquals("IOException", faultOf(IOException("Canceled")).words)
+
+        val broken = ParserException.createForMalformedContainer("Invalid NAL length", null)
+        val said = PlayerFault("ERROR_CODE_PARSING_CONTAINER_MALFORMED", broken.message)
+        assertEquals(said, wordsOf(broken, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED))
+        assertEquals(said, faultOf(broken))
+    }
+
+    @Test
+    fun `a playlist the player can't read is said to be one, without the line and the token in it`() {
+        fun read(vararg lines: String): PlayerFault = try {
+            HlsPlaylistParser().parse(Uri.parse("http://192.168.1.20:8096/api/playback/s1/index.m3u8?access_token=t"), (listOf("#EXTM3U") + lines).joinToString("\n").byteInputStream())
+            error("It could be read")
+        } catch (e: ParserException) {
+            faultOf(e).also { assertEquals("the same when the player stops on it", it, failureOf(ExoPlaybackException.createForSource(e, PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED)).fault) }
+        }
+        val quoted = listOf(
+            read("#EXT-X-TARGETDURATION:4", "#EXT-X-MAP:BYTERANGE=\"1@0\",URI='init.mp4?access_token=SECRET'", "#EXTINF:4,", "seg.ts"),
+            read("#EXT-X-MEDIA:URI=\"/api/playback/s1/audio.m3u8?access_token=SECRET\"", "#EXT-X-STREAM-INF:BANDWIDTH=1", "v.m3u8"),
+        )
+        for (fault in quoted) {
+            assertEquals("ERROR_CODE_PARSING_MANIFEST_MALFORMED", fault.code)
+            assertTrue(fault.words!!, fault.words!!.startsWith("Couldn't match "))
+            for (part in listOf("SECRET", "access_token", "init.mp4", "audio.m3u8", "#EXT")) assertFalse(fault.words!!, part in fault.words!!)
+        }
+        assertEquals("What it looked for is there", listOf(true, true), quoted.map { "=" in it.words!! })
+        val html = faultOf(ParserException.createForMalformedManifest("Input does not start with the #EXTM3U header.", null))
+        assertTrue("Words that quote nothing are whole", html.words!!.startsWith("Input does not start with the #EXTM3U header."))
+    }
+
+    @Test
+    fun `a decoder's error says what it was playing, and nothing the file calls it`() {
+        fun wordsOf(format: Format.Builder?, support: Int = C.FORMAT_HANDLED) = failureOf(ExoPlaybackException.createForRenderer(
+            RuntimeException("boom"), "MediaCodecVideoRenderer", 0,
+            format?.setId("7")?.setLabel("The.Harbor.2021.2160p-GROUP by Jane Doe " + "x".repeat(150))?.setLanguage("fr")?.build(),
+            support, false, PlaybackException.ERROR_CODE_DECODING_FAILED,
+        )).fault
+        assertEquals(
+            PlayerFault("ERROR_CODE_DECODING_FAILED", "MediaCodecVideoRenderer, video/hevc, hvc1.2.4.L153, 3840x2160, format_supported=YES"),
+            wordsOf(Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).setCodecs("hvc1.2.4.L153").setWidth(3840).setHeight(2160)),
+        )
+        assertEquals(
+            "MediaCodecVideoRenderer, audio/eac3, 6 channels, 48000 Hz, format_supported=NO_EXCEEDS_CAPABILITIES",
+            wordsOf(Format.Builder().setSampleMimeType(MimeTypes.AUDIO_E_AC3).setChannelCount(6).setSampleRate(48_000), C.FORMAT_EXCEEDS_CAPABILITIES)?.words,
+        )
+        assertEquals("With no format there is only its name", "MediaCodecVideoRenderer", wordsOf(null)?.words)
     }
 
     @Test

@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
+import media.watchmy.client.core.playback.player.LoadLog
 import media.watchmy.client.core.playback.player.MediaPlayer
 import media.watchmy.client.core.playback.player.PlayerFailure
 import media.watchmy.client.core.playback.player.PlayerPhase
@@ -96,8 +97,12 @@ class FakeGateway(private val clock: Clock) : PlaybackGateway {
         return decision.copy(mediaToken = MediaToken("dec${++decisionTokens}", clock.wallMs() + tokenLifetimeMs, serverUrl = "http://srv"))
     }
 
+    /** Set, a report's answer waits for it: a slow connection. */
+    var holdReport: CompletableDeferred<Unit>? = null
+
     override suspend fun reportProgress(report: ProgressReport): ProgressReply {
         reports += report
+        holdReport?.await()
         return reply(report)
     }
 
@@ -271,6 +276,21 @@ class FakeMediaPlayer(private val clock: Clock) : MediaPlayer {
         this.listener = listener
     }
 
+    /** Who is told of the loads the player tries again by itself; null while nobody asks. */
+    var loadLog: LoadLog? = null
+        private set
+
+    /** Who that was as each load began. */
+    val loadLogs = mutableListOf<LoadLog?>()
+
+    override fun watchLoads(log: LoadLog?) {
+        onItsThread()
+        loadLog = log
+    }
+
+    /** Set, a seek leaves it buffering until [ready], as ExoPlayer is after one. */
+    var buffersOnSeek = false
+
     override fun load(source: PlayerSource) {
         onItsThread()
         failNextLoad?.let { failure ->
@@ -278,6 +298,7 @@ class FakeMediaPlayer(private val clock: Clock) : MediaPlayer {
             throw failure
         }
         loads += source
+        loadLogs += loadLog
         scrubbing = false
         text = source.text
         timings.clear()
@@ -301,6 +322,7 @@ class FakeMediaPlayer(private val clock: Clock) : MediaPlayer {
         change {
             anchorPos = positionMs
             if (phase == PlayerPhase.Ended) phase = PlayerPhase.Ready
+            if (buffersOnSeek) phase = PlayerPhase.Buffering
         }
     }
 
@@ -350,7 +372,12 @@ class FakeMediaPlayer(private val clock: Clock) : MediaPlayer {
 
     fun readFrameRate(rate: Float?) = change { frameRate = rate }
 
+    /** ExoPlayer is idle by the time it tells of the error it stopped on; a subtitle it can't load stops nothing. */
     fun fail(failure: PlayerFailure) {
+        if (failure.kind != PlayerFailure.Kind.Subtitle) {
+            anchorPos = positionMs
+            phase = PlayerPhase.Idle
+        }
         listener?.onError(failure)
     }
 

@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import media.watchmy.client.core.playback.player.MediaPlayer
 import media.watchmy.client.core.playback.player.PlayerFailure
 import media.watchmy.client.core.playback.player.PlayerPhase
@@ -144,6 +145,17 @@ class RealLivePlaybackController(
     private var sessionReceivedAt = 0L
     private var tuningAt = 0L
     private var firstReady = false
+
+    /** What the player tells the server's log of the session on [state], while the answers to its heartbeats ask for it. */
+    private var log: LogEvents? = null
+
+    /** When that session's first picture came, and how long after the channel was picked; the first load it can come from is [firstLoad]. */
+    private var shownAt: Long? = null
+    private var tookMs: Long? = null
+    private var firstLoad = 0
+
+    /** The last events of a session that failed are on their way, and its stop waits for them: done once they are sent, or [LAST_BEAT_MS] later. */
+    private var telling: Job? = null
     private var behindWindowRecoveries = 0
 
     private data class PendingStart(val target: LiveTarget, val quality: StreamQuality, val id: String, val profile: PlaybackProfile)
@@ -167,6 +179,8 @@ class RealLivePlaybackController(
             ?: before.target?.channel?.takeIf { firstReady && before.status in listOf(PlayerStatus.Playing, PlayerStatus.Paused, PlayerStatus.Buffering) }
         // Where the server keeps the old channel playing through a change, its picture keeps moving until the new one plays.
         val overlap = kept != null || capabilities?.changes == true && owned != null && loadedSession == owned?.id && owned?.state == LiveSessionState.Playing
+        // Nothing waits for what the channel being left has still to tell.
+        followOn(before.session)
         selected = target
         if (!choice.picked) quality = choice.current().forLiveTV()
         noteUserInput()
@@ -186,6 +200,7 @@ class RealLivePlaybackController(
             loadedSession = null
             loadedUrl = null
         } else detachMedia()
+        watchLoads()
         val change = from?.takeIf { it.id != target.channel.id }?.let { LiveChange(it, moving = overlap) }
         mutableState.value = LivePlayerState(target = target, quality = quality, automaticAvailable = before.automaticAvailable, change = change)
         ensurePlayer()
@@ -256,6 +271,7 @@ class RealLivePlaybackController(
         val window = media?.liveWindowDurationMs
         val position = media?.positionMs ?: 0
         if (held >= session.bufferSeconds * 1_000L || window != null && position !in 0..window) {
+            log?.jumped()
             media?.seekToLiveEdge()
             mutableState.update { it.copy(message = "Your pause passed the buffer. Resuming at live.", atLiveEdge = true) }
         }
@@ -285,6 +301,7 @@ class RealLivePlaybackController(
         if (released) return
         if (state.value.status in listOf(PlayerStatus.Error, PlayerStatus.Ended)) { retry(); return }
         noteUserInput()
+        log?.jumped()
         media?.seekToLiveEdge()
         paused = false
         pauseAt = null
@@ -296,6 +313,7 @@ class RealLivePlaybackController(
 
     override fun selectQuality(quality: StreamQuality) {
         if (released || quality !in LIVE_QUALITIES || quality == this.quality || quality == StreamQuality.Auto && !state.value.automaticAvailable) return
+        val before = this.quality
         this.quality = quality
         // Saved as ordinary playback saves it: the Default or the On mobile data quality.
         choice.pick(quality, scope)
@@ -303,6 +321,8 @@ class RealLivePlaybackController(
         selected = null
         mutableState.update { it.copy(quality = quality) }
         if (target != null) start(target)
+        // Another quality is another session of the same channel, whose first event this is.
+        log?.quality(before, quality, PICKED)
     }
 
     override fun noteUserInput() {
@@ -340,12 +360,15 @@ class RealLivePlaybackController(
         }
         // Still playing: show it again at once, and end the one that was tuning.
         val currentGeneration = ++generation
+        // Its picture never went, so there is no first one to time.
+        followOn(before.session, shownAt = clock.elapsedMs())
         selected = LiveTarget(keep.channel)
         kept = null
         loadedSession = keep.id
         loadedUrl = keptUrl
         keptUrl = null
         firstReady = true
+        watchLoads()
         switch.reset()
         mutableState.value = LivePlayerState(
             target = LiveTarget(change.from), status = PlayerStatus.Buffering, session = keep,
@@ -487,6 +510,8 @@ class RealLivePlaybackController(
 
     /** Called only in [lane]. A failed stop retains ownership and blocks new starts. */
     private suspend fun releaseOwned() {
+        // A failure is told of before its session ends.
+        telling?.join()
         val before = owned
         if (unresolved != null && gateway.isCurrent) allocate(unresolved!!)
         // A change whose reply was lost resolves to its new session: the one it named goes too.
@@ -498,6 +523,7 @@ class RealLivePlaybackController(
 
     private fun end(reason: String?, code: String? = null) {
         val currentGeneration = ++generation
+        tellFailure(state.value.session, failed = reason != null)
         selected = null
         paused = false
         pauseAt = null
@@ -527,6 +553,7 @@ class RealLivePlaybackController(
     }
 
     private fun fail(error: String, reason: String? = null, takeoverRecording: PlayRequest? = null) {
+        tellFailure(state.value.session, failed = true)
         switch.reset()
         // The channel a change is leaving keeps playing under the message, if the server kept it.
         if (kept == null) detachMedia() else {
@@ -553,6 +580,7 @@ class RealLivePlaybackController(
             kept?.let { settleChange(it) }
             return
         }
+        state.value.session?.takeIf { it.id == session.id }?.let { log?.quality(it.actualQuality, session.actualQuality) }
         mutableState.update { it.copy(session = session, error = null) }
         if (session.state == LiveSessionState.Playing && loadedSession != session.id) {
             val url = session.url ?: throw IllegalStateException("The server did not provide the live stream.")
@@ -563,6 +591,8 @@ class RealLivePlaybackController(
             // The new channel replaces the one a change was leaving: the server ends that one once this one is read.
             kept = null
             keptUrl = null
+            // Before its stream is loaded, so what the last one still says of its loads isn't taken for this one's.
+            watchLoads()
             host.load(liveSource(session, url))
         }
         if (session.state == LiveSessionState.Playing && session.automatic && !paused) prepareOutput(session)
@@ -655,6 +685,8 @@ class RealLivePlaybackController(
         pollJob = scope.launch {
             lane.withLock {
                 if (!playing(currentGeneration, session.id)) return@withLock
+                // Taken as the heartbeat goes out, at any quality; a status read brings nothing and asks nothing.
+                val told = if (beat) log?.take() else null
                 try {
                     // Capture after waiting for the lane: pause/input may have changed.
                     val reportedInput = interaction
@@ -664,11 +696,8 @@ class RealLivePlaybackController(
                     // Measured here, on the player's thread: ExoPlayer throws when read from IO.
                     val measurement = if (beat && session.automatic) liveMeasurement(reportedPause) else null
                     val updated = withContext(io) {
-                        when {
-                            !beat -> gateway.status(session.id)
-                            measurement != null -> gateway.heartbeatMeasured(session.id, reportedPause, reportedInput != sentInteraction, measurement)
-                            else -> gateway.heartbeat(session.id, reportedPause, reportedInput != sentInteraction)
-                        }
+                        if (beat) gateway.heartbeat(session.id, reportedPause, reportedInput != sentInteraction, measurement, told?.events)
+                        else gateway.status(session.id)
                     }
                     lastPollAt = clock.elapsedMs()
                     if (beat) {
@@ -679,15 +708,75 @@ class RealLivePlaybackController(
                     }
                     if (!playing(currentGeneration, session.id)) return@withLock
                     require(updated.id == session.id) { "The server returned a different Live TV session." }
+                    if (beat) onAnswer(updated.wantsEvents, told)
                     accept(updated, currentGeneration)
                     if (renew && playing(currentGeneration, session.id)) ensureToken()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    // Once another channel follows, this one's session is gone: failing then is no refusal of events.
+                    if (beat && playing(currentGeneration, session.id)) onAnswer(null, told)
                     lostControl(e, session, currentGeneration)
                 }
             }
         }
+    }
+
+    /** A heartbeat's answer: what it says of the events the player tells ([heard]); null when none came that can be read. */
+    private fun onAnswer(wantsEvents: Boolean?, told: Told?) {
+        log = heard(log, wantsEvents, told) {
+            LogEvents(clock, shownAt, tookMs, state.value.status)
+        }
+        watchLoads()
+    }
+
+    /** The player's own tries go to the log only while the stream it loads is the session's: not the one a change is leaving. */
+    private fun watchLoads() {
+        media?.watchLoads(log?.takeIf { loadedSession != null })
+    }
+
+    /** The session's first picture is up: its first frame, or, for a channel that has none, the player playing. */
+    private fun showed() {
+        if (shownAt != null) return
+        val now = clock.elapsedMs()
+        shownAt = now
+        tookMs = now - tuningAt
+        log?.showed(tookMs, state.value.status)
+    }
+
+    /** [left]'s events that no other heartbeat will bring, with one of their own; null when there are none. */
+    private fun lastBeat(left: LiveSession?): Job? {
+        val told = left?.let { log?.take(last = true) }?.events?.takeIf { it.isNotEmpty() } ?: return null
+        val pause = paused
+        return scope.launch { runCatching { withContext(io) { gateway.heartbeat(left.id, pause, interacted = false, events = told) } } }
+    }
+
+    /**
+     * Another session follows [left] at once, and is asked for its events as
+     * that was; before the server has answered with one ([left] null), what
+     * is held is the next one's. [shownAt]: when its picture came, if that is
+     * already up.
+     */
+    private fun followOn(left: LiveSession?, shownAt: Long? = null) {
+        lastBeat(left)
+        if (left != null || shownAt != null) log = log?.next(shownAt)
+        this.shownAt = shownAt
+        tookMs = null
+        firstLoad = host.loads + 1
+    }
+
+    /**
+     * The session ends and none follows it: the next one begins not asked. One
+     * that [failed] tells of it first, and its stop waits for that. When the
+     * viewer leaves or the app closes the tuner is given back at once.
+     */
+    private fun tellFailure(left: LiveSession?, failed: Boolean) {
+        if (failed && gateway.isCurrent) {
+            log?.gaveUp()
+            lastBeat(left)?.let { beat -> telling = scope.launch { withTimeoutOrNull(LAST_BEAT_MS) { beat.join() } } }
+        } else telling?.cancel()
+        log = null
+        watchLoads()
     }
 
     /**
@@ -757,7 +846,10 @@ class RealLivePlaybackController(
         if (released || !gateway.isCurrent || session.state.terminal) return
         val now = clock.elapsedMs()
         val p = media
-        if (loadedSession != null && p?.phase == PlayerPhase.Ready) firstReady = true
+        if (loadedSession != null && p?.phase == PlayerPhase.Ready) {
+            firstReady = true
+            showed()
+        }
         // The server can have segments ready while this device is still
         // waiting for its first playable media. Bound both halves of startup.
         if (!firstReady && now - tuningAt >= TUNE_TIMEOUT_MS) {
@@ -802,6 +894,7 @@ class RealLivePlaybackController(
             dueTakeover()?.let { endForRecording(it); return }
             end(liveTVError("signal_lost"), "signal_lost"); return
         }
+        log?.sees(status)
         mutableState.update { it.copy(
             status = status,
             session = session.copy(pauseRemainingSeconds = remaining),
@@ -833,13 +926,21 @@ class RealLivePlaybackController(
             }
             val session = state.value.session
             if (session == null) return
-            if (switch.pending != null) { rejectOutput(session); return }
+            if (switch.pending != null) {
+                log?.error(failure.fault, AfterError.Reloaded)
+                rejectOutput(session)
+                return
+            }
             if (failure.kind == PlayerFailure.Kind.BehindLiveWindow && behindWindowRecoveries++ < 2) {
+                log?.error(failure.fault, AfterError.Reloaded)
+                log?.jumped()
                 media?.seekToLiveEdge()
                 if (!paused) media?.play()
                 mutableState.update { it.copy(message = "The buffer expired. Returning to live.") }
             } else {
+                // Its playlist and segments went with the tuner: that is no error of the player's.
                 dueTakeover()?.let { endForRecording(it); return }
+                log?.error(failure.fault, AfterError.Stopped)
                 end(when (failure.kind) {
                     PlayerFailure.Kind.Network -> "The connection to the server was lost. Try again when it is reachable."
                     PlayerFailure.Kind.Http -> if (failure.httpStatus in listOf(401, 403)) liveTVError("access_revoked") else liveTVError("signal_lost")
@@ -850,9 +951,11 @@ class RealLivePlaybackController(
         }
 
         override fun onFirstFrame(load: Int) {
+            if (released) return
+            if (load >= firstLoad) showed()
             // The frame names its load, taken when it rendered: the first source can render
             // before a directive's source loads, and must not acknowledge that one.
-            if (state.value.session?.automatic != true || released) return
+            if (state.value.session?.automatic != true) return
             switch.frame(load) ?: return
             mutableState.update { it.copy(message = null) }
             poll(forceHeartbeat = true)
@@ -881,6 +984,8 @@ class RealLivePlaybackController(
         const val CAPABILITIES_FRESH_MS = 5 * 60_000L
         const val TUNE_TIMEOUT_MS = 35_000L
         const val HEARTBEAT_MS = 10_000L
+        /** How long a session that failed waits to be given back while its last events go out. */
+        const val LAST_BEAT_MS = 1_000L
         const val LIVE_EDGE_TOLERANCE_MS = 10_000L
         const val STILL_WATCHING_MS = 4 * 60 * 60_000L
         const val STILL_WATCHING_GRACE_MS = 60_000L

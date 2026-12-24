@@ -42,6 +42,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param directive
  * @param fileId Version the position refers to.
  * @param playId Set when the play had ended (it timed out or the server restarted) and a new one carries on; send this one from now on.
+ * @param wants API level 51: what the server wants with this player's next reports. events: its events (ProgressInputBody.events), while an admin has detailed logging on. Absent when it wants nothing. Leave out what you don't know.
  */
 @Serializable
 
@@ -68,7 +69,11 @@ data class Progress (
 
     /* Set when the play had ended (it timed out or the server restarted) and a new one carries on; send this one from now on. */
     @SerialName(value = "playId")
-    val playId: kotlin.String? = null
+    val playId: kotlin.String? = null,
+
+    /* API level 51: what the server wants with this player's next reports. events: its events (ProgressInputBody.events), while an admin has detailed logging on. Absent when it wants nothing. Leave out what you don't know. */
+    @SerialName(value = "wants")
+    val wants: kotlin.collections.List<kotlin.String>? = null
 
 ) {
 

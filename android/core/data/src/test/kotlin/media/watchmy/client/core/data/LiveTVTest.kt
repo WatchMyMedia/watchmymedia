@@ -17,6 +17,7 @@ import media.watchmy.client.model.LiveMeasurement
 import media.watchmy.client.model.LivePlaybackState
 import media.watchmy.client.model.LiveSessionState
 import media.watchmy.client.model.LiveTarget
+import media.watchmy.client.model.LogEvent
 import media.watchmy.client.model.Server
 import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.PlaybackProfile
@@ -161,7 +162,7 @@ class LiveTVTest {
         val sentProfile = body["profile"]!!.toString()
         assertTrue(sentProfile.contains("h264"))
         assertFalse(sentProfile.contains("av1"))
-        gateway.heartbeatMeasured("session-a", false, false, LiveMeasurement(LivePlaybackState.Buffering,
+        gateway.heartbeat("session-a", false, false, LiveMeasurement(LivePlaybackState.Buffering,
             bufferedMs = 7_000, throughputBps = 3_200_000, throughputAgeMs = 900, stalls = 2,
             switchGeneration = 4))
         val beat = h.body(server.last("PUT /api/live-tv/sessions/session-a"))
@@ -183,8 +184,31 @@ class LiveTVTest {
         assertEquals("1080", body["quality"]!!.jsonPrimitive.content)
         assertFalse("autoRecovery" in body)
         assertTrue("profile" in body)
-        gateway.heartbeatMeasured("session-a", false, false, LiveMeasurement(LivePlaybackState.Buffering, bufferedMs = 1_000))
+        gateway.heartbeat("session-a", false, false, LiveMeasurement(LivePlaybackState.Buffering, bufferedMs = 1_000))
         assertEquals(setOf("paused"), h.body(server.last("PUT /api/live-tv/sessions/session-a")).keys)
+    }
+
+    @Test fun `a heartbeat brings events with a measurement or without, and only its answer asks for them`() = runBlocking {
+        val events = listOf(LogEvent(LogEvent.Kind.Started, agoMs = 400, tookMs = 2_100))
+        val asking = session().dropLast(1) + ""","wants":["events"]}"""
+        for (level in listOf(25, 51)) {
+            signInAt(level)
+            server.always("GET /api/live-tv/capabilities", json("""{"enabled":true,"allowed":true,"playback":true,"guide":false,"automatic":true}"""))
+            server.always("PUT /api/live-tv/sessions/session-a", json(asking))
+            server.always("GET /api/live-tv/sessions/session-a", json(session()))
+            val gateway = h.services.livePlaybackGateway.bind()
+            fun sent() = h.body(server.last("PUT /api/live-tv/sessions/session-a"))
+            assertTrue(gateway.heartbeat("session-a", paused = false, interacted = false).wantsEvents)
+            assertFalse("events" in sent())
+            assertFalse(gateway.status("session-a").wantsEvents)
+            for (measurement in listOf(null, LiveMeasurement(LivePlaybackState.Playing, bufferedMs = 1_000))) {
+                gateway.heartbeat("session-a", false, false, measurement, events)
+                assertEquals("""[{"kind":"started","agoMs":400,"tookMs":2100}]""", sent()["events"].toString())
+                assertEquals("Automatic's measurement goes to a server that has it", measurement != null && level == 51, "state" in sent())
+                gateway.heartbeat("session-a", false, false, measurement, emptyList())
+                assertEquals("[]", sent()["events"].toString())
+            }
+        }
     }
 
     @Test fun `unsafe prepared output URL is rejected before playback`() = runBlocking {

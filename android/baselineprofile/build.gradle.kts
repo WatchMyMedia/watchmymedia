@@ -19,6 +19,8 @@ baselineProfile {
 }
 
 dependencies {
+    // The benchmark library's, patched (AGENTS.md, "Patched versions").
+    constraints { implementation(libs.wire.runtime) }
     implementation(libs.androidx.benchmark.macro.junit4)
     implementation(libs.androidx.test.ext.junit)
     implementation(libs.androidx.test.uiautomator)

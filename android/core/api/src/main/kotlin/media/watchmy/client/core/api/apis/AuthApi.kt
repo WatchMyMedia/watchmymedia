@@ -45,6 +45,7 @@ import media.watchmy.client.core.api.models.Passkey
 import media.watchmy.client.core.api.models.PasskeyList
 import media.watchmy.client.core.api.models.PasskeyOptions
 import media.watchmy.client.core.api.models.PasskeyReply
+import media.watchmy.client.core.api.models.PasskeySignIn
 import media.watchmy.client.core.api.models.RenamePasskeyInputBody
 import media.watchmy.client.core.api.models.RestoreKeyOptions
 import media.watchmy.client.core.api.models.RestoreKeySignInInputBody
@@ -742,8 +743,8 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/passkey/login
      * Sign in with a passkey
-     * Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn&#39;t know at this address or a reply that doesn&#39;t check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.
-     * @param passkeyReply 
+     * Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn&#39;t know at this address or a reply that doesn&#39;t check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only. forApproval signs in only to approve a machine asking to join, as login&#39;s does.
+     * @param passkeySignIn 
      * @param userAgent  (optional)
      * @return SignIn
      * @throws IllegalStateException If the request is not correctly configured
@@ -754,8 +755,8 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun finishPasskeySignIn(passkeyReply: PasskeyReply, userAgent: kotlin.String? = null) : SignIn = withContext(Dispatchers.IO) {
-        val localVarResponse = finishPasskeySignInWithHttpInfo(passkeyReply = passkeyReply, userAgent = userAgent)
+    suspend fun finishPasskeySignIn(passkeySignIn: PasskeySignIn, userAgent: kotlin.String? = null) : SignIn = withContext(Dispatchers.IO) {
+        val localVarResponse = finishPasskeySignInWithHttpInfo(passkeySignIn = passkeySignIn, userAgent = userAgent)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SignIn
@@ -775,8 +776,8 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/passkey/login
      * Sign in with a passkey
-     * Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn&#39;t know at this address or a reply that doesn&#39;t check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only.
-     * @param passkeyReply 
+     * Signs the browser in as login does, with a cookie. 401 for a passkey this server doesn&#39;t know at this address or a reply that doesn&#39;t check out; 409 when the options ran out or were used. The sign-in protection check is for passwords only. forApproval signs in only to approve a machine asking to join, as login&#39;s does.
+     * @param passkeySignIn 
      * @param userAgent  (optional)
      * @return ApiResponse<SignIn?>
      * @throws IllegalStateException If the request is not correctly configured
@@ -784,10 +785,10 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun finishPasskeySignInWithHttpInfo(passkeyReply: PasskeyReply, userAgent: kotlin.String?) : ApiResponse<SignIn?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = finishPasskeySignInRequestConfig(passkeyReply = passkeyReply, userAgent = userAgent)
+    suspend fun finishPasskeySignInWithHttpInfo(passkeySignIn: PasskeySignIn, userAgent: kotlin.String?) : ApiResponse<SignIn?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = finishPasskeySignInRequestConfig(passkeySignIn = passkeySignIn, userAgent = userAgent)
 
-        return@withContext request<PasskeyReply, SignIn>(
+        return@withContext request<PasskeySignIn, SignIn>(
             localVariableConfig
         )
     }
@@ -795,12 +796,12 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * To obtain the request config of the operation finishPasskeySignIn
      *
-     * @param passkeyReply 
+     * @param passkeySignIn 
      * @param userAgent  (optional)
      * @return RequestConfig
      */
-    fun finishPasskeySignInRequestConfig(passkeyReply: PasskeyReply, userAgent: kotlin.String?) : RequestConfig<PasskeyReply> {
-        val localVariableBody = passkeyReply
+    fun finishPasskeySignInRequestConfig(passkeySignIn: PasskeySignIn, userAgent: kotlin.String?) : RequestConfig<PasskeySignIn> {
+        val localVariableBody = passkeySignIn
         val localVariableQuery: MultiValueMap = mutableMapOf()
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
         localVariableHeaders["Content-Type"] = "application/json"
@@ -1181,7 +1182,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/login
      * Sign in
-     * 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check&#39;s provider cannot be reached or, for reCAPTCHA, Google&#39;s free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).
+     * 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check&#39;s provider cannot be reached or, for reCAPTCHA, Google&#39;s free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone). forApproval signs a browser in only to approve a machine asking to join, until the request ends.
      * @param credentialsInputBody 
      * @param userAgent  (optional)
      * @return SignIn
@@ -1214,7 +1215,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/login
      * Sign in
-     * 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check&#39;s provider cannot be reached or, for reCAPTCHA, Google&#39;s free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone).
+     * 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check&#39;s provider cannot be reached or, for reCAPTCHA, Google&#39;s free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone). forApproval signs a browser in only to approve a machine asking to join, until the request ends.
      * @param credentialsInputBody 
      * @param userAgent  (optional)
      * @return ApiResponse<SignIn?>

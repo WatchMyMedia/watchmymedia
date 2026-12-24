@@ -51,6 +51,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param bytesSent Everything the server has sent for this download, retries included.
  * @param completedAt
  * @param decision
+ * @param deviceId The device's own ID, as in the list of sessions: names are not unique. For admins, in everyone's downloads.
  * @param deviceName
  * @param deviceState queued, downloading, downloaded or removed, as the device last reported.
  * @param replacedBy replaced only: the item's file now, to download again.
@@ -113,6 +114,10 @@ data class OfflineDownload (
 
     @SerialName(value = "decision")
     val decision: Decision? = null,
+
+    /* The device's own ID, as in the list of sessions: names are not unique. For admins, in everyone's downloads. */
+    @SerialName(value = "deviceId")
+    val deviceId: kotlin.String? = null,
 
     @SerialName(value = "deviceName")
     val deviceName: kotlin.String? = null,

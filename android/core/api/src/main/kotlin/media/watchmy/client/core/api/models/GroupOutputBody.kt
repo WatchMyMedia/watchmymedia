@@ -24,6 +24,7 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.ActivityHistoryRow
+import media.watchmy.client.core.api.models.ActivityPlayEvent
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -36,13 +37,43 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param items
+ * @param events What happened along the viewing, oldest first: each item from its start to its stop, with its jumps, waits and changes in between. A play from before these were kept has only its start and stop.
+ * @param eventsCut True when more happened along one of the items than is kept: its events are the first of them. Its waits and waitedMs count them all.
+ * @param startupMs From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.
+ * @param trouble It waited long or often enough to say so.
+ * @param waitedMs How long those waits lasted together.
+ * @param waits How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble.
  */
 @Serializable
 
 data class GroupOutputBody (
 
     @SerialName(value = "items")
-    val items: kotlin.collections.List<ActivityHistoryRow>
+    val items: kotlin.collections.List<ActivityHistoryRow>,
+
+    /* What happened along the viewing, oldest first: each item from its start to its stop, with its jumps, waits and changes in between. A play from before these were kept has only its start and stop. */
+    @SerialName(value = "events")
+    val events: kotlin.collections.List<ActivityPlayEvent>? = null,
+
+    /* True when more happened along one of the items than is kept: its events are the first of them. Its waits and waitedMs count them all. */
+    @SerialName(value = "eventsCut")
+    val eventsCut: kotlin.Boolean? = null,
+
+    /* From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them. */
+    @SerialName(value = "startupMs")
+    val startupMs: kotlin.Long? = null,
+
+    /* It waited long or often enough to say so. */
+    @SerialName(value = "trouble")
+    val trouble: kotlin.Boolean? = null,
+
+    /* How long those waits lasted together. */
+    @SerialName(value = "waitedMs")
+    val waitedMs: kotlin.Long? = null,
+
+    /* How many times it waited for the server; not the start, nor for a change of sound, subtitles or quality the viewer chose, nor a short wait straight after a jump. Absent when not known, as are the next two: for a play from before this was kept, or whose end the server missed, as in a crash, and for a viewing with one among its plays, unless the others already make trouble. */
+    @SerialName(value = "waits")
+    val waits: kotlin.Long? = null
 
 ) {
 

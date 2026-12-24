@@ -68,6 +68,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param listsMdblistConfigured An MDBList key is stored, so lists can come from MDBList (API level 22).
  * @param listsMdblistKeyHint Last four characters of the stored MDBList key.
  * @param listsMdblistKeyRefused MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers.
+ * @param outsideAddress The address that reaches this server from anywhere, as an admin typed it and the server reads it: an origin such as https://tv.example.net. The links people are sent to sign in with use it. The server doesn't check that it works. Absent when none is kept, and on servers before API level 49.
  * @param ratingsEnabled Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43.
  * @param ratingsSources The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43.
  * @param remoteAdmin
@@ -157,6 +158,10 @@ data class Settings (
     @SerialName(value = "listsMdblistKeyRefused")
     val listsMdblistKeyRefused: kotlin.Boolean? = null,
 
+    /* The address that reaches this server from anywhere, as an admin typed it and the server reads it: an origin such as https://tv.example.net. The links people are sent to sign in with use it. The server doesn't check that it works. Absent when none is kept, and on servers before API level 49. */
+    @SerialName(value = "outsideAddress")
+    val outsideAddress: kotlin.String? = null,
+
     /* Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43. */
     @SerialName(value = "ratingsEnabled")
     val ratingsEnabled: kotlin.Boolean? = null,
@@ -200,7 +205,7 @@ data class Settings (
 ) {
 
     /**
-     * Values: auto,software,videotoolbox,nvenc,qsv,vaapi,amf,unknown_default_open_api
+     * Values: auto,software,videotoolbox,nvenc,qsv,vaapi,amf,rkmpp,unknown_default_open_api
      */
     @Serializable(with = HwaccelSerializer::class)
     enum class Hwaccel(val value: kotlin.String) {
@@ -211,6 +216,7 @@ data class Settings (
         @SerialName(value = "qsv") qsv("qsv"),
         @SerialName(value = "vaapi") vaapi("vaapi"),
         @SerialName(value = "amf") amf("amf"),
+        @SerialName(value = "rkmpp") rkmpp("rkmpp"),
         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
     }
 

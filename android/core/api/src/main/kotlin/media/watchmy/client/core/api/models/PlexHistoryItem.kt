@@ -41,6 +41,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param title
  * @param userId
  * @param viewedAt
+ * @param day The day viewedAt is on, YYYY-MM-DD in the server's time zone, as from and to are.
  * @param episode
  * @param itemId
  * @param season
@@ -70,6 +71,10 @@ data class PlexHistoryItem (
 
     @SerialName(value = "viewedAt")
     val viewedAt: kotlin.String,
+
+    /* The day viewedAt is on, YYYY-MM-DD in the server's time zone, as from and to are. */
+    @SerialName(value = "day")
+    val day: kotlin.String? = null,
 
     @SerialName(value = "episode")
     val episode: kotlin.Long? = null,

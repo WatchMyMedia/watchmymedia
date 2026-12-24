@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.PlayerEvent
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -37,6 +38,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param paused
  * @param adaptiveFailed
  * @param bufferedMs
+ * @param events API level 51: the player's events since the last heartbeat, as ProgressInputBody.events, at any quality. Send it only after an answer to a heartbeat whose wants has events.
  * @param interacted True only after viewer input, not playback progress; releases unattended viewing after four hours and one minute.
  * @param renditionBitrate
  * @param renditionHeight
@@ -59,6 +61,10 @@ data class LiveTVHeartbeatInputBody (
 
     @SerialName(value = "bufferedMs")
     val bufferedMs: kotlin.Long? = null,
+
+    /* API level 51: the player's events since the last heartbeat, as ProgressInputBody.events, at any quality. Send it only after an answer to a heartbeat whose wants has events. */
+    @SerialName(value = "events")
+    val events: kotlin.collections.List<PlayerEvent>? = null,
 
     /* True only after viewer input, not playback progress; releases unattended viewing after four hours and one minute. */
     @SerialName(value = "interacted")
