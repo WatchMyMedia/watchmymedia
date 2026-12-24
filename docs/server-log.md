@@ -112,7 +112,7 @@ ended, and which line it came to:
 | `detailed-logging-ended` | Its time was up, or an admin turned it off | No, it ended too | No. An admin turns detailed logging on and makes a new key |
 | `key-ended` | An admin ended the key or made another, or something else in [About the key](#follow-it-with-a-key) ended it | No | No. An admin makes a new key |
 | `signed-out` | For a reader with the key: it is away from home, and admin settings away from home were turned off. For an admin who follows the log without a key: their sign-in ended | Yes, at home. Away, once those settings are on again | Not by itself: from where it was it is refused with 403 until somebody turns them on |
-| `replaced` | Two were reading with the key already and a third began, so the older of the two made way | Yes | Not by itself: it would take the place of one of the others. Stop one first |
+| `replaced` | Both places were taken when another reader with the key began, so the oldest with it, this one, made way | Yes | Not by itself: it would take the place back from the other. Stop that one first |
 | `too-slow` | The reader fell too far behind | Yes | Yes, at once |
 | `server-stopping` | The server is stopping or restarting | Yes, after the restart too | Yes, in a moment |
 | `failed` | The log couldn't be read, or the server couldn't look up whether the key still stands, three times in a row | Yes, unless the next answer is 401 | Yes, in a moment |
