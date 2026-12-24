@@ -10,11 +10,12 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
+	"iter"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -112,7 +113,7 @@ var freed func(mnt string)
 // mnt, a folder made new in the private folder, copies the app in it to
 // dest with ditto, and detaches it whatever happens.
 func (Mac) Stage(ctx context.Context, dmg, mnt, dest string) (err error) {
-	if err := freeMountPoint(ctx, mnt); err != nil {
+	if err := freeMountPoint(mnt, dmg); err != nil {
 		return fail(CodeFailed, "the mount point: %w", err)
 	}
 	if freed != nil {
@@ -126,10 +127,10 @@ func (Mac) Stage(ctx context.Context, dmg, mnt, dest string) (err error) {
 	tool, args := attachCommand(Mac{}.OS(), mnt, dmg)
 	_, err = run(ctx, attachTime, tool, args...)
 	// Detached on every way out: an attach stopped part way (its time ran
-	// out, or the install was stopped) may have mounted the image all the
-	// same. One mounted after this is freed by the next run.
+	// out, or the install was stopped) may have attached the image all the
+	// same. One attached after this is let go of by the next run.
 	defer func() {
-		if derr := detach(mnt); derr != nil {
+		if derr := detach(mnt, dmg); derr != nil {
 			err = errors.Join(err, fail(CodeFailed, "detaching %s: %w", filepath.Base(dmg), derr))
 		}
 	}()
@@ -219,13 +220,11 @@ func mounted(mnt string) bool {
 	return unix.Lstat(mnt, &st) == nil && unix.Stat(filepath.Dir(mnt), &parent) == nil && st.Dev != parent.Dev
 }
 
-// detach detaches the volume at mnt, forcing it when it won't go, and
-// removes the mount point.
-func detach(mnt string) error {
-	if mounted(mnt) {
-		if err := eject(mnt); err != nil {
-			return err
-		}
+// detach lets go of the image dmg, mounted at mnt or not, and removes the
+// mount point.
+func detach(mnt, dmg string) error {
+	if err := eject(mnt, dmg); err != nil {
+		return err
 	}
 	if err := os.Remove(mnt); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -241,36 +240,145 @@ var (
 	ejectWait = time.Sleep
 )
 
-// eject ejects the image whose volume is mounted at mnt. The tools take the
-// volume off first and then let go of the image's disk, which the system
-// refuses while anything has the disk open; its own services open every disk
-// that is attached, to read what is on it. The image is then still attached
-// with nothing at mnt to name it by, so it is tried again by its volume's
-// device. A volume that stays on has a file open: it is forced off.
-func eject(mnt string) error {
+// ejectCommand is detachCommand; tests stand in.
+var ejectCommand = detachCommand
+
+// eject ejects the image dmg, mounted at mnt or not, and any other the
+// updater attached (attachment.has). The tools take the volume off first and
+// then let go of the image's disk, which the system refuses while anything
+// has the disk open; its own services open every disk that is attached, to
+// read what is on it. The image is then still attached with nothing at mnt to
+// name it by, so it is tried again by its disk. A volume that stays on has a
+// file open: it is forced off.
+//
+// It is done when there is nothing left of them, whatever a tool said: images
+// stayed attached that nothing had reported.
+func eject(mnt, dmg string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*detachTime)
 	defer cancel()
-	osVersion, vol := Mac{}.OS(), deviceOf(mnt)
-	at, force := mnt, false
-	var first error
+	osVersion, a := Mac{}.OS(), newAttachment(mnt, dmg)
+	var first, last error
 	for try := 0; ; try++ {
-		tool, args := detachCommand(osVersion, at, force)
-		_, err := run(ctx, detachTime, tool, args...)
-		if err == nil {
-			return nil
-		}
-		if force = mounted(mnt); !force {
-			if !vol.there() {
+		if try > 0 {
+			if a.left(ctx) == "" {
 				return nil
 			}
-			at = vol.path
+			if last == nil {
+				last = errors.New("the image is still attached")
+			}
+			first = cmp.Or(first, last)
+			if try > len(ejectWaits) || ctx.Err() != nil {
+				return errors.Join(first, last, a.unread)
+			}
+			ejectWait(ejectWaits[try-1])
 		}
-		first = cmp.Or(first, err)
-		if try == len(ejectWaits) || ctx.Err() != nil {
-			return errors.Join(first, err)
+		// Looked up at each try: the system gives a gone disk's name to the
+		// next one.
+		at := a.left(ctx)
+		if at == "" {
+			return nil
 		}
-		ejectWait(ejectWaits[try])
+		tool, args := ejectCommand(osVersion, at, try > 0 && at == a.mnt)
+		_, last = run(ctx, detachTime, tool, args...)
 	}
+}
+
+// attachment is what the updater has attached: the image it mounts at mnt.
+type attachment struct {
+	mnt    string
+	files  []string // the images' own, by their real paths
+	disk   device   // the image's disk, or its volume until the system has listed it
+	unread error    // why the system's list couldn't be read, last time
+}
+
+func newAttachment(mnt, dmg string) *attachment {
+	return &attachment{mnt: mnt, files: []string{realPath(dmg)}, disk: deviceOf(mnt)}
+}
+
+// has reports whether an image is the updater's: its file is one known to
+// be, or is in the updater's private folder, which mnt is in and where
+// every version is downloaded, or it is mounted at mnt.
+func (a *attachment) has(i attachedImage) bool {
+	return slices.Contains(a.files, i.file) || filepath.Dir(i.file) == filepath.Dir(realPath(a.mnt)) || slices.Contains(i.mounts, realPath(a.mnt))
+}
+
+// left is what to eject next: the mount point while a volume is mounted
+// there, or else the disk of an image that is still attached. It is "" when
+// nothing is left: the system lists no such image, and the disk last seen
+// is gone too, as the list can be behind. When there is no reading the list,
+// that disk alone decides.
+func (a *attachment) left(ctx context.Context) string {
+	var disk string
+	attached, err := images(ctx)
+	a.unread = err
+	for _, i := range attached {
+		if !a.has(i) {
+			continue
+		}
+		if !slices.Contains(a.files, i.file) {
+			a.files = append(a.files, i.file)
+		}
+		if disk == "" {
+			disk, a.disk = i.disk, deviceAt(i.disk)
+		}
+	}
+	switch {
+	case mounted(a.mnt):
+		return a.mnt
+	case disk != "":
+		return disk
+	case a.disk.there():
+		return a.disk.path
+	}
+	return ""
+}
+
+// attachedImage is a disk image the system has attached.
+type attachedImage struct {
+	file   string // its real path
+	disk   string // the whole disk's device
+	mounts []string
+}
+
+// images are the disk images attached now. diskutil has no list of them.
+func images(ctx context.Context) ([]attachedImage, error) {
+	out, err := run(ctx, detachTime, hdiutil, "info", "-plist")
+	if err != nil {
+		return nil, err
+	}
+	return imagesIn(out)
+}
+
+// imagesIn are the images in what hdiutil info says.
+func imagesIn(list []byte) ([]attachedImage, error) {
+	info, err := plistOf(list)
+	if err != nil {
+		return nil, fmt.Errorf("the attached images: %w", err)
+	}
+	var found []attachedImage
+	for _, one := range info.at("images").Nodes {
+		i := attachedImage{file: realPath(one.at("image-path").Text)}
+		// The whole disk is listed first, and what is on it after.
+		for _, entry := range one.at("system-entities").Nodes {
+			i.disk = cmp.Or(i.disk, entry.at("dev-entry").Text)
+			if mnt := entry.at("mount-point").Text; mnt != "" {
+				i.mounts = append(i.mounts, realPath(mnt))
+			}
+		}
+		if i.disk != "" {
+			found = append(found, i)
+		}
+	}
+	return found, nil
+}
+
+// realPath is p with no link in the folder it is in, to compare: the system
+// lists a file by either of its names. p itself may be gone.
+func realPath(p string) string {
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		return filepath.Join(dir, filepath.Base(p))
+	}
+	return filepath.Clean(p)
 }
 
 // device is a disk's or a volume's in /dev, and the file it was there: the
@@ -280,14 +388,19 @@ type device struct {
 	file fs.FileInfo
 }
 
-// deviceOf is the device of the volume mounted at mnt.
+// deviceOf is the device of the volume mounted at mnt, or none.
 func deviceOf(mnt string) device {
 	var st unix.Statfs_t
-	if err := unix.Statfs(mnt, &st); err != nil {
-		return device{}
+	if err := unix.Statfs(mnt, &st); err != nil || unix.ByteSliceToString(st.Mntonname[:]) != realPath(mnt) {
+		return device{} // with nothing mounted there, it is this Mac's own disk
 	}
-	d := device{path: unix.ByteSliceToString(st.Mntfromname[:])}
-	d.file, _ = os.Stat(d.path)
+	return deviceAt(unix.ByteSliceToString(st.Mntfromname[:]))
+}
+
+// deviceAt is the device at path now.
+func deviceAt(path string) device {
+	d := device{path: path}
+	d.file, _ = os.Stat(path)
 	return d
 }
 
@@ -297,19 +410,12 @@ func (d device) there() bool {
 	return err == nil && d.file != nil && os.SameFile(d.file, now)
 }
 
-// freeMountPoint detaches and removes a mount point an earlier try left.
-func freeMountPoint(_ context.Context, mnt string) error {
-	var st unix.Stat_t
-	if err := unix.Lstat(mnt, &st); errors.Is(err, unix.ENOENT) {
-		return nil
+// freeMountPoint lets go of what an earlier try left attached, and removes
+// whatever is at the mount point, a link included.
+func freeMountPoint(mnt, dmg string) error {
+	if err := eject(mnt, dmg); err != nil {
+		return err
 	}
-	if st.Mode&syscall.S_IFMT == syscall.S_IFDIR && mounted(mnt) {
-		if err := detach(mnt); err != nil {
-			return err
-		}
-		return nil
-	}
-	// Not mounted: whatever is there (a link included) goes.
 	return os.RemoveAll(mnt)
 }
 
@@ -546,46 +652,60 @@ func (Mac) OS() string {
 	return v
 }
 
-// plistStrings is the top level's string values in an XML property list.
-func plistStrings(b []byte) (map[string]string, error) {
-	d := xml.NewDecoder(bytes.NewReader(b))
-	out := map[string]string{}
-	depth, key := 0, ""
-	for {
-		tok, err := d.Token()
-		if errors.Is(err, io.EOF) {
-			return out, nil
+// plistNode is an element of an XML property list.
+type plistNode struct {
+	XMLName xml.Name
+	Text    string      `xml:",chardata"`
+	Nodes   []plistNode `xml:",any"`
+}
+
+// plistOf is the top level of an XML property list.
+func plistOf(b []byte) (plistNode, error) {
+	var list plistNode
+	if err := xml.Unmarshal(b, &list); err != nil {
+		return plistNode{}, err
+	}
+	if len(list.Nodes) == 0 {
+		return plistNode{}, nil
+	}
+	return list.Nodes[0], nil
+}
+
+// entries are a dict's keys and values.
+func (n plistNode) entries() iter.Seq2[string, plistNode] {
+	return func(yield func(string, plistNode) bool) {
+		if n.XMLName.Local != "dict" {
+			return
 		}
-		if err != nil {
-			return nil, err
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			// plist > dict > key, string and the rest: the top dict's
-			// entries are at 2 within it.
-			if depth != 2 {
-				depth++
-				continue
+		for i := 0; i+1 < len(n.Nodes); i += 2 {
+			if n.Nodes[i].XMLName.Local != "key" || !yield(n.Nodes[i].Text, n.Nodes[i+1]) {
+				return
 			}
-			switch t.Name.Local {
-			case "key", "string":
-				var text string
-				if err := d.DecodeElement(&text, &t); err != nil {
-					return nil, err
-				}
-				if t.Name.Local == "key" {
-					key = text
-				} else if key != "" {
-					out[key], key = text, ""
-				}
-			default:
-				if err := d.Skip(); err != nil {
-					return nil, err
-				}
-				key = ""
-			}
-		case xml.EndElement:
-			depth--
 		}
 	}
+}
+
+// at is a dict's value at key, empty when it has none.
+func (n plistNode) at(key string) plistNode {
+	for k, v := range n.entries() {
+		if k == key {
+			return v
+		}
+	}
+	return plistNode{}
+}
+
+// plistStrings is the top level's string values in an XML property list.
+func plistStrings(b []byte) (map[string]string, error) {
+	top, err := plistOf(b)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for k, v := range top.entries() {
+		if v.XMLName.Local == "string" {
+			out[k] = v.Text
+		}
+	}
+	return out, nil
 }

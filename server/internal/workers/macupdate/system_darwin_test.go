@@ -141,12 +141,66 @@ func makeImageWith(t *testing.T, id, version string, service func(app string)) [
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "image.dmg")
-	sh(t, "hdiutil", "create", "-quiet", "-volname", "WatchMyMedia", "-srcfolder", src, "-format", "UDZO", "-ov", out)
+	createImage(t, out, "-volname", "WatchMyMedia", "-srcfolder", src, "-format", "UDZO")
 	b, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// createImage has hdiutil make a disk image at path. It does so on a disk of
+// its own, attached under the same path, and on a busy Mac it can fail
+// because something has that disk open, or leave it attached, which looks
+// like an update that didn't let go of its image: so it is let go of here,
+// and a failure is tried again.
+func createImage(t *testing.T, path string, args ...string) {
+	t.Helper()
+	args = append(append([]string{"create", "-quiet", "-ov"}, args...), path)
+	for try := 1; ; try++ {
+		out, err := tool("hdiutil", args...)
+		for _, disk := range disksOf(t, path) {
+			ejectDisk(t, disk)
+		}
+		if err == nil {
+			return
+		}
+		if try == 5 {
+			t.Fatalf("hdiutil %v: %v\n%s", args, err, out)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// disksOf are the disks of the image at path, while it is attached.
+func disksOf(t *testing.T, path string) (disks []string) {
+	t.Helper()
+	all, err := images(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range all {
+		if i.file == realPath(path) {
+			disks = append(disks, i.disk)
+		}
+	}
+	return disks
+}
+
+// ejectDisk ejects an image by its disk, trying again as eject does: the
+// system's services may have it open besides whoever just let go of it.
+func ejectDisk(t *testing.T, disk string) {
+	t.Helper()
+	command, args := detachCommand(Mac{}.OS(), disk, false)
+	var out []byte
+	var err error
+	for range 30 {
+		if out, err = tool(command, args...); err == nil {
+			return
+		}
+		time.Sleep(time.Second)
+	}
+	t.Fatalf("%s %v: %v\n%s", command, args, err, out)
 }
 
 // toolTime bounds each system tool a test runs itself. Disk images can
@@ -178,6 +232,32 @@ func tool(name string, args ...string) ([]byte, error) {
 		return out, fmt.Errorf("did not finish in %s; a disk image may be stuck (hdiutil info lists them)", toolTime)
 	}
 	return out, err
+}
+
+// soon waits up to ten seconds for so. The system's list of what is attached
+// can be behind on a busy Mac: it has missed an image attached a moment
+// before, and still had one, off its mount point, when eject said it had gone.
+func soon(so func() bool) bool {
+	for range 40 {
+		if so() {
+			return true
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return so()
+}
+
+// letGo fails unless nothing attached has any of paths, as an image or a
+// mount point.
+func letGo(t *testing.T, paths ...string) {
+	t.Helper()
+	var out string
+	if !soon(func() bool {
+		out = attached(t)
+		return !slices.ContainsFunc(paths, func(p string) bool { return strings.Contains(out, p) })
+	}) {
+		t.Errorf("still attached, and nothing said so:\n%s", out)
+	}
 }
 
 // attached is what hdiutil info says is attached.
@@ -240,9 +320,7 @@ func TestWholePathUpAndDown(t *testing.T) {
 			t.Errorf("%s left behind: %v", left, err)
 		}
 	}
-	if out := attached(t); strings.Contains(out, dir) {
-		t.Errorf("an image is still attached:\n%s", out)
-	}
+	letGo(t, dir)
 
 	// Down, to a server that went back.
 	in.Running = "v3.3.1"
@@ -400,7 +478,7 @@ func TestAnImageWithoutTheAppIsDetached(t *testing.T) {
 		t.Fatal(err)
 	}
 	dmg := filepath.Join(t.TempDir(), "x.dmg")
-	sh(t, "hdiutil", "create", "-quiet", "-volname", "Other", "-srcfolder", src, "-format", "UDZO", "-ov", dmg)
+	createImage(t, dmg, "-volname", "Other", "-srcfolder", src, "-format", "UDZO")
 	dir, err := Private(filepath.Join(t.TempDir(), "update"))
 	if err != nil {
 		t.Fatal(err)
@@ -412,9 +490,7 @@ func TestAnImageWithoutTheAppIsDetached(t *testing.T) {
 	if _, err := os.Lstat(mnt); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the mount point stays: %v", err)
 	}
-	if out := attached(t); strings.Contains(out, mnt) {
-		t.Errorf("still attached:\n%s", out)
-	}
+	letGo(t, mnt)
 }
 
 func TestTheInstalledAppMustBeAFolderItCanWrite(t *testing.T) {
