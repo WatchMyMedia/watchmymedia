@@ -386,10 +386,22 @@ func TestWaitingHardwareProbeStopsWithItsContext(t *testing.T) {
 	}
 }
 
+// patientProbe is a probe that waits as long as ffmpeg takes, for tests of
+// what it makes: detection gives up on an input after a minute, which a test
+// machine busy with every other package's tests can need for the 4K one.
+func patientProbe(t *testing.T, ffmpeg string) hardwareProbe {
+	t.Helper()
+	run := probeRunner(ffmpeg, false)
+	patient := func(ctx context.Context, args []string, _ time.Duration) hardwareProbeResult {
+		return run(ctx, args, 10*time.Minute)
+	}
+	return hardwareProbe{ctx: t.Context(), ffmpeg: ffmpeg, log: slog.New(slog.DiscardHandler), run: patient, low: patient}
+}
+
 func TestEncodedProbeFixture(t *testing.T) {
 	// Keep this CPU-heavy functional check ahead of the parallel session tests.
 	ffmpeg := needFFmpeg(t)
-	p := hardwareProbe{ctx: t.Context(), ffmpeg: ffmpeg, log: slog.New(slog.DiscardHandler), run: probeRunner(ffmpeg, false), low: probeRunner(ffmpeg, true)}
+	p := patientProbe(t, ffmpeg)
 	p.encoders = p.run(t.Context(), []string{"-encoders"}, time.Second*15).output
 	if !strings.Contains(p.encoders, " libx265 ") {
 		t.Skip("libx265 unavailable")
@@ -419,7 +431,7 @@ func TestEncodedProbeFixture(t *testing.T) {
 	filters := p.run(t.Context(), []string{"-filters"}, 15*time.Second).output
 	if strings.Contains(filters, " zscale ") && strings.Contains(filters, " tonemap ") {
 		c := Capabilities{Encoder: "libx264", HWAccel: "software", zscale: true}
-		r = probeRunner(ffmpeg, false)(t.Context(), p.pipelineBenchmarkArgs(c, input), 2*time.Minute)
+		r = p.run(t.Context(), p.pipelineBenchmarkArgs(c, input), 2*time.Minute)
 		if r.err != nil || !strings.Contains(r.output, "frame=48") {
 			t.Fatalf("real HDR-to-SDR decode/filter/encode failed: %v, %s", r.err, r.output)
 		}
@@ -436,7 +448,7 @@ func TestProcessorTestOnRealFFmpeg(t *testing.T) {
 	// Sequential, like TestEncodedProbeFixture: it keeps the processor busy
 	// for a second or two.
 	ffmpeg := needFFmpeg(t)
-	p := hardwareProbe{ctx: t.Context(), ffmpeg: ffmpeg, log: slog.New(slog.DiscardHandler), run: probeRunner(ffmpeg, false), low: probeRunner(ffmpeg, true)}
+	p := patientProbe(t, ffmpeg)
 	p.encoders = p.run(t.Context(), []string{"-encoders"}, 15*time.Second).output
 	if !strings.Contains(p.encoders, " libx264 ") {
 		t.Skip("libx264 unavailable")
