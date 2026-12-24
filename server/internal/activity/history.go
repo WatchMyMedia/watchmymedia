@@ -34,7 +34,7 @@ type Filter struct {
 	// From and To are days in the server's time zone (YYYY-MM-DD), inclusive.
 	From, To string
 	// Days keeps what started in the last so many days (firstDay), as the
-	// statistics of that many days count.
+	// statistics of that many days count, and with From and To what both do.
 	Days      int
 	Completed *bool
 	MovieID   int64
@@ -184,14 +184,12 @@ func (t *Tracker) where(f Filter) (string, []any) {
 	if f.Completed != nil {
 		add("p.completed = ?", db.BoolInt(*f.Completed))
 	}
-	if from, ok := t.dayStart(f.From, 0); ok {
+	from, to := t.DayRange(f.From, f.To, f.Days)
+	if from != "" {
 		add("p.started_at >= ?", from)
 	}
-	if to, ok := t.dayStart(f.To, 1); ok {
+	if to != "" {
 		add("p.started_at < ?", to)
-	}
-	if f.Days > 0 {
-		add("p.started_at >= ?", t.since(f.Days))
 	}
 	if f.Trouble && f.Ungrouped {
 		add(playTroubled)
@@ -382,13 +380,14 @@ func (t *Tracker) dayStart(day string, offset int) (string, bool) {
 	return db.FormatTime(start), true
 }
 
-// DayRange is the stored times a history's from and to days lie between:
-// at or after start, and before end. A day that is empty or isn't one
-// leaves its side open, as "".
-func (t *Tracker) DayRange(from, to string) (start, end string) {
+// DayRange is the stored times that a history kept to its last so many days
+// (0 is all of them), and to those from one day to another, lies between: at
+// or after start, and before end. A day that is empty or isn't one leaves
+// its side open, as "".
+func (t *Tracker) DayRange(from, to string, days int) (start, end string) {
 	start, _ = t.dayStart(from, 0)
 	end, _ = t.dayStart(to, 1)
-	return start, end
+	return max(start, t.since(days)), end
 }
 
 type cursor struct {

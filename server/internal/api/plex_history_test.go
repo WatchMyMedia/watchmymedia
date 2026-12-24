@@ -126,8 +126,7 @@ func TestBothHistoriesAreSearchedAlike(t *testing.T) {
 		street, night, kiss, noi  = "Große Straße", "Strasse der Nacht", "Kiss Me", "Nội Thất"
 	)
 	for i, title := range []string{elite, cafe, brat, omega, odysseas, winter, istinye, street, night, kiss, noi} {
-		e.start(1, filmItem(int64(i+1), title), 0, activity.Stream{}).watch(time.Minute).stop()
-		addPlexHistory(t, e.testEnv, 1, "movie", title, "", 0, 0, e.time())
+		watchedBothWays(e, int64(i+1), title)
 	}
 	for _, tc := range []struct {
 		typed []string
@@ -149,22 +148,78 @@ func TestBothHistoriesAreSearchedAlike(t *testing.T) {
 		{[]string{"st", "ST"}, []string{istinye, street, night}},
 		{[]string{"ss", "ß", "ẞ"}, []string{street, night, kiss}},
 	} {
-		slices.Sort(tc.finds)
 		for _, q := range tc.typed {
-			var here activity.Page
-			e.get(e.client, "/history?q="+url.QueryEscape(q), &here)
-			var imported struct{ Items []struct{ Title string } }
-			e.get(e.client, "/plex-history?q="+url.QueryEscape(q), &imported)
-			var plex []string
-			for _, it := range imported.Items {
-				plex = append(plex, it.Title)
-			}
-			for from, got := range map[string][]string{"watched here": seen(here), "imported": plex} {
-				slices.Sort(got)
-				if !slices.Equal(got, tc.finds) {
-					t.Errorf("%q finds %q among those %s, want %q", q, got, from, tc.finds)
-				}
-			}
+			bothHistoriesHave(e, "q="+url.QueryEscape(q), tc.finds...)
+		}
+	}
+}
+
+// A number of days is the same ones in both histories: today and those
+// before it where the server is. Of days and dates together, those in both.
+func TestBothHistoriesKeepTheSameDays(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true}, func(d *Deps) { usePlex(t, d, plextest.New(t)) })
+	at := func(day, hour, minute int) time.Time {
+		return time.Date(2026, 12, day, hour, minute, 0, 0, historyZone)
+	}
+	for i, w := range []struct {
+		title string
+		at    time.Time
+	}{
+		{"late on the 3rd", at(3, 23, 50)}, // the 4th in UTC
+		{"early on the 4th", at(4, 0, 0)},
+		{"late on the 4th", at(4, 23, 50)},
+		{"this morning", at(5, 0, 0)},
+		{"this evening", at(5, 21, 0)}, // the 6th in UTC
+	} {
+		e.at(w.at)
+		watchedBothWays(e, int64(i+1), w.title)
+	}
+	e.at(at(5, 22, 0))
+	third, fourth, today := []string{"late on the 3rd"}, []string{"early on the 4th", "late on the 4th"}, []string{"this morning", "this evening"}
+	for query, want := range map[string][][]string{
+		"":                                     {third, fourth, today},
+		"days=0":                               {third, fourth, today},
+		"days=1":                               {today},
+		"days=2":                               {fourth, today},
+		"days=3":                               {third, fourth, today},
+		"days=3650":                            {third, fourth, today},
+		"days=2&q=late":                        {{"late on the 4th"}},
+		"days=2&from=2026-12-05":               {today},
+		"days=2&from=2026-12-03":               {fourth, today},
+		"days=2&to=2026-12-04":                 {fourth},
+		"days=3&from=2026-12-04&to=2026-12-04": {fourth},
+		"days=1&to=2026-12-04":                 {},
+		"days=0&from=2026-12-04":               {fourth, today},
+	} {
+		bothHistoriesHave(e, query, slices.Concat(want...)...)
+	}
+}
+
+// watchedBothWays has a film watched here now, and imported from Plex too.
+func watchedBothWays(e *historyEnv, id int64, title string) {
+	e.t.Helper()
+	addPlexHistory(e.t, e.testEnv, 1, "movie", title, "", 0, 0, e.time())
+	e.start(1, filmItem(id, title), 0, activity.Stream{}).watch(time.Minute).stop()
+}
+
+// bothHistoriesHave checks which titles a query lists of what was watched
+// here and of what was imported from Plex: the same.
+func bothHistoriesHave(e *historyEnv, query string, want ...string) {
+	e.t.Helper()
+	var here activity.Page
+	e.get(e.client, "/history?"+query, &here)
+	var imported struct{ Items []struct{ Title string } }
+	e.get(e.client, "/plex-history?"+query, &imported)
+	var plex []string
+	for _, it := range imported.Items {
+		plex = append(plex, it.Title)
+	}
+	slices.Sort(want)
+	for from, got := range map[string][]string{"watched here": seen(here), "imported": plex} {
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			e.t.Errorf("%q finds %q among those %s, want %q", query, got, from, want)
 		}
 	}
 }

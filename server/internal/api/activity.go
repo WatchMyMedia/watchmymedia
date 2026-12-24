@@ -405,6 +405,7 @@ type StopPlayInput struct {
 type HistoryDays struct {
 	From string `query:"from" doc:"First day, YYYY-MM-DD in the server's time zone."`
 	To   string `query:"to" doc:"Last day, inclusive."`
+	Days int    `query:"days" minimum:"0" maximum:"36500" doc:"Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both."`
 }
 
 type HistoryInput struct {
@@ -416,7 +417,6 @@ type HistoryInput struct {
 	Library   int64  `query:"library"`
 	Mode      string `query:"mode" enum:",direct,remux,audio,transcode"`
 	Network   string `query:"network" enum:",local,tailnet,remote"`
-	Days      int    `query:"days" minimum:"0" maximum:"36500" doc:"Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time."`
 	Completed string `query:"completed" enum:",true,false"`
 	Movie     int64  `query:"movie"`
 	Show      int64  `query:"show"`

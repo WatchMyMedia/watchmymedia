@@ -27406,6 +27406,19 @@
             }
           },
           {
+            "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both.",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both.",
+              "format": "int64",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
             "description": "Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address.",
             "explode": false,
             "in": "query",
@@ -27486,19 +27499,6 @@
                 "remote"
               ],
               "type": "string"
-            }
-          },
-          {
-            "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
-            "explode": false,
-            "in": "query",
-            "name": "days",
-            "schema": {
-              "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
-              "format": "int64",
-              "maximum": 36500,
-              "minimum": 0,
-              "type": "integer"
             }
           },
           {
@@ -27671,6 +27671,19 @@
             }
           },
           {
+            "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both.",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both.",
+              "format": "int64",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
             "description": "Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address.",
             "explode": false,
             "in": "query",
@@ -27751,19 +27764,6 @@
                 "remote"
               ],
               "type": "string"
-            }
-          },
-          {
-            "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
-            "explode": false,
-            "in": "query",
-            "name": "days",
-            "schema": {
-              "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time.",
-              "format": "int64",
-              "maximum": 36500,
-              "minimum": 0,
-              "type": "integer"
             }
           },
           {
@@ -36138,6 +36138,19 @@
             "schema": {
               "description": "Last day, inclusive.",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both.",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "description": "Only what started today or in the days before it, so many in all, as the statistics of that many days count them; 0 is all time. With from or to, only the days that are in both.",
+              "format": "int64",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
