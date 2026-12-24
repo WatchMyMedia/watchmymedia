@@ -47,7 +47,7 @@ tvMaterial = "1.1.0"
 tvprovider = "1.1.0"
 turbine = "1.2.1"
 uiautomator = "2.4.1"
-wire = "6.4.7" # patched: GHSA-9rm7-3qhh-h2mc; the benchmark library 1.5.0 asks for 6.4.0
+wire = "7.2.2" # patched: GHSA-9rm7-3qhh-h2mc; the benchmark library 1.5.0 asks for 6.4.0
 work = "2.12.0"
 zxing = "3.6.0"
 
