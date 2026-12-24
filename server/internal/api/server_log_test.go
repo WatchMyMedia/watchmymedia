@@ -714,6 +714,9 @@ func TestDeviceKind(t *testing.T) {
 // reads the log: nothing anybody who isn't signed in sends is in it in their
 // own words, wherever they put it.
 func TestStrangersSayNothing(t *testing.T) {
+	if raceEnabled {
+		t.Skip("a thousand requests one after another take the race detector minutes and show it nothing")
+	}
 	t.Parallel()
 	var pool *workers.Server
 	check, _, _ := newChallenge(t)
@@ -1514,9 +1517,12 @@ func TestRefusedChannelIsLogged(t *testing.T) {
 
 // Nobody can keep the server busy with a long address: whatever it is made
 // of, and with detailed logging on or off, a request with one is answered
-// and logged about as soon as any other. Each is timed with another after it on the
-// same connection, which waits for all the first had the server do.
+// and logged about as soon as any other. Each is timed with another after it
+// on the same connection, which waits for all the first had the server do.
 func TestLongAddressesAreCheap(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector makes timings meaningless")
+	}
 	t.Parallel()
 	const most = time.Second
 	e := newLogServer(t)

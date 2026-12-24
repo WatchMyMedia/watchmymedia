@@ -39,6 +39,9 @@ func quickest(fn func()) time.Duration {
 // Anybody can have a text of any length logged, with a web address as long as
 // that. Keeping it takes no longer for it.
 func TestLongTextsAreCheap(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector makes timings meaningless")
+	}
 	t.Parallel()
 	const most = 250 * time.Millisecond
 	kept := &taker{}
@@ -67,6 +70,9 @@ func TestLongTextsAreCheap(t *testing.T) {
 // Nor does the cleaning itself look through what is left of a text again for
 // each piece of it: twice the text takes twice as long.
 func TestCleaningIsLinear(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector makes timings meaningless")
+	}
 	t.Parallel()
 	const most = 2 * time.Second
 	for _, unit := range special("%s", "a.b%s", `"a"%s`) {
