@@ -63,6 +63,27 @@ import WMMModel
         #expect(h.state.status == .paused)
     }
 
+    /// A player that stopped on an error is still wanted, and doesn't play: the
+    /// remote's button tries it again, and a call's end starts nothing behind the message.
+    @Test func behindAnErrorTheRemoteTriesAgainAndACallsEndDoesNothing() async throws {
+        await startPlaying()
+        let commands = try #require(h.system.commands)
+        h.player.fail(PlayerFailure(kind: .other, detail: "gone"))
+        await h.run()
+        #expect(h.state.status == .error)
+        commands.togglePlayPause()
+        await h.run()
+        #expect(h.gateway.decisions.count == 2)
+        #expect(h.state.status == .playing)
+
+        h.player.fail(PlayerFailure(kind: .other, detail: "gone"))
+        await h.run()
+        #expect(h.player.playWhenReady)
+        commands.interruption(true, false)
+        commands.interruption(false, true)
+        #expect(!h.player.playWhenReady)
+    }
+
     @Test func headphonesUnpluggedPause() async throws {
         await startPlaying()
         try #require(h.system.commands).routeLost()

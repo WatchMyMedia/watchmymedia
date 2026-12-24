@@ -132,9 +132,11 @@ extension RealPlaybackController {
     func tell(_ log: PlayerLog, _ s: PlayerState, wantsPlay: Bool) {
         switch s.status {
         case .playing: log.playing()
-        // Only as it begins: one from before the log asked isn't told.
-        case .buffering where wantsPlay && state.status != .buffering: log.waiting()
         case .paused, .ended: log.paused()
+        // Somebody paused while the stream loads.
+        case .buffering where !wantsPlay: log.paused()
+        // Only as it begins, or as they play again: one from before the log asked isn't told.
+        case .buffering where state.status != .buffering || log.resting: log.waiting()
         default: break
         }
         tellTracks(log, s)

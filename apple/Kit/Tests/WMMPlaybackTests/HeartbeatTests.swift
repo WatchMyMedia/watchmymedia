@@ -263,6 +263,12 @@ import WMMModel
         RealPlaybackController.enqueue(.report(report(.playing, at: 10), of: two), into: &queue)
         #expect(names(queue) == ["end s0", "1:playing@40 ack5", "1:playing@70 failed6", "1:closed@80", "1:stopped@80", "2:playing@10"])
 
+        // Nor does one replace another viewing's that waits.
+        var between: [Outgoing] = []
+        RealPlaybackController.enqueue(.report(report(.playing, at: 90), of: one), into: &between)
+        RealPlaybackController.enqueue(.report(report(.playing, at: 0), of: two), into: &between)
+        #expect(names(between) == ["1:playing@90", "2:playing@0"])
+
         // With nothing out waiting for the server, every report goes: a reload's "buffering" is heard.
         var flowing: [Outgoing] = []
         RealPlaybackController.enqueue(.report(report(.buffering, at: 10), of: one), into: &flowing, behindDelivery: false)

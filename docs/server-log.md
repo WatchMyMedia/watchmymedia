@@ -98,7 +98,8 @@ log itself stays as it was: only the kept copy has the extra lines.
 The server's lines say what it did for a play, and not what the person saw. So while detailed
 logging covers Playback, the server asks the apps that are playing a film or an episode for what
 their players see, and while it covers Live TV, those that are playing a channel or a recording. The
-web app and the Samsung and LG TV app answer; the other apps don't yet. An app tells six things:
+web app, the Samsung and LG TV app and the iPhone, iPad and Apple TV apps answer; the Android app
+doesn't yet. An app tells six things:
 
 | What | What its line has |
 |---|---|
@@ -110,7 +111,8 @@ web app and the Samsung and LG TV app answer; the other apps don't yet. An app t
 | The sound or the subtitles changed | Which it is now |
 
 Nothing else is sent, whatever is chosen: not what the device is, no crash reports, and no lines of
-an app's own log.
+an app's own log. A skip made with the buttons of picture in picture's own window on an iPhone or
+iPad has no line, as the app isn't told of it; only a wait that follows it has.
 
 An app reports where a play is every ten seconds or so, whether detailed logging is on or not. The
 answer to such a report is where it is asked, and it sends what it has with the next, at most 20

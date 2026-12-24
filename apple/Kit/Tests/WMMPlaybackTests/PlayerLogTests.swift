@@ -255,6 +255,7 @@ import WMMModel
 
     @Test func thePictureMovingOnFromWhereAJumpWentEndsIt() async throws {
         let log = try asked()
+        log.playing()
         log.jumped(from: 60_000, to: 90_000)
         await pass(500)
         picture.at = 90_400
@@ -265,6 +266,36 @@ import WMMModel
         await pass(900)
         log.playing()
         #expect(told(log)?.last == PlayerLogEvent(.waited, tookMs: 900, positionMs: 91_400))
+    }
+
+    /// A tenth of a second past where it went, and no less, is moving there; so is a place a second past where it can have got to.
+    @Test func thePictureMovesThereOnceItIsPastWhereTheJumpWent() async throws {
+        for (at, after) in [(90_100, true), (90_101, nil), (91_199, nil), (91_200, true)] as [(Int, Bool?)] {
+            let log = try asked()
+            picture.at = 60_000
+            log.jumped(from: 60_000, to: 90_000)
+            await pass(200)
+            picture.at = at
+            log.playing()
+            await pass(1_000)
+            log.waiting()
+            await pass(700)
+            #expect(told(log, last: true)?.last?.afterJump == after, "at \(at)")
+        }
+    }
+
+    /// A player that never says it got there is taken at its word in the end.
+    @Test func tenSecondsAfterAJumpThePictureMovesWhereverThePlayerSaysItIs() async throws {
+        for (ms, errors) in [(9_999, 1), (10_000, 2)] {
+            let log = try asked()
+            log.jumped(from: 60_000, to: 90_000)
+            log.error(fault, .retried)
+            await pass(ms)
+            log.playing()
+            // The picture moved since, so it is another.
+            log.error(fault, .retried)
+            #expect(told(log)?.filter { $0.kind == .error }.count == errors)
+        }
     }
 
     @Test func aJumpExplainsAWaitThatBeginsWithinTenSeconds() async throws {
@@ -306,7 +337,28 @@ import WMMModel
         #expect(told(log, last: true)?.map(\.tookMs) == [700, 600])
     }
 
+    /// A pause and playing on leave nothing of the pause: a wait begins by itself again.
+    @Test func playingAgainIsNoPauseAnyMore() async throws {
+        let log = try asked()
+        log.paused()
+        log.playing()
+        log.error(fault, .reloaded)
+        await pass(2_000)
+        log.playing()
+        #expect(told(log)?.map(\.tookMs) == [nil, 2_000])
+    }
+
     // MARK: - Jumped
+
+    @Test func pressesUnderASecondApartAreOneJump() async throws {
+        for (ms, jumps) in [(999, 1), (1_000, 2)] {
+            let log = try asked()
+            log.jumped(from: 60_000, to: 70_000)
+            await pass(ms)
+            log.jumped(from: 70_000, to: 80_000)
+            #expect(told(log, last: true)?.count == jumps, "\(ms) ms apart")
+        }
+    }
 
     @Test func quickPressesAreOneJumpAndOneThatGoesNowhereIsNone() async throws {
         let log = try asked()
@@ -387,12 +439,76 @@ import WMMModel
         ])
     }
 
+    @Test func aTrackChosenBeforeTheFirstPictureIsWhatThePlayBeganWith() throws {
+        let log = try asked(first: FirstPicture(askedAt: 0))
+        log.track(.sound, now: "English · AAC Stereo")
+        log.track(.sound, now: "Spanish · AAC Stereo")
+        log.started(FirstPicture(onAt: clock.elapsedMs))
+        #expect(told(log) == [])
+        log.track(.sound, now: "English · AAC Stereo")
+        #expect(told(log)?.map(\.to) == ["English · AAC Stereo"])
+    }
+
     // MARK: - Errors
 
     @Test func anErrorIsThePlayersCodeAndWordsAndWhere() throws {
         let log = try asked()
         log.error(fault, .stopped)
         #expect(told(log) == [PlayerLogEvent(.error, positionMs: 60_000, code: "CoreMediaErrorDomain -12938", message: "HTTP 404: File Not Found", recovered: false)])
+    }
+
+    /// AVPlayer says where it left until a seek lands: up to ten seconds after a jump that is where it went.
+    @Test func anErrorAfterAJumpIsWhereThatWent() async throws {
+        for (from, to) in [(60_000, 90_000), (60_000, 20_000)] {
+            for (ms, at) in [(200, to), (9_999, to), (10_000, from)] {
+                let log = try asked()
+                picture.at = from
+                log.jumped(from: from, to: to)
+                log.paused()
+                await pass(ms)
+                log.error(fault, .stopped)
+                #expect(told(log)?.last?.positionMs == at, "\(ms) ms after \(from) to \(to)")
+            }
+        }
+        // Once it got there, where it is.
+        let log = try asked()
+        picture.at = 60_000
+        log.jumped(from: 60_000, to: 90_000)
+        await pass(3_000)
+        picture.at = 92_400
+        log.error(fault, .stopped)
+        #expect(told(log)?.last?.positionMs == 92_400)
+    }
+
+    /// The wait stays where it began by itself, and the error is of where they went meanwhile.
+    @Test func anErrorAfterAJumpMadeDuringAWaitIsWhereThatWent() async throws {
+        let log = try asked()
+        log.playing()
+        log.waiting()
+        await pass(3_000)
+        log.jumped(from: 60_000, to: 200_000)
+        await pass(2_000)
+        log.error(fault, .stopped)
+        #expect(told(log)?.map(\.positionMs) == [60_000, 60_000, 200_000])
+        #expect(told(log) == [])
+    }
+
+    /// For as long as the picture waits for a jump, that is where an error is: it can be half a minute before the player gives up.
+    @Test func anErrorThatEndsALongWaitForAJumpIsWhereThatWent() async throws {
+        let log = try asked()
+        picture.at = 14_600
+        log.jumped(from: 14_600, to: 200_000)
+        await pass(100)
+        log.waiting()
+        await pass(12_000)
+        log.error(fault, .retried)
+        await pass(18_000)
+        log.error(fault, .stopped)
+        #expect(told(log) == [
+            PlayerLogEvent(.jumped, agoMs: 30_100, positionMs: 14_600, toMs: 200_000),
+            PlayerLogEvent(.waited, tookMs: 30_000, positionMs: 200_000, afterJump: true),
+            PlayerLogEvent(.error, positionMs: 200_000, code: fault.code, message: fault.message, recovered: false),
+        ])
     }
 
     @Test func anErrorTriedAgainIsToldOnceWithoutRecovered() async throws {
@@ -430,6 +546,37 @@ import WMMModel
         #expect(told(log)?.map(\.recovered) == [nil])
     }
 
+    /// A pause ends what is known of such an error: the same one after it is a line of its own, and so is stopping on that.
+    @Test func afterAPauseTheSameErrorIsAnother() async throws {
+        for sent in [false, true] {
+            let log = try asked()
+            log.playing()
+            log.error(fault, .retried)
+            log.paused()
+            await pass(2_000)
+            log.playing()
+            log.error(fault, .retried)
+            let before = sent ? told(log) : nil
+            #expect(before?.map(\.recovered) == (sent ? [nil, nil] : nil))
+            await pass(1_000)
+            log.error(fault, .stopped)
+            #expect(told(log)?.map(\.recovered) == (sent ? [false] : [nil, false]))
+        }
+    }
+
+    /// Got past, an error is over: what playback stops on later isn't that one.
+    @Test func givingUpLaterIsntTheErrorThatWasGotPast() async throws {
+        let log = try asked()
+        log.error(fault, .reloaded)
+        await pass(2_000)
+        log.playing()
+        await pass(60_000)
+        log.waiting()
+        await pass(1_000)
+        log.gaveUp()
+        #expect(told(log)?.map(\.kind) == [.error, .waited, .waited])
+    }
+
     @Test func gotPastAfterItsReportFailedAnErrorSaysSoWithTheNext() async throws {
         let log = try asked()
         log.error(fault, .retried)
@@ -456,6 +603,40 @@ import WMMModel
         log.jumped(from: 5_000, to: 90_000)
         log.error(fault, .retried)
         #expect(told(log, last: true)?.map(\.kind) == [.error, .jumped, .error])
+    }
+
+    /// The picture waits for where the jump went, and moves with what the player had there: that says nothing of a load it tries again.
+    @Test func aWaitForAJumpProvesNothingOfAnError() async throws {
+        let log = try asked()
+        log.playing()
+        log.jumped(from: 60_000, to: 90_000)
+        log.waiting()
+        log.error(fault, .retried)
+        await pass(2_000)
+        picture.at = 90_000
+        log.playing()
+        #expect(told(log, last: true)?.map(\.recovered) == [nil, nil, nil])
+        // The same one from here is a new one, and a wait of its own proves it again.
+        log.error(fault, .retried)
+        log.waiting()
+        await pass(2_000)
+        log.playing()
+        #expect(told(log)?.map(\.recovered) == [true, nil])
+    }
+
+    /// Which plays, however it came to stand still.
+    @Test func aStreamLoadedAgainIsGotPastAfterAJumpAndAPauseToo() async throws {
+        for jumps in [false, true] {
+            let log = try asked()
+            log.playing()
+            if jumps { log.jumped(from: 60_000, to: 90_000) } else { log.paused() }
+            log.error(fault, .reloaded)
+            await pass(2_000)
+            picture.at = 90_000
+            log.playing()
+            let errors = told(log, last: true)?.filter { $0.kind == .error }
+            #expect(errors?.map(\.recovered) == [true])
+        }
     }
 
     @Test func whileTheAppLoadsTheStreamAgainThePictureWaitsAndThenItIsGotPast() async throws {

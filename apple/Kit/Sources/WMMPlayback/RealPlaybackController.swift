@@ -169,8 +169,11 @@ public final class RealPlaybackController: PlaybackController {
     }
 
     public func togglePlayPause() {
-        if let p = media, p.playWhenReady, p.phase != .ended { pause() } else { play() }
+        if wantsPlay, media?.phase != .ended { pause() } else { play() }
     }
+
+    /// Playing, or about to: not one that stopped on an error, which Play tries again.
+    private var wantsPlay: Bool { media?.playWhenReady == true && state.status != .error }
 
     public func seek(toMs positionMs: Int) {
         stillWatching.noteInput()
@@ -390,7 +393,8 @@ public final class RealPlaybackController: PlaybackController {
         var stopped = false
         var exited = false
         var adminStopped = false
-        var error: String?
+        /// What plays after a message waited for whoever read it.
+        var error: String? { didSet { if error != nil { first.waitedForSomebody() } } }
         var lastReported: PlayState?
         /// When the decision came, on the monotonic clock: a growing recording grows from there.
         var decidedAtMs = 0
@@ -423,8 +427,6 @@ public final class RealPlaybackController: PlaybackController {
         /// A switch whose new stream hasn't shown a frame yet.
         var awaitingFrameGeneration: Int64?
         var stepMessage: String?
-        /// Why the next stream is at another step, for the server's log.
-        var stepWhy: String?
         /// A sound setting saved and being applied: its row is busy until the
         /// play reloaded with it (`soundReloading`) is ready again.
         var soundBusy: SoundSetting?
@@ -553,14 +555,16 @@ public final class RealPlaybackController: PlaybackController {
     }
 
     /// Re-requests the decision for the same play at `atMs`: track and quality changes, event seeks, a new token, recoveries.
-    func reload(_ v: Viewing, at atMs: Int, newToken: Bool = false) {
-        reload(v, at: atMs, subtitleID: v.selectedSubtitle, burnIn: burnsIn(v, v.selectedSubtitle), newToken: newToken)
+    func reload(_ v: Viewing, at atMs: Int, newToken: Bool = false, why: String? = nil) {
+        reload(v, at: atMs, subtitleID: v.selectedSubtitle, burnIn: burnsIn(v, v.selectedSubtitle), newToken: newToken, why: why)
     }
 
     /// The stream playing goes on until the new one loads, which matters most
     /// when Automatic steps down while it still plays, and the new one starts
     /// where it got to. A seek elsewhere, or a stream that stopped, starts at `atMs`.
-    func reload(_ v: Viewing, at atMs: Int, subtitleID: String?, burnIn: Bool, newToken: Bool = false, qualitySwitch: ProgressReply? = nil) {
+    ///
+    /// - Parameter why: why the new stream is at another step, for the server's log.
+    func reload(_ v: Viewing, at atMs: Int, subtitleID: String?, burnIn: Bool, newToken: Bool = false, qualitySwitch: ProgressReply? = nil, why: String? = nil) {
         let here = v.pendingPositionMs == nil && playsOn(v) && atMs == position(v)
         if qualitySwitch == nil {
             if let pending = v.pendingSwitch, v.awaitingFrameGeneration != nil {
@@ -584,14 +588,14 @@ public final class RealPlaybackController: PlaybackController {
                 if overtaken(v, d, switchGeneration: qualitySwitch?.switchGeneration) { return }
                 // Playing or paused as the viewer has it now: the picker pauses while open
                 // and resumes on closing, which is usually while the decision is out.
-                apply(v, d, requestedStartMs: atMs, playWhenReady: media?.playWhenReady ?? true, qualitySwitch: qualitySwitch)
+                apply(v, d, requestedStartMs: atMs, playWhenReady: media?.playWhenReady ?? true, qualitySwitch: qualitySwitch, why: why)
             } catch is CancellationError {
                 // Overtaken before the server answered: the switch it was for didn't happen.
                 if let generation = qualitySwitch?.switchGeneration, viewing === v, !v.stopped { v.switches.fail(generation) }
             } catch {
                 if let generation = qualitySwitch?.switchGeneration, viewing === v, v.decision != nil {
                     if let pending = v.pendingSwitch, pending.generation == generation {
-                        restorePrevious(v, pending)
+                        restorePrevious(v, pending, why: PlayerLog.failedStream)
                     } else {
                         v.loading = false
                         v.pendingPositionMs = nil
@@ -669,7 +673,7 @@ public final class RealPlaybackController: PlaybackController {
         return true
     }
 
-    func apply(_ v: Viewing, _ d: PlaybackDecision, requestedStartMs: Int, playWhenReady: Bool = true, qualitySwitch: ProgressReply? = nil) {
+    func apply(_ v: Viewing, _ d: PlaybackDecision, requestedStartMs: Int, playWhenReady: Bool = true, qualitySwitch: ProgressReply? = nil, why: String? = nil) {
         guard viewing === v, !v.stopped, !v.adminStopped else { return }
         let previous = v.decision
         let seekedWhileLoading = v.pendingPositionMs.map { $0 != requestedStartMs } ?? false
@@ -699,8 +703,7 @@ public final class RealPlaybackController: PlaybackController {
                 v.awaitingFrameGeneration = generation
             } else { endReplacedSession(previous, d) }
         }
-        if asked == .auto { v.playerLog?.quality(from: previous?.autoStep?.shortLabel, to: d.autoStep?.shortLabel, why: v.stepWhy) }
-        v.stepWhy = nil
+        if asked == .auto { v.playerLog?.quality(from: previous?.autoStep?.shortLabel, to: d.autoStep?.shortLabel, why: why) }
         // A seek while an event session was being fetched went somewhere else: fetch one there.
         if streamClock.event && seekedWhileLoading && abs(start - d.startMs) > eventStartToleranceMs {
             if let pending = v.pendingSwitch {
@@ -874,7 +877,7 @@ public final class RealPlaybackController: PlaybackController {
         log.warning("Player error: \(failure.detail, privacy: .public)")
         if let pending = v.pendingSwitch {
             v.playerLog?.error(failure.fault, .reloaded)
-            restorePrevious(v, pending)
+            restorePrevious(v, pending, why: PlayerLog.failedStream)
             return
         }
         if let generation = v.awaitingFrameGeneration {
@@ -1161,13 +1164,11 @@ public final class RealPlaybackController: PlaybackController {
             else if step == .original { v.stepMessage = "Connection recovered; playing the original file." }
             else if (StreamQuality.allCases.firstIndex(of: step) ?? 0) > (StreamQuality.allCases.firstIndex(of: d.autoStep ?? .original) ?? 0) { v.stepMessage = "Lowered to \(step.shortLabel) for your connection." }
             else { v.stepMessage = "Raised to \(step.shortLabel) for your connection." }
-            v.stepWhy = v.stepMessage
-            reload(v, at: position(v), subtitleID: v.selectedSubtitle, burnIn: burnsIn(v, v.selectedSubtitle), qualitySwitch: reply)
+            reload(v, at: position(v), subtitleID: v.selectedSubtitle, burnIn: burnsIn(v, v.selectedSubtitle), qualitySwitch: reply, why: v.stepMessage)
         } else {
             let message = reply.lowerMessage ?? "Lowered to \(step.shortLabel) for your connection."
-            v.stepWhy = message
             showNote(v, message)
-            reload(v, at: position(v))
+            reload(v, at: position(v), why: message)
         }
     }
 
@@ -1217,7 +1218,7 @@ public final class RealPlaybackController: PlaybackController {
     /// A call pauses; when it ends the system says whether to carry on.
     func interrupted(began: Bool, shouldResume: Bool) {
         if began {
-            pausedByInterruption = media?.playWhenReady == true
+            pausedByInterruption = wantsPlay
             media?.pause()
         } else {
             if shouldResume && pausedByInterruption { media?.play() }

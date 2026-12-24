@@ -49,8 +49,9 @@ final class PlayerCore {
     /// turn. Its error log is listened to only while this is set.
     var retried: (@MainActor (PlayerFault) -> Void)? { didSet { listenForErrors() } }
     private(set) var errorNotice: NSObjectProtocol?
-    /// The error log's entries told, or there before anybody asked.
-    private var errorsRead = 0
+    /// The error log is told up to here, or began here before anybody asked.
+    /// By date: a long log loses its oldest entries, so counting them misses the new ones.
+    private var errorsRead = Date.distantPast
 
     init(player: AVPlayer = AVPlayer(), userAgent: String? = nil) {
         self.player = player
@@ -102,7 +103,7 @@ final class PlayerCore {
         if let errorNotice { NotificationCenter.default.removeObserver(errorNotice) }
         errorNotice = nil
         guard retried != nil, let item else { return }
-        errorsRead = item.errorLog()?.events.count ?? 0
+        errorsRead = item.errorLog()?.events.last?.date ?? .distantPast
         errorNotice = NotificationCenter.default.addObserver(forName: AVPlayerItem.newErrorLogEntryNotification, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.readErrors() }
         }
@@ -111,10 +112,11 @@ final class PlayerCore {
     /// One notice can be for several entries.
     private func readErrors() {
         guard let entries = item?.errorLog()?.events else { return }
-        for entry in entries.dropFirst(errorsRead) {
+        for entry in entries {
+            guard let at = entry.date, at > errorsRead else { continue }
+            errorsRead = at
             if let fault = PlayerFault(entry) { retried?(fault) }
         }
-        errorsRead = entries.count
     }
 
     /// Whether the item has decoded a frame on this device. The first time
@@ -215,21 +217,22 @@ struct TransferCount: Equatable {
 }
 
 extension PlayerFailure {
-    /// What went wrong, as the controllers word it: an HTTP status from the
-    /// error log when there is one (HLS failures carry it there), else the error's domain.
+    /// What went wrong, as the controllers word it: an error of decoding by
+    /// its own code, an HTTP status by the error log's newest entry (HLS
+    /// failures carry it there), else by the error's domain. An older entry is
+    /// of something the player got past.
     nonisolated static func classify(_ error: NSError?, log: AVPlayerItemErrorLog?) -> PlayerFailure {
         let detail = error.map { "\($0.domain) \($0.code): \($0.localizedDescription)" } ?? "unknown error"
-        let events = log?.events ?? []
+        let entry = log?.events.last { PlayerFault($0) != nil }
+        let last = entry.flatMap(PlayerFault.init)
         // In the log's words where it says what went wrong, as the errors tried again are told in them; else the error's.
         func failure(_ kind: Kind, httpStatus: Int? = nil, logged: PlayerFault? = nil) -> PlayerFailure {
             PlayerFailure(kind: kind, detail: detail, httpStatus: httpStatus, fault: logged ?? error.map(PlayerFault.init))
         }
-        for entry in events.reversed() {
-            if let status = httpStatus(code: entry.errorStatusCode, comment: entry.errorComment) {
-                return failure(.http, httpStatus: status, logged: PlayerFault(entry))
-            }
+        if let error, error.domain == AVFoundationErrorDomain, let code = AVError.Code(rawValue: error.code), decoding.contains(code) { return failure(.decoder) }
+        if let entry, let status = httpStatus(code: entry.errorStatusCode, comment: entry.errorComment) {
+            return failure(.http, httpStatus: status, logged: last)
         }
-        let last = events.reversed().lazy.compactMap(PlayerFault.init).first
         guard let error else { return failure(.other, logged: last) }
         let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError
         if error.domain == NSURLErrorDomain || underlying?.domain == NSURLErrorDomain {
@@ -237,8 +240,6 @@ extension PlayerFailure {
         }
         if error.domain == AVFoundationErrorDomain {
             switch AVError.Code(rawValue: error.code) {
-            case .decodeFailed?, .decoderNotFound?, .decoderTemporarilyUnavailable?, .formatUnsupported?:
-                return failure(.decoder)
             case .fileFormatNotRecognized?, .failedToParse?, .mediaDiscontinuity?:
                 return failure(.source)
             case .contentIsNotAuthorized?:
@@ -249,6 +250,8 @@ extension PlayerFailure {
         }
         return failure(.other, logged: last)
     }
+
+    private nonisolated static let decoding: Set<AVError.Code> = [.decodeFailed, .decoderNotFound, .decoderTemporarilyUnavailable, .formatUnsupported]
 
     /// The HTTP status in an error log event: its code when that is one, or "HTTP 404: File Not Found" in its comment.
     nonisolated static func httpStatus(code: Int, comment: String?) -> Int? {

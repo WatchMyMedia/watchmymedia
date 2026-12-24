@@ -44,7 +44,16 @@ private final class LiveGatewaySpy: LiveSessionGateway {
     var failure: Error?
     var heartbeatFailure: Error?
     var holdHeartbeat = false
-    var heldHeartbeat: CheckedContinuation<Void, Never>?
+    private var heldHeartbeats: [CheckedContinuation<Void, Never>] = []
+    /// Holds only the heartbeats that tell something.
+    var holdTold = false
+    /// Answers the heartbeats held, and holds no more.
+    func answerHeartbeats() {
+        holdHeartbeat = false
+        holdTold = false
+        for held in heldHeartbeats { held.resume() }
+        heldHeartbeats = []
+    }
     var terminalReason: String?
     var nextState: LiveSessionState = .playing
     var tokenExpiry = TestClock.wallStart.addingTimeInterval(24 * 3600)
@@ -92,7 +101,7 @@ private final class LiveGatewaySpy: LiveSessionGateway {
     func status(sessionID: String) async throws -> LiveSession { sessions[sessionID]! }
     func heartbeat(sessionID: String, paused: Bool, interacted: Bool) async throws -> LiveSession {
         beats.append((paused, interacted))
-        if holdHeartbeat { await withCheckedContinuation { heldHeartbeat = $0 } }
+        if holdHeartbeat { await withCheckedContinuation { heldHeartbeats.append($0) } }
         if let heartbeatFailure { throw heartbeatFailure }
         guard var session = sessions[sessionID] else { throw APIError(status: 404, message: "Not found.") }
         session.paused = paused
@@ -104,7 +113,10 @@ private final class LiveGatewaySpy: LiveSessionGateway {
     func heartbeat(sessionID: String, paused: Bool, interacted: Bool, measurement: LiveMeasurement?, events: [PlayerLogEvent]?) async throws -> LiveSession {
         measurements.append(measurement)
         self.events.append((sessions[sessionID]?.channel.id ?? "gone", events))
-        if events?.isEmpty == false { calls.append("events:\(sessions[sessionID]?.channel.id ?? "gone")") }
+        if events?.isEmpty == false {
+            calls.append("events:\(sessions[sessionID]?.channel.id ?? "gone")")
+            if holdTold { await withCheckedContinuation { heldHeartbeats.append($0) } }
+        }
         let current = try await heartbeat(sessionID: sessionID, paused: paused, interacted: interacted)
         if var nextReply { self.nextReply = nil; nextReply.wantsEvents = wants; sessions[sessionID] = nextReply; return nextReply }
         return current
@@ -134,6 +146,8 @@ private final class LiveMediaSpy: LiveMediaPlayer {
     var stalls = 1
     var goLives = 0
     var stops = 0
+    /// The picture is on an AirPlay screen, which plays one player only.
+    var externalPlayback = false
     var muted = false
     func load(url: URL, title: String, play: Bool) { loads.append(url); playing = play; firstFrameRendered = false; failed = false; failure = nil }
     func play() { playing = true }
@@ -535,7 +549,7 @@ struct LivePlaybackTests {
         rig.controller.pause(); await rig.settle()
         rig.controller.play(); await rig.settle()
         #expect(rig.gateway.beats.count == 1)
-        rig.gateway.holdHeartbeat = false; rig.gateway.heldHeartbeat?.resume(); rig.gateway.heldHeartbeat = nil
+        rig.gateway.answerHeartbeats()
         await rig.settle()
         #expect(rig.gateway.beats.map(\.paused) == [true, false])
         #expect(rig.gateway.beats.last?.interacted == true)
@@ -1123,6 +1137,43 @@ struct LivePlayerLogTests {
         await rig.finish()
     }
 
+    /// The system paused the player (a call, a lost route); the engine finds out with its next tick.
+    @Test func aPauseOfTheSystemsIsNoWaitEither() async {
+        let rig = await watching()
+        rig.media.playing = false
+        rig.media.listener?.changed()
+        await rig.advance(500)
+        #expect(rig.controller.state.status == .paused)
+        await rig.advance(10_000)
+        #expect(rig.gateway.events.last?.told == [])
+        #expect(told(rig).isEmpty)
+        await rig.finish()
+    }
+
+    @Test func playAfterAPauseThatPassedTheBufferIsAJumpToLive() async {
+        let rig = await watching()
+        rig.controller.pause(); await rig.settle()
+        rig.clock.elapsedMs += rig.controller.state.bufferSeconds * 1000
+        rig.media.position = 20
+        rig.controller.play(); await rig.settle()
+        await rig.advance(500); await rig.advance(10_000)
+        #expect(told(rig).map(\.kind) == [.jumped])
+        await rig.finish()
+    }
+
+    @Test func aChannelPausedBeforeItsFirstPictureIsntTimed() async {
+        let rig = LiveRig(); rig.gateway.wants = true
+        await rig.start()
+        rig.controller.pause(); await rig.settle()
+        await rig.advance(20_000)
+        rig.controller.play(); await rig.settle()
+        rig.media.firstFrameRendered = true
+        await rig.advance(500); await rig.advance(10_000); await rig.advance(10_000)
+        #expect(rig.gateway.events.last?.told == [])
+        #expect(told(rig).filter { $0.kind == .started }.isEmpty)
+        await rig.finish()
+    }
+
     @Test func aWaitTheAskFindsUnderWayIsntTold() async {
         let rig = await watching(asks: false)
         rig.media.stalled = true
@@ -1190,6 +1241,92 @@ struct LivePlayerLogTests {
     }
 
     // MARK: Another channel
+
+    /// The session left is gone, so a heartbeat to it is refused: that is no
+    /// refusal of events, and an error in the next channel's first seconds is still told.
+    @Test func aHeartbeatToTheChannelLeftThatFailsLeavesTheNextOnesAsk() async {
+        for underWay in [false, true] {
+            let rig = await watching(oneCall: false)
+            rig.gateway.heartbeatFailure = APIError(status: 404, message: "Not found.")
+            if underWay {
+                rig.gateway.holdHeartbeat = true
+                await rig.advance(10_000)
+                await rig.start(1)
+                rig.gateway.answerHeartbeats()
+                await rig.settle()
+            } else {
+                // The heartbeat the change itself sends, with what was left to tell.
+                await wait(rig, 1_200)
+                await rig.start(1)
+                #expect(rig.gateway.calls.contains("events:one"))
+            }
+            rig.gateway.heartbeatFailure = nil
+            #expect(!rig.gateway.events.contains { $0.channel == "two" })
+            await fail(rig)
+            #expect(rig.gateway.events.filter { $0.channel == "two" }.count == 1)
+            #expect(told(rig, "two").map(\.kind) == [.error])
+            #expect(told(rig, "two").map(\.recovered) == [false])
+            await rig.finish()
+        }
+    }
+
+    /// The new channel loads into the player on screen, as that is the one the other screen shows.
+    @Test func aChannelChangedOverAirPlayIsListenedTo() async {
+        let rig = await watching(changes: true)
+        rig.media.externalPlayback = true
+        await rig.start(1)
+        #expect(rig.made.players.isEmpty)
+        rig.media.firstFrameRendered = true
+        await rig.advance(500)
+        await wait(rig, 5_000)
+        rig.media.listener?.retried(fault)
+        await rig.advance(10_000)
+        #expect(told(rig, "two").map(\.kind) == [.started, .waited, .error])
+        await rig.finish()
+        #expect(rig.media.listener == nil)
+    }
+
+    @Test func aChangeOfChannelNeverWaitsForWhatIsTold() async {
+        let rig = await watching(oneCall: false)
+        await wait(rig, 1_200)
+        rig.gateway.holdTold = true
+        await rig.start(1)
+        #expect(rig.gateway.calls == ["events:one", "stop:one", "start:two"])
+        rig.gateway.answerHeartbeats()
+        await rig.finish()
+    }
+
+    @Test func anotherChannelAtAnotherQualityIsNoChangeOfQuality() async {
+        let rig = await watching()
+        rig.controller.start(.init(channel: rig.repository.channels[1], quality: .p480)); await rig.settle()
+        await rig.advance(10_000); await rig.advance(10_000)
+        #expect(rig.controller.state.quality == .p480)
+        #expect(!rig.gateway.events.flatMap { $0.told ?? [] }.contains { $0.kind == .quality })
+        await rig.finish()
+    }
+
+    @Test func stayingTellsWhatTheNewChannelSaw() async {
+        let rig = await watching(changes: true)
+        await rig.start(1); await rig.advance(1_000)
+        rig.made.players.first?.listener?.retried(fault)
+        rig.controller.stay(); await rig.settle()
+        #expect(told(rig, "two").map(\.code) == [fault.code])
+        #expect(told(rig).isEmpty)
+        await rig.finish()
+    }
+
+    @Test func aStartThatFailsDropsTheAsk() async {
+        let rig = await watching()
+        rig.gateway.failure = LiveTVError(reason: "no_tuner")
+        rig.controller.selectQuality(.p480); await rig.settle()
+        #expect(rig.controller.state.status == .error)
+        #expect(rig.media.listener == nil)
+        rig.gateway.failure = nil; rig.gateway.wants = false; rig.gateway.events = []
+        await rig.start(); await rig.advance(10_000)
+        #expect(!rig.gateway.events.isEmpty)
+        #expect(rig.gateway.events.allSatisfy { $0.told == nil })
+        await rig.finish()
+    }
 
     @Test func theNextChannelIsAskedStillAndTheLastOnesEventsGoToIt() async {
         let rig = await watching(oneCall: false)
@@ -1291,7 +1428,83 @@ struct LivePlayerLogTests {
         await rig.advance(1)
         await rig.settle { rig.gateway.calls.contains("stop:one") }
         #expect(rig.gateway.calls == ["events:one", "stop:one"])
-        rig.gateway.holdHeartbeat = false; rig.gateway.heldHeartbeat?.resume()
+        rig.gateway.answerHeartbeats()
+        await rig.finish()
+    }
+
+    /// The new channel of a change, and one the server ends, as the one on screen that fails.
+    @Test func everyChannelAnErrorOrTheServerEndsTellsItBeforeItsTunerGoesBack() async {
+        let changed = await watching(changes: true)
+        await changed.start(1); await changed.advance(1_000)
+        changed.gateway.calls = []
+        changed.gateway.holdTold = true
+        changed.made.players.first?.failure = PlayerFailure(kind: .http, detail: "HTTP 404", httpStatus: 404, fault: fault)
+        changed.made.players.first?.failed = true
+        await changed.advance(500)
+        #expect(changed.controller.state.failedChange != nil)
+        await toldFirst(changed, "two")
+
+        let ended = await watching()
+        ended.gateway.holdTold = true
+        ended.media.stalled = true
+        ended.gateway.terminalReason = "recording"
+        await ended.advance(10_000)
+        await toldFirst(ended, "one")
+    }
+
+    /// The tuner waits for what `channel` tells, for one second at most.
+    private func toldFirst(_ rig: LiveRig, _ channel: String) async {
+        #expect(rig.gateway.calls == ["events:\(channel)"])
+        await rig.clock.advance(by: 1_000) { await rig.settle { rig.gateway.calls.contains("stop:\(channel)") } }
+        #expect(rig.gateway.calls.prefix(2) == ["events:\(channel)", "stop:\(channel)"])
+        rig.gateway.answerHeartbeats()
+        await rig.finish()
+    }
+
+    /// Nobody was watching: nothing failed, so nothing is waited for or told.
+    @Test func aChannelThatEndsByItselfGivesItsTunerBackAtOnce() async {
+        let rig = await watching()
+        await wait(rig, 1_200)
+        rig.gateway.holdTold = true
+        rig.controller.answerStillWatching(keepWatching: false); await rig.settle()
+        #expect(rig.gateway.calls == ["stop:one"])
+        await rig.finish()
+    }
+
+    /// The lease goes by what somebody does and whether they paused, and the last heartbeat is nobody's doing.
+    @Test func theLastHeartbeatIsNoTouchAndSaysWhetherItIsPaused() async {
+        for paused in [false, true] {
+            let rig = await watching()
+            if paused { rig.controller.pause(); await rig.settle() }
+            rig.controller.noteUserInput()
+            await fail(rig)
+            #expect(told(rig).map(\.recovered) == [false])
+            #expect(rig.gateway.beats.last?.interacted == false)
+            #expect(rig.gateway.beats.last?.paused == paused)
+            await rig.finish()
+        }
+    }
+
+    @Test func aRefusedTokenThatCantBeRenewedStopsPlaybackOnThatError() async {
+        let rig = await watching()
+        rig.gateway.tokenFailure = APIError(status: 500, message: "Try again.")
+        rig.media.failed = true
+        rig.media.failure = PlayerFailure(kind: .http, detail: "HTTP 403", httpStatus: 403, fault: fault)
+        await rig.advance(500)
+        await rig.settle { rig.gateway.calls.contains("stop:one") }
+        #expect(rig.controller.state.status == .error)
+        #expect(told(rig).map(\.recovered) == [false])
+        await rig.finish()
+    }
+
+    /// The player says it stands still as it fails: that is its error, and no wait.
+    @Test func noWaitBeginsAsAChannelFails() async {
+        let rig = await watching()
+        rig.media.failed = true
+        rig.media.failure = PlayerFailure(kind: .http, detail: "HTTP 404", httpStatus: 404, fault: fault)
+        rig.media.stalled = true
+        await rig.advance(500)
+        #expect(told(rig).map(\.kind) == [.error])
         await rig.finish()
     }
 
@@ -1303,7 +1516,7 @@ struct LivePlayerLogTests {
         rig.controller.stop()
         await rig.settle { rig.gateway.calls.contains("stop:one") }
         #expect(rig.gateway.calls == ["events:one", "stop:one"])
-        rig.gateway.holdHeartbeat = false; rig.gateway.heldHeartbeat?.resume()
+        rig.gateway.answerHeartbeats()
         await rig.finish()
     }
 
@@ -1405,6 +1618,46 @@ struct LivePlayerLogTests {
         await rig.advance(10_000)
         #expect(told(rig).filter { $0.kind == .quality }.map { [$0.from, $0.to] } == [["1080p", "480p"], ["480p", "Original"]])
         #expect(rig.gateway.measurements.last.map { $0 != nil } == true, "beside the measurement, which goes as ever")
+        await rig.finish()
+    }
+
+    /// A new output that doesn't play: the one before is loaded again.
+    @Test func automaticsOutputThatFailsIsAnErrorTheAppLoadsAgainAfter() async throws {
+        let rig = LiveRig(); rig.repository.capabilities?.automatic = true
+        rig.gateway.wants = true
+        rig.controller.start(.init(channel: rig.repository.channels[0], quality: .auto)); await rig.settle()
+        rig.media.firstFrameRendered = true
+        await rig.advance(500); await rig.advance(10_000)
+        rig.gateway.events = []
+        var proposal = try #require(rig.gateway.sessions[rig.gateway.requestIDs[0]])
+        proposal.directive = .init(generation: 1, url: URL(string: "http://localhost:28281/hls/g1.m3u8"), reason: "bandwidth")
+        rig.gateway.nextReply = proposal
+        await rig.advance(10_000)
+        #expect(rig.media.loads.count == 2)
+        rig.media.failed = true
+        rig.media.failure = PlayerFailure(kind: .http, detail: "HTTP 404", httpStatus: 404, fault: fault)
+        await rig.advance(500)
+        #expect(rig.media.loads.count == 3)
+        await rig.advance(2_000); await rig.advance(10_000)
+        let errors = told(rig).filter { $0.kind == .error }
+        #expect(errors.map(\.code) == [fault.code])
+        #expect(errors.allSatisfy { $0.recovered != false })
+        await rig.finish()
+    }
+
+    /// The subtitles take a moment to be known, and another to show: neither is "off", nor a change.
+    @Test func subtitlesArentToldBeforeThePlayerShowsWhatItWasAsked() async {
+        let rig = LiveRig(); rig.gateway.wants = true
+        rig.controller.showSubtitles(.best)
+        await rig.start()
+        rig.media.firstFrameRendered = true
+        await rig.advance(10_000)
+        #expect(rig.media.listener != nil)
+        let captions = [LiveCaptionTrack(id: "cc1")]
+        rig.media.offer(LiveSubtitleTracks(known: true, captions: captions), lines: [])
+        rig.media.offer(LiveSubtitleTracks(known: true, captions: captions, shown: .captions("cc1")), lines: [])
+        await rig.advance(10_000); await rig.advance(10_000)
+        #expect(told(rig).filter { $0.kind == .track }.isEmpty)
         await rig.finish()
     }
 

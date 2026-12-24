@@ -418,8 +418,9 @@ public final class AVMediaPlayer: MediaPlayer {
     private func timeControlChanged() {
         switch player.timeControlStatus {
         case .paused:
-            // The system paused a play under way (a call, a lost route, the app in the background).
-            if playWhenReady, item?.status == .readyToPlay, pendingStartMs == nil, !awaitingAudio, !ended { playWhenReady = false }
+            // The system paused a play under way (a call, a lost route, the app
+            // in the background). One that failed stops as well, and is still wanted.
+            if playWhenReady, !failed, item?.status == .readyToPlay, pendingStartMs == nil, !awaitingAudio, !ended { playWhenReady = false }
         case .playing:
             playWhenReady = true
         default:

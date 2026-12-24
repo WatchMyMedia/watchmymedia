@@ -21,7 +21,11 @@ import WMMModel
     /// Each report's events, without those that had an empty list.
     private var told: [PlayerLogEvent] { h.gateway.reports.flatMap { $0.events ?? [] } }
 
-    private func told(_ kind: PlayerLogEvent.Kind) -> [PlayerLogEvent] { told.filter { $0.kind == kind } }
+    private func told(_ kind: PlayerLogEvent.Kind) -> [PlayerLogEvent] { told(kind, by: h) }
+
+    private func told(_ kind: PlayerLogEvent.Kind, by h: Harness) -> [PlayerLogEvent] {
+        h.gateway.reports.flatMap { $0.events ?? [] }.filter { $0.kind == kind }
+    }
 
     /// The picture stands still for `ms`.
     private func wait(_ ms: Int) async {
@@ -30,6 +34,21 @@ import WMMModel
         await h.advance(ms)
         h.player.ready()
         await h.run()
+    }
+
+    /// Time passing while the server holds an answer back, where
+    /// ``Harness/advance(_:)`` would wait for it; none lets what was just done be heard.
+    private func held(_ ms: Int) async { await h.clock.advance(by: ms) { for _ in 0..<5 { await Task.yield() } } }
+
+    /// What `act` asks the server for, held back until this is resumed.
+    private func holdDecision(_ act: () -> Void) async -> CheckedContinuation<Void, Never>? {
+        var hold: CheckedContinuation<Void, Never>?
+        h.gateway.deciding = { _ in await withCheckedContinuation { hold = $0 } }
+        act()
+        for _ in 0..<100 where hold == nil { await Task.yield() }
+        h.gateway.deciding = nil
+        #expect(hold != nil)
+        return hold
     }
 
     // MARK: - The reports
@@ -81,6 +100,25 @@ import WMMModel
         #expect(told(.started).isEmpty)
     }
 
+    /// They read the message for a minute and tried again: the first picture didn't take that long.
+    @Test func aPlayThatFailedBeforeItsFirstPictureIsntTimed() async {
+        h.gateway.reply = { [asks] _ in asks }
+        h.player.autoFrame = false
+        await h.start(decision())
+        h.player.fail(PlayerFailure(kind: .other, detail: "gone", fault: fault))
+        await h.run()
+        #expect(h.state.status == .error)
+        await h.advance(60_000)
+        h.controller.play()
+        await h.run()
+        h.player.firstFrame()
+        await h.run()
+        await h.advance(20_000)
+        #expect(h.state.status == .playing)
+        #expect(h.gateway.reports.last?.events != nil)
+        #expect(told(.started).isEmpty)
+    }
+
     @Test func anAnswerThatNoLongerAsksEndsIt() async {
         await watch()
         #expect(h.player.retries != nil)
@@ -96,7 +134,6 @@ import WMMModel
     /// Reports pile up behind one that waits for the server, each replacing the one before.
     @Test func aReplacedReportLosesNoEvents() async {
         await watch()
-        func held(_ ms: Int) async { await h.clock.advance(by: ms) { for _ in 0..<5 { await Task.yield() } } }
         h.gateway.holdReports = true
         await held(10_000)
         #expect(h.gateway.reports.count == 1)
@@ -137,6 +174,15 @@ import WMMModel
         #expect(h.player.retries == nil)
     }
 
+    @Test func thePlaysLastReportTakesAJumpMadeTheMomentBefore() async {
+        await watch()
+        h.controller.seek(toMs: 10 * minute)
+        await h.run()
+        h.controller.stop()
+        await h.run()
+        #expect(told.map { [$0.positionMs, $0.toMs] } == [[30_000, 10 * minute]])
+    }
+
     /// The wait ended when the play did, however long its last report took to go.
     @Test func aLastReportThatWaitsItsTurnSaysWhenTheWaitEnded() async {
         await watch()
@@ -144,9 +190,9 @@ import WMMModel
         h.player.bufferAheadMs = 0
         h.player.buffer()
         for _ in 0..<5 { await Task.yield() }
-        await h.clock.advance(by: 30_000) { for _ in 0..<5 { await Task.yield() } }
+        await held(30_000)
         h.controller.stop()
-        await h.clock.advance(by: 9_000) { for _ in 0..<5 { await Task.yield() } }
+        await held(9_000)
         h.gateway.releaseReports()
         await h.run()
         #expect(told(.waited).map { [$0.tookMs, $0.agoMs] } == [[30_000, 9_000]])
@@ -177,6 +223,21 @@ import WMMModel
         #expect(!events.isEmpty)
         #expect(events.allSatisfy { $0 == nil })
         #expect(h.player.retries == nil)
+    }
+
+    /// A play's last report behind one the server holds, and the next play's first behind that: each brings its own.
+    @Test func anotherPlaysReportTakesNoneOfThisOnes() async {
+        await watch()
+        h.gateway.holdReports = true
+        await held(10_000)
+        h.controller.selectQuality(.hd)
+        await held(500)
+        h.controller.start(PlayRequest(fileID: 2, title: "Squall Line"))
+        await held(12_000)
+        h.gateway.releaseReports()
+        await h.run()
+        #expect(h.gateway.reports.filter { $0.fileID == 1 }.flatMap { $0.events ?? [] }.map(\.kind) == [.quality])
+        #expect(h.gateway.reports.first { $0.fileID == 2 }.map { $0.events == nil } == true)
     }
 
     @Test func aRecordingsReportsBringThemToo() async {
@@ -271,24 +332,124 @@ import WMMModel
         #expect(told.map { [$0.tookMs, $0.positionMs] } == [[2_000, 30_000]])
     }
 
-    /// The server takes its time over the stream the app loads again, and nobody is watching.
-    @Test func loadingAgainUnderAPauseIsNoWait() async {
+    /// The server takes its time over the stream the app loads again, and nobody is watching until they press Play.
+    @Test func loadingAgainUnderAPauseIsNoWaitUntilTheyPlayAgain() async {
+        for plays in [false, true] {
+            await watch()
+            h.controller.pause()
+            await h.run()
+            let answer = await holdDecision { h.player.fail(PlayerFailure(kind: .network, detail: "offline", fault: fault)) }
+            await held(5_000)
+            #expect(h.state.status == .buffering)
+            if plays {
+                h.controller.play()
+                await held(0)
+                await held(9_000)
+            }
+            answer?.resume()
+            await h.run()
+            h.controller.play()
+            await h.run()
+            await h.advance(10_000)
+            #expect(told(.error).count == 1)
+            #expect(told(.waited).map(\.tookMs) == (plays ? [9_000] : []))
+        }
+    }
+
+    @Test func aPauseWhileTheAppLoadsAgainEndsTheWaitAndPlayingBeginsAnother() async {
         await watch()
+        let answer = await holdDecision { h.player.fail(PlayerFailure(kind: .network, detail: "offline", fault: fault)) }
+        await held(2_000)
         h.controller.pause()
-        await h.run()
-        var hold: CheckedContinuation<Void, Never>?
-        h.gateway.deciding = { _ in await withCheckedContinuation { hold = $0 } }
-        h.player.fail(PlayerFailure(kind: .network, detail: "offline", fault: fault))
-        for _ in 0..<100 where hold == nil { await Task.yield() }
-        await h.clock.advance(by: 5_000) { for _ in 0..<5 { await Task.yield() } }
-        #expect(h.state.status == .buffering)
-        h.gateway.deciding = nil
-        hold?.resume()
-        await h.run()
+        await held(0)
+        await held(60_000)
         h.controller.play()
+        await held(0)
+        await held(3_000)
+        answer?.resume()
         await h.run()
         await h.advance(10_000)
-        #expect(told.map(\.kind) == [.error])
+        #expect(told(.waited).map(\.tookMs) == [2_000, 3_000])
+        #expect(told(.error).count == 1)
+    }
+
+    /// Outside what an event session has, a jump needs another stream: under a pause that is nobody's wait until they play.
+    @Test func playingBeforeTheStreamAJumpNeedsHasComeBeginsItsWait() async {
+        await watch(decision(vod: false))
+        h.gateway.answer = { decision(sessionID: "s2", vod: false, startMs: $0.startMs ?? 0) }
+        h.controller.pause()
+        await h.run()
+        let answer = await holdDecision { h.controller.seek(toMs: 20 * minute) }
+        await held(2_000)
+        h.controller.play()
+        await held(0)
+        await held(6_000)
+        answer?.resume()
+        await h.run()
+        await h.advance(10_000)
+        #expect(told(.waited).map(\.tookMs) == [6_000])
+        #expect(told(.waited).first?.positionMs == 20 * minute)
+        #expect(told(.waited).first?.afterJump == true)
+    }
+
+    @Test func theEndOfTheTitleEndsAWait() async {
+        let h = Harness(preferences: PlaybackPreferences(autoplayNext: false))
+        h.gateway.reply = { [asks] _ in asks }
+        await h.start(decision(upNextMs: 49 * minute, next: nextEpisode))
+        await h.advance(20_000)
+        h.player.buffer()
+        await h.run()
+        await h.advance(2_000)
+        h.player.end()
+        await h.run()
+        #expect(h.state.status == .ended)
+        await h.advance(30_000)
+        #expect(told(.waited, by: h).map(\.tookMs) == [2_000])
+        await h.release()
+    }
+
+    /// Waiting on nothing it is fetching, the player is given up on in the end: nobody waits behind the message.
+    @Test func givingUpOnAStuckPlayerEndsTheWait() async {
+        await watch()
+        h.player.buffer()
+        await h.run()
+        await h.advance(2 * (stuckMs + 500))
+        h.player.buffer()
+        await h.run()
+        await h.advance(stuckMs + 500)
+        #expect(h.state.error == stuckMessage)
+        await h.advance(60_000)
+        h.controller.stop()
+        await h.run()
+        #expect(told(.waited).count == 2)
+        #expect(told(.waited).last?.tookMs.map { $0 <= stuckMs + 500 } == true)
+        #expect(told(.error).isEmpty, "no error of the player's")
+    }
+
+    @Test func anErrorBehindTheMessageOfAnotherIsntTold() async {
+        await watch()
+        h.player.fail(PlayerFailure(kind: .other, detail: "gone", fault: fault))
+        await h.run()
+        #expect(h.state.error != nil)
+        h.player.retries?(PlayerFault(code: "CoreMediaErrorDomain -16849"))
+        h.controller.stop()
+        await h.run()
+        #expect(told(.error).map(\.code) == [fault.code])
+    }
+
+    @Test func videoTheDeviceCantDecodeIsAnErrorTheAppLoadsAgainAfter() async {
+        await watch(decision(copiedVideoCodec: "hevc10"))
+        h.gateway.answer = { _ in decision(sessionID: "s2", mode: .transcode) }
+        h.player.readyOnLoad = false
+        h.player.fail(PlayerFailure(kind: .decoder, detail: "refused", fault: fault))
+        await h.run()
+        await h.advance(1_500)
+        h.player.ready()
+        await h.run()
+        await h.advance(10_000)
+        #expect(h.state.error == nil)
+        #expect(told(.error).map(\.code) == [fault.code])
+        #expect(told(.waited).map(\.tookMs) == [1_500])
     }
 
     @Test func anErrorThePlayerTriesAgainAfterIsToldOnceAndAsGotPastOnlyOnceItIs() async {
@@ -360,27 +521,86 @@ import WMMModel
         #expect(told(.quality) == [PlayerLogEvent(.quality, from: "Original", to: "720p", why: "picked in the player")])
     }
 
-    @Test func automaticsStepIsToldWithTheServersWordsAndGoingBackWithWhy() async {
-        let h = Harness(quality: .auto, servers: TestServers(baseURL: url("http://srv"), local: nil, apiLevel: 24), level: 24)
-        h.gateway.answer = { r in r.switchGeneration == nil ? decision(sessionID: "s1", autoStep: .original) : decision(sessionID: "s2", autoStep: .hd) }
+    /// Automatic, 15 s in, on a server that asks from the first report and
+    /// changes to `step` with the first one from 20 s on: from there no new
+    /// stream shows a picture until a test says so.
+    private func automatic(to step: StreamQuality, generation: Int64? = 9, message: String? = nil, answer: @escaping (DecisionRequest) throws -> PlaybackDecision) async -> Harness {
+        let level = generation == nil ? 3 : 24
+        let h = Harness(quality: .auto, servers: TestServers(baseURL: url("http://srv"), local: nil, apiLevel: level), level: level)
         var stepped = false
         h.gateway.reply = { r in
             guard !stepped, r.positionMs >= 20_000 else { return ProgressReply(completed: false, wantsEvents: true) }
             stepped = true
-            return ProgressReply(completed: false, lowerTo: .hd, lowerMessage: "Lowered to 720p for your connection.", switchGeneration: 9, wantsEvents: true)
+            return ProgressReply(completed: false, lowerTo: step, lowerMessage: message, switchGeneration: generation, wantsEvents: true)
         }
-        h.controller.start(PlayRequest(fileID: 1, startMs: 0, title: "Harbor Lights"))
-        await h.run()
+        await h.start(PlayRequest(fileID: 1, startMs: 0, title: "Harbor Lights"), answer: answer)
         h.player.autoFrame = false
-        await h.advance(25_000)
+        await h.advance(15_000)
+        return h
+    }
+
+    private func qualities(_ h: Harness) -> [[String?]] { told(.quality, by: h).map { [$0.from, $0.to, $0.why] } }
+
+    @Test func automaticsStepIsToldWithTheServersWordsAndGoingBackWithWhy() async {
+        let h = await automatic(to: .hd, message: "Lowered to 720p for your connection.") { decision(autoStep: $0.switchGeneration == nil ? .original : .hd) }
+        await h.advance(10_000)
         h.player.fail(PlayerFailure(kind: .decoder, detail: "refused", fault: fault))
         await h.run()
         await h.advance(20_000)
-        let events = h.gateway.reports.flatMap { $0.events ?? [] }
-        #expect(events.filter { $0.kind == .quality }.map { [$0.from, $0.to, $0.why] } == [
-            ["Original", "720p", "Lowered to 720p for your connection."], ["720p", "Original", "the new stream failed"]])
-        #expect(events.filter { $0.kind == .error }.map(\.code) == [fault.code])
+        #expect(qualities(h) == [["Original", "720p", "Lowered to 720p for your connection."], ["720p", "Original", "the new stream failed"]])
+        #expect(told(.error, by: h).map(\.code) == [fault.code])
         await h.release()
+    }
+
+    /// Before the switches a report acknowledges: the step comes with no number.
+    @Test func anOlderServersStepIsToldWithWhyToo() async {
+        let h = await automatic(to: .hd, generation: nil) { decision(autoStep: $0.startMs == 0 ? .original : .hd) }
+        await h.advance(20_000)
+        #expect(qualities(h) == [["Original", "720p", "Lowered to 720p for your connection."]])
+        await h.release()
+    }
+
+    @Test func goingBackForAnotherSoundIsNoFailure() async {
+        let h = await automatic(to: .hd) { decision(sessionID: $0.switchGeneration == nil ? "s1" : "s2", autoStep: $0.switchGeneration == nil ? .original : .hd) }
+        await h.advance(10_000)
+        // The new stream hasn't shown a picture yet.
+        h.controller.selectAudio(2)
+        await h.run()
+        await h.advance(10_000)
+        #expect(qualities(h) == [["Original", "720p", "Lowered to 720p for your connection."], ["720p", "Original", nil]])
+        await h.release()
+    }
+
+    /// A reason is the step's it was for: refused, that step took it with it.
+    @Test func aStepTheServerRefusedLeavesNoReasonBehind() async {
+        let h = await automatic(to: .sd) { r in
+            if r.switchGeneration != nil { throw APIError(status: 503, message: "Busy.") }
+            return decision(autoStep: r.audioIndex == 2 ? .original : .hd)
+        }
+        await h.advance(10_000)
+        #expect(h.state.autoStep == .hd)
+        h.controller.selectAudio(2)
+        await h.run()
+        await h.advance(10_000)
+        #expect(qualities(h) == [["720p", "Original", nil]])
+        await h.release()
+    }
+
+    @Test func aStepAnotherPickOvertakesLeavesNoReasonBehind() async {
+        for generation in [9, nil] as [Int64?] {
+            let h = await automatic(to: .sd, generation: generation) { decision(autoStep: $0.audioIndex == 2 ? .original : .hd) }
+            var hold: CheckedContinuation<Void, Never>?
+            h.gateway.deciding = { _ in await withCheckedContinuation { hold = $0 } }
+            await h.clock.advance(by: 6_000) { for _ in 0..<5 { await Task.yield() } }
+            h.gateway.deciding = nil
+            #expect(hold != nil)
+            h.controller.selectAudio(2)
+            hold?.resume()
+            await h.run()
+            await h.advance(10_000)
+            #expect(qualities(h) == [["720p", "Original", nil]])
+            await h.release()
+        }
     }
 
     /// What played as the ask came is known at once, so a change made the moment after is one.
@@ -389,7 +609,7 @@ import WMMModel
         await h.advance(5_000)
         h.gateway.reply = { [asks] _ in asks }
         h.gateway.holdReports = true
-        await h.clock.advance(by: 10_000) { for _ in 0..<5 { await Task.yield() } }
+        await held(10_000)
         h.gateway.releaseReports()
         for _ in 0..<50 { await Task.yield() }
         #expect(h.player.retries != nil)
@@ -410,5 +630,22 @@ import WMMModel
         await h.run()
         await h.advance(10_000)
         #expect(told(.track).map { [$0.track?.rawValue, $0.to] } == [["sound", "English · AAC Stereo · Commentary"], ["subtitles", "Sub s3"], ["subtitles", "off"]])
+    }
+
+    @Test func subtitlesAreToldWithTheirFormatAndNotAsOffWhileNoStreamListsThem() async {
+        var sub = textSub("s3")
+        sub.option.format = "SRT"
+        await watch(decision(subtitles: [sub]))
+        h.controller.selectSubtitle("s3")
+        await h.run()
+        await h.advance(10_000)
+        #expect(told(.track).map(\.to) == ["Sub s3 · SRT"])
+        // The next stream doesn't list them.
+        h.gateway.answer = { decision(selectedAudio: $0.audioIndex) }
+        h.controller.selectAudio(2)
+        await h.run()
+        await h.advance(10_000)
+        #expect(h.state.selectedSubtitle == "s3")
+        #expect(told(.track).map(\.to) == ["Sub s3 · SRT", "English · AAC Stereo · Commentary"])
     }
 }

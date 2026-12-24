@@ -615,6 +615,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
     /// The picture is the new channel's from here.
     private func changed() {
         leaving = nil; kept = nil
+        listen()
         state.changingFrom = nil
         if let subtitleChoice { media.showSubtitles(subtitleChoice) }
         readSubtitles()
@@ -665,7 +666,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
     }
 
     private func apply(_ session: LiveSession) {
-        if let before = activeSession, before.id == session.id { playerLog?.quality(from: before.outputTitle, to: session.outputTitle) }
+        playerLog?.quality(from: activeSession?.outputTitle, to: session.outputTitle)
         activeSession = session
         if leaving != nil {
             if session.state.terminal || session.state == .stopping {
@@ -932,6 +933,7 @@ public final class RealLivePlaybackController: LivePlaybackController {
                 }
             }
         } catch {
+            // One for a channel since left is refused as its session is gone, which says nothing of the next one's.
             guard version == generation, !released else { return }
             if !answered { hear(nil, told) }
             if error is SignedOutError || (error as? APIError)?.status == 403 || (error as? LiveTVError)?.reason == "access_revoked" {
@@ -976,9 +978,11 @@ public final class RealLivePlaybackController: LivePlaybackController {
     }
 
     /// Tells the log how the picture is. `began`: the player has just
-    /// changed, so a wait begins here; one from before the log asked isn't told.
+    /// changed, so a wait begins here; one from before the log asked isn't
+    /// told. During a change the log is the new channel's, which says nothing
+    /// before its first picture, so the old one's can't be taken for it.
     private func tellPicture(began: Bool) {
-        guard let playerLog, leaving == nil, !media.failed else { return }
+        guard let playerLog, !media.failed else { return }
         if !wantsPlay || (media.ready && !media.playing) { playerLog.paused() }
         else if media.playing && !media.buffering { playerLog.playing() }
         else if began { playerLog.waiting() }

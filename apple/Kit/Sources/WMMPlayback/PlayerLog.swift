@@ -20,7 +20,7 @@ struct FirstPicture: Equatable {
         self.at = at
     }
 
-    /// Somebody paused before it came: how long it took is theirs.
+    /// Somebody paused before it came, or had an error's message to read: how long it took is theirs.
     mutating func waitedForSomebody() {
         askedAt = nil
     }
@@ -99,7 +99,7 @@ final class PlayerLog {
     /// Told that it plays, and of nothing else since.
     private var moving = false
     /// Told that somebody paused or that it came to the end, and of nothing else since: no wait begins there by itself.
-    private var resting = false
+    private(set) var resting = false
     private var wait: (since: Int, at: Int?, afterJump: Bool)?
     /// The last jump, until the picture moves where it went.
     private var jump: (at: Int, to: Int?)?
@@ -147,8 +147,10 @@ final class PlayerLog {
         moving = true
         resting = false
         endWait()
-        // It stood still and moves again: what was wrong here was got past.
-        if stood { for error in tried.values { error.event.recovered = true } }
+        // It stood still by itself and moves again: what was wrong here was got
+        // past. After a jump or a pause only the stream loaded again is known to be.
+        let proven = stood && jump == nil
+        for error in tried.values where proven || error === reloading { error.event.recovered = true }
         tried = [:]
         reloading = nil
         jump = nil
@@ -210,8 +212,10 @@ final class PlayerLog {
         if wait?.afterJump == true { wait?.at = to }
     }
 
-    /// Where the picture is, or where a jump went while the player still says where it left.
+    /// Where the picture is, or where a jump went while the player still says
+    /// where it left: for as long as it waits there, or for a moment after.
     private func place() -> Int? {
+        if let wait, wait.afterJump { return wait.at }
         guard let at = position(), let jump, let to = jump.to else { return position() }
         let since = now - jump.at
         let landed = at > to - Self.jumpMs && at < to + since + Self.jumpMs
