@@ -5,6 +5,167 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.5.0
+
+Activity now says who watched what and how it went, and the server keeps a log an admin can read
+in the web app. Each viewing says whether it kept its viewer waiting, and has a page with its
+jumps, waits and changes. Activity's new Log tab shows a cleaned copy of the server's log, with
+detailed logging for an hour at a time, what the server found going wrong, and a key that lets
+an assistant or a script follow the log while you use the apps. While detailed logging is on,
+every app tells the log what its player saw. A play whose sound is converted no longer locks up,
+seek thumbnails a busy machine gave up on are tried again, and the Samsung and LG apps take a
+password at an https address. This release changes the server, with the web app it serves, the
+Mac and Windows apps, and the Android, iPhone and iPad, Apple TV and Samsung and LG apps; the
+Cast receiver has no changes. Nothing in it has run on a real server, phone, tablet or TV yet;
+"What was tested", at the end, says what has run where.
+
+- This release changes the server's database. Back up before updating: Settings › Backups › Back
+  up now, or `watchmymedia backup`. Going back to 3.4.0 afterwards needs that backup.
+- The server is at API level 51. Level 50 answers the TV app in a web view that names no origin,
+  and level 51 asks apps for what their player saw. An app sends that only when the server asks,
+  so 3.5.0 apps work with older servers and older apps with a 3.5.0 server.
+- Workers follow their server as before: change the tag to 3.5.0 in a worker's `docker run`,
+  Compose or Kubernetes file when you update the server.
+
+**Activity**
+
+- Now playing starts with a sentence: how many are watching and whether the server keeps up.
+  Each play and channel is a row in plain words, with Stream details closed until asked for.
+  Under them are recordings, what was watched earlier today, and what records next. Admins see
+  what the server has in use beside them, the Live TV tuners among it.
+- History goes by day, newest first, with each day's total. A viewing says whether it was
+  finished or where it stopped, and whether it kept its viewer waiting; the Had trouble filter
+  lists those alone. Episodes of a show watched one after another fold into a line. What was
+  brought from Plex is History's second source, with search and dates of its own.
+- Trouble is five seconds of waiting in all, or three waits. The start, a wait for sound,
+  subtitles or a quality the viewer picked, and a short wait straight after a jump don't count.
+  Plays from before 3.5.0 have no such figures and are never marked.
+- Every viewing has a page: the parts of the title that were watched with its jumps, waits and
+  changes, each sitting, the stream's details, and, for admins, the server's lines and Ask where
+  AI allows it. A play's old log address opens its viewing.
+- Stats shows its figures beside the period before, and a reason opens the viewings it counts. A
+  number of days is whole days in the server's time zone everywhere, so a period's total is the
+  sum of its bars, and the hours people watch count each viewing once. Plays converted only for
+  Boost dialogue or Reduce loud sounds have a reason of their own.
+- People is a table from one request, where it asked once a person. A person's page has what
+  they watched lately and most, their devices and what those hold.
+- Downloads goes by device, with what is still waiting apart from what is there, and no longer
+  scrolls sideways on a narrow screen.
+- Days are the server's: a browser in another time zone lists the same days.
+- Who may see and do what hasn't changed.
+
+**The server's log**
+
+- Activity has a Log tab, for admins where server settings open. It shows the log as it comes,
+  for everything or one part of the server, with Pause and older lines a page at a time.
+- What it shows is a cleaned copy the server keeps in its database: addresses and computers'
+  names become at home or away, folders are cut, and secrets, e-mail addresses and people's
+  names are left out. What somebody who hasn't signed in sent is kept as what kind of thing it
+  was and never in their words. Lines stay 14 days, 20,000 at most. The log the server writes
+  to its output or its file is unchanged, and the kept copy is left out of backups.
+- Detailed logging is turned on for an hour at a time, for the parts of the server you choose,
+  with Add an hour and Turn off. It also keeps Debug lines and a line for every request, for 7
+  days and 100,000 lines at most, ends by itself and carries on after a restart inside the hour.
+- While it is on, the server lists what it found going wrong, each in a plain sentence with who
+  was watching what, when and how often, its own lines and a way to its viewing. Mark this
+  moment puts a note among the lines, and one button copies what was found with its lines, to
+  give to an assistant.
+- Let an assistant follow it makes a key that reads the log and nothing else, shown once, with a
+  command and a prompt to copy. There is one key at a time and it is good only while detailed
+  logging is on. What it reads names nobody. Away from home it works over HTTPS alone, and
+  making one asks for the password again.
+- The log gains lines that were missing or named no play: a conversion that failed, a Live TV
+  session that ended with an error, a channel or recording refused because every tuner was in
+  use, a change of quality by Automatic, a hardware conversion going on in software, and a
+  stalled connection that was reset. A request whose client left before its answer is logged as
+  499 on every route.
+- An idle server's disk can still sleep: nothing is read or written for the log while nothing is
+  logged.
+- The guides have a page on the server's log, which also has `log.level` and `log.format`.
+
+**What the apps' players saw**
+
+- While detailed logging covers playback or Live TV, the server asks apps that are playing for
+  six things: the first picture and how long it took, a wait, a jump, an error and whether
+  playback got past it, a change of quality, and a change of sound or subtitles. The web app,
+  the Samsung and LG app, the Android app on phones, tablets and Android TV, and the iPhone,
+  iPad and Apple TV apps answer, for films, episodes, recordings and Live TV.
+- Nothing is built or sent until the server asks, and an older server never asks. A line carries
+  no title, track name or media token, and an app's words are cleaned as every line is.
+- An error that playback stopped on is listed in what was found. Activity's waits and jumps
+  still come from the plays' own reports, so nothing is counted twice.
+- On iPhone, iPad and Apple TV a skip made with the buttons of picture in picture's own window
+  has no line.
+
+**Fixes**
+
+- A play whose sound is converted, as with Boost dialogue, could lock up: a request that came
+  just as one run of sound took over from another failed with the play's lock held, every later
+  request of that play waited for good, and its files stayed until the server restarted. It
+  happened once in about 400 such moments, and has been there since 3.2.1.
+- Seek thumbnails are tried again when the machine was too busy to make them. A sheet that ran
+  out of its 30 minutes was recorded as the file's failure for good; now it waits and tries
+  again, and gives up only after six times in a row. Files recorded as out of time before are
+  tried once more. Settings › Transcoding says Waiting while files are left and no run is going.
+- A request that fails inside the server is logged as an error, with which request it was. It
+  was a bare stack with no time or level, which a search for errors missed.
+- Samsung and LG: Use a password instead was refused whenever the server's address was https,
+  as behind a reverse proxy, and the TV said the server wanted a browser check. A 3.5.0 server
+  takes the password, and where a server doesn't, the app says to use a code instead.
+- A stopping server now waits, twelve seconds at most, for what Activity writes last about the
+  plays that were running.
+- Workers: Take new plays, turned back on by an admin, could be turned off again by a change the
+  worker's machine sent twice. A worker told to leave could go back to saying its server was
+  unreachable. The limit on conversions is set before plays waiting for the encoder's detection
+  go on.
+- A Mac worker's update could fail with its copy good, because macOS would not let go of the
+  update's disk image, and leave the image attached. It waits for the disk and tries again, and
+  lets go of an image an earlier update left.
+- History: a search matching more than 2,000 plays failed when another filter was set too. A
+  title, person or device with capitals outside the English alphabet, such as Élite, is found
+  however it is typed.
+- Web: Copy playback info in the player was missing at a plain http address, and Add a worker
+  couldn't copy its command there. Choosing something from a ⋯ menu no longer drops keyboard
+  focus to the top of the page.
+- iPhone, iPad and Apple TV: after a failure in the middle of a play, the reloaded film, or one
+  after Try again, sat paused. It plays on, and the remote's Play button tries again.
+
+**Security and updates**
+
+- Any site open in a browser on the server's own machine could read the menu bar app's status,
+  which says who is playing what, while casting was on. It is closed to other sites now, and a
+  write from another site to a route that needs no sign-in is refused whatever it carries.
+- A request body that named a key twice, or spelled it in another case, could have one value
+  checked and the other saved. Such a body is refused now.
+- The Mac app's updater moves to Sparkle 2.11.1, which has two security releases since 2.10.0.
+- The Android app's libraries are updated, a library the player brings among them for a known
+  vulnerability, and its player moves to Media3 1.12.0-rc02. The Apple apps' packages, the
+  server's modules and the web app's packages move to their newest releases.
+- The Mac and Windows apps and the Linux packages carry jellyfin-ffmpeg 8.1.3-2, as the Docker
+  image already did.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.5.0. Earlier Mac and Windows apps offer the update under Check
+  for updates.
+- The Android app (phone, tablet and Android TV), the iPhone and iPad app, the Apple TV app and
+  the Samsung and LG TV app are 3.5.0. The Cast receiver has no changes.
+- What was tested. The Activity pages and the Log tab were run in a browser at computer and
+  phone width, as an admin and as a member, against servers built from this code with made-up
+  people and plays; a `curl` with the key was sent lines as they came, and what it read and what
+  was copied named nobody. The web's player was run in Chrome against a throwaway server with
+  segments failing for a while and for good. The Android app, shrunk as a release is, played a
+  film on a phone emulator, and the log showed its first picture, a jump and the wait after it.
+  The iPhone and Apple TV apps were run in simulators with their lines read back from the log.
+  The Samsung and LG app's password sign-in was run in LG's webOS Simulator. A server stopped
+  during a play kept its jumps, waits and figures. The fault in converted sound was reproduced
+  in a test before it was fixed. Each app's test suite and the server's passed. Not tried yet: a
+  real server's database, a real phone, tablet, TV or Apple TV, a real tuner, a worker on
+  another machine, a small NAS's speed, a full hour of detailed logging on a real server, a
+  proxy in front of the server while the log is followed, the Samsung TV at an https address,
+  AirPlay, Android TV and Cast with the new events, Safari and Firefox, and a screen reader.
+
 ## 3.4.0
 
 Someone you gave an account to can now reach your server without knowing anything about
