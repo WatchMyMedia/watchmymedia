@@ -1,10 +1,10 @@
-import type { operations } from '../api/schema'
+import type { components } from '../api/schema'
 
 // The parts of the server's log and the areas in them, by name. They are apart
 // from the log's other words because more than its page reads them: the address
 // is checked against the parts, and a viewing's page has a play's own lines.
 
-export type LogPart = NonNullable<NonNullable<operations['listLogLines']['parameters']['query']>['part']>
+export type LogPart = components['schemas']['LogLine']['part']
 
 /** What each part is called, in the order they are offered. A part the server gains fails the build until it is named here. */
 export const PART_NAMES: Record<LogPart, string> = {

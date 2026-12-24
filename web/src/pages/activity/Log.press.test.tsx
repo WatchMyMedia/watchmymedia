@@ -3,6 +3,7 @@ import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eventInvalidations } from '../../api/eventInvalidation'
 import { ConfirmationCancelled, registerPasswordPrompt } from '../../api/withConfirm'
+import type { LogPart } from '../../lib/logParts'
 import type { LogFound, LogLine, LogState } from '../../lib/logWords'
 import { ago, answer, holdClock, live, livePlay, noTuner } from '../../testing/household'
 import { foundThing, logLine, logState, macbook, thaw } from '../../testing/log'
@@ -38,6 +39,8 @@ beforeEach(() => {
     '/api/log/state': () => now.state,
     '/api/log/found': () => ({ on: now.state.detailed.on, found: now.found }),
     '/api/log/lines': linesOf,
+    // As the server writes it out: nobody and no machine by name.
+    '/api/log/found/copy': () => ({ on: now.state.detailed.on, things: now.found.slice(0, 20).map((f) => ({ found: { ...f, viewing: undefined }, lines: [logLine({ id: 31, text: 'the converter stopped', machine: 'machine-4f1c09ab' })], more: false })), more: now.found.length > 20 }),
   })
 })
 afterEach(() => vi.useRealTimers())
@@ -598,13 +601,11 @@ describe('One found thing’s lines', () => {
     expect(changed()).toEqual(['servethe later', 'servethe reason', 'servethe first'])
   })
 
-  it('are copied for the worst twenty of many, with a word where only the newest of a thing’s are there', async () => {
-    now = { ...now, found: Array.from({ length: 25 }, (_, i) => foundThing({ id: 100 + i })), lines: many(5000, 620) }
+  it('are copied for the worst twenty of many, which the copy says', async () => {
+    now = { ...now, found: Array.from({ length: 25 }, (_, i) => foundThing({ id: 100 + i })) }
     const p = await at()
-    server.sent.length = 0
     await press(p.button('Copy the worst 20 with their lines'))
-    expect(linesAsked()).toHaveLength(20)
-    expect(written[0].match(/the newest 500 of them here/g)).toHaveLength(20)
+    expect(written[0]).toContain('It found more than these 20, which are the worst.')
   })
 
   it('are there to copy again once more was found, or more of the same', async () => {
@@ -626,19 +627,22 @@ describe('One found thing’s lines', () => {
     const p = await at()
     server.sent.length = 0
     await press(p.button('Copy all four with their lines'))
-    expect(linesAsked().map((q) => q.found)).toEqual(['1', '2', '3', '4'])
+    // One request, for what the key would be told: the names on the page aren't in it.
+    expect(asked()).toEqual(['found/copy'])
     expect(written).toHaveLength(1)
     expect(written[0]).toContain('## A part of the video could not be made')
+    expect(written[0]).toContain('31 ')
+    expect(written[0]).toContain('the converter stopped machine=machine-4f1c09ab')
     expect(written[0]).not.toMatch(/Sam|Robin/)
     expect(p.button('Copied')).toBeTruthy()
   })
 
   it('can be tried again when they couldn’t be read or copied', async () => {
     const p = await at()
-    server.on('GET', '/api/log/lines', () => ({ status: 500, body: { title: 'Error', status: 500 } }))
+    server.on('GET', '/api/log/found/copy', () => ({ status: 500, body: { title: 'Error', status: 500 } }))
     await press(p.button(/^Copy all/))
     const again = p.button('Couldn’t read their lines. Try again')
-    server.on('GET', '/api/log/lines', () => ({ status: 200, body: { lines: first, more: false } }))
+    server.on('GET', '/api/log/found/copy', () => ({ status: 200, body: { on: true, things: [{ found: failed, lines: first, more: false }], more: false } }))
     // The browser lets a page copy only just after a press.
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
     await press(again)
@@ -647,7 +651,19 @@ describe('One found thing’s lines', () => {
     server.sent.length = 0
     await press(p.button('Press again to copy them'))
     expect(written).toHaveLength(1)
-    expect(linesAsked()).toEqual([])
+    expect(asked()).toEqual([])
+  })
+
+  it('are read again where a copy was refused and more was found since', async () => {
+    const p = await at()
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    await press(p.button('Copy all four with their lines'))
+    expect(p.button('Press again to copy them')).toBeTruthy()
+    now.found = [...things, another]
+    await tells(p)
+    server.sent.length = 0
+    await press(p.button('Copy all five with their lines'))
+    expect(asked()).toEqual(['found/copy'])
   })
 })
 
@@ -847,7 +863,7 @@ describe('The key an assistant follows it with', () => {
 })
 
 describe('With detailed logging off', () => {
-  const run = { parts: ['playback'], startedAt: ago(26 * 60), endedAt: ago(25 * 60), found: 2 }
+  const run = { parts: ['playback'] as LogPart[], startedAt: ago(26 * 60), endedAt: ago(25 * 60), found: 2 }
   beforeEach(() => {
     now = { state: logState(false, { lastRun: run }), found: [failed, waited], lines: first }
   })

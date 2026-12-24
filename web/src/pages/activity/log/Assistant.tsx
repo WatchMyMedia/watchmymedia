@@ -142,10 +142,10 @@ function Follow({ info, shown, words, onHide, onEnd }: { info: LogKeyInfo; shown
         <div className="tech-body text-[13px]">
           <p className="text-neutral-400">Its last line says why.</p>
           <dl className="mt-2.5 flex flex-col gap-2.5">
-            {ENDINGS.map((e) => (
-              <div key={e.ended}>
-                <dt className="font-mono text-xs text-neutral-400">{e.ended}</dt>
-                <dd className="mt-0.5 text-neutral-300">{[e.why, e.then, e.again && 'Run it again from the last line it read.'].filter(Boolean).join(' ')}</dd>
+            {Object.entries(ENDINGS).map(([ended, { why, then }]) => (
+              <div key={ended}>
+                <dt className="font-mono text-xs text-neutral-400">{ended}</dt>
+                <dd className="mt-0.5 text-neutral-300">{`${why} ${then}`}</dd>
               </div>
             ))}
           </dl>

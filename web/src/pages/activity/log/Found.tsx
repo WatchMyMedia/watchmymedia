@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { readFound } from '../../../api/serverLog'
+import { readFoundCopy } from '../../../api/serverLog'
 import { takesFocus } from '../../../components/activity/focus'
 import { Failed, type Asked } from '../../../components/activity/Parts'
 import { smallButton } from '../../../components/activity/styles'
@@ -97,22 +97,24 @@ function Thing({ thing: f, reading, came, playing }: { thing: LogFound; reading:
 
 /** Puts them on the clipboard with their lines, which are read only then, for an assistant that isn't following. */
 function CopyThem({ things }: { things: readonly LogFound[] }) {
-  const qc = useQueryClient()
   const { copied, refused, copy } = useCopy()
-  const worst = things.slice(0, COPIED)
-  // What was copied, by its things as they were then: more of them, or more to one, and there is something to copy again.
-  const present = worst.map((f) => `${f.id} ${f.lastAt} ${f.lines}`).join()
+  // What was read, by its things as they were then: once there are more, or more to one, there is something to copy again.
+  const present = things.slice(0, COPIED).map((f) => `${f.id} ${f.lastAt} ${f.lines}`).join()
   const [last, setLast] = useState<string>()
-  const read = useMutation({ mutationFn: async () => foundCopy(await readFound(qc, worst)) })
+  const read = useMutation({ mutationFn: async () => foundCopy(await readFoundCopy()) })
+  // A browser lets a page copy only just after a press, which reading them first can outlast: the next press has them already.
+  const ready = last === present ? refused : undefined
   const press = async (button: HTMLElement) => {
-    const text = await read.mutateAsync().catch(() => undefined)
-    if (text !== undefined && (await copy(text, button))) setLast(present)
+    const text = ready ?? (await read.mutateAsync().catch(() => undefined))
+    if (text === undefined) return
+    setLast(present)
+    await copy(text, button)
   }
   const done = !!copied && last === present
   return (
     <>
       <button type="button" aria-busy={read.isPending} onClick={(e) => !read.isPending && void press(e.currentTarget)} className="more cursor-pointer max-md:min-h-11">
-        {read.isPending ? 'Reading their lines…' : read.isError ? 'Couldn’t read their lines. Try again' : refused ? 'Press again to copy them' : done ? <span><DoneTick />Copied</span> : copyFoundLabel(things.length)}
+        {read.isPending ? 'Reading their lines…' : read.isError ? 'Couldn’t read their lines. Try again' : ready ? 'Press again to copy them' : done ? <span><DoneTick />Copied</span> : copyFoundLabel(things.length)}
       </button>
       <span role="status" className="sr-only">
         {done && 'Copied with their lines.'}

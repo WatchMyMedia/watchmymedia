@@ -20,7 +20,7 @@ export function ModeBar({ detailed, keyName, now }: { detailed: LogState['detail
   // The button that turned it on or off gives way to others: focus goes on to what the press came to, and stays where it is when it ends by itself.
   const [turned, setTurned] = useState<boolean>()
   const heading = useTakesFocus<HTMLHeadingElement>(turned === on)
-  const parts = chosen ?? (detailed.parts as LogPart[])
+  const parts = chosen ?? detailed.parts
   // Not disabled meanwhile, which would lose the focus of whoever pressed it from the keyboard.
   const press = (action: 'turnOn' | 'addHour' | 'turnOff') => !set.isPending && set.mutate({ action, ...(action === 'turnOn' && { parts }) }, { onSuccess: (now) => setTurned(now.detailed.on) })
   const turnedOff = () => {

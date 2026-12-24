@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQueryClient, type QueryClient, type QueryFunctionContext } from '@tanstack/react-query'
 import { askAgainIn, gathersAgainIn, withNewer, withOlder, type LogTail } from '../lib/logTail'
 import type { LogPart } from '../lib/logParts'
-import type { FoundLines, LogFound, LogState } from '../lib/logWords'
+import type { LogFound, LogState } from '../lib/logWords'
 import { ApiError, api, unwrap } from './client'
 import type { operations } from './schema'
 import { withConfirm } from './withConfirm'
@@ -148,15 +148,8 @@ export function useEndLogKey() {
   })
 }
 
-/** Found things with their lines, for copying: one request for each. */
-export function readFound(qc: QueryClient, found: readonly LogFound[]): Promise<FoundLines[]> {
-  return Promise.all(
-    found.map(async (f) => {
-      const { lines, more } = await qc.fetchQuery(logFoundLinesQuery(f.id, f))
-      return { found: f, lines, more }
-    }),
-  )
-}
+/** The worst of what was found with its lines, to give to somebody else: the server names nobody in it. */
+export const readFoundCopy = async () => unwrap(await api.GET('/api/log/found/copy'))
 
 /** The last hour as a text file. */
 export const LOG_DOWNLOAD = '/api/log/download'
