@@ -165,4 +165,20 @@ import WMMModel
         #expect(PlayerFailure.classify(NSError(domain: AVFoundationErrorDomain, code: AVError.Code.fileFormatNotRecognized.rawValue), log: nil).kind == .source)
         #expect(PlayerFailure.classify(nil, log: nil).kind == .other)
     }
+
+    /// For the server's log: what CoreMedia said, its remarks left out.
+    @Test func aFaultIsThePlayersOwnWords() {
+        let logged = PlayerFault(domain: "CoreMediaErrorDomain", status: -12938, comment: "HTTP 404: File Not Found")
+        #expect(logged == PlayerFault(code: "CoreMediaErrorDomain -12938", message: "HTTP 404: File Not Found"))
+        #expect(PlayerFault(domain: "CoreMediaErrorDomain", status: -12318, comment: "Segment exceeds specified bandwidth for variant") == nil)
+        #expect(PlayerFault(domain: "CoreMediaErrorDomain", status: -12889, comment: "")?.message == nil)
+
+        let refused = NSError(domain: "CoreMediaErrorDomain", code: -12660, userInfo: [NSLocalizedDescriptionKey: "HTTP 403: Forbidden"])
+        let wrapped = NSError(domain: NSURLErrorDomain, code: NSURLErrorNoPermissionsToReadFile, userInfo: [NSUnderlyingErrorKey: refused])
+        #expect(PlayerFailure.classify(wrapped, log: nil).fault == PlayerFault(code: "CoreMediaErrorDomain -12660", message: "HTTP 403: Forbidden"))
+        // An error that wraps something else is told as itself.
+        let decoder = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.decoderNotFound.rawValue,
+                              userInfo: [NSLocalizedDescriptionKey: "Cannot Decode", NSUnderlyingErrorKey: NSError(domain: NSOSStatusErrorDomain, code: -12906)])
+        #expect(PlayerFailure.classify(decoder, log: nil).fault == PlayerFault(code: "AVFoundationErrorDomain \(AVError.Code.decoderNotFound.rawValue)", message: "Cannot Decode"))
+    }
 }

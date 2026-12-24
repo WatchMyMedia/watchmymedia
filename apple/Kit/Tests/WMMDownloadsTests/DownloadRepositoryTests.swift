@@ -646,6 +646,7 @@ struct DownloadRepositoryTests {
         #expect(online.decided == 0)
         let reply = try await gateway.reportProgress(ProgressReport(fileID: 42, positionMs: 2_850_000, durationMs: 3_000_000, playID: "offline", state: .playing, bufferedMs: 0))
         #expect(reply.completed)
+        #expect(!reply.wantsEvents, "nobody asks what a play from the device saw")
         #expect(online.reported == 0)
         #expect(h.store.state.progress.count == 1)
 

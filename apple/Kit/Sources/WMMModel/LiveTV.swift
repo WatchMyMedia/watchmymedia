@@ -101,16 +101,21 @@ public struct LiveSession: Hashable, Sendable, Identifiable {
     /// while it plays on until the player reads this one. Nil when the
     /// change ended it first, once it has ended, and on older servers.
     public var replacing: String?
+    /// The server's log wants the player's events with the next heartbeats.
+    /// Only the answer to a heartbeat says so: in any other, false means nothing.
+    public var wantsEvents: Bool
     public init(id: String, channel: LiveChannel, state: LiveSessionState, reason: String? = nil, quality: LiveQuality = .p1080, streamURL: URL? = nil, paused: Bool = false, pauseRemainingSeconds: Int = 300, bufferSeconds: Int = 60, takeover: LiveRecordingTakeover? = nil,
                 automatic: Bool = false, actualQuality: LiveQuality? = nil, actualOutput: String? = nil, outputGeneration: Int = 0, directive: LiveOutputDirective? = nil, switchStatus: String? = nil, mode: String? = nil, modeReason: String? = nil,
-                replacing: String? = nil) {
-        self.takeover = takeover; self.replacing = replacing
+                replacing: String? = nil, wantsEvents: Bool = false) {
+        self.takeover = takeover; self.replacing = replacing; self.wantsEvents = wantsEvents
         self.id = id; self.channel = channel; self.state = state; self.reason = reason; self.quality = quality
         self.streamURL = streamURL; self.paused = paused
         self.pauseRemainingSeconds = max(0, pauseRemainingSeconds); self.bufferSeconds = max(0, bufferSeconds)
         self.automatic = automatic; self.actualQuality = actualQuality; self.actualOutput = actualOutput; self.outputGeneration = outputGeneration
         self.directive = directive; self.switchStatus = switchStatus; self.mode = mode; self.modeReason = modeReason
     }
+    /// What it sends now as the menus say it, "Original" among them; nil while the server doesn't say, or in words this app doesn't know.
+    public var outputTitle: String? { actualOutput == "original" ? "Original" : actualQuality?.title }
 }
 
 public struct LiveOutputDirective: Hashable, Sendable {
@@ -148,7 +153,9 @@ public protocol LiveSessionGateway: Sendable {
     func start(channelID: String, quality: LiveQuality, requestID: String, profile: PlaybackProfile?, replaces: String?) async throws -> LiveSession
     func status(sessionID: String) async throws -> LiveSession
     func heartbeat(sessionID: String, paused: Bool, interacted: Bool) async throws -> LiveSession
-    func heartbeat(sessionID: String, paused: Bool, interacted: Bool, measurement: LiveMeasurement?) async throws -> LiveSession
+    /// With what Automatic measures, for a session that has it, and what the
+    /// player saw since the last heartbeat (``LiveSession/wantsEvents``), at any quality.
+    func heartbeat(sessionID: String, paused: Bool, interacted: Bool, measurement: LiveMeasurement?, events: [PlayerLogEvent]?) async throws -> LiveSession
     func stop(sessionID: String) async throws
     func mediaToken() async throws -> MediaToken
 }
@@ -161,7 +168,7 @@ extension LiveSessionGateway {
     public func start(channelID: String, quality: LiveQuality, requestID: String, profile: PlaybackProfile?, replaces: String?) async throws -> LiveSession {
         try await start(channelID: channelID, quality: quality, requestID: requestID, profile: profile)
     }
-    public func heartbeat(sessionID: String, paused: Bool, interacted: Bool, measurement: LiveMeasurement?) async throws -> LiveSession {
+    public func heartbeat(sessionID: String, paused: Bool, interacted: Bool, measurement: LiveMeasurement?, events: [PlayerLogEvent]?) async throws -> LiveSession {
         try await heartbeat(sessionID: sessionID, paused: paused, interacted: interacted)
     }
 }

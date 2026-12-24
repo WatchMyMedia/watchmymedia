@@ -469,6 +469,52 @@ import WMMAPI
         #expect(olderProgress["switchFailedGeneration"] == nil)
     }
 
+    /// A server that didn't ask may refuse the whole report for a field it doesn't know.
+    @Test func whatThePlayerSawGoesOnlyWhenThereIsAListForIt() async throws {
+        let updated = #""positionMs":5000,"durationMs":200000,"completed":false,"updatedAt":"2026-10-29T13:09:35Z""#
+        serve([
+            "PUT /api/files/4/progress": (200, "{\(updated),\"wants\":[\"something newer\",\"events\"]}"),
+            "PUT /api/files/5/progress": (200, "{\(updated),\"wants\":[\"something newer\"]}"),
+            "PUT /api/live-tv/recordings/r1/progress": (200, "{\(updated),\"wants\":[\"events\"]}"),
+        ])
+        var report = ProgressReport(fileID: 4, positionMs: 5_000, durationMs: 200_000, playID: "d2081dfed30c2b6c", state: .playing, bufferedMs: 0)
+        #expect(try await gateway.reportProgress(report).wantsEvents)
+        #expect(try body("PUT /api/files/4/progress")["events"] == nil)
+
+        // Nothing happened: an empty list, which is not no list.
+        report.events = []
+        _ = try await gateway.reportProgress(report)
+        #expect((try body("PUT /api/files/4/progress")["events"] as? [Any])?.isEmpty == true)
+
+        report.fileID = 5
+        report.events = [
+            PlayerLogEvent(.started, agoMs: 1_200, tookMs: 900),
+            PlayerLogEvent(.waited, agoMs: 20, tookMs: 700, positionMs: 5_000, afterJump: true),
+            PlayerLogEvent(.jumped, agoMs: 10, positionMs: 4_000, toMs: 5_000),
+            PlayerLogEvent(.quality, from: "Original", to: "720p", why: "picked in the player"),
+            PlayerLogEvent(.error, positionMs: 5_000, code: "CoreMediaErrorDomain -12938", message: "HTTP 404: File Not Found", recovered: false),
+            PlayerLogEvent(.track, to: "off", track: .subtitles),
+            PlayerLogEvent(.track, to: "Spanish", track: .sound),
+        ]
+        #expect(try await !gateway.reportProgress(report).wantsEvents)
+        let sent = try #require(try body("PUT /api/files/5/progress")["events"] as? [[String: AnyHashable]])
+        // What isn't known is left out.
+        #expect(sent == [
+            ["kind": "started", "agoMs": 1_200, "tookMs": 900],
+            ["kind": "waited", "agoMs": 20, "tookMs": 700, "positionMs": 5_000, "afterJump": true],
+            ["kind": "jumped", "agoMs": 10, "positionMs": 4_000, "toMs": 5_000],
+            ["kind": "quality", "agoMs": 0, "from": "Original", "to": "720p", "why": "picked in the player"],
+            ["kind": "error", "agoMs": 0, "positionMs": 5_000, "code": "CoreMediaErrorDomain -12938", "message": "HTTP 404: File Not Found", "recovered": false],
+            ["kind": "track", "agoMs": 0, "to": "off", "track": "subtitles"],
+            ["kind": "track", "agoMs": 0, "to": "Spanish", "track": "sound"],
+        ])
+
+        report.recordingID = "r1"
+        report.events = [PlayerLogEvent(.started, tookMs: 900)]
+        #expect(try await gateway.reportProgress(report).wantsEvents)
+        #expect((try body("PUT /api/live-tv/recordings/r1/progress")["events"] as? [Any])?.count == 1)
+    }
+
     @Test func aDirectiveWithoutAMessageStillStops() async throws {
         serve(["PUT /api/files/4/progress": (200, #"{"positionMs":5000,"durationMs":200000,"completed":false,"updatedAt":"2026-10-29T13:09:35Z","playId":"d2081dfed30c2b6c","directive":{"action":"stop"}}"#)])
         let reply = try await gateway.reportProgress(ProgressReport(fileID: 4, positionMs: 5_000, durationMs: 200_000, playID: "d2081dfed30c2b6c", state: .playing, bufferedMs: 0))

@@ -116,7 +116,7 @@ import WMMModel
         h.router.on("PUT /api/live-tv/sessions/live1", .json(live))
         let gateway = try h.services.liveTV.makeSessionGateway()
         let result = try await gateway.heartbeat(sessionID: "live1", paused: false, interacted: true,
-            measurement: .init(state: .buffering, bufferedMs: 1200, throughputBps: 3_000_000, throughputAgeMs: 250, stalls: 2, switchGeneration: 1))
+            measurement: .init(state: .buffering, bufferedMs: 1200, throughputBps: 3_000_000, throughputAgeMs: 250, stalls: 2, switchGeneration: 1), events: nil)
         let body = try h.body(h.router.last("PUT /api/live-tv/sessions/live1"))
         #expect(body["state"] as? String == "buffering")
         #expect(body["bufferedMs"] as? Int == 1200)
@@ -135,6 +135,22 @@ import WMMModel
         let original = try await gateway.heartbeat(sessionID: "live1", paused: false, interacted: false)
         #expect(original.actualQuality == nil)
         #expect(original.actualOutput == "original")
+    }
+
+    /// They are no part of what Automatic measures, which a server without it isn't sent.
+    @Test func whatThePlayerSawGoesWithAHeartbeatAtAnyQuality() async throws {
+        let h = Harness(); try await ready(h, level: 13)
+        let gateway = try h.services.liveTV.makeSessionGateway()
+        _ = try await gateway.heartbeat(sessionID: "live1", paused: false, interacted: false)
+        #expect(try h.body(h.router.last("PUT /api/live-tv/sessions/live1"))["events"] == nil)
+
+        h.router.on("PUT /api/live-tv/sessions/live1", .json(session.replacingOccurrences(of: #""paused":false"#, with: #""paused":false,"wants":["events"]"#)))
+        let result = try await gateway.heartbeat(sessionID: "live1", paused: false, interacted: false,
+            measurement: .init(state: .playing, bufferedMs: 1200, stalls: 2), events: [PlayerLogEvent(.waited, agoMs: 40, tookMs: 700)])
+        #expect(result.wantsEvents)
+        let body = try h.body(h.router.last("PUT /api/live-tv/sessions/live1"))
+        #expect(body["events"] as? [[String: AnyHashable]] == [["kind": "waited", "agoMs": 40, "tookMs": 700]])
+        #expect(body["stalls"] == nil && body["state"] == nil)
     }
 
     @Test func lateCleanupUsesOldEndpointAndTokenAfterAccountAndServerChanges() async throws {

@@ -25,8 +25,13 @@ public protocol LiveMediaPlayer: AnyObject {
     func load(url: URL, title: String, play: Bool)
     func play()
     func pause()
-    func goLive()
+    /// Goes to the live edge; false when it was there already.
+    @discardableResult
+    func goLive() -> Bool
     func stop()
+    /// Tells `listener` how it plays from now on, until told nil. Only while
+    /// the server's log asks: the controller reads the player as it needs to otherwise.
+    func listen(_ listener: LivePlayerListener?)
     /// Silences it, as a channel being tuned behind the one on screen is until it shows.
     func setMuted(_ muted: Bool)
     /// It plays on another screen (AirPlay), where a second player can't take over.
@@ -42,7 +47,21 @@ public protocol LiveMediaPlayer: AnyObject {
     func onSubtitles(_ changed: @escaping @MainActor () -> Void)
 }
 
+/// What a live player tells while the server's log asks (``PlayerLog``).
+public struct LivePlayerListener {
+    /// It started to play, to wait for more, or paused.
+    public var changed: @MainActor () -> Void
+    /// An error it tries again after by itself.
+    public var retried: @MainActor (PlayerFault) -> Void
+
+    public init(changed: @escaping @MainActor () -> Void, retried: @escaping @MainActor (PlayerFault) -> Void) {
+        self.changed = changed
+        self.retried = retried
+    }
+}
+
 extension LiveMediaPlayer {
+    public func listen(_ listener: LivePlayerListener?) {}
     public func setMuted(_ muted: Bool) {}
     public var externalPlayback: Bool { false }
     public var failure: PlayerFailure? { nil }
@@ -93,6 +112,9 @@ public final class AVLiveMediaPlayer: LiveMediaPlayer {
     private let core: PlayerCore
     private var stallCounter = LiveStallCounter()
     private var statusObservation: NSKeyValueObservation?
+    private var listener: LivePlayerListener?
+    /// The status the listener heard of, or began with.
+    private var heardStatus: AVPlayer.TimeControlStatus?
     private var stallNotice: NSObjectProtocol?
     private var externalProgressStart: Double?
     public private(set) var subtitles = LiveSubtitleTracks()
@@ -159,8 +181,17 @@ public final class AVLiveMediaPlayer: LiveMediaPlayer {
         return measured.ageMs <= 20_000 ? measured : nil
     }
     public var stalls: Int { stallCounter.count }
+    public func listen(_ listener: LivePlayerListener?) {
+        self.listener = listener
+        heardStatus = player?.timeControlStatus
+        core.retried = listener?.retried
+    }
     private func statusChanged() {
         guard let player else { return }
+        if let listener, heardStatus != player.timeControlStatus {
+            heardStatus = player.timeControlStatus
+            listener.changed()
+        }
         switch player.timeControlStatus {
         case .playing:
             stallCounter.playing()
@@ -197,11 +228,13 @@ public final class AVLiveMediaPlayer: LiveMediaPlayer {
     public func pause() { player?.pause() }
     public func setMuted(_ muted: Bool) { player?.isMuted = muted }
     public var externalPlayback: Bool { player?.isExternalPlaybackActive == true }
-    public func goLive() {
+    @discardableResult
+    public func goLive() -> Bool {
         guard let range = seekable,
-              let target = Self.forwardLiveEdgeTarget(position: position, seekable: range) else { return }
+              let target = Self.forwardLiveEdgeTarget(position: position, seekable: range) else { return false }
         stallCounter.excuse()
         player?.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        return true
     }
     static func forwardLiveEdgeTarget(position: Double, seekable: ClosedRange<Double>) -> Double? {
         // A little safety behind the newest available boundary avoids requesting

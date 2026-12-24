@@ -70,6 +70,7 @@ public struct APIPlaybackGateway: PlaybackGateway {
         let body = Components.Schemas.ProgressInputBody(
             bufferedMs: Int64(max(report.bufferedMs, 0)),
             durationMs: Int64(max(report.durationMs, 0)),
+            events: report.events.map { $0.map(Components.Schemas.PlayerEvent.init) },
             playId: report.playID.flatMap(PlaybackMapping.validPlayID),
             positionMs: Int64(max(report.positionMs, 0)),
             stallMs: report.stallMs.map { Int64(max($0, 0)) },
@@ -95,7 +96,8 @@ public struct APIPlaybackGateway: PlaybackGateway {
             newPlayID: PlaybackMapping.nonBlank(reply.playId).flatMap { $0 == report.playID ? nil : $0 },
             lowerTo: lower?.quality.flatMap { StreamQuality(rawValue: $0.rawValue) }.flatMap { $0 == .auto ? nil : $0 },
             lowerMessage: lower.flatMap { PlaybackMapping.nonBlank($0.message) },
-            switchGeneration: lower?.generation
+            switchGeneration: lower?.generation,
+            wantsEvents: PlaybackMapping.wantsEvents(reply.wants)
         )
     }
 

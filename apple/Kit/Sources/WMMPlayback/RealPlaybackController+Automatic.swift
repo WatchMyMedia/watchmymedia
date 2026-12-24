@@ -7,14 +7,15 @@ import WMMModel
 // server-level check it holds.
 
 extension RealPlaybackController {
-    func restorePrevious(_ v: Viewing, _ pending: Viewing.PendingSwitch, showFailureNote: Bool = true) {
+    /// - Parameter why: why it goes back, for the server's log.
+    func restorePrevious(_ v: Viewing, _ pending: Viewing.PendingSwitch, showFailureNote: Bool = true, why: String? = nil) {
         v.pendingSwitch = nil
         v.awaitingFrameGeneration = nil
         v.switches.forgetAccepted()
         v.switches.fail(pending.generation)
         v.pendingPositionMs = pending.atMs
         v.stepMessage = nil
-        apply(v, pending.previous, requestedStartMs: pending.atMs)
+        apply(v, pending.previous, requestedStartMs: pending.atMs, why: why)
         if showFailureNote {
             showNote(v, "Still playing at \(pending.previous.autoStep?.shortLabel ?? "Original"). Quality will retry later.")
         }

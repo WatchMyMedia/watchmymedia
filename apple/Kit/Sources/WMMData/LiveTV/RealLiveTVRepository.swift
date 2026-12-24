@@ -194,14 +194,14 @@ public struct APILiveSessionGateway: LiveSessionGateway {
         }
     }
     public func heartbeat(sessionID: String, paused: Bool, interacted: Bool) async throws -> LiveSession {
-        try await heartbeat(sessionID: sessionID, paused: paused, interacted: interacted, measurement: nil)
+        try await heartbeat(sessionID: sessionID, paused: paused, interacted: interacted, measurement: nil, events: nil)
     }
-    public func heartbeat(sessionID: String, paused: Bool, interacted: Bool, measurement: LiveMeasurement?) async throws -> LiveSession {
+    public func heartbeat(sessionID: String, paused: Bool, interacted: Bool, measurement: LiveMeasurement?, events: [PlayerLogEvent]?) async throws -> LiveSession {
         try await liveCall {
             let response = try await api.call {
                 let m = features.liveAutomatic ? measurement : nil
                 return try await $0.heartbeatLiveTV(path: .init(id: sessionID), body: .json(.init(
-                    bufferedMs: m?.bufferedMs.map(Int64.init), interacted: interacted, paused: paused,
+                    bufferedMs: m?.bufferedMs.map(Int64.init), events: events.map { $0.map(Components.Schemas.PlayerEvent.init) }, interacted: interacted, paused: paused,
                     stalls: m?.stalls.map(Int64.init), state: m?.state.apiState,
                     switchFailedGeneration: m?.switchFailedGeneration.map(Int64.init),
                     switchGeneration: m?.switchGeneration.map(Int64.init),
@@ -339,7 +339,7 @@ enum LiveTVMapping {
                      outputGeneration: Int(session.outputGeneration ?? 0), directive: directive,
                      switchStatus: Mapping.nonBlank(session.switchStatus),
                      mode: Mapping.nonBlank(session.mode), modeReason: Mapping.nonBlank(session.modeReason),
-                     replacing: Mapping.nonBlank(session.replacing))
+                     replacing: Mapping.nonBlank(session.replacing), wantsEvents: PlaybackMapping.wantsEvents(session.wants))
     }
 }
 

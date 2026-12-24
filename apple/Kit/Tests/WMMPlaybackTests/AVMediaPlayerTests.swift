@@ -2,6 +2,7 @@
 import AVFoundation
 import CoreVideo
 import Foundation
+import Network
 import Testing
 @testable import WMMPlayback
 
@@ -131,6 +132,158 @@ import Testing
         try await until { !failures.isEmpty }
         #expect(p.phase == .idle)
         p.release()
+    }
+
+    /// AVPlayer stops by itself as it fails in the middle: that is nobody's pause, so the stream loaded after it plays.
+    @Test func aPlayThatFailsInTheMiddleIsStillWanted() async throws {
+        let movie = try await Self.movie()
+        let p = AVMediaPlayer()
+        var failures: [PlayerFailure] = []
+        p.setListener(MediaPlayerListener(changed: {}, failed: { failures.append($0) }, time: {}))
+        p.load(PlayerSource(url: movie, mimeType: "video/mp4", hls: false, live: false, startPositionMs: 0, playWhenReady: true, title: "Test"))
+        try await until { p.positionMs >= 200 }
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: p.core.item,
+                                        userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)])
+        try await until { !failures.isEmpty }
+        p.avPlayer?.pause()
+        try await until { p.avPlayer?.timeControlStatus == .paused }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(p.phase == .idle)
+        #expect(p.playWhenReady)
+        // The system's own pause of one that plays is one.
+        p.load(PlayerSource(url: movie, mimeType: "video/mp4", hls: false, live: false, startPositionMs: 0, playWhenReady: true, title: "Test"))
+        try await until { p.positionMs >= 200 }
+        p.avPlayer?.pause()
+        try await until { !p.playWhenReady }
+        p.release()
+    }
+
+    #if os(macOS) // The iOS test runner has no app, and so no say in loading over plain HTTP.
+    /// The error log keeps what the player got past: what it stops on is the last of it.
+    @Test func aFailureIsTheLastThingThatWentWrong() async throws {
+        let server = try await TinyServer(files: ["/film.m3u8": Self.playlist(segments: 1)], refusals: ["/segment0.ts": [500, 0]])
+        defer { server.stop() }
+        let p = AVMediaPlayer()
+        p.load(PlayerSource(url: server.url("film.m3u8"), mimeType: "application/vnd.apple.mpegurl", hls: true, live: false, startPositionMs: 0, playWhenReady: true, title: "Test"))
+        let item = try #require(p.core.item)
+        try await until { item.errorLog()?.events.isEmpty == false }
+        let refused = item.errorLog()
+        #expect(refused?.events.count == 1)
+        let unavailable = PlayerFailure.classify(NSError(domain: NSURLErrorDomain, code: NSURLErrorResourceUnavailable), log: refused)
+        #expect(unavailable.kind == .http)
+        #expect(unavailable.httpStatus == 500)
+        // In the log's words, as the errors it tries again after are told.
+        #expect(unavailable.fault.code == "CoreMediaErrorDomain -16847")
+        #expect(unavailable.fault.message?.contains("HTTP 500") == true)
+        // An error of its own says what it is, whatever the log has from before.
+        let decoder = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.decodeFailed.rawValue)
+        #expect(PlayerFailure.classify(decoder, log: refused).kind == .decoder)
+        #expect(PlayerFailure.classify(decoder, log: refused).fault == PlayerFault(decoder))
+
+        // From here nobody answers.
+        try await until { (item.errorLog()?.events.count ?? 0) > 1 }
+        let log = item.errorLog()
+        let lost = PlayerFailure.classify(NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost), log: log)
+        #expect(lost.kind == .network)
+        #expect(lost.httpStatus == nil)
+        #expect(lost.recoverable)
+        #expect(lost.fault.code == "NSURLErrorDomain -1005")
+        #expect(lost.fault.message == log?.events.last?.errorComment)
+        #expect(errorMessage(lost) == errorMessage(PlayerFailure(kind: .network, detail: "")))
+        p.release()
+    }
+
+    @Test func aLivePlayerPassesOnTheErrorsItTriesAgainAfter() async throws {
+        let server = try await TinyServer(files: ["/live.m3u8": Self.playlist(segments: 2)])
+        defer { server.stop() }
+        let p = AVLiveMediaPlayer()
+        var heard: [PlayerFault] = []
+        p.listen(LivePlayerListener(changed: {}, retried: { heard.append($0) }))
+        p.load(url: server.url("live.m3u8"), title: "Test", play: true)
+        try await until { !heard.isEmpty }
+        #expect(heard.first?.code == "CoreMediaErrorDomain -12938")
+        p.stop()
+    }
+
+    @Test func theErrorsItTriesAgainAfterAreHeardOnlyWhileSomebodyAsks() async throws {
+        // A playlist whose segments aren't there: AVPlayer asks for them again before it gives up.
+        let server = try await TinyServer(files: ["/live.m3u8": Self.playlist(segments: 2)])
+        defer { server.stop() }
+        let p = AVMediaPlayer()
+        var failures: [PlayerFailure] = []
+        var heard: [PlayerFault] = []
+        p.setListener(MediaPlayerListener(changed: {}, failed: { failures.append($0) }, time: {}))
+        func fail(_ times: Int) async throws {
+            p.load(PlayerSource(url: server.url("live.m3u8"), mimeType: "application/vnd.apple.mpegurl", hls: true, live: false, startPositionMs: 0, playWhenReady: true, title: "Test"))
+            try await until { failures.count == times }
+        }
+        try await fail(1)
+        #expect(p.core.errorNotice == nil)
+        // What went wrong before anybody asked isn't told.
+        p.onRetries { heard.append($0) }
+        #expect(p.core.errorNotice != nil)
+        let item = try #require(p.core.item)
+        #expect(item.errorLog()?.events.isEmpty == false)
+        NotificationCenter.default.post(name: AVPlayerItem.newErrorLogEntryNotification, object: item)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(heard.isEmpty)
+        // An item loaded after is listened to as well.
+        try await fail(2)
+        try await until { !heard.isEmpty }
+        #expect(heard.count <= 2, "and not what went wrong with the one before")
+        #expect(heard.first?.code == "CoreMediaErrorDomain -12938")
+        #expect(heard.first?.message?.contains("HTTP 404") == true)
+        // Its words, and nothing of the address.
+        #expect(!heard.contains { "\($0)".contains("127.0.0.1") || "\($0)".contains("segment") })
+        // The failure is the same error, so it is told as one with it.
+        #expect(failures.last?.fault == heard.first)
+
+        p.onRetries(nil)
+        #expect(p.core.errorNotice == nil)
+        heard = []
+        try await fail(3)
+        #expect(p.core.errorNotice == nil)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(heard.isEmpty)
+        p.release()
+    }
+
+    private static func playlist(segments: Int) -> String {
+        let list = (0..<segments).map { "#EXTINF:4,\nsegment\($0).ts\n" }.joined()
+        return "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-PLAYLIST-TYPE:VOD\n\(list)#EXT-X-ENDLIST\n"
+    }
+    #endif
+
+    /// Back to live goes nowhere from there: only a move is told as one.
+    @Test func goingLiveSaysWhetherItMoved() async throws {
+        let movie = try await Self.movie()
+        let p = AVLiveMediaPlayer()
+        #expect(!p.goLive(), "nothing to go to yet")
+        p.load(url: movie, title: "Test", play: false)
+        try await until { p.ready && p.seekable != nil }
+        #expect(p.goLive())
+        try await until { p.position >= 1 }
+        #expect(!p.goLive())
+        p.stop()
+    }
+
+    @Test func aLivePlayerTellsHowItPlaysOnlyWhileListenedTo() async throws {
+        let movie = try await Self.movie()
+        let p = AVLiveMediaPlayer()
+        p.load(url: movie, title: "Test", play: false)
+        try await until { p.ready }
+        var changes = 0
+        p.listen(LivePlayerListener(changed: { changes += 1 }, retried: { _ in }))
+        #expect(changes == 0, "how it was already is no change")
+        p.play()
+        try await until { changes > 0 && p.playing }
+        p.listen(nil)
+        changes = 0
+        p.pause()
+        try await until { !p.playing }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(changes == 0)
+        p.stop()
     }
 
     @Test func aDirectPlayStartsOnTheDecidedAudioTrack() async throws {
@@ -269,4 +422,57 @@ import Testing
         return sample
     }
 }
+
+#if os(macOS)
+/// A web server on this Mac's own address, for a player that loads over HTTP: the files given, and 404 for the rest.
+@MainActor
+private final class TinyServer {
+    private let listener: NWListener
+    private let files: [String: String]
+    /// The statuses a path is refused with, in turn, and the last from then on; 0 hangs up without one.
+    private var refusals: [String: [Int]]
+
+    init(files: [String: String], refusals: [String: [Int]] = [:]) async throws {
+        self.files = files
+        self.refusals = refusals
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in
+            connection.start(queue: .main)
+            MainActor.assumeIsolated { self?.answer(connection) }
+        }
+        await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
+            listener.stateUpdateHandler = { [listener] in
+                guard case .ready = $0 else { return }
+                listener.stateUpdateHandler = nil
+                ready.resume()
+            }
+            listener.start(queue: .main)
+        }
+    }
+
+    func url(_ file: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port?.rawValue ?? 0)/\(file)")! }
+
+    func stop() { listener.cancel() }
+
+    private func answer(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, _ in
+            MainActor.assumeIsolated {
+                guard let self, let data else { connection.cancel(); return }
+                let path = String(decoding: data, as: UTF8.self).split(separator: " ").dropFirst().first.map(String.init) ?? ""
+                let body = self.files[path]
+                var status = body == nil ? 404 : 200
+                if let refused = self.refusals[path], let next = refused.first {
+                    if refused.count > 1 { self.refusals[path] = Array(refused.dropFirst()) }
+                    guard next != 0 else { connection.cancel(); return }
+                    status = next
+                }
+                let reply = "HTTP/1.1 \(status) \(HTTPURLResponse.localizedString(forStatusCode: status))\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: \(body?.utf8.count ?? 0)\r\nConnection: close\r\n\r\n\(body ?? "")"
+                connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+    }
+}
+#endif
 #endif
