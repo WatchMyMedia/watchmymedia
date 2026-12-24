@@ -159,7 +159,7 @@ func createImage(t *testing.T, path string, args ...string) {
 	args = append(append([]string{"create", "-quiet", "-ov"}, args...), path)
 	for try := 1; ; try++ {
 		out, err := tool("hdiutil", args...)
-		for _, disk := range disksOf(attached(t), path) {
+		for _, disk := range disksOf(t, path) {
 			ejectDisk(t, disk)
 		}
 		if err == nil {
@@ -172,17 +172,16 @@ func createImage(t *testing.T, path string, args ...string) {
 	}
 }
 
-// disksOf are the disks that info, what hdiutil info says, has for the
-// image at path.
-func disksOf(info, path string) (disks []string) {
-	for image := range strings.SplitSeq(info, "================================================") {
-		_, of, _ := strings.Cut(image, "image-path")
-		of, rest, _ := strings.Cut(of, "\n")
-		if !strings.HasSuffix(strings.TrimSpace(of), path) {
-			continue
-		}
-		if _, disk, ok := strings.Cut(rest, "\n/dev/"); ok {
-			disks = append(disks, "/dev/"+strings.Fields(disk)[0])
+// disksOf are the disks of the image at path, while it is attached.
+func disksOf(t *testing.T, path string) (disks []string) {
+	t.Helper()
+	all, err := images(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range all {
+		if i.file == realPath(path) {
+			disks = append(disks, i.disk)
 		}
 	}
 	return disks
@@ -233,6 +232,32 @@ func tool(name string, args ...string) ([]byte, error) {
 		return out, fmt.Errorf("did not finish in %s; a disk image may be stuck (hdiutil info lists them)", toolTime)
 	}
 	return out, err
+}
+
+// soon waits up to ten seconds for so. The system's list of what is attached
+// can be behind on a busy Mac: it has missed an image attached a moment
+// before, and still had one, off its mount point, when eject said it had gone.
+func soon(so func() bool) bool {
+	for range 40 {
+		if so() {
+			return true
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return so()
+}
+
+// letGo fails unless nothing attached has any of paths, as an image or a
+// mount point.
+func letGo(t *testing.T, paths ...string) {
+	t.Helper()
+	var out string
+	if !soon(func() bool {
+		out = attached(t)
+		return !slices.ContainsFunc(paths, func(p string) bool { return strings.Contains(out, p) })
+	}) {
+		t.Errorf("still attached, and nothing said so:\n%s", out)
+	}
 }
 
 // attached is what hdiutil info says is attached.
@@ -295,9 +320,7 @@ func TestWholePathUpAndDown(t *testing.T) {
 			t.Errorf("%s left behind: %v", left, err)
 		}
 	}
-	if out := attached(t); strings.Contains(out, dir) {
-		t.Errorf("an image is still attached:\n%s", out)
-	}
+	letGo(t, dir)
 
 	// Down, to a server that went back.
 	in.Running = "v3.3.1"
@@ -467,9 +490,7 @@ func TestAnImageWithoutTheAppIsDetached(t *testing.T) {
 	if _, err := os.Lstat(mnt); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the mount point stays: %v", err)
 	}
-	if out := attached(t); strings.Contains(out, mnt) {
-		t.Errorf("still attached:\n%s", out)
-	}
+	letGo(t, mnt)
 }
 
 func TestTheInstalledAppMustBeAFolderItCanWrite(t *testing.T) {

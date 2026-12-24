@@ -45,37 +45,25 @@ func newStageCase(t *testing.T, src string) stageCase {
 		t.Fatal(err)
 	}
 	c := stageCase{dir: dir, dmg: dmg, mnt: filepath.Join(dir, "mount"), dest: filepath.Join(dir, stageName, AppName)}
-	t.Cleanup(func() { _ = detach(c.mnt) })
+	t.Cleanup(func() { _ = detach(c.mnt, c.dmg) })
 	return c
 }
 
-// detached fails unless nothing is attached at c's mount point, and the
-// mount point is gone.
-func (c stageCase) detached(t *testing.T) {
+// detached fails unless nothing is attached at c's mount point or of its
+// image, and the mount point is gone. err is what Stage said: to say that it
+// couldn't let go of the image is one failure, and to leave it attached and
+// say nothing another.
+func (c stageCase) detached(t *testing.T, err error) {
 	t.Helper()
+	if err != nil && strings.Contains(err.Error(), "detaching") {
+		t.Fatalf("it couldn't let go of the image, and says so: %v", err)
+	}
 	if mounted(c.mnt) {
-		t.Error("still mounted")
+		t.Error("still mounted, and it said nothing")
 	}
-	if out := attached(t); strings.Contains(out, c.mnt) || strings.Contains(out, c.dmg) {
-		t.Errorf("still attached:\n%s", out)
-	}
+	letGo(t, c.mnt, c.dmg)
 	if _, err := os.Lstat(c.mnt); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the mount point stays: %v", err)
-	}
-}
-
-// An image's disks are found by its path, and no other's.
-func TestDisksOf(t *testing.T) {
-	const line = "================================================\n"
-	info := "framework       : 710.60.3\nimages          : 3\n" +
-		line + "image-path      : /private/var/a/image.dmg\nimage-alias     : /private/var/a/image.dmg\nprocess ID      : 1\n/dev/disk6\tGUID_partition_scheme\t\n/dev/disk6s1\tApple_HFS\t/m\n" +
-		line + "image-path      : /private/var/b/image.dmg\nprocess ID      : 2\n/dev/disk7\tGUID_partition_scheme\t\n" +
-		line + "image-path      : /private/var/a/image.dmg\nprocess ID      : 3\n/dev/disk18\t\t\n" +
-		line + "image-path      : /private/var/c/image.dmg\nprocess ID      : 4\n"
-	for path, want := range map[string][]string{"/var/a/image.dmg": {"/dev/disk6", "/dev/disk18"}, "/var/b/image.dmg": {"/dev/disk7"}, "/var/c/image.dmg": nil, "/var/d/image.dmg": nil} {
-		if got := disksOf(info, path); !slices.Equal(got, want) {
-			t.Errorf("%s: %q, want %q", path, got, want)
-		}
 	}
 }
 
@@ -148,7 +136,7 @@ func TestTheImageIsAttachedReadOnlyAndOutOfSight(t *testing.T) {
 	if v := versionOf(t, c.dest); v != "3.3.1" {
 		t.Errorf("copied %q", v)
 	}
-	c.detached(t)
+	c.detached(t, nil)
 }
 
 // The image is detached on every way out of Stage: stopped part way, with
@@ -158,10 +146,11 @@ func TestStageDetachesOnEveryWayOut(t *testing.T) {
 		c := newStageCase(t, "")
 		ctx, cancel := context.WithCancel(context.Background())
 		hook(t, func(string) { cancel() })
-		if err := (Mac{}).Stage(ctx, c.dmg, c.mnt, c.dest); err == nil {
+		err := (Mac{}).Stage(ctx, c.dmg, c.mnt, c.dest)
+		if err == nil {
 			t.Error("copied once stopped")
 		}
-		c.detached(t)
+		c.detached(t, err)
 	})
 	t.Run("busy", func(t *testing.T) {
 		c := newStageCase(t, "")
@@ -181,14 +170,14 @@ func TestStageDetachesOnEveryWayOut(t *testing.T) {
 			t.Fatal("nothing held open")
 		}
 		defer func() { _ = held.Close() }()
-		c.detached(t)
+		c.detached(t, nil)
 	})
 	t.Run("not mounted", func(t *testing.T) {
 		// What attaching left at the mount point isn't the image: here
 		// the volume went, and an app was put in the folder.
 		c := newStageCase(t, "")
 		hook(t, func(mnt string) {
-			if err := eject(mnt); err != nil {
+			if err := eject(mnt, c.dmg); err != nil {
 				t.Error(err)
 			}
 			if err := os.MkdirAll(filepath.Join(mnt, AppName, "Contents"), 0o700); err != nil {
@@ -206,29 +195,19 @@ func TestStageDetachesOnEveryWayOut(t *testing.T) {
 	})
 }
 
-// holdDisk opens the disk of the image mounted at mnt, as the system's own
-// services do, and gives its device.
-func holdDisk(t *testing.T, mnt string) (disk string, held *os.File) {
+// holdDisk opens the disk of the image at dmg, as the system's own services
+// do, and gives its device.
+func holdDisk(t *testing.T, dmg string) (disk string, held *os.File) {
 	t.Helper()
-	// hdiutil lists each image's disk first, and its volumes after it.
-	for line := range strings.Lines(attached(t)) {
-		switch f := strings.Fields(line); {
-		case strings.HasPrefix(line, "image-path"):
-			disk = ""
-		case !strings.HasPrefix(line, "/dev/disk"):
-			continue
-		case disk == "":
-			disk = f[0]
-		case f[len(f)-1] == mnt:
-			held, err := os.Open(disk)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return disk, held
-		}
+	var disks []string
+	if !soon(func() bool { disks = disksOf(t, dmg); return len(disks) == 1 }) {
+		t.Fatalf("%s is attached as %q", dmg, disks)
 	}
-	t.Fatalf("no image is mounted at %s", mnt)
-	return "", nil
+	held, err := os.Open(disks[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return disks[0], held
 }
 
 // waits stands in for the waits between tries to eject, for the test.
@@ -246,7 +225,7 @@ func waits(t *testing.T, f func(n int)) {
 func TestAnImageWhoseDiskIsOpenIsEjectedOnceItIsnt(t *testing.T) {
 	c := newStageCase(t, "")
 	var held *os.File
-	hook(t, func(mnt string) { _, held = holdDisk(t, mnt) })
+	hook(t, func(string) { _, held = holdDisk(t, c.dmg) })
 	tries := 0
 	waits(t, func(n int) {
 		tries = n
@@ -266,7 +245,7 @@ func TestAnImageWhoseDiskIsOpenIsEjectedOnceItIsnt(t *testing.T) {
 	if v := versionOf(t, c.dest); v != "3.3.1" {
 		t.Errorf("copied %q", v)
 	}
-	c.detached(t)
+	c.detached(t, nil)
 }
 
 // A disk that is never let go of is given up on, and said.
@@ -274,7 +253,7 @@ func TestAnImageThatCantBeEjectedIsSaid(t *testing.T) {
 	c := newStageCase(t, "")
 	var disk string
 	var held *os.File
-	hook(t, func(mnt string) { disk, held = holdDisk(t, mnt) })
+	hook(t, func(string) { disk, held = holdDisk(t, c.dmg) })
 	all, tries := ejectWaits, 0
 	ejectWaits = all[:3]
 	t.Cleanup(func() { ejectWaits = all })
@@ -287,6 +266,128 @@ func TestAnImageThatCantBeEjectedIsSaid(t *testing.T) {
 	}
 	if tries != 3 {
 		t.Errorf("waited %d times, want 3", tries)
+	}
+}
+
+// An image is let go of when the system no longer has it, not when a tool
+// says so: one that says so without is asked again, and what is still attached
+// in the end is said.
+func TestAToolsWordIsNotTaken(t *testing.T) {
+	says := func(t *testing.T, times int) (asked *int) {
+		t.Helper()
+		asked = new(int)
+		ejectCommand = func(osVersion, at string, force bool) (string, []string) {
+			if *asked++; *asked <= times {
+				return "/usr/bin/true", nil
+			}
+			return detachCommand(osVersion, at, force)
+		}
+		t.Cleanup(func() { ejectCommand = detachCommand })
+		return asked
+	}
+	t.Run("twice", func(t *testing.T) {
+		c := newStageCase(t, "")
+		tries, asked := 0, says(t, 2)
+		waits(t, func(n int) { tries = n })
+		if err := (Mac{}).Stage(context.Background(), c.dmg, c.mnt, c.dest); err != nil {
+			t.Fatal(err)
+		}
+		if tries < 2 || *asked < 3 {
+			t.Errorf("asked %d times, after %d waits", *asked, tries)
+		}
+		c.detached(t, nil)
+	})
+	t.Run("always", func(t *testing.T) {
+		c := newStageCase(t, "")
+		asked := says(t, 1000)
+		waits(t, func(int) {})
+		err := (Mac{}).Stage(context.Background(), c.dmg, c.mnt, c.dest)
+		if CodeOf(err) != CodeFailed || !strings.Contains(err.Error(), "detaching image.dmg: the image is still attached") {
+			t.Errorf("%v", err)
+		}
+		if *asked != len(ejectWaits)+1 {
+			t.Errorf("asked %d times, want %d", *asked, len(ejectWaits)+1)
+		}
+	})
+}
+
+// An image an earlier run left attached with nothing mounted, which no mount
+// point tells of, is let go of before the next update: this version's, and
+// another's in the updater's folder. One that is somebody else's stays.
+func TestAnImageLeftUnmountedIsFreed(t *testing.T) {
+	c, other := newStageCase(t, ""), newStageCase(t, "")
+	earlier := filepath.Join(c.dir, "earlier.dmg") // a copy: a file that is attached isn't attached again
+	sh(t, "/bin/cp", other.dmg, earlier)
+	unmounted := func(dmg string) {
+		t.Helper()
+		mnt := filepath.Join(t.TempDir(), "mount")
+		if err := os.Mkdir(mnt, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		command, args := attachCommand(Mac{}.OS(), mnt, dmg)
+		sh(t, command, args...)
+		sh(t, diskutil, "unmount", "force", mnt)
+		if mounted(mnt) || !soon(func() bool { return len(disksOf(t, dmg)) == 1 }) {
+			t.Fatalf("%s is attached as %q, mounted %v", dmg, disksOf(t, dmg), mounted(mnt))
+		}
+	}
+	for _, dmg := range []string{c.dmg, earlier, other.dmg} {
+		unmounted(dmg)
+	}
+	if err := (Mac{}).Stage(context.Background(), c.dmg, c.mnt, c.dest); err != nil {
+		t.Fatal(err)
+	}
+	c.detached(t, nil)
+	letGo(t, earlier)
+	if disks := disksOf(t, other.dmg); len(disks) != 1 {
+		t.Errorf("somebody else's image is attached as %q", disks)
+	}
+}
+
+// What the system lists of an image: its file by its real name, its whole
+// disk, which comes first, and where its volumes are.
+func TestImagesIn(t *testing.T) {
+	folder, _ := filepath.EvalSymlinks(t.TempDir())
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	found, err := imagesIn([]byte(`<?xml version="1.0"?><plist version="1.0"><dict>
+<key>framework</key><string>1</string>
+<key>images</key><array>
+<dict><key>image-path</key><string>` + link + `/a.dmg</string><key>writeable</key><false/>
+<key>system-entities</key><array>
+<dict><key>content-hint</key><string>GUID_partition_scheme</string><key>dev-entry</key><string>/dev/disk7</string></dict>
+<dict><key>dev-entry</key><string>/dev/disk8s1</string><key>mount-point</key><string>` + link + `/mount</string></dict>
+</array></dict>
+<dict><key>image-path</key><string>/elsewhere/b.dmg</string><key>system-entities</key><array><dict><key>dev-entry</key><string>/dev/disk9</string></dict></array></dict>
+<dict><key>image-path</key><string>/elsewhere/going.dmg</string><key>system-entities</key><array/></dict>
+</array></dict></plist>`))
+	if err != nil || len(found) != 2 {
+		t.Fatalf("%+v, %v", found, err)
+	}
+	if a := found[0]; a.file != folder+"/a.dmg" || a.disk != "/dev/disk7" || !slices.Equal(a.mounts, []string{folder + "/mount"}) {
+		t.Errorf("%+v", a)
+	}
+	if b := found[1]; b.file != "/elsewhere/b.dmg" || b.disk != "/dev/disk9" || b.mounts != nil {
+		t.Errorf("%+v", b)
+	}
+	for _, c := range []struct {
+		mnt, dmg string
+		has      []bool
+	}{
+		{folder + "/other/mount", folder + "/a.dmg", []bool{true, false}},   // by its file
+		{link + "/mount", "/elsewhere/c.dmg", []bool{true, false}},          // by its folder, and where it is mounted
+		{folder + "/other/mount", "/elsewhere/c.dmg", []bool{false, false}}, // neither
+	} {
+		for i, img := range found {
+			if got := newAttachment(c.mnt, c.dmg).has(img); got != c.has[i] {
+				t.Errorf("%s at %s has %s: %v", c.dmg, c.mnt, img.file, got)
+			}
+		}
+	}
+	if _, err := imagesIn([]byte("no list")); err == nil {
+		t.Error("no error for what is no list")
 	}
 }
 
@@ -318,6 +419,11 @@ func TestADeviceIsItsOwn(t *testing.T) {
 	if (device{path: p}).there() || (device{}).there() {
 		t.Error("one never seen is taken to be there")
 	}
+	// A folder with nothing mounted on it is on this Mac's own disk, which
+	// is no image's.
+	if d := deviceOf(t.TempDir()); d.path != "" || d.there() {
+		t.Errorf("a folder is taken to be mounted from %s", d.path)
+	}
 }
 
 // An image an earlier run left attached at the mount point (the daemon
@@ -335,7 +441,7 @@ func TestAStaleMountIsFreed(t *testing.T) {
 	if err := (Mac{}).Stage(context.Background(), c.dmg, c.mnt, c.dest); err != nil {
 		t.Fatal(err)
 	}
-	c.detached(t)
+	c.detached(t, nil)
 	// And a file at the mount point's name is no mount point.
 	if err := os.WriteFile(c.mnt, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
@@ -346,7 +452,7 @@ func TestAStaleMountIsFreed(t *testing.T) {
 	if err := (Mac{}).Stage(context.Background(), c.dmg, c.mnt, c.dest); err != nil {
 		t.Fatal(err)
 	}
-	c.detached(t)
+	c.detached(t, nil)
 }
 
 // An image whose app is a link (to another app in it) is refused, and so
@@ -363,13 +469,14 @@ func TestTheImagesAppIsCopiedAsItself(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := newStageCase(t, src)
-		if err := (Mac{}).Stage(context.Background(), c.dmg, c.mnt, c.dest); CodeOf(err) != CodeNotSigned {
+		err := (Mac{}).Stage(context.Background(), c.dmg, c.mnt, c.dest)
+		if CodeOf(err) != CodeNotSigned {
 			t.Errorf("%v", err)
 		}
 		if _, err := os.Lstat(c.dest); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("copied: %v", err)
 		}
-		c.detached(t)
+		c.detached(t, err)
 	})
 	t.Run("access lists and quarantine", func(t *testing.T) {
 		src := t.TempDir()
@@ -399,7 +506,7 @@ func TestTheImagesAppIsCopiedAsItself(t *testing.T) {
 			t.Error("the copy keeps the access list")
 		}
 		t.Logf("the image kept a quarantine %v, an access list %v", quarantined, listed)
-		c.detached(t)
+		c.detached(t, nil)
 	})
 }
 
@@ -697,7 +804,7 @@ func TestWritableNeedsTheSameDisk(t *testing.T) {
 		args = slices.DeleteFunc(args, func(a string) bool { return a == "-readonly" })
 	}
 	sh(t, tool, args...)
-	t.Cleanup(func() { _ = detach(vol) })
+	t.Cleanup(func() { _ = detach(vol, img) })
 	app := filepath.Join(vol, AppName)
 	if err := os.Mkdir(app, 0o755); err != nil {
 		t.Fatal(err)
