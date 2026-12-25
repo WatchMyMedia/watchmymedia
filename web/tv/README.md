@@ -2,7 +2,8 @@
 
 The TV app, one app for each make of TV that runs web apps: what every make
 shares is here, and what one make gives the app is its platform, under
-`platform/` (`platform/samsung/` for Samsung, `platform/lg/` for LG). Each
+`platform/` (`platform/samsung/` for Samsung, `platform/lg/` for LG,
+`platform/vega/` for Fire TV). Each
 make has its own build, package and store listing.
 
 ## Samsung
@@ -217,6 +218,47 @@ https or loopback address with a 403, and the password form then says that
 server doesn't take a password from this TV. Keep the sign-in's body JSON
 from the API client: without that content type the server refuses it.
 
+## Fire TV
+
+The app for Fire TVs on Vega OS, Amazon's own system on its newer sticks,
+which runs no Android apps: this app in the WebView of a small Vega app
+([vega/](../../vega/README.md)). It is numbered with the Samsung and LG apps
+(`TV_APP_VERSION` in `session/device.ts`). It needs a server at API level 50
+or newer (WatchMyMedia 3.5.0).
+
+Run on Amazon's Vega Virtual Device on 2026-12-25; **not yet on a Fire TV**.
+
+- **Signing in** is by code only: the page's requests say `Origin: null`, as
+  any web page's can, and a server refuses a password from there. A server
+  below API level 50 answers nothing the page may read, which looks the same
+  to a page as a wrong address. So the app asks once more in a way that only
+  tells whether anything is there, and then says the server needs
+  WatchMyMedia 3.5.0 or newer.
+- **Servers and sign-ins** are kept in IndexedDB, whose writes go to the disk at
+  once (`platform/vega/kept.ts`). The WebView writes
+  `localStorage` about five seconds late, so pulling the plug just after
+  signing in would have lost the sign-in.
+- **Playing**: the page's one video element, with hls.js for HLS and files
+  directly, as LG's app does, with a smaller buffer for sticks with 1 GB of
+  memory. The profile claims what the WebView says it plays, and nothing
+  else (`platform/vega/profile.ts`).
+- **The remote**: Back, the arrows, OK, play/pause, rewind and fast forward
+  reach the page; digits, CH ▲▼, next, previous and Info, on remotes that
+  have them, reach it through the shell. The remote that comes with a stick
+  has no digits, so Go to channel is a button, as on LG. A held key's repeats
+  are marked as such and its presses timed by the page's clock, neither of
+  which Vega does (`platform/vega/keyEvents.ts`).
+- **Typing**: Vega opens its keyboard for an OK let go in a field that
+  already has the focus, so a field takes it as OK goes down
+  (`typing.focusOnPress`).
+- **The screensaver**: Vega gives apps no way to hold it off. It keeps the
+  screen on itself while the page's video plays.
+
+To check on a Fire TV: HEVC, HDR10 and 5.1 sound, which the Virtual Device
+can't play; long plays at 4K and memory; HDMI switched away and back; Home
+and back mid-play; the screensaver after a pause; Alexa's play, pause and
+seek; and a YouTube trailer.
+
 ## Run the browser preview
 
 On the fictional server, from `web/`:
@@ -227,7 +269,8 @@ pnpm dev:tizen
 ```
 
 `pnpm dev:webos` previews the LG build the same way, where the mouse stands
-in for the Magic Remote's pointer. Open <http://127.0.0.1:5186/?fakes>. Its server, Lakeside, is at the
+in for the Magic Remote's pointer, and `pnpm dev:vega` the Fire TV one, without its shell; its
+fictional server is at API level 50, and takes no password. Open <http://127.0.0.1:5186/?fakes>. Its server, Lakeside, is at the
 prefilled address; its code signs in by itself after a few seconds, and the
 password form takes Sam and `watching`. `?fakes=away` adds a remembered
 server away from home over http; `?fakes=servers` opens signed in to
@@ -424,6 +467,25 @@ installs it, `ares-launch --device <name> media.watchmy.client` opens it and
 `ares-inspect --device <name> --app media.watchmy.client --open` opens
 Chrome's inspector on it. A Developer Mode session lasts up to 1000 hours;
 when it runs out, apps installed in it are removed.
+
+## Packaging for Fire TV
+
+From `web/`:
+
+```sh
+pnpm build:vega
+pnpm check:vega
+pnpm package:vega
+```
+
+`build:vega` writes the page (`index.html`, one classic script and one
+stylesheet) to ignored `web/dist-vega/`. `check:vega`
+([deploy/vega/bundle.py](../../deploy/vega/bundle.py)) runs Samsung's checks
+at Chromium 130, then checks the shell's `manifest.toml` and the icon.
+`package:vega` ([deploy/vega/package.py](../../deploy/vega/package.py)) needs
+Amazon's Vega SDK and puts the page in the shell and makes the packages.
+[vega/README.md](../../vega/README.md) has that, the version and build
+number, and the Virtual Device. CI's `vega` job builds and checks the page.
 
 ## Signing and testing on a Samsung TV
 

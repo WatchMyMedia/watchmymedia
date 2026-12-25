@@ -239,6 +239,13 @@ The job first checks that `web/tv/platform/samsung/public/config.xml` and
 `web/tv/platform/lg/public/appinfo.json` carry the tag's version (without a pre-release
 suffix), and stops before building if not: number them in the changelog's pull request.
 
+The Fire TV app for Vega OS is the same app with the same number, and no workflow builds it:
+its package needs Amazon's Vega SDK. Build it from the tag on a Mac that has it
+([vega/README.md](../vega/README.md#build-it)) and upload the `armv7` package to Amazon's
+Developer Console. It takes its version from `TV_APP_VERSION` in
+`web/tv/session/device.ts`, which the TV app's tests hold to the two files above, and its
+build number from the version, so numbering those numbers it too.
+
 ## Releasing the iPhone app
 
 The `ios` job in `.github/workflows/release.yml` archives the app on every `v*`
