@@ -1,8 +1,22 @@
 name: Release
 
+# A tag builds the server and what holds it (the binaries, the Linux
+# packages, the Mac and Windows apps, the image), and of the iPhone, iPad
+# and Apple TV apps, the Android app and the TV apps, those with a change
+# since the release before (deploy/release/apps.py). A run started by hand
+# on a tag builds the apps it names and nothing else, for an app the tag's
+# run left out:
+#
+#   gh workflow run release.yml --ref v1.2.3 -f apps=ios
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: "Build these apps for the tag this run is started on, and nothing else: ios, android, tv (several with spaces between)"
+        type: string
+        required: true
 
 # Each job asks for what it writes: the GitHub release, or the image.
 permissions:
@@ -26,7 +40,12 @@ jobs:
   # It creates the GitHub release with those notes, followed by GitHub's list
   # of merged pull requests, as a pre-release when the tag has a suffix
   # (v1.2.3-rc.1). The other jobs only add their files to it, which keeps
-  # its notes and pre-release flag.
+  # its notes and pre-release flag. A run started by hand leaves the release
+  # as it is, notes that were corrected since included, and stops unless it
+  # was started on a tag.
+  #
+  # It also answers which apps the run builds (ios, android, tv), which
+  # needs every tag and the history between them.
   check:
     # Only shell and the changelog: Linux runners start at once, where a
     # macOS one held the whole release back for 27 minutes on 2026-11-12
@@ -34,18 +53,38 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      ios: ${{ steps.apps.outputs.ios }}
+      android: ${{ steps.apps.outputs.android }}
+      tv: ${{ steps.apps.outputs.tv }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Check the tag and read its notes
         id: tag
         run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::Start this on a release's tag (gh workflow run release.yml --ref v1.2.3 -f apps=ios), not on $GITHUB_REF_NAME."
+            exit 1
+          fi
           apple/scripts/version.sh "$GITHUB_REF_NAME"
           deploy/release/floor.sh "$GITHUB_REF_NAME"
           deploy/release/notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
           case $GITHUB_REF_NAME in *-*) prerelease=true ;; *) prerelease=false ;; esac
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+      # The words of a manual run reach the script by the environment, never
+      # inside a command. If it fails, nothing is built: every job waits for
+      # this one.
+      - name: Find which apps changed since the release before
+        id: apps
+        env:
+          EVENT: ${{ github.event_name }}
+          APPS: ${{ inputs.apps }}
+        run: python3 -I deploy/release/apps.py "$GITHUB_REF_NAME"
       - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        if: github.event_name == 'push'
         with:
           name: WatchMyMedia ${{ steps.tag.outputs.version }}
           body_path: ${{ runner.temp }}/notes.md
@@ -54,6 +93,9 @@ jobs:
 
   binaries:
     needs: check
+    # A tag's job, like macos and image, and packages and windows, which
+    # wait for this one: a run started by hand builds only the apps it names.
+    if: github.event_name == 'push'
     runs-on: macos-26
     environment: release
     permissions:
@@ -164,6 +206,7 @@ jobs:
   # DMG may go on downloads.watchmy.media.
   macos:
     needs: check
+    if: github.event_name == 'push'
     runs-on: macos-26
     environment: release
     permissions:
@@ -255,6 +298,7 @@ jobs:
 
   image:
     needs: check
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -323,8 +367,11 @@ jobs:
   # (apple/scripts/select-xcode.sh), on the xcode-27 image: App Store Connect
   # takes iPhone and iPad builds only from the iOS 27 SDK from April 2027, and
   # macos-26 stops at Xcode 26.6 (v1.6.1's 1.9.2 drew ITMS-90725 for it).
+  # It runs when the apps changed since the release before, or a manual run
+  # names it (the check job).
   ios:
     needs: check
+    if: needs.check.outputs.ios == 'true'
     runs-on: xcode-27
     environment: release
     env:
@@ -371,8 +418,11 @@ jobs:
   # track, requires leanback and has a version code of its own (-PtvOnly in
   # android/app/build.gradle.kts): it is kept as the android-tv-bundle
   # artifact and uploaded by hand.
+  # It runs when the app changed since the release before, or a manual run
+  # names it (the check job).
   android:
     needs: check
+    if: needs.check.outputs.android == 'true'
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -491,9 +541,12 @@ jobs:
   # with their own (docs/apps.md). The maintainers' signed package for
   # Samsung's store is made outside this workflow. Each make's manifest must
   # carry the tag's version (the changelog's pull request numbers them), or
-  # the job stops before building.
+  # the job stops before building. It runs when the TV app changed since the
+  # release before, or a manual run names it (the check job): a release that
+  # leaves the TV app alone leaves its number alone too.
   tv:
     needs: check
+    if: needs.check.outputs.tv == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

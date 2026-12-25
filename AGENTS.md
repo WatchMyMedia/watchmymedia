@@ -462,8 +462,11 @@ Being able to run something is not permission to. These need the user's
 explicit go-ahead in the current conversation, every time:
 
 - **Releases**: `make release-tag`, `deploy/release/tag.sh`, pushing any `v*`
-  tag (it starts `release.yml`, which builds, signs and uploads every app),
-  creating or editing a GitHub release, `make apple-upload`.
+  tag (it starts `release.yml`, which builds, signs and uploads the server
+  and every app that changed since the release before), starting
+  `release.yml` by hand (`gh workflow run release.yml`, which builds and
+  uploads the apps it names for a tag), creating or editing a GitHub
+  release, `make apple-upload`.
 - **Signing as the company**: running CI with "Also sign and verify a Windows
   installer" (it signs as Eldwick Software LLC), and changing the Azure
   Artifact Signing account, profile, its Entra app or the `windows-signing`

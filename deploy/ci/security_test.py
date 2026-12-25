@@ -410,7 +410,8 @@ class WorkflowIsolationTest(unittest.TestCase):
                          r'      - uses: softprops/action-gh-release@[0-9a-f]{40} # v[0-9.]+\n'
                          r"        if: env\.HAS_KEYSTORE == 'true'\n        with:\n          files: android/build/dist/\*\.apk\n")
         tv = jobs['tv']
-        self.assertIn('    needs: check\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write\n', tv)
+        self.assertIn("    needs: check\n    if: needs.check.outputs.tv == 'true'\n    runs-on: ubuntu-latest\n"
+                      '    permissions:\n      contents: write\n', tv)
         self.assertNotIn('secrets.', tv)
         self.assertNotIn('environment:', tv)
         # The manifests' version is checked before anything is built.
@@ -429,11 +430,63 @@ class WorkflowIsolationTest(unittest.TestCase):
         for marker in ('deploy/samsung/package.py', 'tizen package', 'SamsungCertificate'):
             self.assertNotIn(marker, tv)
 
+    def test_release_builds_the_apps_that_changed_and_a_manual_run_only_what_it_names(self):
+        workflow = (ROOT / '.github/workflows/release.yml').read_text()
+        jobs = {name: re.sub(r'(?m)^ *#.*\n', '', body) for name, body in re.findall(
+            r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)', workflow.split('jobs:\n', 1)[1])}
+        self.assertEqual(['check', 'binaries', 'packages', 'macos', 'image', 'ios', 'android', 'tv', 'windows'], list(jobs))
+        check = jobs['check']
+        # Every job waits for check, so a tag it refuses builds nothing, and
+        # an app builds only on its answer: an answer that is missing, or
+        # anything but 'true', builds no app.
+        apps = ('ios', 'android', 'tv')
+        self.assertIn('    outputs:\n' + ''.join(f'      {app}: ${{{{ steps.apps.outputs.{app} }}}}\n' for app in apps)
+                      + '    steps:\n', check)
+        conditions = {name: re.findall(r'(?m)^    if: (.+)$', body) for name, body in jobs.items()}
+        needs = {name: re.findall(r'(?m)^    needs: (.+)$', body) for name, body in jobs.items()}
+        for app in apps:
+            self.assertEqual(([f"needs.check.outputs.{app} == 'true'"], ['check']), (conditions[app], needs[app]))
+        # The server and what holds it are a tag's: a run started by hand
+        # builds none of them again, so a release's signed files stay as
+        # they were made. packages and windows wait for binaries, and a job
+        # whose need was skipped is skipped.
+        for name in ('binaries', 'macos', 'image'):
+            self.assertEqual((["github.event_name == 'push'"], ['check']), (conditions[name], needs[name]))
+        for name in ('packages', 'windows'):
+            self.assertEqual(([], ['[check, binaries]']), (conditions[name], needs[name]))
+        self.assertEqual(([], []), (conditions['check'], needs['check']))
+        # check has every tag and the history between, runs the script with
+        # the event and the manual run's words in its environment, and
+        # writes the GitHub release only for a tag's own run: a manual run
+        # leaves notes corrected since as they are, and stops unless it was
+        # started on a tag.
+        steps = check.split('    steps:\n', 1)[1]
+        self.assertRegex(steps, r'^      - uses: actions/checkout@[0-9a-f]{40} # v[0-9.]+\n        with:\n          fetch-depth: 0\n')
+        self.assertIn('          if [ "$GITHUB_REF_TYPE" != tag ]; then\n', steps)
+        self.assertLess(steps.index('"$GITHUB_REF_TYPE" != tag'), steps.index('apple/scripts/version.sh "$GITHUB_REF_NAME"'))
+        self.assertIn('      - name: Find which apps changed since the release before\n        id: apps\n        env:\n'
+                      '          EVENT: ${{ github.event_name }}\n          APPS: ${{ inputs.apps }}\n'
+                      '        run: python3 -I deploy/release/apps.py "$GITHUB_REF_NAME"\n', steps)
+        self.assertRegex(steps, r"      - uses: softprops/action-gh-release@[0-9a-f]{40} # v[0-9.]+\n"
+                                r"        if: github\.event_name == 'push'\n        with:\n          name: WatchMyMedia ")
+        self.assertLess(steps.index('id: apps'), steps.index('softprops/action-gh-release'))
+        # The manual run's words are read in that one place, and no command
+        # anywhere in the workflow has them written into it.
+        self.assertEqual(1, workflow.count('inputs.'))
+        for run in re.findall(r'(?m)^        run: (.*(?:\n          .*)*)', check):
+            self.assertNotIn('${{', run)
+        # The script's apps are these jobs.
+        script = (ROOT / 'deploy/release/apps.py').read_text()
+        self.assertEqual(list(apps), re.findall(r"(?m)^    '(\w+)': \{$", script))
+
     def test_release_runs_on_hosted_runners_without_caches_and_with_least_permissions(self):
         # A release is built from the tagged commit alone, on a machine nobody
         # else has used, and a job can write only what it publishes.
         workflow = (ROOT / '.github/workflows/release.yml').read_text()
-        self.assertIn('\non:\n  push:\n    tags: ["v*"]\n\n', workflow)
+        # A tag starts it, or a person, on a tag, naming the apps to build.
+        self.assertRegex(workflow, r'\non:\n  push:\n    tags: \["v\*"\]\n  workflow_dispatch:\n    inputs:\n      apps:\n'
+                                   r'        description: .+\n        type: string\n        required: true\n\n')
+        self.assertEqual(['push', 'workflow_dispatch'], re.findall(r'(?m)^  (\w+):$', workflow.split('\non:\n', 1)[1].split('\n\n', 1)[0]))
         self.assertIn('\npermissions:\n  contents: read\n', workflow)
         self.assertNotIn('self-hosted', workflow)
         self.assertNotIn('actions/cache@', workflow)

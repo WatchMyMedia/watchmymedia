@@ -11,7 +11,8 @@ The server and every app take their version from one git tag, `vMAJOR.MINOR.PATC
 Add the release's section to [CHANGELOG.md](../CHANGELOG.md) on `main`, then run
 `make release-tag VERSION=v1.2.3`. It tags `origin/main`, not this checkout, once it has
 checked that the version is valid and newer than every tag so far and that the changelog
-has its notes, and it asks before pushing. Only repository admins can push a `v*` tag.
+has its notes, and it shows which apps the release will build and asks before pushing.
+Only repository admins can push a `v*` tag.
 The tag starts `.github/workflows/release.yml`, which creates the
 GitHub release with those notes (as a pre-release for a suffixed tag); each job then adds
 its files: the server archives, the Linux packages, the DMG, the APK (when signed), the
@@ -19,6 +20,41 @@ Samsung and LG TV apps and the Windows installer. It also pushes
 the Docker image and uploads the iPhone app to TestFlight. The Mac app's build number,
 which Sparkle compares, is the number the iPhone and
 Android builds use (`apple/scripts/version.sh`: 1.2.3 is 10200399).
+
+### Which apps a release builds
+
+Every tag builds the server and what holds it: the archives, the Linux packages, the Mac
+and Windows apps and the Docker image. The `ios`, `android` and `tv` jobs run only when
+their app changed since the release before, so a release of the server alone uploads
+nothing to TestFlight, makes no bundle for Google Play and leaves the TV apps and their
+number alone. `deploy/release/apps.py` decides, in the workflow's `check` job, and its
+answer is in that job's summary:
+
+- An app changed when a file of its own did: `apple/`, `android/`, or the TV app's
+  (`web/tv/` and its two build configs). Its tests, its guidance and the client generated
+  from `api/` do not count, and neither does what the TV app shares with the web app
+  (`web/src/`, the web's dependencies): number and build the TV app when its own files
+  change.
+- A release is measured from the last release, not from a beta or a release candidate
+  between them, since an app last built for a beta still needs a build under the
+  release's number. A beta or a release candidate is measured from the last tag of any
+  kind.
+- With no earlier tag to measure from, every app builds.
+
+To see the answer before tagging, `make release-tag` shows it, and so does
+`python3 -I deploy/release/apps.py v1.2.3 origin/main`.
+
+To build an app the tag's run left out, start the workflow by hand on the tag and name
+the app (`ios`, `android`, `tv`; several with spaces between):
+
+```sh
+gh workflow run release.yml --ref v1.2.3 -f apps=ios
+```
+
+That run builds the apps it names and nothing else: not the server's files again, and it
+leaves the GitHub release's notes as they are. It works for tags made after this was
+added, since GitHub reads the workflow from the tag. To build every app with a release,
+run it with `-f apps="ios android tv"` once the tag's own run has started.
 
 The workflow runs on GitHub's runners and restores nothing from a cache. Its signing keys
 and API keys are secrets of the `release` environment (`windows-signing` for the Windows
@@ -106,7 +142,8 @@ drives it from stand-in archives with a throwaway key, and CI runs it.
 ## Releasing the Android app
 
 The `android` job in `.github/workflows/release.yml` builds the bundle and the APK on every
-`v*` tag and keeps both as the run's `android-bundle` artifact. Without the signing secrets
+`v*` tag whose release changed the app ([Which apps a release builds](#which-apps-a-release-builds))
+and keeps both as the run's `android-bundle` artifact. Without the signing secrets
 both are unsigned (the job summary says so) and the release gets no APK, since Android
 refuses to install an unsigned one. With them they are signed and the APK goes on the
 GitHub release for people who install it themselves ([apps.md](apps.md#installing-the-apk-yourself)),
@@ -186,8 +223,9 @@ release on its own skips the TV review.
 ## Releasing the TV apps
 
 The `tv` job in `.github/workflows/release.yml` builds the Samsung and LG TV apps
-([web/tv](../web/tv/README.md)) on every `v*` tag, as CI's `samsung` and `lg` jobs do, and
-attaches them for people who install them themselves
+([web/tv](../web/tv/README.md)) on every `v*` tag whose release changed them
+([Which apps a release builds](#which-apps-a-release-builds)), as CI's `samsung` and `lg`
+jobs do, and attaches them for people who install them themselves
 ([apps.md](apps.md#installing-on-an-lg-tv)). It holds no secret:
 
 - `WatchMyMedia-<version>-lg-tv.ipk`: the `.ipk` from LG's `ares-package`, unsigned. A TV in
@@ -204,7 +242,8 @@ suffix), and stops before building if not: number them in the changelog's pull r
 ## Releasing the iPhone app
 
 The `ios` job in `.github/workflows/release.yml` archives the app on every `v*`
-tag and uploads it to TestFlight. `apple/scripts/version.sh` turns the tag into
+tag whose release changed the iPhone, iPad or Apple TV app
+([Which apps a release builds](#which-apps-a-release-builds)) and uploads it to TestFlight. `apple/scripts/version.sh` turns the tag into
 the version, and the build number follows the Android version code, so
 pre-releases sort before their release (`v1.2.3-rc.1` is build 10200361, `v1.2.3`
 is build 10200399). From `v2.0.0` the iPhone, iPad and Apple TV apps say the
