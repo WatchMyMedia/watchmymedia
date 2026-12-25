@@ -135,4 +135,15 @@ class VoiceTypingTest {
         pm.addIntentFilterForService(service, IntentFilter(RecognitionService.SERVICE_INTERFACE))
         assertTrue(VoiceTyping(context) {}.available)
     }
+
+    @Test
+    fun `a Fire TV has no microphone key, whatever recognizer it has`() {
+        assertFalse("no recognizer, any TV", voiceTypingOffered(context, fireTv = false))
+        val pm = shadowOf(context.packageManager)
+        val service = ComponentName("com.example.speech", "com.example.speech.Recognizer")
+        pm.addServiceIfNotPresent(service)
+        pm.addIntentFilterForService(service, IntentFilter(RecognitionService.SERVICE_INTERFACE))
+        assertTrue("another TV with one", voiceTypingOffered(context, fireTv = false))
+        assertFalse("a Fire TV with one", voiceTypingOffered(context, fireTv = true))
+    }
 }

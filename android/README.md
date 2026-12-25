@@ -1049,6 +1049,10 @@ and `LocalFireTv` for screens), and only these differ there:
   Amazon's home screen has rows of its own.
 - **Casting.** Without Play services there is no Cast Connect
   (`RealCastService.isSupported`), as on any TV without them.
+- **Voice search.** Search and the player have no microphone key
+  (`voiceTypingOffered`), and the manifest doesn't ask for `RECORD_AUDIO`
+  there (`requiredNotFeature`): Amazon's test criteria ask Fire OS apps not
+  to use that permission. The TV's own keyboard is still offered.
 
 The remote's Menu key (☰) does on every TV what holding OK does, at once
 (`FocusableBox`): it opens the card's menu, or the title's page where an older
@@ -1074,7 +1078,8 @@ TV Search's microphone listens in the app (`VoiceTyping`, with the TV's
 with `android.hardware.microphone` not required (the one APK runs on phones
 and TVs without one). The permission is asked for at the microphone's first
 press, on a TV only; the phone has no microphone key and never asks. A TV
-that offers no speech recognition to apps has no microphone key.
+that offers no speech recognition to apps has no microphone key, and neither
+has a Fire TV ("Fire TV" above).
 
 ## Live TV on phones and tablets
 

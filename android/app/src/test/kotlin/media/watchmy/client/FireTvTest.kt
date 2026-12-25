@@ -93,16 +93,34 @@ class FireTvTest {
      * other TVs: without the feature, Android takes the app as not asking for it.
      */
     @Test fun `only a Fire TV is asked for nearby devices, never for a location, and only until Android 17's own permission`() {
+        // 0x10000 is neverForLocation.
+        assertEquals(
+            listOf(listOf(FIRE_TV_FEATURE, "36", "0x10000")),
+            asked("android.permission.NEARBY_WIFI_DEVICES", "requiredFeature", "maxSdkVersion", "usesPermissionFlags"),
+        )
+    }
+
+    /**
+     * Amazon asks Fire OS apps not to use the microphone permission.
+     * requiredNotFeature: with the feature, Android takes the app as not
+     * asking for it, and every other TV keeps Search's microphone key.
+     */
+    @Test fun `a Fire TV isn't asked for the microphone, and every other device still can be`() {
+        assertEquals(
+            listOf(listOf(FIRE_TV_FEATURE, null)),
+            asked("android.permission.RECORD_AUDIO", "requiredNotFeature", "requiredFeature"),
+        )
+    }
+
+    /** Each time the app's manifest, with its modules' merged in, asks for [permission]: the values of [attributes]. */
+    private fun asked(permission: String, vararg attributes: String): List<List<String?>> {
         val parser = context.assets.openXmlResourceParser("AndroidManifest.xml")
         val found = mutableListOf<List<String?>>()
         while (parser.next() != XmlResourceParser.END_DOCUMENT) {
             if (parser.eventType != XmlResourceParser.START_TAG || !parser.name.startsWith("uses-permission")) continue
             fun value(name: String) = parser.getAttributeValue("http://schemas.android.com/apk/res/android", name)
-            if (value("name") == "android.permission.NEARBY_WIFI_DEVICES") {
-                found += listOf(value("requiredFeature"), value("maxSdkVersion"), value("usesPermissionFlags"))
-            }
+            if (value("name") == permission) found += attributes.map(::value)
         }
-        // 0x10000 is neverForLocation.
-        assertEquals(listOf(listOf(FIRE_TV_FEATURE, "36", "0x10000")), found)
+        return found
     }
 }

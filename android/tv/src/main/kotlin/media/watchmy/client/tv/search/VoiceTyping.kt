@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import media.watchmy.client.ui.LocalFireTv
 
 /** What Search's microphone is doing. */
 @Immutable
@@ -47,7 +48,8 @@ internal sealed interface Voice {
  * partial results, so the search box fills as the person speaks and the
  * results follow. It stops when they stop talking, and at once with Back or
  * the key ([stop]). [available] is false on a TV that doesn't offer speech
- * recognition to apps, which then has no microphone key.
+ * recognition to apps, and on an Amazon Fire TV ([voiceTypingOffered]),
+ * which then has no microphone key.
  *
  * The microphone permission is asked for at the first press, never at
  * start-up ([refused] records the answer). The recognizer is made at the
@@ -143,6 +145,15 @@ internal class VoiceTyping(
 }
 
 /**
+ * Whether this TV gets a microphone key: one that offers speech recognition
+ * to apps, and not an Amazon Fire TV. Amazon asks Fire OS apps not to use the
+ * microphone permission, so the app doesn't have it there (the manifest's
+ * requiredNotFeature) and couldn't ask, whatever recognizer the device has.
+ */
+internal fun voiceTypingOffered(context: Context, fireTv: Boolean): Boolean =
+    !fireTv && SpeechRecognizer.isRecognitionAvailable(context)
+
+/**
  * Search's voice typing for this screen: released when the screen leaves
  * or the app goes to the background. [onWords] gets what is heard, partial
  * and final.
@@ -150,8 +161,9 @@ internal class VoiceTyping(
 @Composable
 internal fun rememberVoiceTyping(onWords: (String) -> Unit): VoiceTyping {
     val context = LocalContext.current
+    val fireTv = LocalFireTv.current
     val words by rememberUpdatedState(onWords)
-    val voice = remember(context) { VoiceTyping(context) { words(it) } }
+    val voice = remember(context, fireTv) { VoiceTyping(context, voiceTypingOffered(context, fireTv)) { words(it) } }
     DisposableEffect(voice) { onDispose { voice.release() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { voice.release() }
     return voice
