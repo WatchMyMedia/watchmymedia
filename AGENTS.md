@@ -347,7 +347,10 @@ Android's do not start: every job of `apple`, `apple-tv`, `macos-app`,
 answer itself. The other Linux jobs run as ever, short checks included.
 Marking the pull request ready (`ready_for_review` is one of the workflow's
 triggers) starts a run with everything; turning it back into a draft starts
-none. A new job on a Mac or on Windows has its area added to `HELD`, which
+none. A run is told what the pull request was when its event happened, so
+one told "draft" asks GitHub what it is now before it holds anything back:
+a push and `gh pr ready` seconds apart start two runs, and the push's can be
+the one that stays. A new job on a Mac or on Windows has its area added to `HELD`, which
 `changes_test.py` holds to the machine each job runs on.
 
 A manual run takes the areas to run in its `only` input and runs those

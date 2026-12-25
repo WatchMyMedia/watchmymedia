@@ -537,27 +537,47 @@ class WorkflowEditsTest(unittest.TestCase):
         self.assertEqual(['        id: areas', '        env:', '          EVENT: ${{ github.event_name }}',
                           '          BEFORE: ${{ github.event.before }}',
                           '          FINISHED: ${{ steps.finished.outputs.commits }}',
-                          '          DRAFT: ${{ github.event.pull_request.draft }}', '          ONLY: ${{ inputs.only }}',
+                          '          DRAFT: ${{ steps.draft.outputs.now }}', '          ONLY: ${{ inputs.only }}',
                           '        run: python3 -I deploy/ci/changes.py'], changes.code(step))
         # No action decides what runs, and nothing a pull request's author
         # writes (a title, a branch name) reaches the shell: of the pull
         # request, only whether it is a draft is read, and that and a manual
         # run's words come by the environment, never inside a command.
         self.assertEqual(1, job.count('uses: '))
-        self.assertEqual(['.draft }}'], re.findall(r'github\.event\.pull_request(.*)', job))
+        self.assertEqual(['.draft'], re.findall(r'github\.event\.pull_request(.*)', job))
+        # A run told "draft" asks what the pull request is now: the event's
+        # answer is as old as the event, and a push's run can outlive the
+        # run that marking the pull request ready started. Only "true"
+        # holds anything back; a failed call or any other answer is ready.
+        asks = job.split('      - name: Ask whether the pull request is still a draft\n', 1)[1].split('      - name: ', 1)[0]
+        self.assertEqual(['        id: draft', "        if: github.event_name == 'pull_request' && github.event.pull_request.draft",
+                          '        env:', '          GH_TOKEN: ${{ github.token }}', '          PULL: ${{ github.event.number }}',
+                          '        run: |', '          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" --jq .draft) || now=',
+                          '          echo "The pull request is a draft now: ${now:-no answer}"',
+                          '          [ "$now" = true ] || now=false', '          echo "now=$now" >> "$GITHUB_OUTPUT"'],
+                         changes.code(asks))
+        self.assertLess(job.index('Ask whether the pull request is still a draft'), job.index('- name: Find what changed'))
         self.assertEqual(1, workflow().count('github.event.pull_request'))
         self.assertEqual(1, workflow().count('inputs.only'))
         for word in ('pull-requests', 'github.head_ref', 'paths-filter'):
             self.assertNotIn(word, workflow() if word == 'paths-filter' else job)
         for run in re.findall(r'(?m)^        run: (.*(?:\n          .*)*)', job):
             self.assertNotIn('${{', run)
-        # The token is read-only and is given to one step, which only a push
-        # to main runs: it lists the commits main's runs finished on, and a
-        # run that was cancelled or replaced while it waited is not one. A
-        # pull request's own script never gets it. If the list can't be
-        # had, the script measures from the commit before the push.
+        # The token is read-only and is given to two steps, each one call
+        # of gh and no file of the checkout: a pull request's own script
+        # never gets it. One, which only a push to main runs, lists the
+        # commits main's runs finished on, and a run that was cancelled or
+        # replaced while it waited is not one; if the list can't be had,
+        # the script measures from the commit before the push. The other
+        # asks whether a pull request is still a draft (above).
         self.assertIn('    permissions:\n      contents: read\n      actions: read\n    outputs:\n', job)
-        self.assertEqual(1, job.count('github.token'))
+        self.assertEqual(2, job.count('github.token'))
+        for name in ("List the commits main's runs finished on", 'Ask whether the pull request is still a draft'):
+            given = job.split(f'      - name: {name}\n', 1)[1].split('\n      - ', 1)[0]
+            self.assertIn('          GH_TOKEN: ${{ github.token }}\n', given)
+            self.assertNotIn('deploy/', given)
+            self.assertNotIn('python', given)
+            self.assertNotIn('-X POST', given)
         step = job.split('      - name: List the commits main\'s runs finished on\n', 1)[1].split('\n      - ', 1)[0]
         self.assertIn("        id: finished\n        if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n"
                       '        continue-on-error: true\n        env:\n          GH_TOKEN: ${{ github.token }}\n', step)

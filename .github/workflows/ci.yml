@@ -107,15 +107,34 @@ jobs:
             -f branch=main -f event=push -f status=completed -f per_page=50 \
             --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .head_sha] | join(" ")')
           echo "commits=$commits" >> "$GITHUB_OUTPUT"
+      # A run is told whether the pull request was a draft when its event
+      # happened, and a push and "ready" seconds apart start two runs, of
+      # which the push's can be the one that stays: it was told "draft", it
+      # cancelled the run that "ready" started, and the pull request then
+      # showed green with no job on a Mac or on Windows run. So a run told
+      # "draft" asks what the pull request is now. No answer counts as
+      # ready, and everything runs.
+      - name: Ask whether the pull request is still a draft
+        id: draft
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.number }}
+        run: |
+          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" --jq .draft) || now=
+          echo "The pull request is a draft now: ${now:-no answer}"
+          [ "$now" = true ] || now=false
+          echo "now=$now" >> "$GITHUB_OUTPUT"
       - name: Find what changed
         id: areas
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           FINISHED: ${{ steps.finished.outputs.commits }}
-          # Whether the pull request is a draft, and the areas a manual run
-          # names: read from the environment, never written into a command.
-          DRAFT: ${{ github.event.pull_request.draft }}
+          # Whether the pull request is a draft now (empty when the run was
+          # not told so), and the areas a manual run names: read from the
+          # environment, never written into a command.
+          DRAFT: ${{ steps.draft.outputs.now }}
           ONLY: ${{ inputs.only }}
         run: python3 -I deploy/ci/changes.py
 
