@@ -8,7 +8,8 @@
 <h1 align="center">WatchMyMedia</h1>
 
 <p align="center">
-  A free, self-hosted media server for your movies, TV shows and live antenna TV.
+  A free, open-source media server and DVR for your own movies, TV shows and live antenna TV,
+  with apps for TVs, phones, tablets and the web.
 </p>
 
 <p align="center">
@@ -22,6 +23,8 @@
 
 <p align="center">
   <a href="https://watchmy.media">Website</a> ·
+  <a href="https://watchmy.media/features">Every feature</a> ·
+  <a href="https://watchmy.media/apps">Apps</a> ·
   <a href="https://watchmy.media/download">Download</a> ·
   <a href="https://watchmy.media/guide/">Guide</a> ·
   <a href="https://watchmy.media/faq">FAQ</a> ·
@@ -29,9 +32,9 @@
 </p>
 
 Point WatchMyMedia at a Movies folder and a TV folder and it builds a library with posters and
-details, then streams it to any web browser and to the apps for phones, tablets and TVs. Add an
-HDHomeRun tuner to watch and record antenna TV. There is no account with us: your library,
-accounts and what you watch stay on your own computer.
+details, then streams it to any web browser and to its apps for Apple TV, Android TV and Google
+TV, iPhone, iPad and Android. Add an HDHomeRun tuner to watch and record antenna TV. There is no
+account with us: your library, accounts and what you watch stay on your own computer.
 
 <p align="center">
   <img src="docs/screenshots/home.webp" width="49%" alt="The web app's Home page: Continue watching, with The Hitch-Hiker part-way through and Plan 9 from Outer Space below it.">
@@ -47,56 +50,24 @@ accounts and what you watch stay on your own computer.
 
 ## Features
 
-**Watching**
+Everything here is part of the free server and its apps, with no paid tier and no plugins. Each
+line links to a page that says what it does and on which apps;
+[every feature is on one page](https://watchmy.media/features).
 
-- Movies and TV shows from your own folders, matched on TMDB for posters, artwork and details
-- Direct play when a device can, otherwise a remux or a transcode, on the GPU where there is
-  one (VideoToolbox, NVENC, Quick Sync, VA-API, AMF)
-- 4K, HDR10, HLG and Dolby Vision, tone mapped for screens that don't show HDR
-- Lossless and surround sound: FLAC, E-AC-3 5.1 or AAC, whichever the device plays
-- Automatic quality that steps down mid-play when a connection can't keep up
-- Skip Intro, Skip Recap, Skip Credits and Next episode, found even in files without chapters
-- Seek thumbnails while you scrub
-- Subtitles from the file, from files beside it or from OpenSubtitles, and audio and subtitle
-  languages chosen per person
-- Trailers from TMDB, and trailer files kept beside your movies
-- Chromecast, Google TV and AirPlay
-- Downloads to watch offline on iPhone, iPad and Android phones and tablets
+| | What you get |
+|---|---|
+| **[Live TV and DVR](https://watchmy.media/features/live-tv-dvr)** | Antenna channels from an HDHomeRun tuner, in a browser and in every app, with a program guide, favorite channels and reminders. Record one program, every new episode of a series, or a channel at a time you choose. |
+| **[Library and metadata](https://watchmy.media/features/library)** | Movies and TV shows from your own folders, matched on TMDB for posters, cast and details. Rotten Tomatoes, IMDb and Metacritic scores, collections, More like this, trailers, and search that forgives capitals, accents and punctuation. |
+| **[Skip Intro and Next episode](https://watchmy.media/features/watching)** | Skip Intro, Skip Recap, Skip Credits and Next episode, found even in files without chapters. Continue watching with the next episode, seek thumbnails, chapters, watchlists, and rows each person arranges. |
+| **[4K, HDR and hardware transcoding](https://watchmy.media/features/4k-hdr-transcoding)** | Direct play when a device can, otherwise a remux or a transcode, on the GPU where there is one (VideoToolbox, NVENC, Quick Sync, VA-API, AMF). HDR10, HLG and Dolby Vision, tone mapped for screens that don't show HDR. Automatic quality, and workers on other computers. |
+| **[Sound, subtitles and accessibility](https://watchmy.media/features/sound-subtitles)** | Lossless and surround sound as FLAC, E-AC-3 5.1 or AAC, whichever the device plays. Boost dialogue and Reduce loud sounds. Subtitles from the file, from files beside it or from OpenSubtitles, with size, timing and languages for each person. |
+| **[Family accounts and parental controls](https://watchmy.media/features/family-sharing)** | An account per person, with their own Continue watching, progress and history. Limits by folder, age rating, quality and title. Follow a show for new episodes. Requests through Radarr and Sonarr, or Seerr. |
+| **[Remote access and security](https://watchmy.media/features/remote-access)** | Watch away from home over Tailscale or your own HTTPS domain, with no relay and no account with us. Invite links, passkeys, Turnstile or reCAPTCHA on sign-in, and the admin's password asked again before risky changes. |
+| **[Apps, casting and downloads](https://watchmy.media/apps)** | Apps for Apple TV, Android TV and Google TV, iPhone, iPad and Android, and a web app. Chromecast and AirPlay. Downloads to watch offline on phones and tablets. |
+| **[Running your server](https://watchmy.media/features/server)** | Apps for Mac and Windows, packages for Debian, Ubuntu and Fedora, Unraid and Docker. Who's watching right now, every play's history and stats, a server log, daily backups and Check for updates. Watched history imported from Plex and sent back to it. |
+| **[AI, with your own key](https://watchmy.media/features/ai)** | Optional, and off until an admin turns it on. Ask the library in plain words, ask about the scene you're watching, or get a recap up to where you are. It uses your own key from Anthropic, OpenAI or Google, or a model you run yourself. |
 
-**Accessibility**
-
-- Boost dialogue and Reduce loud sounds, Off, Medium or High, the same in every app, on Cast
-  and on Live TV
-- Subtitle size for each person, on top of the device's own caption settings on iPhone, iPad,
-  Apple TV and Android phones
-- Subtitle timing: move a track's subtitles earlier or later, kept on all your devices, and
-  saved for everyone by an admin
-
-**Live TV**
-
-- Antenna channels from an HDHomeRun tuner, in a browser and in the apps
-- A program guide, with favorite channels and reminders
-- Recording: one program, every new episode of a series, or a channel at a time you choose
-
-**For everyone in the house**
-
-- An account per person, with their own Continue watching, progress and watch history
-- Watchlists, and rows on Home, Movies and TV that each person arranges, including lists from
-  TMDB and MDBList
-- Follow a show and get a notification when a new episode reaches the library
-- A movie's collection and More like this on its page
-- Search that forgives capitals, accents and punctuation; the apps search every server they're
-  signed in to
-- Requests through Radarr and Sonarr, or Seerr, with an admin's approval
-
-**Running the server**
-
-- Apps for Mac and Windows, packages for Debian, Ubuntu and Fedora, Unraid and Docker
-- Activity: who's watching what right now, with every play's history and stats
-- Watched status and history imported from Plex
-- Watching away from home over Tailscale or your own domain, with the admin's password asked
-  again before risky changes
-- Nightly backups, and Check for updates
+Not included: music, photos, IPTV or M3U playlists, and apps for Roku and Xbox.
 
 ## Platforms
 
