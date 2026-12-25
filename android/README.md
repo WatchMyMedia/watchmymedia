@@ -1050,11 +1050,13 @@ and `LocalFireTv` for screens), and only these differ there:
 - **Casting.** Without Play services there is no Cast Connect
   (`RealCastService.isSupported`), as on any TV without them.
 
-The remote's Menu key (☰) opens on every TV the menu that holding OK opens,
-at once (`FocusableBox`); Google TV's remotes don't have one. It does nothing
-where the hold opens no menu but acts (`AtOnce`): an episode it plays, a movie
-it marks watched on a server without watchlists, the keyboard's Delete. In the
-players it opens Audio & subtitles, and Quality for Live TV, as before.
+The remote's Menu key (☰) does on every TV what holding OK does, at once
+(`FocusableBox`): it opens the card's menu, or the title's page where an older
+server gives the card no menu. Google TV's remotes don't have one. It does
+nothing where the hold plays or changes something (`AtOnce`): an episode it
+plays, a movie it marks watched on a server without watchlists, the
+keyboard's Delete. In the players it opens Audio & subtitles, and Quality for
+Live TV, as before.
 
 Amazon has no Fire OS emulator. `-PforceFireTv=true` makes a debug build act
 as a Fire TV on an Android TV emulator, or with any image; a release build

@@ -91,8 +91,9 @@ private val FocusShadow = 24.dp
  * outside, growth by [focusedScale] and a shadow. OK (centre or Enter)
  * clicks, holding it long-clicks, and while the key is down the target
  * sinks to [PRESSED_SCALE] with a thicker ring, so every press shows.
- * The Menu key (☰, on every Fire TV remote) opens at once the menu that
- * holding OK opens, unless the hold opens none and acts [AtOnce].
+ * The Menu key (☰, on every Fire TV remote) does at once what holding OK
+ * does, a menu or a title's page, unless the hold plays or changes something
+ * ([AtOnce]).
  * [content] gets the focused state, to lift its fill ([TvPalette.Lift]).
  * [growFrom] keeps something at the safe area's edge growing away from it.
  * Under an open panel (a window of its own) nothing is drawn focused.
@@ -190,9 +191,10 @@ fun FocusableBox(
 }
 
 /**
- * What holding OK does where it opens no menu: play an episode, mark a movie
- * watched, empty a field. The remote's Menu key does nothing there, since
- * whoever presses it wants to see choices, not have one made for them.
+ * What holding OK does where it plays or changes something: play an episode,
+ * mark a movie watched, empty a field. The remote's Menu key does nothing
+ * there, since whoever presses it wants to see choices, not have one made for
+ * them. A hold that only opens a title's page is not one of these.
  */
 internal class AtOnce(private val act: () -> Unit) : () -> Unit {
     override fun invoke() = act()
