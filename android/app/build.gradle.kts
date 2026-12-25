@@ -24,6 +24,9 @@ val tvOnly = providers.gradleProperty("tvOnly").map(String::toBoolean).getOrElse
 val appVersionCode = providers.gradleProperty("appVersionCode").map(String::toInt)
     .orElse(appVersion.map { if (tvOnly) tvVersionCodeOf(it) else versionCodeOf(it) })
 
+// A debug build that acts as an Amazon Fire TV (below); a release build never does.
+val forceFireTv = providers.gradleProperty("forceFireTv").map(String::toBoolean).getOrElse(false)
+
 // The Play upload key, from the environment: ANDROID_KEYSTORE_FILE (the
 // release workflow writes the keystore to a temporary file),
 // ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (the
@@ -42,6 +45,8 @@ android {
         manifestPlaceholders["leanbackRequired"] = tvOnly.toString()
         // -PforceTv=true shows the TV UI on a phone or tablet emulator (no TV image needed).
         buildConfigField("boolean", "FORCE_TV", providers.gradleProperty("forceTv").getOrElse("false"))
+        // Only a debug build can be told it is a Fire TV (below).
+        buildConfigField("boolean", "FORCE_FIRE_TV", "false")
         // -Pfakes=true runs on core:fake's sample library instead of a real server.
         buildConfigField("boolean", "FAKE_DATA", providers.gradleProperty("fakes").getOrElse("false"))
         // Combine with -Pfakes=true for Seerr-only request and local Inbox scenarios.
@@ -74,6 +79,8 @@ android {
     buildTypes.named("debug") {
         // -PappIdSuffix=.tvbrowse installs a build beside others on the same device.
         providers.gradleProperty("appIdSuffix").orNull?.let { applicationIdSuffix = it }
+        // -PforceFireTv=true acts as an Amazon Fire TV on any emulator: Amazon has none of Fire OS.
+        buildConfigField("boolean", "FORCE_FIRE_TV", forceFireTv.toString())
     }
 
     buildTypes {
