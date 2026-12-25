@@ -109,7 +109,7 @@ function SegmentForm({ fileId, d, onClose }: { fileId: number; d: FileSegments; 
                   </li>
                 ))}
               </ul>
-              {detected.length > 0 && <p className="text-xs text-neutral-500">A hidden segment stays hidden when the file is analysed again.</p>}
+              {detected.length > 0 && <p className="text-xs text-neutral-500">A hidden segment stays hidden when the file is analyzed again.</p>}
             </section>
 
             <section className="space-y-2">

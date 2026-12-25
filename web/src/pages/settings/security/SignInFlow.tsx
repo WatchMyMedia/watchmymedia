@@ -132,7 +132,7 @@ function GetKeysStep({ common, check }: { common: Common; check: CheckProvider }
         <p>You don’t need this if the server can’t be reached from the internet.</p>
         {google && <>
           <h4>Google’s free checks</h4>
-          <p>The 10,000 a month are shared by every site in your Google organisation. Past them, without billing, sign-in is refused until the month turns.</p>
+          <p>The 10,000 a month are shared by every site in your Google organization. Past them, without billing, sign-in is refused until the month turns.</p>
         </>}
       </>}
     >
@@ -301,7 +301,7 @@ function OnStep({ common, check }: { common: Common; check: CheckProvider }) {
         next={[
           'People already signed in aren’t affected.',
           'The TV and phone apps pair with a code and never see the check.',
-          check === 'recaptcha' && 'Google gives 10,000 checks a month free, across your Google organisation. Security shows about how many this server has used.',
+          check === 'recaptcha' && 'Google gives 10,000 checks a month free, across your Google organization. Security shows about how many this server has used.',
           <>If sign-in ever breaks, <code>auth.{check}.disabled</code> in config.yaml turns it off.</>,
         ]}
       />

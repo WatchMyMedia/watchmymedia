@@ -96,9 +96,9 @@ export function TurnOnStep({ step, s, draft: d, turnedOn, onChange: update, onOn
       <FlowFrame
         {...frame}
         title="What may leave this server?"
-        lede="Each feature sends something to the AI service whose key is in use. Tick the ones you are content with. Nothing changes until the Review step."
+        lede="Each feature sends something to the AI service whose key is in use. Check the ones you are content with. Nothing changes until the Review step."
         back={{ label: 'Cancel', href: hub }}
-        next={{ label: 'Continue to the key', onClick: () => { update({ featuresDone: true }); go(href('key')) }, disabled: !d.features.length, reason: !d.features.length ? 'Tick at least one feature.' : undefined }}
+        next={{ label: 'Continue to the key', onClick: () => { update({ featuresDone: true }); go(href('key')) }, disabled: !d.features.length, reason: !d.features.length ? 'Check at least one feature.' : undefined }}
         help={
           <>
             <h4>Where it goes</h4>

@@ -381,7 +381,7 @@ export function moveWords(plan: Move, context: MoveContext = {}): MoveWords {
 
   const goes = goesCard(plan)
   const lines = mergeLines(plan, context)
-  const note = type === 'movie' ? `To see only 4K films afterwards, use the Picture filter on ${name}.` : ''
+  const note = type === 'movie' ? `To see only 4K films afterward, use the Picture filter on ${name}.` : ''
   if (context.combine) {
     const total = plan.folders.length + (context.into?.folders ?? 1)
     const joining = plan.folders.length > 3 ? `${plan.folders.length.toLocaleString()} folders join it.` : `${listed(plan.folders)} ${one ? 'joins' : 'join'} it.`

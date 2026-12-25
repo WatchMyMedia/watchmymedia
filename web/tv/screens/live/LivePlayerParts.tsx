@@ -166,7 +166,7 @@ export function OnNowPanel({ channels, current, last, listings, now, onWatch, on
   const closes = !focusedChannel || focusedChannel.id === current
   const lastOn = last && listings ? nowAndNext(last, now).now : undefined
   return <aside className="tv-panel tv-panel--left lp-onnow" aria-label={listings ? 'On now' : 'Channels'} onFocus={(e) => setFocused((e.target as HTMLElement).dataset?.focus)}>
-    <div className="lp-onnow__head"><h2 className="tv-panel__title">{listings ? 'On now' : 'Channels'}</h2>{favourites && <p className="tv-panel__sub">Favourites first</p>}</div>
+    <div className="lp-onnow__head"><h2 className="tv-panel__title">{listings ? 'On now' : 'Channels'}</h2>{favourites && <p className="tv-panel__sub">Favorites first</p>}</div>
     <div className="tv-panel__body">
       <VScroll className="lp-onnow__list" pad={24}>
         {last && <button type="button" className="tv-option lp-crow lp-crow--last" data-focus="onnow/last" aria-label={`Last channel, ${channelLabel(last)}${lastOn ? `, ${lastOn.title}` : ''}`} onClick={() => onWatch(last)}>

@@ -56,7 +56,7 @@ export function registerSearch(server: FakeServer) {
   server.route('GET', '/api/live-tv/reminders', () => ({ items: reminders, leadMinutes: 5 }))
   server.route('PUT', '/api/live-tv/reminders', ({ body }) => {
     const hit = hits().find((h) => h.programme.id === (body as { programmeId?: string }).programmeId)
-    if (!hit) return problem(404, 'no such programme')
+    if (!hit) return problem(404, 'no such program')
     const r: Reminder = { id: `r-${hit.programme.id}`, programmeId: hit.programme.id, channelId: hit.channel.id, number: hit.channel.number, channelName: hit.channel.name,
       title: hit.programme.title, start: hit.programme.start, end: hit.programme.end, state: 'set' }
     reminders = [...reminders.filter((x) => x.programmeId !== r.programmeId), r]

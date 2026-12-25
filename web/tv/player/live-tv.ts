@@ -698,7 +698,7 @@ export class LivePlayback {
       : session.actualQuality === 'original' ? 'Original' : session.actualQuality ? `${session.actualQuality}p` : 'Starting'
     const key = session?.takeoverAt ? takeoverKey(session) : ''
     const takeover = session?.takeoverAt && live.phase === 'playing' && key !== this.dismissedTakeover
-      ? { words: `${takeoverWords(session.takeoverAt, session.takeoverTitle ?? 'a programme', wall)} You can watch the recording from the start.`, recordingId: session.takeoverRecordingId, title: session.takeoverTitle, canCancel: !!session.takeoverCanCancel }
+      ? { words: `${takeoverWords(session.takeoverAt, session.takeoverTitle ?? 'a program', wall)} You can watch the recording from the start.`, recordingId: session.takeoverRecordingId, title: session.takeoverTitle, canCancel: !!session.takeoverCanCancel }
       : undefined
     const own = live.phase === 'idle' || live.phase === 'ended' ? this.ownFailure : undefined
     const phase: LivePhase = own ? 'error' : live.phase === 'idle' && this.opening ? 'loading' : live.phase

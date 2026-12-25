@@ -217,7 +217,7 @@ function RecordedTab({ section, rules, recordingNow, now }: { section: ReturnTyp
   const { groups, oneOffs } = groupRecordings(shown, rules)
   if (query.isPending) return <p role="status" className="mt-4 text-sm text-neutral-400">Loading…</p>
   if (query.isError) return <QueryError error={query.error} retry={() => void query.refetch()} />
-  if (!items.length) return <Empty>Nothing recorded yet. Record a programme from the guide, or choose New recording.</Empty>
+  if (!items.length) return <Empty>Nothing recorded yet. Record a program from the guide, or choose New recording.</Empty>
   return <>
     {chips.length > 1 && <div role="group" aria-label="Show" className="mt-4 flex flex-wrap items-center gap-2">
       {chips.map((c) => <button key={c.value} type="button" aria-pressed={on === c.value} onClick={() => setChip(c.value)} className="chip max-md:min-h-10">{c.label}{c.count !== undefined && <span className="n">{c.count}</span>}</button>)}
@@ -321,7 +321,7 @@ function RecordingMenu({ r, name, onPicture = false }: { r: Recording; name: str
 function ScheduledTab({ items, loading, error, rules, now, you, more }: { items: Recording[]; loading: boolean; error: Error | null; rules: RecordingRule[]; now: number; you?: string; more: ReturnType<typeof useSection>['query'] }) {
   if (loading) return <p role="status" className="mt-4 text-sm text-neutral-400">Loading…</p>
   if (error) return <QueryError error={error} retry={() => void more.refetch()} />
-  if (!items.length) return <Empty>Nothing is scheduled. Record a programme from the guide, or choose New recording.</Empty>
+  if (!items.length) return <Empty>Nothing is scheduled. Record a program from the guide, or choose New recording.</Empty>
   return <>
     <p className="mt-4 text-[13.5px] text-neutral-400">This schedule is what will happen. A mark in the guide means the same thing.</p>
     {scheduleDays(items, now).map((d) => <section key={d.key} aria-labelledby={`day-${d.key}`} className="mt-5">
@@ -381,7 +381,7 @@ function RuleRow({ rule: r, you, now, recording, next }: { rule: RecordingRule; 
     </div>
     {r.canCancel && <div className="flex flex-wrap gap-1.5">{r.kind !== 'manual' && <button type="button" className="btn btn-sm" onClick={() => setEdit(true)}>Options</button>}<button type="button" className="btn btn-ghost btn-sm" onClick={() => setRemove(true)}>Stop</button></div>}
     {edit && <RuleOptions rule={r} onClose={() => setEdit(false)} />}
-    {remove && <Dialog title={`Stop recording ${r.title}?`} subtitle="What it has already recorded is kept. Upcoming recordings from it are cancelled." onClose={() => setRemove(false)}><div className="space-y-4 p-6"><button type="button" disabled={change.isPending} className={primaryAction} onClick={() => change.mutate(r.id, { onSuccess: () => setRemove(false) })}>Stop</button>{change.isError && <p role="alert" className="text-warn">{change.error.message}</p>}</div></Dialog>}
+    {remove && <Dialog title={`Stop recording ${r.title}?`} subtitle="What it has already recorded is kept. Upcoming recordings from it are canceled." onClose={() => setRemove(false)}><div className="space-y-4 p-6"><button type="button" disabled={change.isPending} className={primaryAction} onClick={() => change.mutate(r.id, { onSuccess: () => setRemove(false) })}>Stop</button>{change.isError && <p role="alert" className="text-warn">{change.error.message}</p>}</div></Dialog>}
   </li>
 }
 

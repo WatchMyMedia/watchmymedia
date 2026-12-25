@@ -83,7 +83,7 @@ export function recordingWords(state: string, reason?: string, holders?: { title
       return why ? `Part recorded · ${why}` : 'Part recorded'
     }
     case 'failed': return reasonWords(reason, true) ?? 'Didn’t record'
-    case 'cancelled': return 'Cancelled'
+    case 'cancelled': return 'Canceled'
     case 'deleted': return 'Deleted'
     case 'skipped': return reasonWords(reason) ?? 'Won’t record'
     default: return reasonWords(reason) ?? ''

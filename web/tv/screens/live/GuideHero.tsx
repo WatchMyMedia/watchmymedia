@@ -10,7 +10,7 @@ import type { Strip } from './guideModel'
  * does. It changes as focus moves and takes no focus itself.
  */
 export const GuideStrip = memo(function GuideStrip({ strip, channel, programme, stale }: { strip: Strip; channel: LiveChannel; programme?: LiveProgramme; stale?: boolean }) {
-  return <section className="live-strip" role="status" aria-label="The focused programme">
+  return <section className="live-strip" role="status" aria-label="The focused program">
     <ProgrammeArt channel={channel} programme={programme} size="strip" overlay={false}/>
     <span className="live-strip__text">
       <span className="live-strip__head"><h1 className="live-strip__title">{strip.title}</h1>{strip.isNew && <span className="tv-badge tv-badge--gold">New</span>}</span>

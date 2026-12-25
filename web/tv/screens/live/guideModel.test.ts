@@ -172,7 +172,7 @@ describe('a programme’s panel', () => {
 
   it('offers recording, a reminder, watching now and the favourite, in that order', () => {
     const view = programmePanel(channel, later, { now: NOW, favourite: false, lead: 5, canRecord: true, onNow: 'Quiz Parlor' })
-    expect(view.rows.map((r) => r.label)).toEqual(['Record this episode', 'Record every new episode', 'More ways to record', 'Remind me 5 min before', 'Watch 4.1 now', 'Add to favourites'])
+    expect(view.rows.map((r) => r.label)).toEqual(['Record this episode', 'Record every new episode', 'More ways to record', 'Remind me 5 min before', 'Watch 4.1 now', 'Add to favorites'])
     expect(view.rows[4].detail).toBe('Quiz Parlor is on')
     expect(view).toMatchObject({ title: 'Coastline Rescue', when: 'Tonight, 9:00–10:00 PM', where: '4.1 NFLD-HD', about: 'Season 2 · Episode 4 · The Low Tide. New' })
     expect(view.foot).toBe('Reminders show while WatchMyMedia is open on this TV.')
@@ -194,7 +194,7 @@ describe('a programme’s panel', () => {
   it('records the rest of what is on, and says when a channel can’t play', () => {
     const on = prog('y', at(20), 60, { title: 'Quiz Parlor' })
     const view = programmePanel({ ...channel, available: false }, on, { now: NOW, favourite: false, lead: 5, canRecord: true })
-    expect(view.rows.map((r) => r.label)).toEqual(['Record the rest', 'More ways to record', 'Watch 4.1', 'Add to favourites'])
+    expect(view.rows.map((r) => r.label)).toEqual(['Record the rest', 'More ways to record', 'Watch 4.1', 'Add to favorites'])
     expect(view.rows[2]).toMatchObject({ disabled: true, detail: 'Not available right now' })
   })
 })

@@ -270,7 +270,7 @@ describe('about the show', () => {
     expect(showFacts(show({ lastAirDate: '2026-11-11' }))).toBe('2022– · 3 seasons · 28 episodes · Drama · rated 8.1 of 10')
     expect(showStatus(show({ nextAirDate: '2026-11-20' }), today)).toEqual({ text: 'Continuing · next episode tomorrow', active: true })
     expect(showStatus(show({ status: 'Ended' }), today)).toEqual({ text: 'Ended', active: false })
-    expect(showStatus(show({ status: 'Canceled' }), today)?.text).toBe('Cancelled')
+    expect(showStatus(show({ status: 'Canceled' }), today)?.text).toBe('Canceled')
     expect(showStatus(show({ status: undefined }), today)).toBeUndefined()
   })
 

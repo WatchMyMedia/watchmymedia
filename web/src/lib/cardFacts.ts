@@ -27,7 +27,7 @@ export function showStatusWords(item: Pick<BrowseItem, 'status' | 'nextAirDate'>
     case 'Ended':
       return 'Ended'
     case 'Canceled':
-      return 'Cancelled'
+      return 'Canceled'
     case 'Returning Series':
       return 'Returning'
     case 'In Production':

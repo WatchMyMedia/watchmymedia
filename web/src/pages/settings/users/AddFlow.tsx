@@ -139,7 +139,7 @@ function WatchStep() {
       current="watch"
       stepHref={stepHref}
       title={`What can ${name} watch?`}
-      lede={`The choice applies from the moment the account is made, so there is never a time when everything is open. Folders, quality and single titles can be set afterwards, from ${possessive(name)} page.`}
+      lede={`The choice applies from the moment the account is made, so there is never a time when everything is open. Folders, quality and single titles can be set afterward, from ${possessive(name)} page.`}
       help={<>
         <h4>Where the ratings come from</h4>
         <p>The US rating TMDB gives each movie and show. Every episode follows its show.</p>
@@ -189,7 +189,7 @@ function WatchStep() {
       </fieldset>
       <div className="mt-5 max-w-3xl">
         <Choice name="hide-unrated" type="checkbox" checked={watch.hideUnrated} onChange={(on) => set({ hideUnrated: on })} title="Hide titles with no rating too">
-          {unrated && unrated.movies + unrated.shows > 0 ? `${moviesAndShows(unrated)} ${unrated.movies + unrated.shows === 1 ? 'has' : 'have'} no rating: home videos, files that weren’t matched, recordings.` : 'Home videos, files that weren’t matched and recordings have no rating.'} They are shown unless you tick this.
+          {unrated && unrated.movies + unrated.shows > 0 ? `${moviesAndShows(unrated)} ${unrated.movies + unrated.shows === 1 ? 'has' : 'have'} no rating: home videos, files that weren’t matched, recordings.` : 'Home videos, files that weren’t matched and recordings have no rating.'} They are shown unless you check this.
         </Choice>
       </div>
       <div className="max-w-3xl">

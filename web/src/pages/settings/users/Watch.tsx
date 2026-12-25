@@ -85,7 +85,7 @@ export function WatchSection({ person, others }: { person: Person; others: reado
       {undecided.length > 0 && (
         <Message tone="warn" title={undecided.length === 1 ? `A new folder isn’t in ${possessive(name)} limits yet` : `${undecided.length} new folders aren’t in ${possessive(name)} limits yet`}
           actions={<Button small onClick={() => go(part('folders'))}>Choose {possessive(name)} folders</Button>}>
-          {undecided.map((f, i) => <span key={f.id}>{i > 0 && ', '}<Path>{f.path}</Path></span>)} {undecided.length === 1 ? 'was' : 'were'} added since {possessive(name)} folders were chosen. {name} won’t be able to watch from {undecided.length === 1 ? 'it' : 'them'} until you tick {undecided.length === 1 ? 'it' : 'them'}.
+          {undecided.map((f, i) => <span key={f.id}>{i > 0 && ', '}<Path>{f.path}</Path></span>)} {undecided.length === 1 ? 'was' : 'were'} added since {possessive(name)} folders were chosen. {name} won’t be able to watch from {undecided.length === 1 ? 'it' : 'them'} until you check {undecided.length === 1 ? 'it' : 'them'}.
         </Message>
       )}
       <Section title={`What ${name} can watch`} aside={<Button small onClick={() => go(seeAsHref(person.id))}>See as {name}</Button>}>

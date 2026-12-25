@@ -367,7 +367,7 @@ export function episodeRowState(e: Pick<Episode, 'watch' | 'isNew' | 'hasFile' |
 /** The show's state beside its name: "Continuing · next episode Dec 1, 2026", "Ended". */
 export function showState(s: { status?: string; nextAirDate?: string }): { label: string; gold: boolean } | undefined {
   if (s.status === 'Ended') return { label: 'Ended', gold: false }
-  if (s.status === 'Canceled') return { label: 'Cancelled', gold: false }
+  if (s.status === 'Canceled') return { label: 'Canceled', gold: false }
   if (s.nextAirDate) return { label: `Continuing · next episode ${formatDate(s.nextAirDate)}`, gold: true }
   if (s.status === 'Returning Series') return { label: 'Continuing', gold: true }
   return s.status ? { label: s.status, gold: false } : undefined

@@ -42,7 +42,7 @@ function defaults(level: number): Record<string, RowLayoutEntry[]> {
       row('recentlyAddedMovies', homeTitle(level, 'Movies', 'Recently added')),
       row('recentlyReleased', homeTitle(level, 'Movies', 'Recently released'), { style: 'wide' }),
       list(12, 'Sam’s watchlist', 'me'),
-      list(13, 'Festival favourites', 'everyone', { shown: false }),
+      list(13, 'Festival favorites', 'everyone', { shown: false }),
       list(14, 'Trending this week', 'everyone', { hidden: true, shown: false }),
       list(15, 'Unwatched in 4K', 'me', { hidden: true, shown: false }),
     ],
@@ -58,7 +58,7 @@ const mediaList = (id: number, name: string, owner: 'me' | 'everyone', kind: str
 const LISTS: MediaList[] = [
   mediaList(1, 'Best of the 1980s', 'everyone', 'tmdb', 18, 50),
   mediaList(12, 'Sam’s watchlist', 'me', 'import', 9, 24),
-  mediaList(13, 'Festival favourites', 'everyone', 'mdblist', 0, 40),
+  mediaList(13, 'Festival favorites', 'everyone', 'mdblist', 0, 40),
   mediaList(14, 'Trending this week', 'everyone', 'tmdb', 6, 20),
   mediaList(15, 'Unwatched in 4K', 'me', 'library', 7, 7),
 ]

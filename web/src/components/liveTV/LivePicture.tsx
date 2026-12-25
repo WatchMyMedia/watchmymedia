@@ -189,7 +189,7 @@ export function FullOverlays({ pic }: { pic: Picture }) {
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {onNow && pic.playing && !pic.changing && <span className="hidden flex-wrap items-center gap-1.5 md:flex [&_.btn]:border-white/15 [&_.btn]:bg-ground/55 [&_[role=status]]:text-[13px]"><RecordControls programme={onNow} now={pic.now} /></span>}
         {pic.castOffered && <CastButton variant="player" notLive={pic.notLive} />}
-        <IconButton ref={infoButton} className={round} aria-expanded={info} aria-controls="live-info" aria-keyshortcuts="I" label="More: about this programme and stream details" tip="below-end" icon="more" size={22} onClick={() => setPanel((open) => (open?.kind === 'info' ? undefined : { kind: 'info' }))} />
+        <IconButton ref={infoButton} className={round} aria-expanded={info} aria-controls="live-info" aria-keyshortcuts="I" label="More: about this program and stream details" tip="below-end" icon="more" size={22} onClick={() => setPanel((open) => (open?.kind === 'info' ? undefined : { kind: 'info' }))} />
       </div>
     </header>
 
@@ -256,7 +256,7 @@ export function FullOverlays({ pic }: { pic: Picture }) {
       <button type="button" onClick={pic.goGuide} className="btn btn-sm self-start">Open the guide</button>
     </aside>}
 
-    {info && <aside id="live-info" aria-label="About this programme" className="absolute inset-y-0 right-0 z-30 flex w-full flex-col border-l border-line-2 bg-surface/97 md:w-[400px]"><InfoPanel pic={pic} onClose={closePanel} /></aside>}
+    {info && <aside id="live-info" aria-label="About this program" className="absolute inset-y-0 right-0 z-30 flex w-full flex-col border-l border-line-2 bg-surface/97 md:w-[400px]"><InfoPanel pic={pic} onClose={closePanel} /></aside>}
 
     {goTo !== undefined && <GoToChannel pic={pic} initial={goTo} onClose={() => setGoTo(undefined)} />}
   </>
@@ -273,7 +273,7 @@ function OnNowHead({ pic, onClose }: { pic: Picture; onClose: () => void }) {
       <span className="text-[13px] text-neutral-400">{timeOfDay(pic.now)}</span>
       <IconButton className="inline-grid size-10 shrink-0 place-items-center rounded-full text-neutral-100 hover:bg-white/15" label="Close On now" aria-keyshortcuts="Escape" icon="close" size={18} tip="below-end" onClick={onClose} />
     </div>
-    {(favourites || keeps) && <p className="text-[13px] text-neutral-400">{favourites ? 'Your favourites first. ' : ''}{keeps}</p>}
+    {(favourites || keeps) && <p className="text-[13px] text-neutral-400">{favourites ? 'Your favorites first. ' : ''}{keeps}</p>}
     {guideState.data?.stale && <p className="text-xs text-neutral-400">Listings last updated {guideState.data.updatedAt ? shortDayTime(Date.parse(guideState.data.updatedAt), pic.now) : 'over 36 hours ago'} and may be out of date</p>}
   </div>
 }
@@ -374,8 +374,8 @@ function InfoPanel({ pic, onClose, compact = false }: { pic: Picture; onClose: (
   const modeReason = session?.directive?.modeReason ?? session?.modeReason
   const sides = compact ? 'px-4' : 'px-4 md:px-[22px]'
   return <>
-    <div className={`flex shrink-0 items-center gap-2.5 pb-3.5 pt-5 ${sides}`}><h2 className="flex-1 text-lg font-[650]">About this programme</h2><IconButton className="inline-grid size-10 shrink-0 place-items-center rounded-full text-neutral-100 hover:bg-white/15" label="Close" icon="close" size={18} tip="below-end" onClick={onClose} /></div>
-    <ReadArea label="About this programme" className="flex-1" inner={`flex flex-col gap-3.5 pb-6 ${sides}`}>
+    <div className={`flex shrink-0 items-center gap-2.5 pb-3.5 pt-5 ${sides}`}><h2 className="flex-1 text-lg font-[650]">About this program</h2><IconButton className="inline-grid size-10 shrink-0 place-items-center rounded-full text-neutral-100 hover:bg-white/15" label="Close" icon="close" size={18} tip="below-end" onClick={onClose} /></div>
+    <ReadArea label="About this program" className="flex-1" inner={`flex flex-col gap-3.5 pb-6 ${sides}`}>
       {onNow ? <>
         <div>
           <p className="text-[17px] font-[650]">{onNow.title}</p>
@@ -504,7 +504,7 @@ export function PinnedRows({ pic }: { pic: Picture }) {
   return <>
     <div className="flex min-h-12 flex-wrap items-center gap-2 py-1 pl-4 pr-0.5">
       {line}
-      <IconButton className="ib ib-ghost shrink-0" label="More: record, quality, about this programme" icon="more" size={20} tip="below-end" onClick={() => setInfo(true)} />
+      <IconButton className="ib ib-ghost shrink-0" label="More: record, quality, about this program" icon="more" size={20} tip="below-end" onClick={() => setInfo(true)} />
     </div>
     <div className="flex items-center gap-4 px-4 pb-3">
       <div role="group" aria-label="Show" className="seg flex flex-1">
@@ -513,7 +513,7 @@ export function PinnedRows({ pic }: { pic: Picture }) {
       </div>
       <Link to="/live-tv/recordings" className="text-[13.5px] text-neutral-300 hover:text-accent">Recordings</Link>
     </div>
-    {info && <div role="dialog" aria-modal="true" aria-label="About this programme" className="fixed inset-0 z-[60] flex flex-col bg-surface"><InfoPanel pic={pic} onClose={() => setInfo(false)} compact /></div>}
+    {info && <div role="dialog" aria-modal="true" aria-label="About this program" className="fixed inset-0 z-[60] flex flex-col bg-surface"><InfoPanel pic={pic} onClose={() => setInfo(false)} compact /></div>}
   </>
 }
 
@@ -529,7 +529,7 @@ export function LiveNotices({ pic, contained }: { pic: Picture; contained: boole
     {(warning || pic.notice) && <div className={`pointer-events-none mx-auto flex max-w-xl flex-col items-center gap-2 ${contained ? 'absolute inset-x-4 top-24 z-30' : 'fixed inset-x-4 top-20 z-[55]'}`}>
       {/* The warning is announced as it appears; OK puts it away for this takeover. */}
       {warning && session?.takeoverAt && <section role="alert" className="pointer-events-auto flex w-full flex-wrap items-center gap-3 rounded-xl border border-warn/60 bg-ground/95 p-4">
-        <p className="min-w-0 flex-1 basis-64 text-sm text-neutral-200">{takeoverWords(session.takeoverAt, session.takeoverTitle ?? 'a programme', pic.now)} You can watch the recording from the start.</p>
+        <p className="min-w-0 flex-1 basis-64 text-sm text-neutral-200">{takeoverWords(session.takeoverAt, session.takeoverTitle ?? 'a program', pic.now)} You can watch the recording from the start.</p>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={control} onClick={() => setDismissed(takeoverKey)}>OK</button>
           {session.takeoverCanCancel && session.takeoverRecordingId && <button type="button" disabled={cancel.isPending || (cancel.isSuccess && cancel.variables === session.takeoverRecordingId)} className={control} onClick={() => cancel.mutate(session.takeoverRecordingId!, { onSuccess: () => setDismissed(takeoverKey) })}>Don’t record it</button>}

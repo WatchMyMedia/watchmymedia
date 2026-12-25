@@ -95,7 +95,7 @@ export function RemindersList({ items, lead, now, channels, onOpen, onClose, hea
         </button>
         <button type="button" disabled={change.isPending} onClick={() => change.mutate({ reminderId: r.id })} aria-label={`Remove the reminder for ${r.title}`} className="inline-flex min-h-9 items-center px-2 text-sm text-neutral-300 underline hover:text-accent">Remove</button>
       </li>
-    })}</ul> : <p className="border-t border-line px-4 py-3 text-sm text-neutral-400">No reminders. Choose a later programme and press Remind me.</p>}
+    })}</ul> : <p className="border-t border-line px-4 py-3 text-sm text-neutral-400">No reminders. Choose a later program and press Remind me.</p>}
     <div className="space-y-1 border-t border-line px-4 pb-3.5 pt-3 text-[13px] leading-relaxed text-neutral-400">
       <p>Each comes {lead === 0 ? 'when it starts' : `${lead} min before it starts`}. <Link to="/settings/playback" className="text-neutral-300 underline">Change it in Settings › Playback</Link></p>
       <p>Reminders show while WatchMyMedia is open in a tab.</p>

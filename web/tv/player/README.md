@@ -7,7 +7,7 @@ and device profile are its platform's (`../platform/<make>/`), and the
 engine takes them from the shell. The screens render the stores'
 snapshots and call their commands. Import from `player/index.ts` only.
 
-The behaviour is the Android TV app's, built on the
+The behavior is the Android TV app's, built on the
 web's shared rules in `src/lib/` rather than copies of them: skip, the next
 episode card and heartbeats (`play/rules.ts`), resume and event timelines
 (`play/stream.ts`), qualities (`quality.ts`), Still watching

@@ -424,7 +424,7 @@ function Importing({ crumbs, connection, run, planned, onCheckAgain }: { crumbs:
         current="import"
         title={`Importing from ${connection.name}`}
         lede="You can leave this page. The import carries on."
-        skip={{ label: 'Cancel import', onClick: () => cancel.mutate(run.id), busy: cancel.isPending, busyLabel: 'Cancelling…' }}
+        skip={{ label: 'Cancel import', onClick: () => cancel.mutate(run.id), busy: cancel.isPending, busyLabel: 'Canceling…' }}
       >
         <div className="space-y-4">
           <Working title={run.status === 'queued' ? 'Waiting to start' : `${marked.toLocaleString()}${of} marked`} value={planned ? marked / planned : undefined}>
@@ -446,7 +446,7 @@ function Importing({ crumbs, connection, run, planned, onCheckAgain }: { crumbs:
       steps={IMPORT_STEPS}
       current="import"
       finished="partial"
-      title={run.status === 'cancelled' ? 'The import was cancelled' : 'The import stopped part-way'}
+      title={run.status === 'cancelled' ? 'The import was canceled' : 'The import stopped part-way'}
       lede={`${marked.toLocaleString()}${of} marked.${why && run.status !== 'cancelled' ? ` ${why}` : ''}`}
       skip={{ label: 'Back to Plex', href: plexHref() }}
       next={allowed.ok

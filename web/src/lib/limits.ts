@@ -363,9 +363,9 @@ export function stopsLines(name: string, stops: components['schemas']['LimitStop
 export function problemWords(code: string, message: string, name: string): { title: string; text: string; step?: Part } {
   switch (code) {
     case 'noFolders':
-      return { title: 'Tick at least one folder', text: `With none ticked, ${name} would have nothing to watch.`, step: 'folders' }
+      return { title: 'Check at least one folder', text: `With none checked, ${name} would have nothing to watch.`, step: 'folders' }
     case 'folderGone':
-      return { title: 'A folder ticked here isn’t on the server any more', text: 'It was removed while you were choosing. Nothing was saved. Go back to Folders to see what’s there now.', step: 'folders' }
+      return { title: 'A folder checked here isn’t on the server any more', text: 'It was removed while you were choosing. Nothing was saved. Go back to Folders to see what’s there now.', step: 'folders' }
     case 'titleGone':
       return { title: 'A title chosen by name isn’t in the library any more', text: 'It stays on the list until you take it off, and does nothing while it’s gone.', step: 'titles' }
     case 'nothingVisible':

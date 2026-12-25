@@ -100,7 +100,7 @@ function RatingsHelp() {
       <h4>What people see</h4>
       <p>Every score chosen here, on a line under a movie’s or show’s facts. Episodes keep TMDB’s score.</p>
       <h4>Labels, not logos</h4>
-      <p>Scores are labelled in words: RT is Rotten Tomatoes. Screen readers say each source’s name in full.</p>
+      <p>Scores are labeled in words: RT is Rotten Tomatoes. Screen readers say each source’s name in full.</p>
       <h4>MDBList’s quota</h4>
       <p>A free account has 1,000 requests a day. A library of 3,400 titles takes about 34 to fetch, and fewer after that. Ratings use at most half of what’s left each day and stop with 200 left, so lists still refresh.</p>
       <h4>One title</h4>

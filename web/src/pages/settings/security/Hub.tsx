@@ -93,7 +93,7 @@ function SignInProtection() {
         detail={<>
           A check on the sign-in page that keeps scripts from guessing passwords. Worth having if this server can be reached from the internet.
           {ch.enabled && ' While it’s on, TV and phone apps sign in by linking with a code rather than a password.'}
-          {used && <span className={`mt-1 block ${used.warn ? 'text-warn' : ''}`}>{used.text} Only this server’s are counted: other sites in your Google organisation share the limit.</span>}
+          {used && <span className={`mt-1 block ${used.warn ? 'text-warn' : ''}`}>{used.text} Only this server’s are counted: other sites in your Google organization share the limit.</span>}
         </>}
         control={control}
       >

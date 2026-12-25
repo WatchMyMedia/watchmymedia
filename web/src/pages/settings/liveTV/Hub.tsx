@@ -64,7 +64,7 @@ export function LiveTVHub() {
         : <><Button small variant="primary" onClick={() => go(tvHref('guide', 'setup'))}>Get guide listings</Button><Button small variant="quiet" onClick={() => notNow('guide')}>Not now</Button></>,
     },
     recordings: {
-      title: 'Set up recordings', todo: 'Record programmes into your libraries.',
+      title: 'Set up recordings', todo: 'Record programs into your libraries.',
       done: recordings.data ? `On · ${recordAccessLabel(recordings.data.access).toLowerCase()} can record.` : 'On.',
       action: recordings.data?.enabled
         ? <Button small onClick={() => go(tvHref('recordings'))}>Manage</Button>

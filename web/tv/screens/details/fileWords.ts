@@ -114,7 +114,7 @@ export function playSentence(f: MediaFileDetail, plan: PlaybackPlan | undefined)
   if (plan.mode === 'direct') return `It plays on this TV as it is${pictureIn(f)}, without converting anything.`
   if (plan.mode === 'transcode' && !plan.video.copy) {
     const size = resolutionLabel(plan.video.width, plan.video.height)
-    const picture = `The picture is converted${size ? ` to ${size}` : ''} for this TV${plan.video.toneMap ? ', in standard colour' : ''}.`
+    const picture = `The picture is converted${size ? ` to ${size}` : ''} for this TV${plan.video.toneMap ? ', in standard color' : ''}.`
     return [picture, sound].filter(Boolean).join(' ')
   }
   const picture = `The picture plays on this TV as it is${pictureIn(f)}.`

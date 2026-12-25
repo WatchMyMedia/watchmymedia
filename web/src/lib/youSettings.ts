@@ -549,11 +549,11 @@ const STATUS_WORD: Record<MediaRequest['status'], string> = {
  */
 export function cancelError(error: unknown, backend: string | undefined, now?: MediaRequest['status']): { gone: boolean; text: string } {
   const code = status(error)
-  if (code === 404) return { gone: true, text: 'This request is already gone: it was cancelled or removed elsewhere. It’s left the list.' }
+  if (code === 404) return { gone: true, text: 'This request is already gone: it was canceled or removed elsewhere. It’s left the list.' }
   if (code === 422) {
     return now && now !== 'pending'
-      ? { gone: false, text: `It can’t be cancelled any more: it was ${STATUS_WORD[now].toLowerCase()} a moment ago. It’s shown as ${STATUS_WORD[now]} now.` }
-      : { gone: false, text: 'It can’t be cancelled any more: it changed a moment ago. The list shows where it stands now.' }
+      ? { gone: false, text: `It can’t be canceled any more: it was ${STATUS_WORD[now].toLowerCase()} a moment ago. It’s shown as ${STATUS_WORD[now]} now.` }
+      : { gone: false, text: 'It can’t be canceled any more: it changed a moment ago. The list shows where it stands now.' }
   }
   if (code === 502) return { gone: false, text: `Couldn’t reach ${backend === 'seerr' ? 'Seerr' : 'Radarr or Sonarr'}, so the request is still there. Try again in a minute.` }
   return { gone: false, text: 'Couldn’t cancel it, so the request is still there. Check your connection and try again.' }

@@ -131,7 +131,7 @@ function RecordChoice({ programme: p, onClose }: { programme: LiveProgramme; onC
   if (clash) return <ClashDialog recording={clash} onClose={onClose} />
   return <Dialog title={`Record ${p.title}`} subtitle="A recording has priority over someone watching live. If the tuners are already booked then, you choose next which recording gives way." onClose={onClose}>
     <div className="space-y-4 px-6 pb-6 pt-4">
-      <button type="button" autoFocus disabled={create.isPending} onClick={() => submit('once')} className={`${primaryAction} w-full`}>{series ? 'Just this episode' : 'Record this programme'}</button>
+      <button type="button" autoFocus disabled={create.isPending} onClick={() => submit('once')} className={`${primaryAction} w-full`}>{series ? 'Just this episode' : 'Record this program'}</button>
       {series && <button type="button" disabled={create.isPending} onClick={() => submit('series')} className={`${secondaryAction} w-full`}>{newOnly ? 'Every new episode' : 'Every episode'}</button>}
       <button type="button" aria-expanded={options} className="min-h-11 text-sm underline" onClick={() => setOptions((v) => !v)}>Options {options ? '−' : '+'}</button>
       {options && <div className="space-y-4 border-t border-line pt-4">

@@ -81,7 +81,7 @@ function TurnOnStep({ frame, data }: { frame: Frame; data: LiveGuideSettings }) 
           <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-neutral-300 marker:text-neutral-500">
             <li>Fetches listings within 10 minutes, then about once a day.</li>
             <li>Only this server contacts HDHomeRun’s guide, about once a day. Nothing about who watches what is sent.</li>
-            <li>Lets people set reminders, and recordings follow programme times.</li>
+            <li>Lets people set reminders, and recordings follow program times.</li>
           </ul>
         </Card>
         {asks && (
@@ -104,12 +104,12 @@ function PicturesStep({ frame, data, onDone }: { frame: Frame; data: LiveGuideSe
   const save = useGuideMutation((tmdb: boolean) => setLiveGuide(true, tmdb, data.email))
   const finish = () => { if (tmdb === data.tmdb) onDone(); else save.mutate(tmdb, { onSuccess: onDone }) }
   return (
-    <FlowFrame {...frame} title="Pictures for programmes" lede="HDHomeRun’s listings have pictures for some programmes. TMDB can fill in the rest."
+    <FlowFrame {...frame} title="Pictures for programs" lede="HDHomeRun’s listings have pictures for some programs. TMDB can fill in the rest."
       back={{ label: 'Turn on', href: tvHref('guide', 'setup', 'turn-on') }}
       next={{ label: 'Finish', onClick: finish, busy: save.isPending, busyLabel: 'Saving…' }}>
       <StayCheck when={tmdb !== data.tmdb && !save.isPending} within={tvHref('guide', 'setup')} what="Listings are on. The pictures choice on this step isn’t saved." />
       <Choice type="checkbox" name="guide-tmdb" checked={tmdb} onChange={setTmdb} title="Use TMDB pictures where the listings have none">
-        Programme titles are looked up on TMDB with the server’s key. News and sport are never looked up.
+        Program titles are looked up on TMDB with the server’s key. News and sports are never looked up.
       </Choice>
       {server.data && !server.data.tmdbConfigured && (
         <Message tone="info" className="mt-4" title="There’s no TMDB key yet">
@@ -161,7 +161,7 @@ export function GuidePage() {
   if (!data.enabled) {
     return (
       <HubPage crumbs={crumbs} title="Guide listings" lede="What’s on now and next, from HDHomeRun’s guide, with pictures." pill={{ tone: 'off', label: 'Off' }}
-        banner={turnedOff ? <Message tone="ok" title="Listings are off">The programmes and pictures were deleted. Channels still play.</Message> : undefined}>
+        banner={turnedOff ? <Message tone="ok" title="Listings are off">The programs and pictures were deleted. Channels still play.</Message> : undefined}>
         <NextStep title="Get guide listings" action={<Button variant="primary" onClick={() => go(tvHref('guide', 'setup'))}>Get guide listings</Button>}>
           Fetched about once a day by this server. Without them, channels are a plain list.
         </NextStep>
@@ -175,7 +175,7 @@ export function GuidePage() {
     : 'Not fetched yet'
   const flipTmdb = async (on: boolean) => {
     setTmdbPending(on)
-    await tmdb.run(() => save.mutateAsync({ enabled: true, tmdb: on }), 'Every programme is looked up again.')
+    await tmdb.run(() => save.mutateAsync({ enabled: true, tmdb: on }), 'Every program is looked up again.')
     setTmdbPending(null)
   }
   const refreshWords = refresh.isError ? guideRefreshError(refresh.error) : null
@@ -185,7 +185,7 @@ export function GuidePage() {
         <ItemRow title="Refresh now"
           detail={`${status.refreshesLeft} of ${GUIDE_REFRESHES_A_DAY} left today. Listings refresh by themselves about once a day${status.nextAt ? `; next about ${when(status.nextAt)}` : ''}.`}
           control={<Button small busy={refresh.isPending || status.state === 'fetching'} busyLabel="Fetching…" disabled={shown.busy || status.refreshesLeft <= 0} onClick={() => refresh.mutate()}>Refresh now</Button>} />
-        <ItemRow title="TMDB pictures" detail="Fill in pictures the listings don’t have. Changing this looks every programme up again."
+        <ItemRow title="TMDB pictures" detail="Fill in pictures the listings don’t have. Changing this looks every program up again."
           control={<Switch checked={tmdbPending ?? data.tmdb} disabled={tmdb.state.status === 'saving'} onChange={(on) => void flipTmdb(on)} label="TMDB pictures" />}>
           <div className="mt-1"><SaveNote state={tmdb.state} /></div>
         </ItemRow>
@@ -195,7 +195,7 @@ export function GuidePage() {
         )}
         <ItemRow href={tvHref('channels')} title="Channels and their listings" detail={guideMatchLine(data.channels)} />
       </Card>
-      {status.lastSuccessAt && <p className="text-sm text-neutral-400">{status.programmes.toLocaleString()} programmes in the guide.</p>}
+      {status.lastSuccessAt && <p className="text-sm text-neutral-400">{status.programmes.toLocaleString()} programs in the guide.</p>}
       {notice && (
         <Message tone={notice.tone} title={notice.spin ? <span className="inline-flex items-center gap-2"><Spinner />{notice.title}</span> : notice.title}
           actions={notice.email ? <Button small onClick={() => go(tvHref('guide', 'setup', 'turn-on'))}>Enter the HDHomeRun account email</Button> : undefined}>
@@ -204,12 +204,12 @@ export function GuidePage() {
       )}
       {refreshWords && <Message tone="err" title={refreshWords.title} focus>{refreshWords.body}</Message>}
       <RemoveSection title="Turn off">
-        <ItemRow title="Stop getting listings" detail="Deletes the programmes and pictures. Reminders and scheduled recordings that follow listings stop."
+        <ItemRow title="Stop getting listings" detail="Deletes the programs and pictures. Reminders and scheduled recordings that follow listings stop."
           control={<Button small variant="danger" onClick={() => { save.reset(); setConfirmOff(true) }}>Turn off…</Button>} />
       </RemoveSection>
       {confirmOff && (
         <ConfirmDialog title="Stop getting listings?" confirmLabel="Turn off listings" busy={save.isPending}
-          deleted={[`The ${status.programmes.toLocaleString()} programmes in the guide, and their pictures.`]}
+          deleted={[`The ${status.programmes.toLocaleString()} programs in the guide, and their pictures.`]}
           stops={['Reminders, and scheduled recordings that follow listings.']}
           stays={['Your channels, which still play without listings.', 'Finished recordings.']}
           error={save.isError ? `${errorText(save.error)} Listings are still on.` : undefined}

@@ -50,7 +50,7 @@ export function LiveTV({ open }: { open?: GuideSearch } = {}) {
     <div className="flex flex-wrap items-start gap-5">
     {selected && <section aria-label="Selected channel" className="panel flex min-w-0 flex-[999_1_480px] flex-wrap items-center gap-5 p-5 sm:gap-8 sm:p-6">
       <div className="grid h-24 w-28 shrink-0 place-items-center rounded-lg border border-line-2 bg-ground text-4xl font-bold tabular-nums tracking-tight text-accent">{selected.number}</div>
-      <div className="min-w-0 flex-1 space-y-2"><LiveMark /><h2 className="break-words text-xl font-semibold sm:text-2xl">{selected.name}</h2><p className="text-sm text-neutral-400">{selected.available ? 'No programme listings. Watch the current broadcast.' : 'This channel is no longer in the tuner’s latest lineup.'}</p></div>
+      <div className="min-w-0 flex-1 space-y-2"><LiveMark /><h2 className="break-words text-xl font-semibold sm:text-2xl">{selected.name}</h2><p className="text-sm text-neutral-400">{selected.available ? 'No program listings. Watch the current broadcast.' : 'This channel is no longer in the tuner’s latest lineup.'}</p></div>
       {selected.available && caps.data.playback ? <WatchLink channelId={selected.id} className="btn btn-primary min-h-11 w-full sm:w-auto">{selected.id === link?.watching?.id ? <><Icon name="full" size={15} />Full picture</> : <><Icon name="play" size={15} />Watch live</>}</WatchLink> : <span className="text-sm text-warn">{selected.available ? 'Playback unavailable' : 'Unavailable'}</span>}
     </section>}
     {/* With a channel playing, its picture sits beside the selected channel. */}

@@ -128,7 +128,7 @@ The screens:
   A file's chapters (from servers at API level 45) are marks on the bar, with
   the chapter's name over the seek thumbnail, and a held seek stops for half a
   second at each chapter's start, where letting go plays from it.
-- Live TV: home, the guide with favourites, reminders and recording, the Live
+- Live TV: home, the guide with favorites, reminders and recording, the Live
   TV player with On now (Last channel first), Go to channel and the guide
   over the picture, which keeps playing in the guide's corner, Recordings,
   Reminders and the reminder banner.
@@ -321,7 +321,7 @@ Use the arrows and Enter, or a mouse. Escape or Backspace is the remote's
 Return, PageUp and PageDown are CH ▲▼, and the digits are the number keys.
 Enter on a field types in it; Enter, Escape or ▲▼ finish. Sign out from
 Settings to revoke the TV's session. Stop both temporary servers with Ctrl+C
-afterwards. Never point automated tests at a personal server.
+afterward. Never point automated tests at a personal server.
 
 The local proxy is a development convenience. It cannot establish packaged-app
 CORS, Fetch Metadata, HTTP/HTTPS or native media-request behavior.
@@ -354,7 +354,7 @@ tests, builds and checks the app, and keeps the unsigned build as an artifact; t
 core build and the live test stay local. The optional core build writes to ignored
 `build/samsung/core/`; it cannot be installed as an app. The live test requires
 loopback port 27686 and the dedicated server name before any sign-in or writes.
-It revokes its test device and approver sessions afterwards.
+It revokes its test device and approver sessions afterward.
 
 From the root:
 
@@ -465,7 +465,7 @@ Done on 2026-11-20 with a 2024 QN90D. In order:
    port 26101 answers, `sdb kill-server` and connect again.
 5. **A server at API level 32**, 1.8.0 or newer: a release, or one built from
    `main` running the synthetic fixture above with `WATCHMYMEDIA_HOST=0.0.0.0`,
-   on the home network only for the test, discovery off, and stopped afterwards.
+   on the home network only for the test, discovery off, and stopped afterward.
 
 What the first session on the QN90D found:
 

@@ -259,7 +259,7 @@ describe('what a move within a type says', () => {
         { rest: 'where requests for it are sent, if it had a place of its own (Movies keeps its own)' },
       ],
     })
-    expect(w.note).toBe('To see only 4K films afterwards, use the Picture filter on Movies.')
+    expect(w.note).toBe('To see only 4K films afterward, use the Picture filter on Movies.')
     expect(w.confirm).toBe('Move folder into Movies')
     expect(w.cancel).toBe('Don’t move it')
   })

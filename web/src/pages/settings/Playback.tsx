@@ -98,7 +98,7 @@ export function PlaybackSettings() {
       {reminders && (
         <Section title="Live TV reminders">
           <Card>
-            <ChoiceRow setting="reminders" label="Remind me" hint="Before a programme you asked to be reminded of. Shows while WatchMyMedia is open in a tab." state={rows.reminder}
+            <ChoiceRow setting="reminders" label="Remind me" hint="Before a program you asked to be reminded of. Shows while WatchMyMedia is open in a tab." state={rows.reminder}
               value={String(shown('reminder', lead))}
               options={LEAD_OPTIONS.map((o) => ({ value: String(o.minutes), label: o.label }))}
               onChange={(v) => remind(Number(v))} />

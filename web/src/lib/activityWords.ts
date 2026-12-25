@@ -133,7 +133,7 @@ export function reasonWords(reason: string, device = 'this device'): string {
   m = /client cannot play the (\S+) container/.exec(reason)
   if (m) return `${device} can’t open ${m[1].toUpperCase()} files`
   if (/selected audio track requires a remux/.test(reason)) return 'the sound chosen isn’t the file’s first'
-  if (/Dolby Vision/.test(reason)) return 'Dolby Vision is converted, so colours may be off'
+  if (/Dolby Vision/.test(reason)) return 'Dolby Vision is converted, so colors may be off'
   // The person's sound settings, which convert sound that could be copied.
   m = /^dialogue boosted \((medium|high)\)/.exec(reason)
   if (m) return `Boost dialogue is on (${strength(m[1])})`

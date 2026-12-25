@@ -106,7 +106,7 @@ export function recordChoice(p: LiveProgramme, channel: Pick<LiveChannel, 'numbe
     { id: 'all', label: 'Every episode', detail: `New episodes and repeats on ${o.anyChannel ? 'any channel' : channel.number}` },
     { id: 'options', label: 'Options', detail: 'Any channel, keep, start and end', more: true },
   ] : [
-    { id: 'once', label: airing ? 'Record the rest' : 'Record this programme', detail: [at, ep].filter(Boolean).join(' · ') },
+    { id: 'once', label: airing ? 'Record the rest' : 'Record this program', detail: [at, ep].filter(Boolean).join(' · ') },
     { id: 'options', label: 'Options', detail: 'Start and end', more: true },
   ]
   return {

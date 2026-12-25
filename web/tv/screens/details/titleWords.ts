@@ -114,7 +114,7 @@ export function showFactLine(show: Pick<ShowDetail, 'year' | 'lastAirDate' | 'st
   const years = !show.year ? '' : ended && show.lastAirDate && show.lastAirDate.slice(0, 4) !== String(show.year) ? `${show.year} to ${show.lastAirDate.slice(0, 4)}`
     : ended ? String(show.year) : `${show.year} to now`
   const seasons = show.seasons.filter((s) => s.number > 0).length
-  const state = !show.status ? '' : /cancel/i.test(show.status) ? 'cancelled' : ended ? 'ended' : 'still airing'
+  const state = !show.status ? '' : /cancel/i.test(show.status) ? 'canceled' : ended ? 'ended' : 'still airing'
   return [years, seasons ? plural(seasons, 'season') : '', show.contentRating ?? '', show.genres[0] ?? '', state].filter(Boolean).join(SEP)
 }
 
