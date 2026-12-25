@@ -72,7 +72,7 @@ internal fun AboutPage(tablet: Boolean, onOpenWeb: (String) -> Unit, modifier: M
                 )
             }
             SettingAnchor(SettingsAnchor.LICENCES) {
-                ListRow("Open-source licences", modifier = Modifier.clickable { dialog = DIALOG_LICENCES }, trailing = { RowValue("") })
+                ListRow("Open-source licenses", modifier = Modifier.clickable { dialog = DIALOG_LICENCES }, trailing = { RowValue("") })
             }
         }
         // TMDB's terms ask apps that use its API to say so.

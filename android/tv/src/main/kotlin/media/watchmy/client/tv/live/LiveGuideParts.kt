@@ -105,7 +105,7 @@ internal fun programmeChoices(
     } else null
     val record = if (canRecord && programme.endMs > now) {
         when {
-            mark == null -> ProgrammeChoice(ChoiceKind.RecordEpisode, if (airing) "Record the rest" else if (programme.episodeLine() != null || programme.offersSeries) "Record this episode" else "Record this programme", if (airing) "From now until ${format.time(programme.endMs)}" else null)
+            mark == null -> ProgrammeChoice(ChoiceKind.RecordEpisode, if (airing) "Record the rest" else if (programme.episodeLine() != null || programme.offersSeries) "Record this episode" else "Record this program", if (airing) "From now until ${format.time(programme.endMs)}" else null)
             mark.glyph == RecordingGlyph.Clash -> ProgrammeChoice(ChoiceKind.RecordEpisode, "Won’t record", if (mark.canCancel) "The tuners are taken then. OK cancels it." else "The tuners are taken then", enabled = mark.canCancel)
             mark.state == "recording" -> ProgrammeChoice(ChoiceKind.RecordEpisode, "Recording", if (mark.canCancel) "OK stops it and keeps what’s recorded" else "Set by someone else", chosen = true, enabled = mark.canCancel)
             else -> ProgrammeChoice(ChoiceKind.RecordEpisode, "Will record this episode", if (mark.canCancel) "OK cancels the recording" else "Set by someone else", chosen = true, enabled = mark.canCancel)
@@ -126,7 +126,7 @@ internal fun programmeChoices(
         },
         enabled = channel.available,
     )
-    val star = if (personal) ProgrammeChoice(ChoiceKind.Favourite, if (favourite) "Remove ${channel.number} from favourites" else "Add ${channel.number} to favourites", null) else null
+    val star = if (personal) ProgrammeChoice(ChoiceKind.Favourite, if (favourite) "Remove ${channel.number} from favorites" else "Add ${channel.number} to favorites", null) else null
     return if (airing) listOfNotNull(watch, record, series, star) else listOfNotNull(remind, record, series, watch, star)
 }
 
@@ -226,7 +226,7 @@ internal fun TvGuideHero(
                 add(KeyHint(RemoteKey.Ok, if (watched) "Full screen" else guideOkHint(choices, airing, channel.number)))
                 // Back says where it goes when that is not the usual (the picture, or out of Live TV with the channel stopping).
                 looks.backHint?.let { add(KeyHint(RemoteKey.Back, it)) } ?: run {
-                    if (choices.size > 1 || !airing) add(KeyHint(RemoteKey.HoldOk, "The same choices from any programme"))
+                    if (choices.size > 1 || !airing) add(KeyHint(RemoteKey.HoldOk, "The same choices from any program"))
                 }
             }
             HintBar(hints, Modifier.padding(top = 6.dp))

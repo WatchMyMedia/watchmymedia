@@ -320,7 +320,7 @@ fun recordingStateLabel(state: String, series: Boolean = false, reason: String? 
     "gone" -> recordingReasonText("listing_gone")!!
     "partial" -> if (reason == "finish_pending") recordingReasonText(reason)!! else "Partly recorded" + (recordingReasonText(reason)?.let { " · $it" } ?: "")
     "failed" -> recordingFailure(reason) ?: "Didn’t record"
-    "cancelled" -> "Cancelled"
+    "cancelled" -> "Canceled"
     "deleted" -> "Deleted"
     "done" -> if (reason == "finish_pending") recordingReasonText(reason)!! else "Recorded"
     else -> "Recording status unavailable"

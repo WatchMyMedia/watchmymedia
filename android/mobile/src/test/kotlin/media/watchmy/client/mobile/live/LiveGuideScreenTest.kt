@@ -63,7 +63,7 @@ class LiveGuideScreenTest {
     @Test fun `the guide selects what is on the channel watched last and its details watch it`() {
         var watched: LiveChannel? = null
         open(onWatch = { watched = it })
-        compose.onNodeWithContentDescription("Selected programme").assertExists()
+        compose.onNodeWithContentDescription("Selected program").assertExists()
         compose.onNodeWithText("Today").assertExists()
         compose.onNodeWithText("Tomorrow").assertExists()
         compose.onNode(hasText("Details") and hasClickAction()).performClick()
@@ -85,7 +85,7 @@ class LiveGuideScreenTest {
         open(guideLevel = false)
         compose.onAllNodesWithText("No listings available").onLast().assertExists()
         compose.onNodeWithText("Details").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Selected programme").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Selected program").assertDoesNotExist()
     }
 
     /** Live TV's holder with [id] playing, as the full picture leaves it when Back returns to the guide. */

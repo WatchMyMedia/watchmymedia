@@ -268,7 +268,7 @@ private fun ChannelCell(channel: LiveChannel, favourite: Boolean, modifier: Modi
             modifier = Modifier.widthIn(min = 74.dp),
         )
         Text(channel.name, style = TvType.Caption.copy(fontWeight = FontWeight.SemiBold), color = TvPalette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (favourite) Icon(WmmIcons.FavouriteOn, contentDescription = "Favourite", tint = WmmColors.Accent, modifier = Modifier.size(24.dp))
+        if (favourite) Icon(WmmIcons.FavouriteOn, contentDescription = "Favorite", tint = WmmColors.Accent, modifier = Modifier.size(24.dp))
         if (watching) PlayingMark(Modifier.semantics { contentDescription = "Watching" })
     }
 }

@@ -267,7 +267,7 @@ internal fun ColumnScope.AboutPane(serverLine: String, appLine: String, olderSer
         modifier = Modifier.focusRequester(first),
     ) { Value("", chevron = true) }
     SettingRow("Privacy policy", onClick = { calls.show(Overlay.Privacy) }) { Value(PRIVACY_POLICY_URL.removePrefix("https://"), chevron = true) }
-    SettingRow("Open-source licences", onClick = { calls.show(Overlay.Licences) }) { Value("", chevron = true) }
+    SettingRow("Open-source licenses", onClick = { calls.show(Overlay.Licences) }) { Value("", chevron = true) }
     // TMDB's terms ask apps that use its API to say so.
     Note(TMDB_NOTICE, Modifier.padding(top = 6.dp), color = WmmColors.TextFaint)
 }

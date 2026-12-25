@@ -458,7 +458,7 @@ private fun LiveGuideContent(
                                     extras = extras, personal = state.personalFor(selection), castDevice = castDevice,
                                     onFullScreen = { onFullScreen(selection.channel) }.takeIf { selection.channel.id == playing },
                                 )
-                            } ?: Text("Pick a programme to see what it is.", color = WmmColors.TextMuted, fontSize = 14.sp)
+                            } ?: Text("Pick a program to see what it is.", color = WmmColors.TextMuted, fontSize = 14.sp)
                         }
                     }
                 }

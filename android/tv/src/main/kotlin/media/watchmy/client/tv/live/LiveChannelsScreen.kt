@@ -188,7 +188,7 @@ private fun ChannelTiles(state: LiveChannelsViewModel.State, memory: FocusMemory
     Column(Modifier.fillMaxSize().padding(top = 36.dp)) {
         Text("Channels", style = TvType.Title, color = WmmColors.Text)
         Text(
-            "There are no programme listings yet, so this is a list of channels. They all play.",
+            "There are no program listings yet, so this is a list of channels. They all play.",
             style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.padding(top = 10.dp).widthIn(max = 900.dp),
         )
         LazyVerticalGrid(

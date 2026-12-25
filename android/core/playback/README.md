@@ -1,6 +1,6 @@
 # core:playback
 
-The real `PlaybackController`: the player behaviour on Media3 ExoPlayer, the
+The real `PlaybackController`: the player behavior on Media3 ExoPlayer, the
 device profile, the media session, and Watch Next on TVs.
 
 ## Wiring

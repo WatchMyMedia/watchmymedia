@@ -262,7 +262,7 @@ that lies flat: the scrubber, back and forward 10 seconds, and Episodes,
 Audio & subtitles and Quality below them (two columns on a book-style
 foldable's inner screen, one on a flip phone). Live TV does the same with the
 channel, what is on, and On now or a shorter guide: its rows, with the
-programme chosen and Watch under them, in place of what is on. The players
+program chosen and Watch under them, in place of what is on. The players
 read the posture from `WindowInfoTracker`, through Material's adaptive
 library, and lay out by
 it and the window's size (`Tabletop.kt`), never by the orientation they asked
@@ -584,8 +584,8 @@ Credential Manager (`CredentialRestoreKeys` in `core:data`), which Android
 carries to a new phone in a backup or a phone-to-phone transfer. `RestoreKeys`
 does the rest, out of sight:
 
-- **Enrolment.** After each sign-in (`RealAuthRepository.keep`), and at start
-  for a server already signed in that isn't listed, it enrols the key with
+- **Enrollment.** After each sign-in (`RealAuthRepository.keep`), and at start
+  for a server already signed in that isn't listed, it enrolls the key with
   every server at API level 46 whose admin switch is on (a 404 from the
   options means off). A server whose key was removed while the device stayed
   signed in (Remove restore key) stays listed, so it gets the key again only
@@ -613,7 +613,7 @@ to them. Nothing of it is shown. The tests run it on `FakeRestoreKeys`
 (`RestoreKeysTest`), which answers as Play services does. Play services gives
 the new key's public key as a COSE key, where a browser gives
 SubjectPublicKeyInfo, which is what the servers take: the server refused the
-first enrolment (422) until `RestoreKeyPublicKey` turned one into the other.
+first enrollment (422) until `RestoreKeyPublicKey` turned one into the other.
 To try a new phone on an emulator with Google APIs, sign in on a debug build,
 then delete only the app's `files/datastore` folder (`run-as`) and start it
 again: `pm clear` takes the key with it, and the app then drops the list. A
@@ -694,7 +694,7 @@ arranged rows); a row scrolled along keeps its place.
   keeps its large card for what the person was watching (`HomeLead` in
   `HomeHero.kt`).
 - **Show cards on the TV** (`TitleMarks`, `cardMarks` in `core/model`): a
-  round gold count of the episodes left to watch, from two up; a tick when
+  round gold count of the episodes left to watch, from two up; a check mark when
   every one is watched (none for a show with no episode files); a gold bar
   while a show is started and not finished. TalkBack hears them as words
   with the card ("1 episode left" too), not the figures. Movie and show
@@ -735,7 +735,7 @@ themselves (`app/newepisodes/`; the rule is `checkNewEpisodes` in
   scheduled whenever this device could notify (signed in to a server at
   level 29, this device's switch on, Android allowing the channel), whatever
   this device last saw of the list, since a show followed on another device
-  notifies here too; and cancelled otherwise. The app also checks at each
+  notifies here too; and canceled otherwise. The app also checks at each
   foreground and three minutes after the last `library.changed` while it is
   open (scans that change nothing don't put it back; `NewEpisodeFollower`).
   A process started in the background leaves the work as it is. WorkManager
@@ -798,7 +798,7 @@ reach" the server's name, and a tap opens Home. TVs have no widgets.
   network, the shortest period Android gives periodic work
   (`ContinueWidgetWorker`); when the app goes to the background; and when
   who is signed in where changes. The work is scheduled when the first
-  widget is placed and cancelled, with what it kept, when the last is taken
+  widget is placed and canceled, with what it kept, when the last is taken
   away; without a widget no refresh does anything.
 
 The fakes fill it too. Run the work by hand as for new episodes; its unique
@@ -1022,7 +1022,7 @@ at launch, once: "Not now" is remembered, and a system dialog dismissed
 without an answer asks again at the next launch. And a TV that someone casts
 to, which can't reach their server without it, is asked over the screen that
 is up; the cast waits for the answer (two minutes at most) and tries again.
-Afterwards it's under Settings › Apps › WatchMyMedia › Permissions › Nearby
+Afterward it's under Settings › Apps › WatchMyMedia › Permissions › Nearby
 devices.
 
 TV Search's microphone listens in the app (`VoiceTyping`, with the TV's
@@ -1040,7 +1040,7 @@ Settings remains under the account picture. Home also shows a channel row.
 Older servers and accounts without Live TV keep their existing navigation.
 Configure the antenna tuner and manage Activity in the server's web app.
 
-The channel list works without programme listings (Listings, below). The live
+The channel list works without program listings (Listings, below). The live
 player has On now, the guide, Last channel, pause, Go live and quality choices. On servers before API
 level 25, Automatic, Original and 4K preferences use the live 1080p cap. On a
 level 25 server that advertises live Automatic, the player sends the current
@@ -1094,7 +1094,7 @@ the player and the channel stops.
 Tablets use a navigation rail from 600 dp and show the channel list beside the
 selected channel from 1000 dp. There the Live TV guide is the only guide: with
 a channel on, its panel leads with the picture (Pause, Full screen) and what
-it is, then the selected programme, whose action is Full screen for the one
+it is, then the selected program, whose action is Full screen for the one
 being watched. The full picture has On now, Guide, Last channel and Quality in
 a bottom row, and Guide or Back returns to the guide still playing; Back from
 the guide leaves Live TV and stops the channel. The fakes include fictional channels and
@@ -1104,19 +1104,19 @@ the same API-level gates (`FAKE_SERVER_API_LEVEL`).
 
 With a server at API level 13 whose `capabilities.guide` is true,
 Live TV shows
-programme listings; otherwise every screen above stays as it was. The phone's
-guide shows an hour across, with the selected programme above it and its
+program listings; otherwise every screen above stays as it was. The phone's
+guide shows an hour across, with the selected program above it and its
 details in a bottom sheet; from 1000 dp the tablet shows two hours beside the
 details panel, and a Guide / Channels switch. Home's row becomes On now, and
 the player's banner and channel panel show what is on, its picture, progress
-and Next. Programmes move to next at their end by the clock (`rememberLiveNow`),
+and Next. Programs move to next at their end by the clock (`rememberLiveNow`),
 and the channel list is asked again then. `LiveGuideViewModel` keeps the
-window, the days listed, the category filters and the selected programme for
+window, the days listed, the category filters and the selected program for
 both UIs; `RealLiveRepository` fetches the server's 6-hour windows on fixed
 boundaries, fetches the next one ahead, and drops them when the account
 changes. Logos and pictures load through `LiveRepository.artUrl`, signed in
 like library artwork; a channel without a logo shows its number and name, and
-a programme without a picture shows the logo. A channel without listings
+a program without a picture shows the logo. A channel without listings
 still plays.
 
 On the fakes, listings are the guide boards' fictional evening around the
@@ -1131,18 +1131,18 @@ at `tuner.test`. Complete setup and add that source in the web app/API; reverse
 the selected port with `adb -s <your-emulator> reverse tcp:<port> tcp:<port>`.
 Use an isolated Android 35 AVD and an app-id suffix, as described above.
 
-### Favourites, search and reminders
+### Favorites, search and reminders
 
 From API level 15 with listings,
-the guide has a star column left of the channels and a Favourites
-filter first among the chips once there is a favourite. Every client keeps
-one rule (`LiveGuideFilter.keeps`): a favourite shows with or without
-listings, in channel order. The TV's guide opens on Favourites when there
+the guide has a star column left of the channels and a Favorites
+filter first among the chips once there is a favorite. Every client keeps
+one rule (`LiveGuideFilter.keeps`): a favorite shows with or without
+listings, in channel order. The TV's guide opens on Favorites when there
 are some, else on All channels, deciding once as the listings arrive
 (`LiveGuideViewModel`'s `opensOnFavourites`); the phone and tablet open on
 All channels. Live TV's top bar has Search listings and More
 (Reminders, Reminder time); from 1000 dp they are header buttons that switch
-the panel beside the guide. A later programme that starts more than the lead
+the panel beside the guide. A later program that starts more than the lead
 time ahead offers Remind me, and its details then show the reminder, moved
 or gone, with Remove. Settings › Playback › Live TV reminders picks the lead time (0, 1, 5, 10 or
 15 minutes, the same on all the person's devices) and opens the Live TV
@@ -1170,19 +1170,19 @@ opens the channel only for the account that set it
 `live/` link opens the guide). `POST_NOTIFICATIONS` is asked at the first
 Remind me, after an explanation whose Not now keeps the reminder.
 
-On the fakes the boards' favourites (2.1, 4.1, 4.3, 7.1, 11.1) and reminders
-(one moved, one gone) are set, and searching "harbor" finds programmes on now
+On the fakes the boards' favorites (2.1, 4.1, 4.3, 7.1, 11.1) and reminders
+(one moved, one gone) are set, and searching "harbor" finds programs on now
 and later. Try a reminder's notification on a throwaway server with the
-fixture's listings: set the lead time to 15 minutes and remind a programme
+fixture's listings: set the lead time to 15 minutes and remind a program
 starting in about 16; `adb shell dumpsys alarm` shows its window.
 
 ### Recording Live TV
 
-From API level 19, a server that enables recordings adds Record to programme
+From API level 19, a server that enables recordings adds Record to program
 details and Recordings to Live TV. Phones and tablets also set manual channel,
 time and repeat schedules; TVs use the guide and their remote. Everyone who may
 record sees the household schedule. The person who set a recording and admins
-can stop it; cancelling a series keeps its finished recordings. Recordings take
+can stop it; canceling a series keeps its finished recordings. Recordings take
 priority over live viewers, whose players show the server’s warning.
 
 Recordings still in progress use the ordinary file player with a growing clock,
@@ -1240,17 +1240,17 @@ adb shell am start -n media.watchmy.client/media.watchmy.client.mobile.player.ha
 
 With the same server-level and account gate, Live TV joins the rail between
 Movies and Settings, and Home shows channels. The channel grid works without
-programme listings and restores the selected channel when returning from the
-player. With listings, the guide's hero follows the focused programme, Left
+program listings and restores the selected channel when returning from the
+player. With listings, the guide's hero follows the focused program, Left
 and Right at the window's edge move it half an hour, OK watches the channel,
 Home shows On now, and ◀ in the player opens On now with pictures. The shared live session follows the lifecycle and quality limits above.
 With a channel on, the guide shows it playing in the details' corner, with
-its label, and OK on the programme being watched goes full screen; Back from
+its label, and OK on the program being watched goes full screen; Back from
 the guide leaves Live TV, which stops the channel, and its hint says so.
 
-From API level 15 the guide's chips add Favourites and Reminders, a star
-marks a favourite's number, and Hold OK (a long press of OK) on a channel
-stars or unstars it, and on a programme opens Remind me or Remove reminder
+From API level 15 the guide's chips add Favorites and Reminders, a star
+marks a favorite's number, and Hold OK (a long press of OK) on a channel
+stars or unstars it, and on a program opens Remind me or Remove reminder
 and Watch. Search has an On Live TV row (OK watches what is on and opens a
 later one in the guide; Hold OK reminds). The TV posts no notification: a
 reminder shows as a banner over any screen while the app is open, which
@@ -1266,7 +1266,7 @@ playing in its top-right corner (focus opens on what that channel has on; OK
 there changes channel and goes full screen, Back gives the full picture
 back); OK shows controls. Menu opens Quality. The remote's Last goes back to
 the channel watched before, Record offers to record what is on (to people
-who may record; in the guide it opens the programme's menu), and Guide opens
+who may record; in the guide it opens the program's menu), and Guide opens
 the guide over the picture, as it opens Live TV from any other screen. In the file player, Next and Previous play the next and
 the previous episode, and Episodes, before Audio, lists the season's
 episodes (android-tv/TvPlayerEpisodes). In the live player Back closes a
@@ -1617,7 +1617,7 @@ minutes of playing a file, before and after a change.
   REC, LIVE, Recording) are red (`WmmColors.Record`, fills
   `WmmColors.RecordFill`), those marks only, as on every app; burgundy is a
   button's fill. A choice that stays chosen is a gold
-  tick (`OptionRow`, `PanelRow`, `TvChip`) or a gold underline (`TvTab`),
+  check mark (`OptionRow`, `PanelRow`, `TvChip`) or a gold underline (`TvTab`),
   never a gold fill or a ring, so it can't be taken for focus. Panels come
   from the right (`TvSidePanel`, 736 wide, 900 for detail); rows remember
   their focused item; a screen's remembered item survives
@@ -1660,7 +1660,7 @@ minutes of playing a file, before and after a change.
   moving pointer keeps the controls up as a press does; it doesn't bring
   them up.
 - **Long words in panels and sheets** (an AI answer, a recap, a file's
-  details, a programme's description, licences): the words scroll when they
+  details, a program's description, licenses): the words scroll when they
   run past their room, their buttons stay in view, and an edge fades while
   there is more beyond it, never cut with a line limit. On the phone and
   tablet the body is `Modifier.fadingScroll` (`core:ui`); on the TV it is

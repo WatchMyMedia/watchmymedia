@@ -56,7 +56,7 @@ class MyRequestsViewModel(private val requests: RequestRepository) : ViewModel()
                 .onSuccess {
                     _state.update { s ->
                         val mine = (s.mine as? Load.Ready)?.let { Load.Ready(it.data.filter { r -> r.id != request.id }) } ?: s.mine
-                        s.copy(cancelling = null, mine = mine, message = "Request cancelled")
+                        s.copy(cancelling = null, mine = mine, message = "Request canceled")
                     }
                 }
                 .onFailure { e -> _state.update { it.copy(cancelling = null, message = errorMessage(e)) } }

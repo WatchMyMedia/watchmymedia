@@ -82,11 +82,11 @@ fun LiveProgramme.canRemind(nowMs: Long, leadMinutes: Int): Boolean = startMs - 
 
 /** The star's accessible name: "Add 4.1 NFLD-HD to favourites", "Remove 4.1 NFLD-HD from favourites". */
 fun liveFavouriteLabel(channel: LiveChannel, favourite: Boolean): String =
-    if (favourite) "Remove ${channel.number} ${channel.name} from favourites" else "Add ${channel.number} ${channel.name} to favourites"
+    if (favourite) "Remove ${channel.number} ${channel.name} from favorites" else "Add ${channel.number} ${channel.name} to favorites"
 
 /** The TV's channel menu: its action and what the channel is now. */
-fun liveFavouriteAction(favourite: Boolean): String = if (favourite) "Remove from favourites" else "Add to favourites"
-fun liveFavouriteState(favourite: Boolean): String = if (favourite) "A favourite" else "Not a favourite"
+fun liveFavouriteAction(favourite: Boolean): String = if (favourite) "Remove from favorites" else "Add to favorites"
+fun liveFavouriteState(favourite: Boolean): String = if (favourite) "A favorite" else "Not a favorite"
 
 // --- lead time ---
 
@@ -101,9 +101,9 @@ fun liveLeadNote(minutes: Int): String? = "The default".takeIf { minutes == LIVE
 
 /** The phone's note under the choice: "A reminder comes 5 min before the programme starts, the default." */
 fun liveLeadSentence(minutes: Int): String = when (minutes) {
-    0 -> "A reminder comes as the programme starts."
-    LIVE_REMINDER_DEFAULT_LEAD -> "A reminder comes $minutes min before the programme starts, the default."
-    else -> "A reminder comes $minutes min before the programme starts."
+    0 -> "A reminder comes as the program starts."
+    LIVE_REMINDER_DEFAULT_LEAD -> "A reminder comes $minutes min before the program starts, the default."
+    else -> "A reminder comes $minutes min before the program starts."
 }
 
 /** What a reminder says: "Starting in 5 min", or "Starting now" when it comes at the start. */
@@ -189,7 +189,7 @@ const val LIVE_SEARCH_NONE_TITLE = "Nothing on Live TV matches"
 
 /** The phone's no results: "No programme now or later is called “lighthouse”. …" */
 fun liveSearchNone(query: String, listedThroughMs: Long?, format: LiveClockFormat): String =
-    "No programme now or later is called “${query.trim()}”. Search looks at titles and episode titles until listings end${listedThrough(listedThroughMs, format)?.let { " $it" }.orEmpty()}, not descriptions."
+    "No program now or later is called “${query.trim()}”. Search looks at titles and episode titles until listings end${listedThrough(listedThroughMs, format)?.let { " $it" }.orEmpty()}, not descriptions."
 
 /** The TV's no results in its On Live TV row. */
 fun liveSearchNoneTv(query: String, listedThroughMs: Long?, format: LiveClockFormat): String =
@@ -231,11 +231,11 @@ fun LiveReminder.spokenName(nowMs: Long, format: LiveClockFormat, action: String
 fun LiveReminder.removeLabel(): String = "Remove the reminder for $title"
 
 const val LIVE_REMINDERS_EMPTY_TITLE = "No reminders"
-const val LIVE_REMINDERS_EMPTY = "Open a later programme in the guide and choose Remind me."
+const val LIVE_REMINDERS_EMPTY = "Open a later program in the guide and choose Remind me."
 
 /** The note under the phone's and tablet's list. */
 fun liveRemindersNote(minutes: Int, device: LiveDevice): String =
-    "Each reminder comes ${if (minutes == 0) "as the programme starts" else "$minutes min before"}, on this ${device.word}, even when the app is closed. " +
+    "Each reminder comes ${if (minutes == 0) "as the program starts" else "$minutes min before"}, on this ${device.word}, even when the app is closed. " +
         "Android may deliver one up to 10 minutes late, or later while the ${device.word} is idle. Reminders you set on another device arrive here the next time this app opens."
 
 /** The note under Settings' choice on the phone. */
@@ -263,7 +263,7 @@ fun LiveReminder.tvWhen(format: LiveClockFormat): String =
 
 fun LiveReminder.tvRemoveLabel(format: LiveClockFormat): String = "Remove the reminder for $title, ${tvWhen(format)}"
 
-const val LIVE_REMINDERS_EMPTY_TV = "No reminders. Hold OK on a later programme in the guide and choose Remind me."
+const val LIVE_REMINDERS_EMPTY_TV = "No reminders. Hold OK on a later program in the guide and choose Remind me."
 const val LIVE_REMINDERS_NOTE_TV = "Reminders show on this TV while WatchMyMedia is open. One set on another device reaches this TV the next time the app opens here."
 const val LIVE_REMINDERS_MENU_NOTE_TV = "Reminders show while WatchMyMedia is open on this TV."
 

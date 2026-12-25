@@ -56,7 +56,7 @@ class RequestsViewModelsTest {
         vm.cancel(waiting)
         assertEquals(waiting.id, vm.state.value.cancelling)
         advanceUntilIdle()
-        assertEquals("Request cancelled", vm.state.value.message)
+        assertEquals("Request canceled", vm.state.value.message)
         assertNull(vm.state.value.cancelling)
         assertTrue(vm.state.value.mine.value!!.none { it.id == waiting.id })
         assertTrue(arr.requests.none { it.id == waiting.id })

@@ -305,9 +305,9 @@ fun LiveRecordingsScreenTv(onNavigate: (Any) -> Unit, onPlay: (PlayRequest) -> U
                     state.loading && state.pages.isEmpty() -> Text("Getting your recordings…", style = TvType.Body, color = TvPalette.Muted, modifier = Modifier.padding(top = 36.dp))
                     empty -> Text(
                         when (tab) {
-                            RecordingsTab.Ready -> "Nothing recorded yet. Record a programme from the guide: OK on a later programme, or Hold OK on any."
+                            RecordingsTab.Ready -> "Nothing recorded yet. Record a program from the guide: OK on a later program, or Hold OK on any."
                             RecordingsTab.Scheduled -> "Nothing is set to record. Recordings are set from the guide."
-                            RecordingsTab.Series -> "No series record by themselves yet. Record every new episode from a programme’s choices in the guide."
+                            RecordingsTab.Series -> "No series record by themselves yet. Record every new episode from a program’s choices in the guide."
                         },
                         style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.padding(top = 36.dp).widthIn(max = 1100.dp),
                     )

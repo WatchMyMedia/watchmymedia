@@ -114,7 +114,7 @@ internal fun LiveRemindersBlock(enabled: Boolean, tablet: Boolean, modifier: Mod
             )
         }
         SettingAnchor(SettingsAnchor.REMINDER_TIME) {
-            ListRow("Reminder time", subtitle = "How long before a programme starts", minHeight = 44.dp)
+            ListRow("Reminder time", subtitle = "How long before a program starts", minHeight = 44.dp)
             SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 LIVE_REMINDER_LEADS.forEachIndexed { index, minutes ->
                     SegmentedButton(

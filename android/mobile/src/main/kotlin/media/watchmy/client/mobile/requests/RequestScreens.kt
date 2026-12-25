@@ -137,7 +137,7 @@ private fun MyRequestRow(r: MediaRequest, cancelling: Boolean, onCancel: () -> U
                 }
                 line.progress?.let { DownloadBar(it, Modifier.fillMaxWidth().padding(top = 4.dp)) }
                 if (r.status == RequestStatus.Pending) {
-                    GoldTextButton(if (cancelling) "Cancelling…" else "Cancel request", onCancel, Modifier.offset(x = (-12).dp), enabled = !cancelling)
+                    GoldTextButton(if (cancelling) "Canceling…" else "Cancel request", onCancel, Modifier.offset(x = (-12).dp), enabled = !cancelling)
                 }
             }
         }
