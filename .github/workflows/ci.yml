@@ -1,11 +1,21 @@
 name: CI
 
+# While a pull request is a draft, the jobs on GitHub's Macs and Windows
+# machines and Android's wait; marking it ready (ready_for_review) starts a
+# run with everything its change needs. A run started by hand runs
+# everything, or only the areas its `only` input names. deploy/ci/changes.py
+# decides both.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
+      only:
+        description: "Run only these areas, as deploy/ci/changes.py names them (for example: windows, or apple-tv android). Empty runs everything"
+        type: string
+        default: ''
       sign_windows:
         description: Also sign and verify a Windows installer (seven Artifact Signing signatures)
         type: boolean
@@ -70,6 +80,10 @@ jobs:
       apple-tv-short: ${{ steps.areas.outputs.apple-tv-short }}
       linux-packages-short: ${{ steps.areas.outputs.linux-packages-short }}
       android-short: ${{ steps.areas.outputs.android-short }}
+      # 'true' while the pull request is a draft. The script already answers
+      # 'false' for the areas that wait; server-macos, whose area a Linux
+      # job shares, reads this.
+      draft: ${{ steps.areas.outputs.draft }}
     steps:
       # Two commits deep for a pull request: its changes are those between
       # the commit checked out, which merges it into its base branch, and
@@ -93,12 +107,35 @@ jobs:
             -f branch=main -f event=push -f status=completed -f per_page=50 \
             --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .head_sha] | join(" ")')
           echo "commits=$commits" >> "$GITHUB_OUTPUT"
+      # A run is told whether the pull request was a draft when its event
+      # happened, and a push and "ready" seconds apart start two runs, of
+      # which the push's can be the one that stays: it was told "draft", it
+      # cancelled the run that "ready" started, and the pull request then
+      # showed green with no job on a Mac or on Windows run. So a run told
+      # "draft" asks what the pull request is now. No answer counts as
+      # ready, and everything runs.
+      - name: Ask whether the pull request is still a draft
+        id: draft
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.number }}
+        run: |
+          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" --jq .draft) || now=
+          echo "The pull request is a draft now: ${now:-no answer}"
+          [ "$now" = true ] || now=false
+          echo "now=$now" >> "$GITHUB_OUTPUT"
       - name: Find what changed
         id: areas
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           FINISHED: ${{ steps.finished.outputs.commits }}
+          # Whether the pull request is a draft now (empty when the run was
+          # not told so), and the areas a manual run names: read from the
+          # environment, never written into a command.
+          DRAFT: ${{ steps.draft.outputs.now }}
+          ONLY: ${{ inputs.only }}
         run: python3 -I deploy/ci/changes.py
 
   # The Mac menu bar app (macos/): its Swift tests, on the image the release
@@ -284,10 +321,12 @@ jobs:
   # run the same code on every system and are tested in the server job. The
   # server-race job runs on Linux, so the macOS-only code runs under the race
   # detector here. The Mac updater's tests are a step of their own, which
-  # runs only when the updater's code changed.
+  # runs only when the updater's code changed. Like every job on a Mac it
+  # waits while the pull request is a draft; it says so itself, since the
+  # server area also starts the Linux job.
   server-macos:
     needs: changes
-    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.mac-updater == 'true'
+    if: (needs.changes.outputs.server == 'true' || needs.changes.outputs.mac-updater == 'true') && needs.changes.outputs.draft != 'true'
     runs-on: macos-26
     # actions: write removes the cache this job's new one replaces, on main
     # only, as in the server job.
@@ -844,9 +883,11 @@ jobs:
   # whether the service still starts. In December 2026 41 such pull
   # requests ran the twelve at each push, 1,477 job-minutes. main runs the
   # twelve. The runner is the matrix's second side, and names the
-  # architecture: amd64 on ubuntu-latest, arm64 on ubuntu-24.04-arm.
+  # architecture: amd64 on ubuntu-latest, arm64 on ubuntu-24.04-arm. The job
+  # has no name of its own: GitHub shows a skipped job's name as written, so
+  # one that reads the matrix would list its expression on every pull
+  # request that skips these jobs.
   linux-packages-install:
-    name: linux-packages-install (${{ matrix.image }}, ${{ matrix.runner == 'ubuntu-24.04-arm' && 'arm64' || 'amd64' }})
     needs: [changes, linux-packages]
     if: needs.changes.outputs.linux-packages == 'true'
     runs-on: ${{ matrix.runner }}

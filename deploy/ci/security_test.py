@@ -101,7 +101,8 @@ class WorkflowIsolationTest(unittest.TestCase):
         self.assertNotIn('include', matrix)
         self.assertIn('      fail-fast: false\n', install)
         arch = "${{ matrix.runner == 'ubuntu-24.04-arm' && 'arm64' || 'amd64' }}"
-        self.assertIn('    name: linux-packages-install (${{ matrix.image }}, ' + arch + ')\n', install)
+        # No name that reads the matrix: skipped, it would show as written.
+        self.assertNotIn('\n    name: ', install)
         self.assertIn("          name: linux-packages-${{ startsWith(matrix.image, 'fedora') && 'rpm' || 'deb' }}-" + arch + "\n"
                       "          path: build/linux-smoke\n", install)
         self.assertIn('        run: deploy/linux/smoke.sh "${{ matrix.image }}"\n', install)

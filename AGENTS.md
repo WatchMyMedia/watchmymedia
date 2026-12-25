@@ -172,12 +172,26 @@ later pushes about 18,100; 5,568 of those minutes were in jobs a newer push
 cut short, which gave no result, most of them on GitHub's Macs, of which
 every pull request and release share five. So:
 
+- **Open a pull request as a draft, and mark it ready when it is done.**
+  `gh pr create --draft`, then `gh pr ready <n>` once the work and its
+  review's fixes are in. While it is a draft the jobs on GitHub's Macs and
+  Windows machines and Android's wait, and the Linux jobs run at each push.
+  Marking it ready starts one run with everything the change needs, and a
+  pull request merges only after that run has passed: GitHub refuses to
+  merge a draft. To try a draft on one platform meanwhile, start a manual
+  run that names it:
+  `gh workflow run ci.yml --ref <branch> -f only=windows` (the names are
+  `deploy/ci/changes.py`'s areas: `windows`, `apple`, `apple-tv`, `android`,
+  `macos-app` and the rest; several with spaces between). A pull request
+  that needs no long job, such as a change to guidance alone, can be opened
+  ready.
 - **Push a batch at once, not commit by commit.** Commit as you go, run the
   checks for what changed on this machine first (Validation), and push when
   the batch is done: all of a review's fixes together, and a reworded comment
   or message with the next real change, not by itself.
 - **Look at what the push will run**: `python3 -I deploy/ci/changes.py`. A
-  job it says "runs its short check" leaves out its longest steps
+  job it says runs "once the pull request is ready" waits while it is a
+  draft. A job it says "runs its short check" leaves out its longest steps
   (Validation says which, and for what). One more file can undo that: a
   regenerated Swift client (`apple/Kit/Sources/WMMAPI/`) with any other
   Apple file runs both apps' builds and the Apple TV remote tests, about 80
@@ -250,7 +264,8 @@ read (`server/internal/workers/testdata/` and
 
 - A change to a job in `ci.yml` runs that job, not the others, and a comment
   runs none. Only a change to what every job shares (the triggers, the
-  permissions, the concurrency group) or a manual run runs everything.
+  permissions, the concurrency group) or a manual run that names no area
+  runs everything.
 - `AGENTS.md`, `CLAUDE.md` and `README.md` start no build, wherever they are.
 - The Apple apps compile the Swift client committed in the Kit, not `api/`:
   an API change runs the check that the client is current (a step of the
@@ -323,6 +338,25 @@ read (`server/internal/workers/testdata/` and
   for Windows alone and to what the service's start-up code imports; when
   the app's scripts come to rely on another part of the server, name it in
   the `windows-app` area.
+
+While a pull request is a draft, the jobs on a Mac or on Windows and
+Android's do not start: every job of `apple`, `apple-tv`, `macos-app`,
+`server-macos`, the four Windows jobs and `android`. `changes.py` answers
+"waits for the pull request to be ready" for their areas (`HELD`), and
+`server-macos`, whose area the Linux `server` job shares, reads the draft
+answer itself. The other Linux jobs run as ever, short checks included.
+Marking the pull request ready (`ready_for_review` is one of the workflow's
+triggers) starts a run with everything; turning it back into a draft starts
+none. A run is told what the pull request was when its event happened, so
+one told "draft" asks GitHub what it is now before it holds anything back:
+a push and `gh pr ready` seconds apart start two runs, and the push's can be
+the one that stays. A new job on a Mac or on Windows has its area added to `HELD`, which
+`changes_test.py` holds to the machine each job runs on.
+
+A manual run takes the areas to run in its `only` input and runs those
+alone, with what they need (`windows` brings the Windows app's jobs and the
+web build they install); with none it runs everything, as before. A name
+that is no area fails the `changes` job and says which names there are.
 
 A run on `main` is never cancelled. A newer push to a pull request cancels
 its older run, but a run on `main` is the only one that saves the caches and
