@@ -205,9 +205,17 @@ class RealCastService(
     companion object {
         private const val TAG = "WmmCast"
 
-        /** True when this device can cast at all: Google Play services is there. */
-        fun isSupported(context: Context): Boolean =
+        /**
+         * True when this device can cast at all: Google Play services is there.
+         * It isn't on Fire OS, where the app does without: the check is made as
+         * the app starts, so one that fails is a no rather than a crash.
+         */
+        fun isSupported(context: Context): Boolean = try {
             GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not check for Google Play services", e)
+            false
+        }
 
         /**
          * The Cast SDK's options, for the app's OptionsProvider: our receiver,

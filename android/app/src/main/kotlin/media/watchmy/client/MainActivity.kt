@@ -17,6 +17,7 @@ import media.watchmy.client.mobile.MobileApp
 import media.watchmy.client.mobile.navigation.KeyboardShortcuts
 import media.watchmy.client.mobile.navigation.LocalKeyboardShortcuts
 import media.watchmy.client.tv.TvApp
+import media.watchmy.client.ui.LocalFireTv
 import media.watchmy.client.ui.ProvideAppServices
 
 class MainActivity : ComponentActivity() {
@@ -39,7 +40,9 @@ class MainActivity : ComponentActivity() {
                 LocalNetworkGate(isTv = app.isTv, question = app.localNetwork) {
                     ProvideAppServices(app.services) {
                         if (app.isTv) {
-                            TvApp(intents.deepLink, deepLinkKey = intents.deepLinkCount)
+                            CompositionLocalProvider(LocalFireTv provides app.isFireTv) {
+                                TvApp(intents.deepLink, deepLinkKey = intents.deepLinkCount)
+                            }
                         } else {
                             CompositionLocalProvider(LocalKeyboardShortcuts provides shortcuts) {
                                 MobileApp(intents.deepLink, deepLinkKey = intents.deepLinkCount)

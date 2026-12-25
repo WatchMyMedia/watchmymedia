@@ -49,10 +49,13 @@ object ConnectWords {
     /** Add a server, when every server here is one this device has. */
     const val NO_OTHERS_FOUND = "No other servers on this Wi-Fi"
 
-    // Android 17 asks before an app may look on the local network. It is asked there, and the first time with a line on why.
+    // Android 17, and Fire OS 16, ask before an app may look on the local network. It is asked there, and the first time with a line on why.
 
     const val LET_IT_LOOK = "Let WatchMyMedia look on your Wi-Fi"
     const val LET_IT_LOOK_BODY = "Android asks you to allow this. You don’t need it if you were given an address that works from anywhere."
+
+    /** The same on a Fire TV, which nobody knows as Android. */
+    const val LET_IT_LOOK_BODY_FIRE_TV = "Your Fire TV asks you to allow this. You don’t need it if you were given an address that works from anywhere."
     const val CONTINUE = "Continue"
 
     /** The system has stopped asking: only its settings can allow it. */
@@ -97,13 +100,14 @@ object ConnectWords {
     /** Beside the rows. The app's own keyboard types with the remote; a phone can only type into the TV's. */
     const val TV_PHONE = "Type on your phone"
     const val TV_PHONE_LINE = "Choose Use the TV’s keyboard, and the Google TV app on a phone can type here in place of the remote."
+    const val TV_PHONE_LINE_FIRE_TV = "Choose Use the TV’s keyboard, and the Fire TV app on a phone can type here in place of the remote."
 }
 
 /** Why connecting to a server didn't work: [title] over [body], or [body] alone where a sentence says it all. */
 data class ConnectProblem(
     val title: String?,
     val body: String,
-    /** The system keeps the app from the local network, which is likely why: the screen offers to allow it. */
+    /** The system keeps the app from the local network, which is likely why, or may be: the screen offers to allow it. */
     val accessOff: Boolean = false,
 )
 

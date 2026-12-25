@@ -59,6 +59,7 @@ import media.watchmy.client.model.deleteBody
 import media.watchmy.client.model.deleteQuestion
 import media.watchmy.client.model.gridKey
 import media.watchmy.client.model.watchlistTitle
+import media.watchmy.client.tv.components.AtOnce
 import media.watchmy.client.tv.components.FocusGrowth
 import media.watchmy.client.tv.components.OptionsDialog
 import media.watchmy.client.tv.components.PosterHeight
@@ -180,7 +181,7 @@ fun ListPageTv(
                     }
                     when {
                         saving != null && menus != null -> ({ menus.open = CardMenu(entry.title, entry.menuLine(), listOfNotNull(saving, more)) })
-                        item != null && item.kind == ItemKind.Movie -> ({ vm.setWatched(item, !item.watched) })
+                        item != null && item.kind == ItemKind.Movie -> AtOnce { vm.setWatched(item, !item.watched) }
                         else -> null
                     }
                 }

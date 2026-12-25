@@ -70,6 +70,7 @@ import media.watchmy.client.tv.components.ArtBadge
 import media.watchmy.client.tv.components.ArtProgress
 import media.watchmy.client.tv.components.TitleMarks
 import media.watchmy.client.tv.components.ArtWatched
+import media.watchmy.client.tv.components.AtOnce
 import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.FocusMemory
 import media.watchmy.client.tv.components.MediaCard
@@ -248,7 +249,7 @@ internal fun RowCard(row: ScreenRow, index: Int, library: LibraryRepository, act
                 seed = e.showTitle,
                 // Select opens the episode on its show, focused on Play; holding it plays at once. Another server's opens there, in place.
                 onClick = { e.openEpisode(actions) },
-                onLongClick = { e.playRequest()?.let(actions.onPlay) ?: e.openEpisode(actions) },
+                onLongClick = remember(e, actions) { AtOnce { e.playRequest()?.let(actions.onPlay) ?: e.openEpisode(actions) } },
                 modifier = modifier,
             ) {
                 if (newOnEpisodes && e.isNew) ArtBadge("New", Modifier.align(Alignment.TopStart).padding(10.dp), BadgeStyle.Gold)

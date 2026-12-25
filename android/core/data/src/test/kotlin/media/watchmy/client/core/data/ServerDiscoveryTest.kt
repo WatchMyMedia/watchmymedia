@@ -58,6 +58,20 @@ class ServerDiscoveryTest {
     }
 
     @Test
+    fun `a lookup the system refuses leaves that server out, and the others are still found`() = runBlocking {
+        val browser = FakeBrowser()
+        NsdDiscovery(browser).servers().test {
+            assertEquals(emptyList<Any>(), awaitItem())
+            browser.answers["Attic"] = CompletableDeferred<NsdServiceInfo?>().apply { completeExceptionally(SecurityException("NEARBY_WIFI_DEVICES is needed")) }
+            browser.found(service("Attic"))
+            browser.found(service("Den"))
+            browser.answer("Den", "192.168.1.21")
+            assertEquals(listOf("http://192.168.1.21:27587"), awaitItem().map { it.baseUrl })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `a server lost while it resolves doesn't come back`() = runBlocking {
         val browser = FakeBrowser()
         NsdDiscovery(browser).servers().test {

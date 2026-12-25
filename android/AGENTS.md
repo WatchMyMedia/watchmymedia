@@ -502,6 +502,11 @@ didn't start.
   is no TV system image; `-PforceTv=true -Pfakes=true` shows the TV UI with
   the sample library, and the fake pairing signs in by itself after a few
   seconds.
+- Amazon has no emulator of Fire OS: `-PforceFireTv=true` makes a debug build
+  act as a Fire TV. Nobody here has tried the app on Fire OS either, so what
+  runs only there must not be able to fail: guard each read and each request,
+  fall back to what any other TV does, and test both
+  ([README.md](README.md), "Fire TV").
 - Drive a mouse (a pointer remote's stand-in) through the device's
   `uinput` tool: `adb shell uinput -` reads JSON commands on its input,
   `register` a USB mouse (`configuration` types 100, 101 and 102 for

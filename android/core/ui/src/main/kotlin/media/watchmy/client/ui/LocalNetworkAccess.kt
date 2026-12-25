@@ -1,6 +1,7 @@
 package media.watchmy.client.ui
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -27,11 +29,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
  * it the app can't find servers on this network or reach them at their
  * local address. It is asked only where it is needed and with a line on
  * why, never as the app opens: a server elsewhere is reached without it.
+ * Fire OS 16 asks for less, and only to find servers ([blocksAddresses]).
  */
 @Stable
 class LocalNetworkAccess internal constructor(
     needed: Boolean,
     stopped: Boolean,
+    /** Without it a server's local address can't be reached either; false where only finding servers is known to need it. */
+    val blocksAddresses: Boolean,
     private val onAsk: () -> Unit,
 ) {
     /** The permission is missing on a system that asks for it. */
@@ -84,10 +89,13 @@ interface LanPermission {
     /** The system's word that the person has refused once, so a reason is due. */
     val rationaleDue: Boolean
 
+    /** Whether, while it is [missing], the system also keeps the app from addresses on this network. */
+    val blocksAddresses: Boolean get() = true
+
     /** Asks the system's question; its answer is read when the screen resumes. False when there is no activity to ask from. */
     fun request(): Boolean
 
-    /** Opens the app's page in the system's settings. */
+    /** Opens the app's page in the system's settings, where the system has one. */
     fun openSettings()
 }
 
@@ -105,7 +113,8 @@ val LocalLanPermission = staticCompositionLocalOf<LanPermission?> { null }
 fun rememberLocalNetworkAccess(onAnswer: (LocalNetworkAnswer) -> Unit = {}, onGranted: () -> Unit = {}): LocalNetworkAccess {
     val context = LocalContext.current
     val given = LocalLanPermission.current
-    val permission = remember(context, given) { given ?: SystemLanPermission(context) }
+    val fireTv = LocalFireTv.current
+    val permission = remember(context, given, fireTv) { given ?: SystemLanPermission(context, fireTv) }
     val answered by rememberUpdatedState(onAnswer)
     val granted by rememberUpdatedState(onGranted)
     var stopped by rememberSaveable { mutableStateOf(false) }
@@ -115,7 +124,7 @@ fun rememberLocalNetworkAccess(onAnswer: (LocalNetworkAnswer) -> Unit = {}, onGr
     var rationaleBefore by remember { mutableStateOf(false) }
     lateinit var access: LocalNetworkAccess
     access = remember(permission) {
-        LocalNetworkAccess(permission.missing, stopped) {
+        LocalNetworkAccess(permission.missing, stopped, permission.blocksAddresses) {
             rationaleBefore = permission.rationaleDue
             if (access.stopped || !permission.request()) permission.openSettings() else askedAt = SystemClock.elapsedRealtime()
         }
@@ -139,28 +148,85 @@ fun rememberLocalNetworkAccess(onAnswer: (LocalNetworkAnswer) -> Unit = {}, onGr
 }
 
 /** The permission Android 17 asks local network access with. */
-private const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
+private const val ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+
+/** The permission Amazon asks for on Fire OS 16 before an app may look for devices on the network. */
+private const val NEARBY_WIFI_DEVICES = "android.permission.NEARBY_WIFI_DEVICES"
+
+/** Android 17, the first to keep an app from the local network until it is allowed there. */
+private const val ANDROID_17 = 37
+
+/** Android 16, which Fire OS 16 is. */
+private const val ANDROID_16 = 36
 
 /** The request's code; the answer is read on resume, not from it. */
 private const val REQUEST_CODE = 0x4C4E
 
+/**
+ * What an app must have been allowed on Android [sdk] before it may look
+ * for servers on this network; null where it may just look. Android 17 asks
+ * everywhere. Before that only a [fireTv] does, on Fire OS 16: Amazon says
+ * NsdManager finds nothing there without it, which Android 16 itself doesn't
+ * ask of an app. Fire OS 14 and older ask nothing.
+ */
+internal fun lanPermissionName(sdk: Int, fireTv: Boolean): String? = when {
+    sdk >= ANDROID_17 -> ACCESS_LOCAL_NETWORK
+    sdk == ANDROID_16 && fireTv -> NEARBY_WIFI_DEVICES
+    else -> null
+}
+
 /** Whether this device and app still need local network access allowed: Android 17 and later, until it is. */
 fun needsLocalNetworkAccess(context: Context): Boolean =
-    Build.VERSION.SDK_INT >= 37 && ContextCompat.checkSelfPermission(context, PERMISSION) != PackageManager.PERMISSION_GRANTED
+    Build.VERSION.SDK_INT >= ANDROID_17 && ContextCompat.checkSelfPermission(context, ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
 
-private class SystemLanPermission(private val context: Context) : LanPermission {
-    override val missing: Boolean get() = needsLocalNetworkAccess(context)
-    override val rationaleDue: Boolean get() = context.findActivity()?.shouldShowRequestPermissionRationale(PERMISSION) == true
+/** The system's own, by [lanPermissionName]. */
+internal class SystemLanPermission(private val context: Context, fireTv: Boolean) : LanPermission {
+    private val name: String? = lanPermissionName(Build.VERSION.SDK_INT, fireTv)?.takeIf { it != NEARBY_WIFI_DEVICES || canBeAsked(it) }
+
+    /** Android 17 keeps the app from the network altogether. Of Fire OS 16 Amazon says only that finding devices stops. */
+    override val blocksAddresses: Boolean get() = name != NEARBY_WIFI_DEVICES
+
+    override val missing: Boolean get() = name != null && ContextCompat.checkSelfPermission(context, name) != PackageManager.PERMISSION_GRANTED
+
+    override val rationaleDue: Boolean get() = name != null && context.findActivity()?.shouldShowRequestPermissionRationale(name) == true
 
     override fun request(): Boolean {
-        val activity = context.findActivity() ?: return false
-        activity.requestPermissions(arrayOf(PERMISSION), REQUEST_CODE)
+        val activity = context.findActivity()
+        if (activity == null || name == null) return false
+        activity.requestPermissions(arrayOf(name), REQUEST_CODE)
         return true
     }
 
-    override fun openSettings() = context.startActivity(
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-    )
+    /** Nothing opens where the system has no such page, which nobody has checked on a Fire TV; what the screen says of the settings still stands. */
+    override fun openSettings() {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "No settings page for the app", e)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "The app's settings page can't be opened", e)
+        }
+    }
+
+    /**
+     * Whether the system knows [permission] and the installed app declares
+     * it. Asked for one that isn't there, the system says no without a
+     * question, and looking would stop behind an answer nobody could change:
+     * without it the app looks as it does on any other TV.
+     */
+    private fun canBeAsked(permission: String): Boolean = try {
+        val packages = context.packageManager
+        packages.getPermissionInfo(permission, 0)
+        packages.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().contains(permission)
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    private companion object {
+        const val TAG = "WatchMyMedia"
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

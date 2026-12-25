@@ -35,6 +35,8 @@ class FakeAppServices(
     several: Boolean = true,
     /** The person's AI on the server, null for AI off (as on every server below [media.watchmy.client.model.AI_API_LEVEL]). */
     ai: media.watchmy.client.model.AiState? = null,
+    /** This device is an Amazon Fire TV, and says so where the data layer has it say so. */
+    fireTv: Boolean = false,
 ) : AppServices {
     override val servers = FakeServerRepository(signedIn, several)
     override val auth = FakeAuthRepository(signedIn, servers)
@@ -108,9 +110,9 @@ class FakeAppServices(
     override val client = ClientInfo(
         deviceId = "fake-device",
         name = if (tv) "Living room TV" else "Sam's Pixel",
-        product = if (tv) "WatchMyMedia for Android TV" else "WatchMyMedia for Android",
+        product = if (fireTv) "WatchMyMedia for Fire TV" else if (tv) "WatchMyMedia for Android TV" else "WatchMyMedia for Android",
         platform = if (tv) "androidtv" else "android",
         version = "0.1.0",
-        model = if (tv) "Chromecast with Google TV" else "Pixel 9",
+        model = if (fireTv) "Fire TV" else if (tv) "Chromecast with Google TV" else "Pixel 9",
     )
 }

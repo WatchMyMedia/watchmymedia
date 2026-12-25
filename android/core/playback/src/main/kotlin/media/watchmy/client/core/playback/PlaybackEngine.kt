@@ -34,7 +34,7 @@ import okhttp3.OkHttpClient
  * The app's player: one for the app (build it in `Application.onCreate`,
  * on the main thread) and hand it out as `AppServices.playback`. It holds
  * what outlives a single player screen: the device profile, the Still
- * watching counters, Watch Next (TV only) and the media session host (the
+ * watching counters, Watch Next (Android TV only) and the media session host (the
  * notification on phones only). Each [create] is one player screen's
  * [RealPlaybackController] on ExoPlayer; call it on the main thread.
  */
@@ -65,6 +65,12 @@ class PlaybackEngine(
     private val gatewayOn: (serverId: String) -> PlaybackGateway? = { null },
     /** The server in use's id, whose files [create] plays. */
     private val inUse: () -> String? = { null },
+    /**
+     * Whether the launcher shows Android TV's rows, for this to keep Watch
+     * Next and the preview channel there. Without them nothing is written: a
+     * Fire TV is a TV whose home screen has no use for either.
+     */
+    launcherRows: Boolean = isTv,
 ) : PlaybackControllerFactory {
     private val library = library
     private val app = context.applicationContext
@@ -82,7 +88,7 @@ class PlaybackEngine(
     }
 
     private val stillWatching = StillWatching(DeviceClock)
-    private val watchNext: WatchNext = if (isTv) TvWatchNext(app, initialAccount = watchNextAccount) else WatchNext.None
+    private val watchNext: WatchNext = if (launcherRows) TvWatchNext(app, initialAccount = watchNextAccount) else WatchNext.None
     private val sessions = AndroidMediaSessionHost(app, notification = !isTv, artwork = artwork)
     private val lookups: PlaybackLookups = library?.let(::LibraryLookups) ?: PlaybackLookups.None
     private val network = SystemMeteredNetwork(app)
@@ -133,8 +139,8 @@ class PlaybackEngine(
         )
     }
 
-    /** The launcher's preview channel (Recently added), on a TV. */
-    private val previewChannel: TvPreviewChannel? = if (isTv) TvPreviewChannel(app, watchNextAccount) else null
+    /** The launcher's preview channel (Recently added), on a TV whose launcher shows it. */
+    private val previewChannel: TvPreviewChannel? = if (launcherRows) TvPreviewChannel(app, watchNextAccount) else null
 
     fun setWatchNextAccount(account: String?) {
         (watchNext as? TvWatchNext)?.selectAccount(account)
@@ -142,8 +148,8 @@ class PlaybackEngine(
     }
 
     /**
-     * [library] as the screens should use it: on a TV, Home's loads and the
-     * marks keep the launcher's Watch Next row in step ([WatchNextLibrary]).
+     * [library] as the screens should use it: on a TV with a Watch Next row,
+     * Home's loads and the marks keep it in step ([WatchNextLibrary]).
      */
     fun screensLibrary(library: LibraryRepository): LibraryRepository =
         if (watchNext is TvWatchNext) WatchNextLibrary(library, watchNext, channel = previewChannel) else library
