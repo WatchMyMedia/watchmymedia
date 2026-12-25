@@ -478,8 +478,9 @@ private fun ServerRow(row: ServerPickerViewModel.Row, connecting: Boolean, usedB
 /**
  * On this network: the servers on the Wi-Fi this device is using. Android 17
  * asks before an app may look there, so the sheet says why first, and that
- * an address from someone else needs none of it. Finding none is said to be
- * normal, with the way back to the address as its main button.
+ * an address from someone else needs none of it; after a no it says that it
+ * can't look, with both ways on. Finding none is said to be normal, with the
+ * way back to the address as its main button.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -496,6 +497,8 @@ private fun OnThisNetworkSheet(state: ServerPickerViewModel.State, actions: Serv
         val found = state.found
         when {
             access.needed && access.stopped -> SheetWords(ConnectWords.ACCESS_OFF, ConnectWords.ACCESS_OFF_BODY, ConnectWords.OPEN_SETTINGS, access::ask, ConnectWords.ENTER_AN_ADDRESS, onEnterAddress)
+            // Told no, where the system can still ask: said, or the same words come back as if nothing had been answered.
+            access.needed && access.refusals > 0 -> SheetWords(ConnectWords.REFUSED, ConnectWords.REFUSED_BODY, ConnectWords.CONTINUE, access::ask, ConnectWords.ENTER_AN_ADDRESS, onEnterAddress)
             access.needed -> SheetWords(ConnectWords.LET_IT_LOOK, ConnectWords.LET_IT_LOOK_BODY, ConnectWords.CONTINUE, access::ask, ConnectWords.ENTER_AN_ADDRESS, onEnterAddress)
             found == null -> Row(
                 Modifier.fillMaxWidth().heightIn(min = 120.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },

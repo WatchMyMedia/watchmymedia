@@ -1020,9 +1020,12 @@ discovery and servers on the LAN can't be reached (Android blocks them for
 apps targeting API 37). Nothing asks as the app opens for the first time: Look
 on this network asks, after a line on why, and so does an address or a server
 that couldn't be reached for want of it (`rememberLocalNetworkAccess` in
-`core:ui`). Told no, a TV's page says so, with the focus on Enter an address
-instead and Continue still there to be asked again; once the system has
-stopped asking, it says the settings can allow it. `LocalNetworkGate`
+`core:ui`). Told no, the phone's sheet and a TV's page say so in place of the
+line on why (`LocalNetworkAccess.refusals`): that the app can't look, with
+entering an address and Continue, which asks again, both still there. A TV
+also moves the focus to its Enter an address instead row. A question put away
+without an answer is no refusal, and leaves the first words. Once the system
+has stopped asking, both say its settings can allow it. `LocalNetworkGate`
 in `app` asks in two other cases. A device signed in to a server at a home
 address, whose Android was updated, is asked at launch, once: "Not now" is
 remembered, and a system dialog dismissed without an answer asks again at the
