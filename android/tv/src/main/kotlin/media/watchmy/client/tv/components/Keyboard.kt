@@ -38,12 +38,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import media.watchmy.client.ui.WmmColors
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
@@ -55,6 +57,10 @@ import androidx.compose.runtime.LaunchedEffect
 import media.watchmy.client.ui.onBack
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 import media.watchmy.client.ui.components.WmmIcons
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -157,8 +163,10 @@ fun OnScreenKeyboard(
  * The keyboard typing into [field]: a field's text is held in its
  * TextFieldState, which the keys edit.
  * Under it, "Use the TV's keyboard" hands the same field to the system's
- * keyboard, with the TV's languages, accents and
- * voice key; its Done, or Back, comes back to that key. [masked] fields
+ * keyboard, with the TV's languages, accents and voice key. Back there comes
+ * back to that key. The key that finishes there, whatever that keyboard
+ * calls it (Done, Go, Next, Search), closes it and does [onTvKeyboardDone]:
+ * what [onDone]'s key does, unless a screen says otherwise. [masked] fields
  * (passwords) ask it for a password keyboard. [note] goes under the key.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -167,6 +175,7 @@ fun OnScreenKeyboard(
     field: TextFieldState,
     modifier: Modifier = Modifier,
     onDone: (() -> Unit)? = null,
+    onTvKeyboardDone: () -> Unit = onDone ?: {},
     doneLabel: String = "Done",
     extraKeys: List<String> = emptyList(),
     keySize: Dp = 64.dp,
@@ -178,6 +187,7 @@ fun OnScreenKeyboard(
 ) {
     val editor = remember { FocusRequester() }
     val ime = LocalSoftwareKeyboardController.current
+    // The TV's keyboard was asked for, and the field it types into has the focus until something takes it.
     var onTvKeyboard by remember { mutableStateOf(false) }
     val openTvKeyboard: () -> Unit = {
         onTvKeyboard = true
@@ -211,30 +221,35 @@ fun OnScreenKeyboard(
             icon = WmmIcons.Keyboard,
         )
         if (note != null) Text(note, style = TvType.Caption, color = TvPalette.Muted, modifier = Modifier.width((keySize + gap) * 10 - gap))
-        // The system's keyboard types into the same field through an editor of its own, out of sight.
+        // The system's keyboard types into the same field through an editor of its own, out of sight. Only the key above
+        // leads there: the D-pad, coming down the left of the keyboard, used to find it before that key, and focusing it
+        // opened the TV's keyboard with nothing on the screen saying where the focus was.
         BasicTextField(
             state = field,
             modifier = Modifier
                 .size(1.dp)
                 .alpha(0f)
                 .focusRequester(editor)
+                .focusProperties { canFocus = onTvKeyboard }
                 .onFocusChanged { if (!it.isFocused) onTvKeyboard = false },
+            // One line, so an Enter sent as a key finishes too, rather than going into the text.
+            lineLimits = TextFieldLineLimits.SingleLine,
             keyboardOptions = KeyboardOptions(keyboardType = if (masked) KeyboardType.Password else KeyboardType.Text, imeAction = ImeAction.Done),
+            // Whichever action it is: Fire OS's keyboard has a Next key where Google's has a tick, whatever the field asks for.
             onKeyboardAction = {
                 ime?.hide()
                 tvKey.requestFocus()
+                onTvKeyboardDone()
             },
         )
     }
-    // The TV's keyboard put away (its own Back hides it first): focus comes back to the key.
-    val imeVisible = WindowInsets.isImeVisible
-    var imeShown by remember { mutableStateOf(false) }
-    LaunchedEffect(imeVisible, onTvKeyboard) {
-        if (onTvKeyboard && imeVisible) imeShown = true
-        if (onTvKeyboard && imeShown && !imeVisible) {
-            imeShown = false
-            tvKey.requestFocus()
-        }
+    // The TV's keyboard put away with its own Back: focus comes back to the key. Each opening waits to see it come up and
+    // go again, with nothing kept from the one before, which once took the focus back as the keyboard was opening.
+    val imeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
+    LaunchedEffect(onTvKeyboard) {
+        if (!onTvKeyboard) return@LaunchedEffect
+        snapshotFlow { imeVisible }.dropWhile { !it }.first { !it }
+        tvKey.requestFocus()
     }
 }
 

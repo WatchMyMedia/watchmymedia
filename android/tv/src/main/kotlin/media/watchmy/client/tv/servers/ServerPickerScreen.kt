@@ -282,8 +282,9 @@ private enum class Look { Ask, Off, Looking, None, Found }
 
 /**
  * On this network: the servers here, each saying so, then the way back to
- * an address. Android 17 asks before an app may look, so there it says why
- * first. Finding none is said to be normal, with entering an address first.
+ * an address. Android 17 and Fire OS 16 ask before an app may look, so there
+ * it says why first, and after a no what is left to do, with focus on the
+ * address. Finding none is said to be normal, with entering an address first.
  *
  * Two rows are always there, so what comes and goes between them never
  * takes focus with it: the top one is what there is to do, and becomes the
@@ -299,18 +300,29 @@ private fun OnThisNetwork(form: ServerPickerViewModel.State, vm: ServerPickerVie
         else -> Look.Found
     }
     val top = remember { FocusRequester() }
+    val bottom = remember { FocusRequester() }
     var focused by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         withFrameNanos { }
         top.tryFocus()
     }
+    // Told no: focus goes to the address, which needs nothing allowed. Not on a later visit, by someone who came to look.
+    val refusedBefore = remember { access.refusals }
+    LaunchedEffect(access.refusals) {
+        if (access.refusals == refusedBefore) return@LaunchedEffect
+        withFrameNanos { }
+        bottom.tryFocus()
+    }
     // Entering an address moves to the top when none is found, and focus with it; a server that goes gives it up.
     val gone = focused != null && focused != TOP && focused != BOTTOM && found.orEmpty().drop(1).none { it.id == focused }
     LaunchedEffect(look, gone) { if (look == Look.None && focused == BOTTOM || gone) top.tryFocus() }
 
+    val fireTv = LocalFireTv.current
     val (title, words) = when (look) {
-        Look.Ask -> ConnectWords.LET_IT_LOOK to if (LocalFireTv.current) ConnectWords.LET_IT_LOOK_BODY_FIRE_TV else ConnectWords.LET_IT_LOOK_BODY
-        Look.Off -> ConnectWords.ACCESS_OFF to ConnectWords.ACCESS_OFF_BODY
+        Look.Ask ->
+            if (access.refusals > 0) ConnectWords.TV_REFUSED to ConnectWords.TV_REFUSED_BODY
+            else ConnectWords.LET_IT_LOOK to if (fireTv) ConnectWords.LET_IT_LOOK_BODY_FIRE_TV else ConnectWords.LET_IT_LOOK_BODY
+        Look.Off -> ConnectWords.ACCESS_OFF to if (fireTv) ConnectWords.ACCESS_OFF_BODY_FIRE_TV else ConnectWords.ACCESS_OFF_BODY
         Look.None -> (if (form.alreadyAdded.isEmpty()) ConnectWords.NONE_FOUND else ConnectWords.NO_OTHERS_FOUND) to ConnectWords.NONE_FOUND_BODY
         Look.Looking, Look.Found -> null to ConnectWords.TV_FOUND_LINE
     }
@@ -382,7 +394,7 @@ private fun OnThisNetwork(form: ServerPickerViewModel.State, vm: ServerPickerVie
                         onEnterAddress()
                     }
                 },
-                Modifier.row(BOTTOM),
+                Modifier.focusRequester(bottom).row(BOTTOM),
             )
         }
     }

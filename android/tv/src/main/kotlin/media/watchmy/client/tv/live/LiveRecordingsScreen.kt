@@ -96,6 +96,7 @@ import media.watchmy.client.tv.components.WideCardHeight
 import media.watchmy.client.tv.components.WideCardWidth
 import media.watchmy.client.tv.components.tryFocus
 import media.watchmy.client.ui.LocalAppServices
+import media.watchmy.client.ui.LocalFireTv
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
@@ -244,6 +245,7 @@ fun LiveRecordingsScreenTv(onNavigate: (Any) -> Unit, onPlay: (PlayRequest) -> U
         RecordingsTab.Series to rules.size,
     )
     val personal = (server?.server?.apiLevel ?: 0) >= LIVE_PERSONAL_API_LEVEL
+    val fireTv = LocalFireTv.current
     val empty = when (tab) {
         RecordingsTab.Ready -> ready.isEmpty()
         RecordingsTab.Scheduled -> scheduled.isEmpty()
@@ -305,6 +307,8 @@ fun LiveRecordingsScreenTv(onNavigate: (Any) -> Unit, onPlay: (PlayRequest) -> U
                     state.loading && state.pages.isEmpty() -> Text("Getting your recordings…", style = TvType.Body, color = TvPalette.Muted, modifier = Modifier.padding(top = 36.dp))
                     empty -> Text(
                         when (tab) {
+                            // A Fire TV's Menu key does what holding OK does.
+                            RecordingsTab.Ready if fireTv -> "Nothing recorded yet. Record a program from the guide: OK on a later program, or the Menu key on any."
                             RecordingsTab.Ready -> "Nothing recorded yet. Record a program from the guide: OK on a later program, or Hold OK on any."
                             RecordingsTab.Scheduled -> "Nothing is set to record. Recordings are set from the guide."
                             RecordingsTab.Series -> "No series record by themselves yet. Record every new episode from a program’s choices in the guide."

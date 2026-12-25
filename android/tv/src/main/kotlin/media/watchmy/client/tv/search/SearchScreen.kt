@@ -292,6 +292,8 @@ fun SearchScreen(
                     },
                 onDone = vm::clear,
                 doneLabel = "Clear",
+                // The results have followed the typing: the TV's keyboard closes, and focus goes to them where there are any.
+                onTvKeyboardDone = { resultsEntry.tryFocus() || resultsFocus.tryFocus() },
                 firstKey = firstKey,
                 opener = tvKeyboard,
             )

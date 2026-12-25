@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -35,6 +36,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 class LocalNetworkAccess internal constructor(
     needed: Boolean,
     stopped: Boolean,
+    refusals: Int,
     /** Without it a server's local address can't be reached either; false where only finding servers is known to need it. */
     val blocksAddresses: Boolean,
     private val onAsk: () -> Unit,
@@ -45,6 +47,14 @@ class LocalNetworkAccess internal constructor(
 
     /** The system has stopped asking: only its settings can allow it now. */
     var stopped by mutableStateOf(stopped)
+        internal set
+
+    /**
+     * How many times the system's question was answered no while this screen
+     * has been up. Without a word about it, a refusal comes back to the page
+     * that asked as if nothing had happened.
+     */
+    var refusals by mutableIntStateOf(refusals)
         internal set
 
     /** Asks (the system's question), or opens the app's settings once it has stopped asking. */
@@ -118,13 +128,14 @@ fun rememberLocalNetworkAccess(onAnswer: (LocalNetworkAnswer) -> Unit = {}, onGr
     val answered by rememberUpdatedState(onAnswer)
     val granted by rememberUpdatedState(onGranted)
     var stopped by rememberSaveable { mutableStateOf(false) }
+    var refusals by rememberSaveable { mutableIntStateOf(0) }
     var unanswered by rememberSaveable { mutableStateOf(false) }
     // The question that is up: when it was asked, and the rationale flag before it. The next resume reads its answer.
     var askedAt by remember { mutableStateOf<Long?>(null) }
     var rationaleBefore by remember { mutableStateOf(false) }
     lateinit var access: LocalNetworkAccess
     access = remember(permission) {
-        LocalNetworkAccess(permission.missing, stopped, permission.blocksAddresses) {
+        LocalNetworkAccess(permission.missing, stopped, refusals, permission.blocksAddresses) {
             rationaleBefore = permission.rationaleDue
             if (access.stopped || !permission.request()) permission.openSettings() else askedAt = SystemClock.elapsedRealtime()
         }
@@ -138,6 +149,8 @@ fun rememberLocalNetworkAccess(onAnswer: (LocalNetworkAnswer) -> Unit = {}, onGr
             val answer = localNetworkAnswer(!missing, rationaleBefore, permission.rationaleDue)
             stopped = missing && stoppedAsking(answer, SystemClock.elapsedRealtime() - at, unanswered)
             access.stopped = stopped
+            if (answer == LocalNetworkAnswer.NotNow || answer == LocalNetworkAnswer.Blocked) refusals++
+            access.refusals = refusals
             unanswered = answer == LocalNetworkAnswer.Dismissed
             answered(if (stopped) LocalNetworkAnswer.Blocked else answer)
         }

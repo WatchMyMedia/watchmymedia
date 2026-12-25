@@ -34,6 +34,7 @@ import media.watchmy.client.fake.OldNas
 import media.watchmy.client.fake.RemoteHome
 import media.watchmy.client.fake.fakeLatencyMs
 import media.watchmy.client.model.AppServices
+import media.watchmy.client.model.ConnectWords
 import media.watchmy.client.model.DiscoveredServer
 import media.watchmy.client.model.Server
 import media.watchmy.client.model.ServerRepository
@@ -56,6 +57,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
 
 /** Connect to your server on a TV with the remote: where focus starts, where each key takes it, and what it never does by itself. */
 @OptIn(ExperimentalTestApi::class)
@@ -85,14 +87,18 @@ class ServerPickerTvTest {
     private val network = Network()
 
     private class Permission(override var missing: Boolean, override val blocksAddresses: Boolean = true) : LanPermission {
-        override val rationaleDue = false
+        /** As Android has it: true from the first no until the system stops asking. */
+        override var rationaleDue = false
         var asked = 0
         override fun request(): Boolean {
             asked++
             return true
         }
 
-        override fun openSettings() = Unit
+        var settings = 0
+        override fun openSettings() {
+            settings++
+        }
     }
 
     @Before fun noLatency() {
@@ -333,6 +339,78 @@ class ServerPickerTvTest {
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.waitForIdle()
         assertEquals("Office Mac mini", focused())
+    }
+
+    /** The system's question answered, and the screen back in front: no, with [again] saying whether it can still ask. */
+    private fun answered(permission: Permission, again: Boolean) {
+        permission.rationaleDue = again
+        // Longer than the system takes to say no by itself, without a question.
+        ShadowSystemClock.advanceBy(2, TimeUnit.SECONDS)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+    }
+
+    @Test fun `told no, the page says so with focus on the address, and Continue asks again`() {
+        val permission = Permission(missing = true, blocksAddresses = false)
+        start(permission = permission, fireTv = true)
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        assertFalse(shows(ConnectWords.TV_REFUSED))
+        press(Key.DirectionCenter)
+        answered(permission, again = true)
+        assertTrue(shows("WatchMyMedia can’t look on your Wi-Fi"))
+        assertTrue(shows("You chose not to allow it. Enter the address instead, or choose Continue to be asked again."))
+        assertFalse(shows(ConnectWords.LET_IT_LOOK))
+        assertEquals("Enter an address instead", focused())
+        press(Key.DirectionUp)
+        assertEquals("Continue", focused())
+        press(Key.DirectionCenter)
+        assertEquals(2, permission.asked)
+        // No again, where the system can still ask: focus goes to the address again.
+        answered(permission, again = true)
+        assertEquals("Enter an address instead", focused())
+        assertTrue(shows("WatchMyMedia can’t look on your Wi-Fi"))
+
+        // Back, and in again to look: that is what has the focus, with the words still there.
+        back()
+        repeat(3) { if (focused() != "Look on this network") press(Key.DirectionDown) }
+        press(Key.DirectionCenter)
+        assertEquals("Continue", focused())
+        assertTrue(shows("WatchMyMedia can’t look on your Wi-Fi"))
+    }
+
+    @Test fun `told no for good, a Fire TV says to allow it in its settings`() {
+        val permission = Permission(missing = true, blocksAddresses = false)
+        start(permission = permission, fireTv = true)
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        press(Key.DirectionCenter)
+        answered(permission, again = true)
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        answered(permission, again = false)
+        assertTrue(shows("Local network access is off"))
+        assertTrue(shows("To look on your Wi-Fi, allow nearby devices for WatchMyMedia in your Fire TV’s settings. You don’t need it if you were given an address that works from anywhere."))
+        assertEquals("Enter an address instead", focused())
+        press(Key.DirectionUp)
+        assertEquals("Open settings", focused())
+        press(Key.DirectionCenter)
+        assertEquals("the settings open, and nothing is asked", 2 to 1, permission.asked to permission.settings)
+    }
+
+    @Test fun `any other TV that stopped asking keeps its own words`() {
+        val permission = Permission(missing = true)
+        start(permission = permission)
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        press(Key.DirectionCenter)
+        answered(permission, again = true)
+        assertTrue(shows("WatchMyMedia can’t look on your Wi-Fi"))
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        answered(permission, again = false)
+        assertTrue(shows(ConnectWords.ACCESS_OFF_BODY))
     }
 
     @Test fun `a Fire TV says who asks, and refused, a typed address is tried and the TV looks for nothing`() {

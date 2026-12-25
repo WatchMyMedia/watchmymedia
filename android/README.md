@@ -329,8 +329,8 @@ this device can play, and the logic is `MovieViewModel`'s (`trailerPlay`):
     then asks it to play. Nothing plays unseen.
   - A player that isn't ready within 20 s counts as unreachable.
   - Refused (101 and 150 after the last trailer) and unreachable take the
-    player off the screen for ours, with Open in YouTube only when an app
-    takes the link, and Back to the movie.
+    player off the screen for ours, with Open in YouTube only when the TV
+    has a YouTube app, and Back to the movie.
   - A trailer that played closes the screen when it ends. It pauses in
     `onStop` and keeps the TV awake while it plays.
   - The remote's keys (`TrailerRemote.kt`) go through
@@ -354,10 +354,13 @@ this device can play, and the logic is `MovieViewModel`'s (`trailerPlay`):
   - Where the TV has no usable WebView (`WebView.getCurrentWebViewPackage()`
     is null, or making one throws, which `TrailerWebViews` tries once, on
     the first press), Trailer hands off as before: an `ACTION_VIEW` of the
-    watch link, which the YouTube app takes, with "Opens the YouTube app"
-    under the row. With neither a WebView nor an app for the link, the
-    button is hidden for a YouTube trailer. The manifest's `<queries>`
-    entry lets `resolveActivity` see YouTube on Android 11 and later.
+    watch link, sent to the YouTube app by its name, with "Opens the YouTube
+    app" under the row. With neither a WebView nor a YouTube app, the
+    button is hidden for a YouTube trailer. Browsers and music apps take the
+    link too, and the system would offer a list of them, so the apps that
+    count are named (`YOUTUBE_APPS`: Google TV's, a Fire TV's and the
+    phone's), and the manifest's `<queries>` names the same ones, without
+    which Android 11 and later hide them.
   - The TV's hand-offs (that one, and Open in YouTube) add the YouTube
     app's `force_fullscreen` and `finish_on_ended` extras, so it plays the
     trailer full screen and comes back to the app when it ends, instead of
@@ -1017,14 +1020,16 @@ discovery and servers on the LAN can't be reached (Android blocks them for
 apps targeting API 37). Nothing asks as the app opens for the first time: Look
 on this network asks, after a line on why, and so does an address or a server
 that couldn't be reached for want of it (`rememberLocalNetworkAccess` in
-`core:ui`). `LocalNetworkGate` in `app` asks in two other cases. A device
-signed in to a server at a home address, whose Android was updated, is asked
-at launch, once: "Not now" is remembered, and a system dialog dismissed
-without an answer asks again at the next launch. And a TV that someone casts
-to, which can't reach their server without it, is asked over the screen that
-is up; the cast waits for the answer (two minutes at most) and tries again.
-Afterward it's under Settings › Apps › WatchMyMedia › Permissions › Nearby
-devices.
+`core:ui`). Told no, a TV's page says so, with the focus on Enter an address
+instead and Continue still there to be asked again; once the system has
+stopped asking, it says the settings can allow it. `LocalNetworkGate`
+in `app` asks in two other cases. A device signed in to a server at a home
+address, whose Android was updated, is asked at launch, once: "Not now" is
+remembered, and a system dialog dismissed without an answer asks again at the
+next launch. And a TV that someone casts to, which can't reach their server
+without it, is asked over the screen that is up; the cast waits for the
+answer (two minutes at most) and tries again. Afterward it's under
+Settings › Apps › WatchMyMedia › Permissions › Nearby devices.
 
 ## Fire TV
 
@@ -1044,7 +1049,10 @@ and `LocalFireTv` for screens), and only these differ there:
   with Amazon's feature, so no phone and no other TV has it, and never for a
   location. As Amazon describes it, and unlike Android 17's, refusing it
   stops the looking and nothing else, so nothing asks at launch and a typed
-  address is tried without it.
+  address is tried without it. Once the system no longer asks, the page says
+  to allow nearby devices for WatchMyMedia in the Fire TV's settings, in
+  words that need no button: nobody has checked that Open settings opens a
+  page there.
 - **The launcher.** Nothing is written to Watch Next or the preview channel:
   Amazon's home screen has rows of its own.
 - **Casting.** Without Play services there is no Cast Connect
@@ -1053,6 +1061,14 @@ and `LocalFireTv` for screens), and only these differ there:
   (`voiceTypingOffered`), and the manifest doesn't ask for `RECORD_AUDIO`
   there (`requiredNotFeature`): Amazon's test criteria ask Fire OS apps not
   to use that permission. The TV's own keyboard is still offered.
+- **The hints.** Where a hint on another TV says Hold OK, a Fire TV's names
+  the Menu key with the picture its remote has (`RemoteKey.onThisTv`), and
+  the sentences that say it have a wording of their own. A hint for a hold
+  the Menu key doesn't match keeps Hold OK (`KeyHint.holdOnly`): the reminder
+  banner, and the warning before a recording takes the tuner.
+- **YouTube.** Its app has another name there, `com.amazon.firetv.youtube`,
+  and a Fire TV may not have it. Trailers go to it only when it is there
+  (`YouTubeHandOff.kt`). Nobody has tried a trailer in it yet.
 
 The remote's Menu key (☰) does on every TV what holding OK does, at once
 (`FocusableBox`): it opens the card's menu, or the title's page where an older
@@ -1072,6 +1088,15 @@ services away. On an emulator started with `-writable-system`, a file in
 `/system/etc/permissions` that names the feature
 (`<permissions><feature name="amazon.hardware.fire_tv" /></permissions>`) lets
 an ordinary build see a Fire TV for itself.
+
+Use the TV's keyboard, under the app's own (`OnScreenKeyboard` over a
+`TextFieldState`), hands the field to the system's keyboard. The key that
+finishes there does what the last key of the app's keyboard does (Connect,
+Sign in, Save, Ask), whichever action it sends: Google's keyboard has a check mark,
+Fire OS's a Next key. In Search, whose results follow the typing, it closes
+the keyboard and goes to the results (`onTvKeyboardDone`). The field that
+keyboard types into is out of sight, so it takes the focus only from that key,
+never from the D-pad.
 
 TV Search's microphone listens in the app (`VoiceTyping`, with the TV's
 `SpeechRecognizer`), so the app declares `RECORD_AUDIO` in `tv`'s manifest,

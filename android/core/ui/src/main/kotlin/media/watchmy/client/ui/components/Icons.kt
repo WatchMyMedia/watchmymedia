@@ -382,6 +382,9 @@ object WmmIcons {
         line("M15.5 6v12M19.5 6v12", width = 2.4f)
     }
 
+    /** The Menu key, as a Fire TV's remote prints it. */
+    val KeyMenu = lines("key-menu", "M4.5 7h15M4.5 12h15M4.5 17h15")
+
     val KeyUp = icon("key-up") { solid("M12 7l6.5 9.5h-13z") }
     val KeyDown = icon("key-down") { solid("M12 17l6.5-9.5h-13z") }
     val KeyLeft = icon("key-left") { solid("M7 12l9.5-6.5v13z") }
