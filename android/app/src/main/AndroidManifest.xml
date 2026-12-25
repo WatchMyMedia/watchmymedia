@@ -11,6 +11,16 @@
          targeting it unless this is granted. It is asked for when someone looks for servers on
          their network or an address there can't be reached, not as the app first opens. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Fire OS 16 (Android 16) finds nothing with NsdManager without this. It is asked for there
+         only, when someone looks for servers on their network, and never used to tell where the
+         device is. requiredFeature: anywhere but a Fire TV it is as if it weren't here, so no
+         phone, tablet or Google TV lists a permission the app never asks for. -->
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:maxSdkVersion="36"
+        android:requiredFeature="amazon.hardware.fire_tv"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="31" />
     <!-- Live TV reminders on phones and tablets: notifications, asked
          at the first Remind me; and setting the reminders' alarms again after a reboot. The alarms
          are inexact (setWindow), so no exact-alarm permission. -->

@@ -42,7 +42,8 @@ Without one, `-PforceTv=true` shows the TV UI on any emulator (the Pixel
 Tablet AVD in landscape works well); drive it with the D-pad keys, for
 example `adb shell input keyevent DPAD_RIGHT` and `DPAD_CENTER`. Send one key
 before tapping anything: a phone emulator starts in touch mode, where nothing
-takes focus, and a TV never is.
+takes focus, and a TV never is. `-PforceFireTv=true` makes a debug build act
+as an Amazon Fire TV on any emulator ("Fire TV" below).
 `-PappIdSuffix=.something` installs a debug build beside others on the same
 device, so several people (or sessions) can test at once:
 
@@ -1025,12 +1026,60 @@ is up; the cast waits for the answer (two minutes at most) and tries again.
 Afterwards it's under Settings › Apps › WatchMyMedia › Permissions › Nearby
 devices.
 
+## Fire TV
+
+An Amazon Fire TV that runs Fire OS runs the same APK as every other TV: Fire
+OS is Android without Google Play services. The app knows one by the system
+feature Amazon gives it, `amazon.hardware.fire_tv` (`WatchMyMediaApp.isFireTv`,
+and `LocalFireTv` for screens), and only these differ there:
+
+- **Its name.** `Build.MODEL` is a code ("AFTKRT"), so the device goes by the
+  name its settings give apps, and where they give none by "Fire TV". A name
+  set in the app still comes first. The platform it reports stays
+  `androidtv`; its model is "Fire TV", with the code only in Settings on the
+  TV itself (`DataServices.readClientInfo`, `thisModel`).
+- **Finding servers on Fire OS 16.** Looking on the network needs the Nearby
+  devices permission there (`NEARBY_WIFI_DEVICES`), asked for where Android 17
+  asks for its own, after the same line on why. The manifest asks for it only
+  with Amazon's feature, so no phone and no other TV has it, and never for a
+  location. As Amazon describes it, and unlike Android 17's, refusing it
+  stops the looking and nothing else, so nothing asks at launch and a typed
+  address is tried without it.
+- **The launcher.** Nothing is written to Watch Next or the preview channel:
+  Amazon's home screen has rows of its own.
+- **Casting.** Without Play services there is no Cast Connect
+  (`RealCastService.isSupported`), as on any TV without them.
+- **Voice search.** Search and the player have no microphone key
+  (`voiceTypingOffered`), and the manifest doesn't ask for `RECORD_AUDIO`
+  there (`requiredNotFeature`): Amazon's test criteria ask Fire OS apps not
+  to use that permission. The TV's own keyboard is still offered.
+
+The remote's Menu key (☰) does on every TV what holding OK does, at once
+(`FocusableBox`): it opens the card's menu, or the title's page where an older
+server gives the card no menu. Google TV's remotes don't have one. It does
+nothing where the hold plays or changes something (`AtOnce`): an episode it
+plays, a movie it marks watched on a server without watchlists, the
+keyboard's Delete. In the players it opens Audio & subtitles, and Quality for
+Live TV, as before.
+
+Amazon has no Fire OS emulator. `-PforceFireTv=true` makes a debug build act
+as a Fire TV on an Android TV emulator, or with any image; a release build
+ignores it. It can't show what only Fire OS does: its permission dialogs, its
+home screen, its remote. `adb shell input keyevent MENU` sends the Menu key,
+`adb shell settings put global device_name "'Kitchen Fire TV'"` names the
+device, and `adb shell pm disable-user com.google.android.gms` takes Play
+services away. On an emulator started with `-writable-system`, a file in
+`/system/etc/permissions` that names the feature
+(`<permissions><feature name="amazon.hardware.fire_tv" /></permissions>`) lets
+an ordinary build see a Fire TV for itself.
+
 TV Search's microphone listens in the app (`VoiceTyping`, with the TV's
 `SpeechRecognizer`), so the app declares `RECORD_AUDIO` in `tv`'s manifest,
 with `android.hardware.microphone` not required (the one APK runs on phones
 and TVs without one). The permission is asked for at the microphone's first
 press, on a TV only; the phone has no microphone key and never asks. A TV
-that offers no speech recognition to apps has no microphone key.
+that offers no speech recognition to apps has no microphone key, and neither
+has a Fire TV ("Fire TV" above).
 
 ## Live TV on phones and tablets
 
@@ -1314,7 +1363,7 @@ against `cmd/livetvfixture`.
 | `core:fake` | In-memory fakes of every interface, with the mockups' sample library and a pretend player (tests, previews, the player harnesses, `-Pfakes=true`) |
 | `core:api` | Client generated from `../api/openapi-3.0.json` |
 | `core:data` | Real repositories: servers (DataStore, mDNS), sign-in and pairing, library, preferences, the server's event stream, playback API calls (`DataServices`) |
-| `core:playback` | `PlaybackEngine`, file `RealPlaybackController` and separate `RealLivePlaybackController` on Media3, device profile, media session, Watch Next |
+| `core:playback` | `PlaybackEngine`, file `RealPlaybackController` and separate `RealLivePlaybackController` on Media3, device profile, media session, Watch Next (not on a Fire TV) |
 | `core:downloads` | Offline downloads on phones and tablets: Media3's `DownloadManager` and `WmmDownloadService`, the download cache, `o1.` tokens, the records and offline progress queue, sync, and the player's way to downloaded items (`OfflineDownloads`) |
 | `core:cast` | Casting: the phone's `RealCastService` and its remote `CastPlaybackController` on the Cast SDK, Cast Connect's `CastConnectReceiver` for the TV app, and `CastProtocol`, the Kotlin side of `web/src/cast/protocol.ts` |
 | `tv` | Compose for TV screens; `tv/player/` is the TV player, with a debug harness in `tv/src/debug` |

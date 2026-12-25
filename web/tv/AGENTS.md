@@ -35,24 +35,28 @@ checks and tests see Samsung's.
 - **LG's store identity** is `platform/lg/public/appinfo.json`'s `id`,
   `media.watchmy.client`, which never changes after the first upload. Raise
   its `version` with `TV_APP_VERSION` and Samsung's `config.xml`
-  (`platform/lg/lg.test.ts` holds them together). Its `requiredACG` is not
-  declared yet, on purpose: webOS 26 enforces the list once an app has one,
-  so a wrong list would break the HDR check and the screensaver call on
-  webOS 26 TVs and later, and LG's store requires one from webOS 27. The proposed list,
-  from LG's access control group table: `systemconfig.query` for
+  (`platform/lg/lg.test.ts` holds them together). Its `requiredACG` lists
+  the Luna access groups the app's calls need, from LG's ACG guide:
+  `systemconfig.query` for
   `luna://com.webos.service.tv.systemproperty/getSystemInfo` and
-  `settings.query` for `luna://com.webos.settingsservice/getSystemSettings`
-  (the captions). The table names no group for
-  `luna://com.webos.service.config/getConfigs` (whether the TV shows HDR)
-  or for `luna://com.webos.service.tvpower/power/registerScreenSaverRequest`
-  and `responseScreenSaverRequest`. The webOS 26 Simulator (1.5.0) can't
-  settle it: it doesn't check `requiredACG` (a list without
-  `systemconfig.query` still had `getSystemInfo` answered) and has no
-  `tvpower` service at all. Declare it only after a webOS 26 TV in
-  developer mode has run the app with the list and answered every one of
-  those calls, with the groups for `getConfigs` and `tvpower` found from LG
-  first; a refused call answers `Denied method call` with `returnValue`
-  false.
+  `luna://com.webos.service.config/getConfigs` (whether the TV shows HDR),
+  and `settings.query` for `luna://com.webos.settingsservice/getSystemSettings`
+  (the captions). `getConfigs` isn't in the guide's table, but the guide
+  gives `systemconfig.query` alone for webOSTV.js's `deviceInfo` up to
+  1.2.5, which reads the same configs through `getConfigs` and nothing
+  else. The guide names no group for
+  `luna://com.webos.service.tvpower/power/registerScreenSaverRequest` or
+  `responseScreenSaverRequest`, so none is declared for them: a TV that
+  checks the list may refuse them, and the screensaver then comes as it
+  would. LG's store takes no app without the field from webOS 27, and once
+  an app has one a webOS 26 TV refuses any call whose group it leaves out,
+  so a new Luna call adds its group: `platform/lg/lg.test.ts` holds the
+  list to the calls the app makes, and `pnpm check:webos` fails on a build
+  without one. The webOS 26 Simulator (1.5.0) can't try it: it doesn't
+  check the list (one without `systemconfig.query` still had
+  `getSystemInfo` answered) and has no `tvpower` service. Only a webOS 26
+  TV in developer mode shows whether every call still answers; a refused
+  call answers `Denied method call` with `returnValue` false.
 - What differs on LG, all from the platform: no number keys (`numberKeys`:
   Go to channel is a button in the live player, and its pad takes focus);
   the pointer (`pointer`, below); held keys acted on at most every 100 ms
@@ -816,8 +820,8 @@ It makes no package: no runner has Amazon's Vega CLI.
 
 `pnpm check:webos` (`deploy/lg/bundle.py`) runs Samsung's checks on
 `../dist-webos/`, then LG's: `appinfo.json` with its id, a three-number
-version, `disableBackHistoryAPI` and `handlesRelaunch`, and an 80 px
-`icon.png` and 130 px `largeIcon.png`. `pnpm package:webos`
+version, `disableBackHistoryAPI`, `handlesRelaunch` and a `requiredACG`
+list, and an 80 px `icon.png` and 130 px `largeIcon.png`. `pnpm package:webos`
 (`deploy/lg/package.py`) has `ares-package` check the app, package it into
 `../../build/lg/<id>_<version>_all.ipk` and read it back.
 

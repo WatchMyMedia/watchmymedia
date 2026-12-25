@@ -11,12 +11,12 @@ data class ClientInfo(
     val deviceId: String,
     /** The name people see in Signed-in devices and Activity; editable in Settings. */
     val name: String,
-    /** "WatchMyMedia for Android TV" or "WatchMyMedia for Android". */
+    /** "WatchMyMedia for Android TV", "WatchMyMedia for Fire TV" or "WatchMyMedia for Android". */
     val product: String,
-    /** "androidtv" or "android". */
+    /** "androidtv" (a Fire TV too) or "android". */
     val platform: String,
     val version: String,
-    /** The device's model ("Pixel 9"), shown in Signed-in devices; blank when unknown. */
+    /** The device's model ("Pixel 9", "Fire TV"), shown in Signed-in devices; blank when unknown. */
     val model: String = "",
 )
 

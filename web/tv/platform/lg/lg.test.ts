@@ -37,11 +37,54 @@ function tv(answer: (uri: string, params: Record<string, unknown>) => Record<str
 
 afterEach(() => { vi.useRealTimers() })
 
+/**
+ * Each Luna method the app calls, and the access group LG's ACG guide
+ * (webostv.developer.lge.com/develop/guides/acg-guide) says it needs in
+ * appinfo.json's requiredACG. Once an app has the list, a webOS 26 TV
+ * refuses a method whose group it leaves out, and from webOS 27 LG's store
+ * takes no app without one. getConfigs isn't in the guide's table, but the
+ * guide gives systemconfig.query alone for webOSTV.js's deviceInfo up to
+ * 1.2.5, which on every webOS this app runs on reads its configs, HDR10's
+ * among them, through getConfigs and calls nothing else.
+ * null: the guide names no group for the method, so a TV that checks the
+ * list may refuse it, which the app takes as it takes any refusal.
+ */
+const LUNA_GROUPS: Record<string, string | null> = {
+  'luna://com.webos.service.tv.systemproperty/getSystemInfo': 'systemconfig.query',
+  'luna://com.webos.service.config/getConfigs': 'systemconfig.query',
+  'luna://com.webos.settingsservice/getSystemSettings': 'settings.query',
+  'luna://com.webos.service.tvpower/power/registerScreenSaverRequest': null,
+  'luna://com.webos.service.tvpower/power/responseScreenSaverRequest': null,
+}
+
+// The TV app's own source, its tests and the preview's stand-ins left out.
+const sources = import.meta.glob<string>(['../../**/*.{ts,tsx}', '!../../**/*.test.{ts,tsx}', '!../../fakes/**'], { query: '?raw', import: 'default', eager: true })
+
 describe('the LG TV', () => {
   it('keeps appinfo.json at the version the app reports, under its permanent id', () => {
     expect(appinfo.version).toBe(TV_APP_VERSION)
     expect(appinfo).toMatchObject({ id: 'media.watchmy.client', type: 'web', main: 'index.html', icon: 'icon.png', largeIcon: 'largeIcon.png', disableBackHistoryAPI: true, handlesRelaunch: true })
     expect(appinfo.appDescription.length).toBeLessThanOrEqual(60)
+  })
+
+  it('declares the access group of every Luna method it calls, and no other', async () => {
+    const { w, calls } = tv((uri) => uri.endsWith('registerScreenSaverRequest') ? { returnValue: true, timestamp: 1 } : { returnValue: true })
+    await readDevice(w, 10)
+    new Captions(w).start()
+    new ScreenSaver(w).start()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect([...new Set(calls.map((c) => c.uri))].sort()).toEqual(Object.keys(LUNA_GROUPS).sort())
+    const groups = [...new Set(Object.values(LUNA_GROUPS).filter((g) => g !== null))].sort()
+    expect(appinfo.requiredACG).toEqual(groups)
+  })
+
+  it('calls no Luna service its list doesn’t name', () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(150)
+    const found = Object.entries(sources).flatMap(([file, source]) =>
+      [...source.matchAll(/luna:\/\/[^'"`\s]*/g)].map((m) => [file, m[0]] as const))
+    expect(found.map(([, uri]) => uri)).toContain('luna://com.webos.service.tvpower/power/')
+    expect(found.filter(([, uri]) => !Object.keys(LUNA_GROUPS).some((method) => method.startsWith(uri)))).toEqual([])
   })
 
   it('follows the TV’s caption size for Normal, which Samsung’s doesn’t, at the app’s own size until the TV says', () => {

@@ -364,8 +364,8 @@ class DataServices internal constructor(
          * The data layer for this device, with its [ClientInfo] ([clientInfo]),
          * from one synchronous read of storage. The app makes it once, at start.
          */
-        fun create(context: Context, tv: Boolean, version: String): DataServices {
-            val (client, stored) = readClientInfo(context, tv, version)
+        fun create(context: Context, tv: Boolean, version: String, fireTv: Boolean = false): DataServices {
+            val (client, stored) = readClientInfo(context, tv, version, fireTv)
             return DataServices(context, client, stored, tv)
         }
 
@@ -378,40 +378,64 @@ class DataServices internal constructor(
 
         private const val TV_PLATFORM = "androidtv"
 
+        /** What a Fire TV is called where Fire OS gives no name for it, and what kind of device it says it is. */
+        private const val FIRE_TV = "Fire TV"
+
         /**
          * This device's [ClientInfo]: the device ID (made on first run and kept)
          * and the name people see in Signed-in devices and Activity (the
          * device's own name at first, editable through `AuthRepository.setDeviceName`).
          * Reads storage synchronously; call it once, at start.
+         *
+         * A Fire TV ([fireTv]) says so in its product and model, since its own
+         * model is a code ("AFTKRT") that the lists of signed-in devices would
+         * show. Its platform stays Android TV's, which is what the server and
+         * the other apps know this app by.
          */
-        fun clientInfo(context: Context, tv: Boolean, version: String): ClientInfo = readClientInfo(context, tv, version).first
+        fun clientInfo(context: Context, tv: Boolean, version: String, fireTv: Boolean = false): ClientInfo =
+            readClientInfo(context, tv, version, fireTv).first
 
         /** [clientInfo], and what storage holds once the ID and name are in it. */
-        private fun readClientInfo(context: Context, tv: Boolean, version: String): Pair<ClientInfo, Stored> {
+        private fun readClientInfo(context: Context, tv: Boolean, version: String, fireTv: Boolean): Pair<ClientInfo, Stored> {
             val store = LocalStore(dataStore(context), CoroutineScope(Dispatchers.IO), PlainSealer)
             var stored = store.value
             val deviceId = stored.deviceId ?: newDeviceId()
-            val name = stored.deviceName ?: defaultDeviceName(context, tv)
-            if (stored.deviceId == null || stored.deviceName == null) {
+            // A Fire TV's code is a name an earlier version took from the device, not one anybody gave it.
+            val kept = stored.deviceName?.takeUnless { fireTv && isModelCode(it) }
+            val name = kept ?: defaultDeviceName(context, tv, fireTv)
+            if (stored.deviceId == null || stored.deviceName != name) {
                 // The first run's ID is written before anything uses it, so it outlives a crash.
                 stored = runBlocking { store.updateAndSave { it.copy(deviceId = deviceId, deviceName = name) } }
             }
             val client = ClientInfo(
                 deviceId = deviceId,
                 name = name,
-                product = if (tv) "WatchMyMedia for Android TV" else "WatchMyMedia for Android",
+                product = when {
+                    fireTv -> "WatchMyMedia for Fire TV"
+                    tv -> "WatchMyMedia for Android TV"
+                    else -> "WatchMyMedia for Android"
+                },
                 platform = if (tv) TV_PLATFORM else "android",
                 version = version,
-                model = Build.MODEL?.trim().orEmpty(),
+                model = if (fireTv) FIRE_TV else Build.MODEL?.trim().orEmpty(),
             )
             return client to stored
         }
 
         internal fun newDeviceId(): String = UUID.randomUUID().toString().replace("-", "")
 
-        /** The name set in the device's settings ("Living room TV"), else the model ("Pixel 9"). */
-        internal fun defaultDeviceName(context: Context, tv: Boolean): String {
+        /** [name] is this device's model, whose name on a Fire TV is a code nobody knows it by. */
+        private fun isModelCode(name: String): Boolean = name.trim().equals(Build.MODEL?.trim(), ignoreCase = true)
+
+        /**
+         * The name set in the device's settings ("Living room TV"), else the
+         * model ("Pixel 9"). Amazon doesn't say how an app reads the name a
+         * Fire TV was given, so where Android's setting gives nothing, or the
+         * model's code, it is "Fire TV".
+         */
+        internal fun defaultDeviceName(context: Context, tv: Boolean, fireTv: Boolean = false): String {
             val set = runCatching { Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()
+            if (fireTv) return (set?.trim()?.takeUnless { it.isEmpty() || isModelCode(it) } ?: FIRE_TV).take(RealAuthRepository.MAX_NAME)
             val model = Build.MODEL?.takeIf { it.isNotBlank() }
             return (set?.takeIf { it.isNotBlank() } ?: model ?: if (tv) "Android TV" else "Android phone").take(RealAuthRepository.MAX_NAME)
         }

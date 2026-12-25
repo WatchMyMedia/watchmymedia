@@ -18,7 +18,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PAGE = ('<!doctype html>\n<html lang="en">\n<head>\n  <script defer src="./assets/index-a1.js"></script>\n'
         '  <link rel="stylesheet" href="./assets/style-b2.css">\n</head>\n<body><div id="root"></div></body>\n</html>\n')
 APPINFO = {'id': 'media.watchmy.client', 'version': '2.2.0', 'type': 'web', 'main': 'index.html', 'title': 'WatchMyMedia',
-           'icon': 'icon.png', 'largeIcon': 'largeIcon.png', 'disableBackHistoryAPI': True, 'handlesRelaunch': True}
+           'icon': 'icon.png', 'largeIcon': 'largeIcon.png', 'disableBackHistoryAPI': True, 'handlesRelaunch': True,
+           'requiredACG': ['settings.query', 'systemconfig.query']}
 
 
 def png(size):
@@ -64,11 +65,22 @@ class AppTest(unittest.TestCase):
     def test_what_lg_requires(self):
         for change, words in (({'version': '2.2'}, 'version'), ({'version': '02.2.0'}, 'version'), ({'type': 'native'}, 'type'),
                               ({'title': ' '}, 'title'), ({'main': 'start.html'}, 'main'), ({'largeIcon': None}, 'largeIcon'),
-                              ({'disableBackHistoryAPI': False}, 'disableBackHistoryAPI'), ({'handlesRelaunch': None}, 'handlesRelaunch')):
+                              ({'disableBackHistoryAPI': False}, 'disableBackHistoryAPI'), ({'handlesRelaunch': None}, 'handlesRelaunch'),
+                              ({'requiredACG': None}, 'requiredACG'), ({'requiredACG': 'settings.query'}, 'requiredACG'),
+                              ({'requiredACG': ['settings.query', '']}, 'requiredACG'), ({'requiredACG': [1]}, 'requiredACG'),
+                              ({'requiredACG': ['settings.query', 'settings.query']}, 'requiredACG')):
             with self.subTest(change=change):
                 found = bundle.problems(self.app({**APPINFO, **change}))
                 self.assertEqual(1, len(found), found)
                 self.assertIn(words, found[0])
+
+    def test_lgs_store_needs_the_access_groups_from_webos_27(self):
+        without = {key: value for key, value in APPINFO.items() if key != 'requiredACG'}
+        found = bundle.problems(self.app(without))
+        self.assertEqual(1, len(found), found)
+        self.assertIn('requiredACG', found[0])
+        # An app that calls no Luna service declares an empty list.
+        self.assertEqual([], bundle.problems(self.app({**APPINFO, 'requiredACG': []})))
 
     def test_icons_are_lgs_sizes(self):
         self.assertEqual(['icon.png must be a 80×80 PNG, as LG asks for icon'], bundle.problems(self.app(icons=(512, 130))))
@@ -85,9 +97,10 @@ class AppTest(unittest.TestCase):
 
 class SourceTest(unittest.TestCase):
     def test_the_apps_own_appinfo_passes(self):
-        # Its version is held to the app's by the app's own test.
+        # Its version is held to the app's, and its access groups to its Luna calls, by the app's own test.
         info = json.loads((ROOT / 'web/tv/platform/lg/public/appinfo.json').read_text())
-        expected = {key: value for key, value in APPINFO.items() if key != 'version'}
+        self.assertIsInstance(info.get('requiredACG'), list)
+        expected = {key: value for key, value in APPINFO.items() if key not in ('version', 'requiredACG')}
         self.assertEqual(expected, {key: info.get(key) for key in expected})
 
     def test_the_exported_icons_are_lgs_sizes(self):

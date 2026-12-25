@@ -2,10 +2,21 @@ package media.watchmy.client.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalNetworkAccessTest {
+    @Test fun `only a Fire TV on Fire OS 16 asks to find nearby devices, and Android 17 asks everywhere`() {
+        for (sdk in 26..36) assertNull("Android TV, phones and tablets at API $sdk just look", lanPermissionName(sdk, fireTv = false))
+        for (sdk in 26..35) assertNull("Fire OS before 16 (API $sdk) just looks", lanPermissionName(sdk, fireTv = true))
+        assertEquals("android.permission.NEARBY_WIFI_DEVICES", lanPermissionName(36, fireTv = true))
+        for (sdk in 37..38) {
+            assertEquals("android.permission.ACCESS_LOCAL_NETWORK", lanPermissionName(sdk, fireTv = false))
+            assertEquals("android.permission.ACCESS_LOCAL_NETWORK", lanPermissionName(sdk, fireTv = true))
+        }
+    }
+
     @Test fun `a dismissed question is not a refusal`() {
         assertEquals(LocalNetworkAnswer.Granted, localNetworkAnswer(granted = true, rationaleBefore = false, rationaleAfter = false))
         // The first "Don't allow" turns the rationale flag on.

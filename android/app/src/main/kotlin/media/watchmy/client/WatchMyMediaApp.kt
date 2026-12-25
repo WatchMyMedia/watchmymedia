@@ -69,10 +69,18 @@ import media.watchmy.client.widget.ContinueWidgetRefresh
 import media.watchmy.client.widget.continueWidgetRefresh
 
 class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDownloads.Host, WorkConfiguration.Provider, WatchNextArtSource {
-    /** True on Android TV and Google TV (the TV UI), false on phones and tablets. */
+    /**
+     * True on an Amazon Fire TV, which is a TV too ([isTv]) and gets the same
+     * app. It is for the few things that differ there: the device's name, what
+     * finding servers has to ask, the launcher's rows and a few words.
+     */
+    val isFireTv: Boolean by lazy { isFireTv(packageManager) }
+
+    /** True on Android TV, Google TV and Fire TV (the TV UI), false on phones and tablets. */
     val isTv: Boolean by lazy {
         val uiMode = getSystemService(UiModeManager::class.java)
         BuildConfig.FORCE_TV ||
+            isFireTv ||
             uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
             packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
@@ -137,7 +145,7 @@ class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDown
         super.onCreate()
         if (BuildConfig.DEBUG) StrictModeChecks.install()
         services = if (BuildConfig.FAKE_DATA) FakeAppServices(
-            signedIn = false, tv = isTv, seerr = BuildConfig.FAKE_SEERR, offline = BuildConfig.FAKE_OFFLINE, cast = BuildConfig.FAKE_CAST,
+            signedIn = false, tv = isTv, fireTv = isFireTv, seerr = BuildConfig.FAKE_SEERR, offline = BuildConfig.FAKE_OFFLINE, cast = BuildConfig.FAKE_CAST,
             ai = media.watchmy.client.model.AiState.entries.firstOrNull { it.wire == BuildConfig.FAKE_AI && BuildConfig.FAKE_AI.isNotEmpty() },
         ) else realServices()
         if (!isTv) followContinueWidget()
@@ -177,7 +185,7 @@ class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDown
      * process started for a broadcast or a job.
      */
     private fun realServices(): AppServices {
-        val data = traced("WMM DataServices") { allowingStartupReads { DataServices.create(this, tv = isTv, version = BuildConfig.VERSION_NAME) } }.also { data = it }
+        val data = traced("WMM DataServices") { allowingStartupReads { DataServices.create(this, tv = isTv, version = BuildConfig.VERSION_NAME, fireTv = isFireTv) } }.also { data = it }
         // The event stream and the start-up checks wait for the app to be in front.
         appScope.launch { ProcessLifecycleOwner.get().lifecycle.currentStateFlow.collect { data.setInFront(it.isAtLeast(Lifecycle.State.STARTED)) } }
         fun account() = media.watchmy.client.model.watchNextAccount(data.servers.current.value?.server, data.auth.user.value)
@@ -207,6 +215,8 @@ class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDown
                 library = library, watchNextAccount = account(), playerSources = downloads?.playerSources ?: { it },
                 artwork = ArtworkLoader(this), httpClient = { data.mediaHttpClient },
                 gatewayOn = data::playbackGatewayOn, inUse = { data.servers.current.value?.server?.id },
+                // Amazon's home screen has rows of its own and doesn't say it reads Android TV's.
+                launcherRows = isTv && !isFireTv,
             )
         }.also { engine = it }
         data.onSessionChange { playback.setWatchNextAccount(account()) }

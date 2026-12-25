@@ -92,6 +92,7 @@ import media.watchmy.client.model.codeBadge
 import media.watchmy.client.model.playRequest
 import media.watchmy.client.model.subtitle
 import media.watchmy.client.tv.components.ArtBadge
+import media.watchmy.client.tv.components.AtOnce
 import media.watchmy.client.tv.components.TitleMarks
 import media.watchmy.client.tv.components.ArtWatched
 import media.watchmy.client.tv.components.CardRow
@@ -514,7 +515,7 @@ private fun Results(
                                     artHeight = WideCardHeight,
                                     onClick = { if (server == null) onOpenEpisode(e.showId, e.season, e.episodeId) else onOpenElsewhere(server, e.pageElsewhere()) },
                                     // Holding OK plays on the server in use; one on another server is opened there first.
-                                    onLongClick = if (server == null) ({ e.playRequest()?.let(onPlay) ?: onOpenShow(e.showId) }) else null,
+                                    onLongClick = remember(server, e, onPlay, onOpenShow) { if (server == null) AtOnce { e.playRequest()?.let(onPlay) ?: onOpenShow(e.showId) } else null },
                                     modifier = Modifier
                                         .focusMemory(memory, "ep:${server.orEmpty()}:${e.episodeId}")
                                         .onFocusChanged { if (it.isFocused) onFocusLine(ResultLine(e.showTitle, listOf(HomeFact(listOf(e.codeBadge, ownEpisodeTitle(e.title, e.episode)).filter(String::isNotEmpty).joinToString(" · "))))) }
