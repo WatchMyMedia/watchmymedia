@@ -356,7 +356,7 @@ class ServerPickerTvTest {
         start(permission = permission, fireTv = true)
         press(Key.DirectionDown)
         press(Key.DirectionCenter)
-        assertFalse(shows(ConnectWords.TV_REFUSED))
+        assertFalse(shows(ConnectWords.REFUSED))
         press(Key.DirectionCenter)
         answered(permission, again = true)
         assertTrue(shows("WatchMyMedia can’t look on your Wi-Fi"))

@@ -320,7 +320,7 @@ private fun OnThisNetwork(form: ServerPickerViewModel.State, vm: ServerPickerVie
     val fireTv = LocalFireTv.current
     val (title, words) = when (look) {
         Look.Ask ->
-            if (access.refusals > 0) ConnectWords.TV_REFUSED to ConnectWords.TV_REFUSED_BODY
+            if (access.refusals > 0) ConnectWords.REFUSED to ConnectWords.TV_REFUSED_BODY
             else ConnectWords.LET_IT_LOOK to if (fireTv) ConnectWords.LET_IT_LOOK_BODY_FIRE_TV else ConnectWords.LET_IT_LOOK_BODY
         Look.Off -> ConnectWords.ACCESS_OFF to if (fireTv) ConnectWords.ACCESS_OFF_BODY_FIRE_TV else ConnectWords.ACCESS_OFF_BODY
         Look.None -> (if (form.alreadyAdded.isEmpty()) ConnectWords.NONE_FOUND else ConnectWords.NO_OTHERS_FOUND) to ConnectWords.NONE_FOUND_BODY

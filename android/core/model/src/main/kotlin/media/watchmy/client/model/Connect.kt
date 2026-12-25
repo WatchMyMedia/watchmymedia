@@ -58,8 +58,11 @@ object ConnectWords {
     const val LET_IT_LOOK_BODY_FIRE_TV = "Your Fire TV asks you to allow this. You don’t need it if you were given an address that works from anywhere."
     const val CONTINUE = "Continue"
 
-    /** Told no, on a TV: what that means, and the two ways on. The system can still ask again. */
-    const val TV_REFUSED = "WatchMyMedia can’t look on your Wi-Fi"
+    /** Told no: what that means, and the two ways on. The system can still ask again. */
+    const val REFUSED = "WatchMyMedia can’t look on your Wi-Fi"
+    const val REFUSED_BODY = "You chose not to allow it. Enter the address instead, or tap Continue to be asked again."
+
+    /** The same on a TV, where a remote chooses. */
     const val TV_REFUSED_BODY = "You chose not to allow it. Enter the address instead, or choose Continue to be asked again."
 
     /** The system has stopped asking: only its settings can allow it. */

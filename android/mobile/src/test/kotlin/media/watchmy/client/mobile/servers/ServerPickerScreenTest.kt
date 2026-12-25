@@ -38,6 +38,7 @@ import media.watchmy.client.fake.RemoteHome
 import media.watchmy.client.fake.fakeLatencyMs
 import media.watchmy.client.mobile.MobileApp
 import media.watchmy.client.model.AppServices
+import media.watchmy.client.model.ConnectWords
 import media.watchmy.client.model.DiscoveredServer
 import media.watchmy.client.model.Server
 import media.watchmy.client.model.ServerRepository
@@ -57,6 +58,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
 
 /** Connect to your server on a signed-out phone and tablet: by address, on this network, and one used before. */
 @RunWith(RobolectricTestRunner::class)
@@ -319,6 +321,56 @@ class ServerPickerScreenTest {
         resume()
         assertEquals(1, network.looks)
         assertTrue(shows("Only servers on the Wi-Fi you’re using now appear here. For one somewhere else, close this and enter its address."))
+    }
+
+    /** The system's question answered no, or put away with [answered] false, and the app back in front; [again] is whether the system can still ask. */
+    private fun toldNo(permission: Permission, again: Boolean, answered: Boolean = true) {
+        if (answered) permission.rationaleDue = again
+        // Longer than the system takes to say no by itself, without a question.
+        ShadowSystemClock.advanceBy(2, TimeUnit.SECONDS)
+        resume()
+    }
+
+    @Test fun `told no, the sheet says so, and Continue asks again`() {
+        val permission = Permission(missing = true)
+        network.here.value = listOf(found(OfficeMini))
+        start(permission = permission)
+        compose.onNodeWithText("Look on this network instead").performClick()
+        compose.waitForIdle()
+        assertFalse(shows(ConnectWords.REFUSED))
+        compose.onNodeWithText("Continue").performClick()
+        toldNo(permission, again = true)
+        compose.onNodeWithText("WatchMyMedia can’t look on your Wi-Fi").assertIsDisplayed()
+        compose.onNodeWithText("You chose not to allow it. Enter the address instead, or tap Continue to be asked again.").assertIsDisplayed()
+        assertFalse("not the words of someone who hasn't been asked", shows(ConnectWords.LET_IT_LOOK))
+        compose.onNodeWithText("Enter an address").assertIsDisplayed()
+        assertEquals("nothing was looked for", 0, network.looks)
+
+        // Closed and opened again, it still says why there is nothing to pick.
+        compose.onNodeWithText("Close").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Look on this network instead").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("WatchMyMedia can’t look on your Wi-Fi").assertIsDisplayed()
+
+        // Asked again, and allowed this time: it looks.
+        compose.onNodeWithText("Continue").performClick()
+        assertEquals(2, permission.asked)
+        permission.missing = false
+        resume()
+        assertFalse(shows(ConnectWords.REFUSED))
+        assertTrue(shows("Only servers on the Wi-Fi you’re using now appear here. For one somewhere else, close this and enter its address."))
+    }
+
+    @Test fun `the system's question put away without an answer leaves the sheet's first words`() {
+        val permission = Permission(missing = true)
+        start(permission = permission)
+        compose.onNodeWithText("Look on this network instead").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Continue").performClick()
+        toldNo(permission, again = false, answered = false)
+        compose.onNodeWithText("Let WatchMyMedia look on your Wi-Fi").assertIsDisplayed()
+        assertFalse("nobody said no", shows(ConnectWords.REFUSED))
     }
 
     @Test fun `refused for good, the sheet leads to the settings`() {
