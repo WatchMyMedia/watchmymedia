@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PlaybackFailure, type PlayerUpdate } from '../../player'
-import { hlsFailure, videoFailure, WebOSPlayer, type HlsError, type HlsLike, type HlsMaker } from './player'
+import { HlsPlayer, hlsFailure, videoFailure, type HlsError, type HlsLike, type HlsMaker, type HlsPlayerOptions } from './player'
 
 /** The parts of a video element the player uses, driven by the test. */
 class FakeVideo extends EventTarget {
@@ -46,18 +46,18 @@ class FakeHls implements HlsLike {
   get listeners() { return this.listening.length }
 }
 
-function fixture(supported = true) {
+function fixture(supported = true, buffer?: HlsPlayerOptions['buffer']) {
   const video = new FakeVideo()
   const made: FakeHls[] = []
   const maker: HlsMaker = { isSupported: () => supported, create: (config) => { const h = new FakeHls(config as Record<string, unknown>); made.push(h); return h } }
-  const player = new WebOSPlayer(video as unknown as HTMLVideoElement, maker, 1000)
+  const player = new HlsPlayer('LG webOS', video as unknown as HTMLVideoElement, { hls: maker, timeoutMs: 1000, ...(buffer ? { buffer } : {}) })
   const updates: PlayerUpdate[] = []
   player.listen((u) => updates.push(u))
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
   return { video, made, player, updates, tick }
 }
 
-describe('the LG player', () => {
+describe('the player of LG and Fire TV', () => {
   it('gives a file to the video, starts where it resumes and plays', async () => {
     const f = fixture()
     const opened = f.player.open('https://tv.example/api/files/7/stream?access_token=t', { startMs: 90_000 })
@@ -86,6 +86,15 @@ describe('the LG player', () => {
     await opened
     expect(f.video.plays).toBe(0)
     expect(f.updates.at(-1)).toEqual({ state: 'paused', positionMs: 30_000 })
+  })
+
+  it('buffers as its make asks, where an app gets less memory', async () => {
+    const f = fixture(true, { maxBufferLength: 10, maxBufferSize: 30_000_000 })
+    void f.player.open('https://tv.example/api/playback/abc/main.m3u8?access_token=t').catch(() => undefined)
+    await f.tick()
+    expect(f.made[0].config).toMatchObject({ maxBufferLength: 10, maxBufferSize: 30_000_000 })
+    expect(f.made[0].config).not.toHaveProperty('maxMaxBufferLength')
+    await f.player.stop()
   })
 
   it('starts a live stream at its edge, and keeps seeks inside its window', async () => {

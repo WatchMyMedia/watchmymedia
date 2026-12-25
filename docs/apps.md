@@ -13,7 +13,9 @@ and downloads for watching offline. The guide has the steps:
 - **Android phones and tablets, Android TV and Google TV** (Android 8.0 or later):
   [Google Play](https://play.google.com/store/apps/details?id=media.watchmy.client), or the
   APK, below.
-- **Fire TV** and anything else without Play: the APK, below.
+- **Fire TV** on Fire OS, and anything else without Play: the APK, below. A Fire TV stick on
+  Vega OS, such as the Fire TV Stick 4K Select, runs no Android apps, so the APK is not for
+  it: its app is on its way to Amazon's Appstore.
 - **Samsung TVs** (2024 and later) and **LG TVs** (2024 and later, webOS 24): on their way to
   Samsung's and LG's stores. Until then, each
   [release](https://github.com/WatchMyMedia/watchmymedia/releases) has a build to install
@@ -30,7 +32,7 @@ Each `v*` [release](https://github.com/WatchMyMedia/watchmymedia/releases) has
 (`android-debug-apk`). On a phone or tablet, download the APK there and open it; Android asks
 once to let your browser or Files app install apps.
 
-To sideload it on a Google TV Streamer, a Fire TV or another Android TV instead of
+To sideload it on a Google TV Streamer, a Fire TV on Fire OS or another Android TV instead of
 installing from Play, use `adb` (Android SDK platform-tools, or
 `brew install android-platform-tools`):
 
@@ -45,7 +47,7 @@ installing from Play, use `adb` (Android SDK platform-tools, or
 Without a computer at the TV, serve the APK on your network (`python3 -m http.server` in
 its folder) and open `http://<computer-ip>:8000/WatchMyMedia-<version>.apk` in the
 Downloader app from the Play Store, after allowing it under Settings → Apps → Security &
-restrictions → Unknown sources. Fire TV works the same way (Developer options → ADB
+restrictions → Unknown sources. A Fire TV on Fire OS works the same way (Developer options → ADB
 debugging, then `adb connect <tv-ip>:5555`). The GitHub APK is signed with the upload key
 and Play's copy with Google's app signing key, so Android will not update one with the
 other: uninstall first when switching.

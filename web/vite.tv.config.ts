@@ -3,8 +3,8 @@ import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-// The TV app, built once for each make of TV: `--mode samsung` or
-// `--mode lg`. Each build resolves tv/platform/current.ts to that make's
+// The TV app, built once for each make of TV: `--mode samsung`, `--mode lg`
+// or `--mode vega`. Each build resolves tv/platform/current.ts to that make's
 // folder, takes its package files from that folder's public/, and writes its
 // own dist folder.
 type Make = { outDir: string; target: string; icons: Record<string, string>; html?: (html: string) => string; scriptKb: number }
@@ -22,6 +22,16 @@ const MAKES: Record<string, Make> = {
     icons: { 'icon.png': '../brand/export/webos/icon-80.png', 'largeIcon.png': '../brand/export/webos/icon-130.png' },
     html: (html) => html.replace(/\s*<object id="av-player"[^>]*><\/object>/, ''),
     // hls.js, with alternate audio, adds about 570 kB.
+    scriptKb: 1600,
+  },
+  // Fire TV's Vega OS: the page of the WebView in the shell (vega/ at the
+  // repository root), which has the app's icon and store identity. Its engine
+  // is newer than the floor (deploy/vega/bundle.py says why it is 130).
+  vega: {
+    outDir: '../dist-vega',
+    target: 'chrome130',
+    icons: {},
+    html: (html) => html.replace(/\s*<object id="av-player"[^>]*><\/object>/, ''),
     scriptKb: 1600,
   },
 }

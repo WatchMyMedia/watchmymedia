@@ -1,6 +1,7 @@
 import type { Action } from '../app/keys'
 import type { IconName } from '../../src/lib/icons'
 import type { DeviceProfiles, Player } from '../player'
+import type { KeptStorage } from './storage'
 
 /**
  * What one make of TV gives the app, as one object. Shared code reads it
@@ -11,7 +12,7 @@ import type { DeviceProfiles, Player } from '../player'
  */
 export type TvPlatform = {
   /** What sign-in and plays report as this TV's platform. */
-  id: 'tizen' | 'webos'
+  id: 'tizen' | 'webos' | 'vega'
   words: TvWords
   /**
    * The picture printed on the remote's key that goes back, as hints draw
@@ -23,10 +24,30 @@ export type TvPlatform = {
    * they hold every Samsung TV's servers and sign-ins.
    */
   storage: StorageNames
+  /**
+   * Where the servers, their sign-ins and this TV's identity are kept,
+   * asked for once `start` is done. The page's own storage on Samsung's and
+   * LG's TVs; somewhere else on a TV whose page storage reaches its disk
+   * too late to survive the plug being pulled. Undefined where storage is
+   * refused: they are then kept for this run only.
+   */
+  kept(): KeptStorage | undefined
+  /** What the app needs of a server on this make of TV. */
+  server: ServerNeeds
+  /**
+   * Whether a server takes a name and password from this TV's app. Where
+   * it doesn't, signing in is by a code only, and neither the form nor the
+   * way to it is shown.
+   */
+  passwords: boolean
   /** The remote's key codes, beside the browser's own key names. */
   keyCodes: Readonly<Record<number, Action>>
-  /** Key codes that end typing in a field, as Enter and Escape do: the TV keyboard's Done and Cancel, and the remote's back key. */
-  typing: { done: readonly number[]; cancel: readonly number[] }
+  /**
+   * Key codes that end typing in a field, as Enter and Escape do: the TV keyboard's Done and Cancel, and the remote's back key.
+   * `focusOnPress`: whether a field starts typing as OK goes down rather than once it is let go, for a TV whose
+   * keyboard opens only for an OK let go inside a field, not for a field the app focuses.
+   */
+  typing: { done: readonly number[]; cancel: readonly number[]; focusOnPress: boolean }
   /**
    * The shortest time between two repeats of a held key that the app acts
    * on, in ms; 0 takes every one. A TV that repeats much faster than the
@@ -133,6 +154,19 @@ export type TvWords = {
   player: string
   /** How to open the browser preview of this build: "pnpm dev:tizen". */
   preview: string
+}
+
+export type ServerNeeds = {
+  /** The API level at which a server answers this make's app: pairing and signed-in requests from a packaged page. */
+  apiLevel: number
+  /** The release that has it, as the screens word it: "1.8". */
+  version: string
+  /**
+   * Whether an older server turns this app away without an answer it can
+   * read, so that it looks like an address where nothing is. The app then
+   * asks whether anything is there at all before it says which it was.
+   */
+  refusesUnread: boolean
 }
 
 export type StorageNames = {

@@ -11,10 +11,6 @@ import './ui/tokens.css'
 import './ui/kit.css'
 import './screens/start/start.css'
 
-function appStorage(): Storage | undefined {
-  try { return window.localStorage } catch { return undefined }
-}
-
 /** The browser preview's fictional server (`?fakes`, or VITE_TIZEN_FAKES=1). Never in the TV build. */
 function fakesMode(): string | undefined {
   if (!import.meta.env.DEV) return undefined
@@ -74,12 +70,12 @@ async function start() {
   let initialAddress = ''
   if (fakes !== undefined) {
     const { installFakes } = await import('./fakes')
-    initialAddress = installFakes(fakes, appStorage())
+    initialAddress = installFakes(fakes, platform.kept())
   } else if (import.meta.env.DEV) {
     // The fixture preview: this page's own address, which Vite proxies to the fixture server.
     initialAddress = location.origin
   }
-  const app = new AppSession(appStorage(), { model: platform.model(), initialAddress })
+  const app = new AppSession(platform.kept(), { model: platform.model(), initialAddress })
   const player = await makePlayer(fakes !== undefined)
   const input = new Input(document.body)
   // A remote that points (LG's Magic Remote): pointing focuses, a click presses, the wheel steps.

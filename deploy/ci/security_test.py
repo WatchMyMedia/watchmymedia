@@ -24,7 +24,7 @@ class WorkflowIsolationTest(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         jobs = dict(re.findall(r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)',
                                workflow.split('jobs:\n', 1)[1]))
-        hosted = dict.fromkeys(('changes', 'web', 'samsung', 'lg', 'contract', 'docker', 'scripts', 'android', 'gradle-caches',
+        hosted = dict.fromkeys(('changes', 'web', 'samsung', 'lg', 'vega', 'contract', 'docker', 'scripts', 'android', 'gradle-caches',
                                 'server', 'server-race'),
                                'ubuntu-latest')
         # macOS runners are the scarce ones: only what needs a Mac runs there.
@@ -726,7 +726,7 @@ class WorkflowIsolationTest(unittest.TestCase):
     def test_tools_and_android_sdk_use_runner_owned_directories(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         pnpm = re.findall(r'(?ms)- uses: pnpm/action-setup@[^\n]+\n(.*?)(?=      -)', workflow)
-        self.assertEqual(5, len(pnpm))
+        self.assertEqual(6, len(pnpm))
         for setup in pnpm:
             self.assertIn('dest: ${{ runner.temp }}/setup-pnpm', setup)
         android = re.search(r'(?ms)^  android:\n(.*?)(?=^  apple:)', workflow).group(1)

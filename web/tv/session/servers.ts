@@ -1,4 +1,5 @@
 import { platform } from '../platform/current'
+import type { KeptStorage } from '../platform/storage'
 import { originOf } from './address'
 
 /** The account this TV is signed in with on a server. The token never leaves this store but for the bearer header. */
@@ -56,7 +57,7 @@ function readServer(v: unknown): RememberedServer | undefined {
 export class ServerStore {
   private memory?: RememberedServer[]
 
-  constructor(private storage: Storage | undefined) {}
+  constructor(private storage: KeptStorage | undefined) {}
 
   list(): RememberedServer[] {
     if (this.memory) return this.memory

@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { clock } from '../../../src/lib/clock'
 import { useApp, useBack, useFocus, useKeys } from '../../app/hooks'
+import { platform } from '../../platform/current'
 import { displayAddress } from '../../session/address'
 import { formatCode, type PairingCode } from '../../session/pairing'
 import type { StartState } from '../../session/session'
@@ -35,7 +36,8 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
  * large tiles. Focus opens on Use a password instead, so an OK pressed out
  * of habit never throws away the code someone is typing on their phone; a
  * new code is offered only once the old one has run out, and then takes
- * focus. Where the server wants a browser check first, only the code works.
+ * focus. Where the server wants a browser check first, or takes no password
+ * from this TV's app, only the code works and the password isn't offered.
  */
 function CodeView({ state }: { state: SignIn }) {
   const app = useApp()
@@ -50,7 +52,7 @@ function CodeView({ state }: { state: SignIn }) {
   const failed = pairing.state === 'failed' ? problemWords(pairing.error) : undefined
   const old = ranOut || !!failed
   const chars = formatCode(code?.code ?? '      ').split('-')
-  const password = !state.info.turnstile
+  const password = platform.passwords && !state.info.turnstile
   // Once the code runs out, Get a new code takes focus; once a new one is showing, focus goes back to Use a password instead.
   const focus = useFocus()
   const was = useRef(old)

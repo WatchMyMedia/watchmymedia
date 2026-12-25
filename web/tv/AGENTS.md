@@ -6,7 +6,8 @@ the Android TV app's features, Live TV included. Samsung's is a packaged
 Tizen web app for Chromium 85 (2022 TVs) that plays with Samsung's AVPlay; LG's is a
 packaged webOS web app for the Chromium 108 of webOS 24 that plays through
 its video element, with hls.js for HLS, and answers the Magic Remote's
-pointer. It is its own entry, not the browser app or the Cast receiver.
+pointer; Fire TV's, for Vega OS, is this page in the WebView of a small Vega
+app (`vega/` at the root) and plays as LG's does. It is its own entry, not the browser app or the Cast receiver.
 [README.md](README.md) is for people: running it, building it, packaging it,
 and the TV steps still to do.
 
@@ -63,6 +64,29 @@ checks and tests see Samsung's.
   to go back to handed to webOS (`backAtHome()`, `webOS`'s `platformBack`),
   which asks and leaves, as LG's checklist asks, where Samsung's app asks
   "Leave WatchMyMedia?" itself.
+- **Fire TV's store identity** is the shell's `vega/manifest.toml`'s `id`,
+  `media.watchmy.client`, which never changes. Nothing in `vega/` has a
+  version: its packaging reads `TV_APP_VERSION`, so raise that with the two
+  files above and nothing else.
+- What differs on Fire TV, all from the platform. `passwords` is false: its
+  page asks with `Origin: null`, from which a server refuses a password, so
+  the form and its button are left out. `server` asks for API level 50, and
+  `refusesUnread` says that an older server can't be told from a wrong
+  address by its answer; `AppSession.connect` then knocks (a `no-cors`
+  request, whose answer isn't read) and the start screen says which it is
+  (`UnreadServerError`). `kept()` is where servers and sign-ins go: IndexedDB
+  with strict durability, read once at the start, since the WebView writes
+  `localStorage` seconds late and a pulled plug would lose a sign-in
+  (`platform/vega/kept.ts`). What isn't worth that (`wmm.tv.*`, the last
+  channel) stays in `localStorage` on every make. `typing.focusOnPress` puts
+  the focus in a text field as OK goes down, since Vega opens its keyboard
+  only for an OK let go in a field that has it. `platform/vega/keyEvents.ts`
+  sets a key event's `repeat`, which Vega leaves false on a held key, and
+  its `timeStamp`, which Vega gives in nanoseconds, before the app hears it.
+- **Fire TV's shell** (`vega/`) does only what a page can't: it hands the page
+  the TV's facts and the keys Vega tells only it, and closes the app when
+  asked. `platform/vega/shell.ts` and `vega/src/bridge.ts` are the two sides
+  of that and change together; `platform/vega/vega.test.ts` tests both.
 
 ## Rules
 
@@ -188,7 +212,7 @@ context, and imports nothing from the shell's folders.
 | Folder | What |
 |---|---|
 | `app/` | The shell: `main.tsx` starts the platform and makes the session, the input and the one Player, then `app/App.tsx` shows the start screens or the signed-in `app/Shell.tsx`. Routes, the screens stack, focus and keys |
-| `platform/` | Each make's platform (above): `samsung/` has Tizen's calls (`tizen.ts`), its key codes, the AVPlay adapter, its device profile and `platform/samsung/public/config.xml` |
+| `platform/` | Each make's platform (above): `samsung/` has Tizen's calls (`tizen.ts`), its key codes, the AVPlay adapter, its device profile and `platform/samsung/public/config.xml`; `hls/` is the player LG's and Fire TV's makes share, hls.js on a video element |
 | `session/` | Everything about servers and accounts: typed addresses, remembered servers, pairing and password sign-in, the signed-in session (client, cache, media token, events), switching between servers, and asking a server other than the current one (`peers.ts`) |
 | `ui/` | The kit: components, `tokens.css` and `kit.css`, and their pure helpers (`problemWords`, `qr`, `railBadge`, `tones`) |
 | `screens/` | One folder per feature: `start/` (server, sign-in, problems), `servers/` (the Servers panel, Settings' Servers pages, the note after a switch), `browse/` (Home, libraries, See all, lists), `details/` (movie and show pages, YouTube trailers), `player/`, `live/`, `search/`, `requests/`, `settings/` and `watchlists/` (the title pages' button, Save to watchlist, a card's actions, the Watchlists screen and a watchlist's page) |
@@ -774,7 +798,7 @@ TV does. `pnpm build:tizen-core` bundles the core separately. `pnpm typecheck`,
 `pnpm lint` and `pnpm test` include this entry. Run both existing web and
 receiver builds when shared code changes.
 
-CI checks this entry in its own `samsung` and `lg` jobs, and the `web` job leaves it out
+CI checks this entry in its own `samsung`, `lg` and `vega` jobs, and the `web` job leaves it out
 (`pnpm lint:web`, `typecheck:web`, `test:web`). The job runs `pnpm lint:tv`,
 `pnpm test:tv`, `pnpm build:tizen` (types first) and `pnpm check:tizen`, and
 keeps the unsigned build as the `samsung-tv-unsigned` artifact for a week. It
@@ -790,12 +814,22 @@ installed in the job), and keeps the `.ipk` as the `lg-tv-ipk` artifact for
 a week. It runs for the same paths with `deploy/lg/` and the webOS icons
 (`lg` in `deploy/ci/changes.py`).
 
+The `vega` job runs `pnpm build:vega` (types first) and `pnpm check:vega`
+for the same paths with `deploy/vega/`, the shell's manifest and the icon.
+It makes no package: no runner has Amazon's Vega CLI.
+
 `pnpm check:webos` (`deploy/lg/bundle.py`) runs Samsung's checks on
 `../dist-webos/`, then LG's: `appinfo.json` with its id, a three-number
 version, `disableBackHistoryAPI`, `handlesRelaunch` and a `requiredACG`
 list, and an 80 px `icon.png` and 130 px `largeIcon.png`. `pnpm package:webos`
 (`deploy/lg/package.py`) has `ares-package` check the app, package it into
 `../../build/lg/<id>_<version>_all.ipk` and read it back.
+
+`pnpm check:vega` (`deploy/vega/bundle.py`) runs Samsung's checks on
+`../dist-vega/` at Chromium 130, the version in the User-Agent Amazon
+documents for a Fire TV's WebView (the Virtual Device's is 144), then checks
+the shell's `manifest.toml` (the id, the category, plain http to any address,
+no privileges, no version) and the 512 px icon.
 
 `pnpm check:tizen` (`deploy/samsung/bundle.py`) reads `../dist-tizen/`: one
 classic script and one stylesheet, `config.xml` and `icon.png`, no module script

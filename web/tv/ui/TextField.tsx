@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { useFocus, useInput } from '../app/hooks'
+import { actionFor } from '../app/keys'
 import { platform } from '../platform/current'
 
 export type TextFieldProps = {
@@ -52,6 +53,13 @@ export function TextField({ id, label, value, onChange, placeholder, type = 'tex
     else if (cancel) end()
     else if (move) end(() => input.dispatch({ action: move, repeat: false }))
   }
+  /** OK going down on the field: where the TV's keyboard needs it, the input is there and focused before OK is let go. */
+  const onPress = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (!platform.typing.focusOnPress || e.repeat || actionFor(e.nativeEvent)?.action !== 'ok') return
+    e.preventDefault()
+    e.stopPropagation()
+    flushSync(() => setEditing(true))
+  }
   const onBlur = () => {
     if (ending.current) return
     // The keyboard closed itself, or a click went elsewhere: stop typing, and keep focus on the field if nothing has it.
@@ -65,7 +73,7 @@ export function TextField({ id, label, value, onChange, placeholder, type = 'tex
         autoCapitalize="none" spellCheck={false} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} onBlur={onBlur}/>
     </div>
   }
-  return <button type="button" data-focus={id} data-autofocus={autoFocus || undefined} className="tv-field" aria-label={`${label}${value && type !== 'password' ? `, ${value}` : ''}`} onClick={() => setEditing(true)}>
+  return <button type="button" data-focus={id} data-autofocus={autoFocus || undefined} className="tv-field" aria-label={`${label}${value && type !== 'password' ? `, ${value}` : ''}`} onKeyDown={onPress} onClick={() => setEditing(true)}>
     <span className={`tv-field__value${shown ? '' : ' tv-field__value--empty'}`}>{shown || placeholder}</span>
   </button>
 }

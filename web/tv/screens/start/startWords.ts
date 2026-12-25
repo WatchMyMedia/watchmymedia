@@ -2,7 +2,7 @@ import { platform } from '../../platform/current'
 import { displayAddress, AddressError, isHomeOnly } from '../../session/address'
 import type { RememberedServer } from '../../session/servers'
 import type { ServerInfo } from '../../session/active'
-import { MIN_SERVER_VERSION, tooOldForApp, type StartProblem, type Target } from '../../session/session'
+import { MIN_SERVER_VERSION, tooOldForApp, UnreadServerError, type StartProblem, type Target } from '../../session/session'
 import { statusOf, problemWords } from '../../ui/problemWords'
 import { lastUsedWords, SIGNED_OUT_LINE } from '../servers/serverRows'
 
@@ -50,6 +50,11 @@ export const lookingFor = (address: string) => `Looking for a server at ${displa
  */
 export function addressFailed(error: unknown, address: string): { title: string; body: string } {
   if (error instanceof AddressError) return problemWords(error)
+  // Most likely an older server, which doesn't answer this make's app. Nothing it says can be read, so not even that it is one.
+  if (error instanceof UnreadServerError) {
+    return { title: `This app needs WatchMyMedia ${MIN_SERVER_VERSION} or newer`,
+      body: 'Something answers at that address, but not this app. Update WatchMyMedia on the computer it runs on, then try again. If it is up to date, check the address.' }
+  }
   // fetch rejects with a TypeError when nothing answers, and with a DOMException once the wait runs out.
   if (error instanceof TypeError || error instanceof DOMException) {
     return isHomeOnly(address)

@@ -1,4 +1,5 @@
 import type { TvPlatform } from '../platform'
+import { pageStorage } from '../storage'
 import { AVPlayPlayer, type SamsungWindow } from './avplay'
 import { IME_CANCEL, IME_DONE, REGISTERED_KEYS, RETURN, SAMSUNG_KEY_CODES } from './keys'
 import { samsungProfiles } from './profile'
@@ -32,8 +33,12 @@ export const platform: TvPlatform = {
     remindersSeen: 'wmm.tizen.reminders.seen',
     lastChannels: 'watchmymedia.tizen.lastChannels.v1',
   },
+  kept: pageStorage,
+  // The level at which a packaged page's requests are answered. An older server's answer can still be read.
+  server: { apiLevel: 32, version: '1.8', refusesUnread: false },
+  passwords: true,
   keyCodes: SAMSUNG_KEY_CODES,
-  typing: { done: [IME_DONE], cancel: [IME_CANCEL, RETURN] },
+  typing: { done: [IME_DONE], cancel: [IME_CANCEL, RETURN], focusOnPress: false },
   repeatMs: 0,
   numberKeys: true,
   pointer: false,
