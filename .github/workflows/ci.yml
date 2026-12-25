@@ -60,8 +60,16 @@ jobs:
       apple-tv: ${{ steps.areas.outputs.apple-tv }}
       apple-api: ${{ steps.areas.outputs.apple-api }}
       windows: ${{ steps.areas.outputs.windows }}
+      windows-app: ${{ steps.areas.outputs.windows-app }}
       macos-app: ${{ steps.areas.outputs.macos-app }}
       mac-updater: ${{ steps.areas.outputs.mac-updater }}
+      # 'true' when a pull request's job runs its short check, for a change
+      # that can't break the longer steps (deploy/ci/changes.py, SHORT). A
+      # job runs in full unless its answer is 'true'.
+      apple-short: ${{ steps.areas.outputs.apple-short }}
+      apple-tv-short: ${{ steps.areas.outputs.apple-tv-short }}
+      linux-packages-short: ${{ steps.areas.outputs.linux-packages-short }}
+      android-short: ${{ steps.areas.outputs.android-short }}
     steps:
       # Two commits deep for a pull request: its changes are those between
       # the commit checked out, which merges it into its base branch, and
@@ -829,7 +837,16 @@ jobs:
   # install-worker.sh installs it from a stand-in repository and shows what
   # the worker says to a throwaway server. A container shows nothing of
   # SELinux, a firewall, discovery on a network or a GPU.
+  #
+  # The short check, on a pull request that changed only how the server
+  # starts or reads its config and none of the packaging: the newest Debian
+  # and the newest Fedora on amd64, one .deb and one .rpm, which show
+  # whether the service still starts. In December 2026 41 such pull
+  # requests ran the twelve at each push, 1,477 job-minutes. main runs the
+  # twelve. The runner is the matrix's second side, and names the
+  # architecture: amd64 on ubuntu-latest, arm64 on ubuntu-24.04-arm.
   linux-packages-install:
+    name: linux-packages-install (${{ matrix.image }}, ${{ matrix.runner == 'ubuntu-24.04-arm' && 'arm64' || 'amd64' }})
     needs: [changes, linux-packages]
     if: needs.changes.outputs.linux-packages == 'true'
     runs-on: ${{ matrix.runner }}
@@ -837,18 +854,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['debian:12', 'debian:13', 'ubuntu:24.04', 'ubuntu:26.04', 'fedora:44', 'fedora:45']
-        arch: [amd64, arm64]
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
+        image: ${{ fromJSON(needs.changes.outputs.linux-packages-short == 'true' && '["debian:13", "fedora:45"]' || '["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04", "fedora:44", "fedora:45"]') }}
+        runner: ${{ fromJSON(needs.changes.outputs.linux-packages-short == 'true' && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-24.04-arm"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: linux-packages-${{ startsWith(matrix.image, 'fedora') && 'rpm' || 'deb' }}-${{ matrix.arch }}
+          name: linux-packages-${{ startsWith(matrix.image, 'fedora') && 'rpm' || 'deb' }}-${{ matrix.runner == 'ubuntu-24.04-arm' && 'arm64' || 'amd64' }}
           path: build/linux-smoke
       - name: Install, update and remove
         run: deploy/linux/smoke.sh "${{ matrix.image }}"
@@ -897,6 +909,11 @@ jobs:
   # release build, so R8's shrinking and keep rules are checked before a tag,
   # when android/ or api/ changed. --continue runs them all even when one
   # fails, so a run reports every problem at once.
+  #
+  # The short check, on a pull request that changed api/ and no Android
+  # file: the unit tests and the debug build, which compile the client
+  # generated from the new API. Lint, the coverage report and the release
+  # build read nothing such a change touches. main runs them all.
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true'
@@ -944,7 +961,9 @@ jobs:
       # lintVitalRelease is left out: lintDebug has just run the same checks
       # on the same sources. Release builds on a tag and locally keep it.
       - name: Test, lint and build
-        run: ./gradlew testDebugUnitTest coverageReport lintDebug assembleDebug :app:assembleRelease -x lintVitalRelease --continue --console=plain
+        env:
+          TASKS: ${{ needs.changes.outputs.android-short == 'true' && 'testDebugUnitTest assembleDebug' || 'testDebugUnitTest coverageReport lintDebug assembleDebug :app:assembleRelease -x lintVitalRelease' }}
+        run: ./gradlew $TASKS --continue --console=plain
       # The committed baseline and startup profiles go stale quietly as screens
       # are renamed: this fails when many of their rules name app classes
       # that are gone (android/README.md, "Baseline profile").
@@ -1088,8 +1107,11 @@ jobs:
       # The Release configuration for devices, unsigned: what an archive
       # compiles, so a release-only break shows before a tag. The target also
       # checks the privacy manifest is in the app and the fakes aren't.
+      # Not in the short check, on a pull request whose only Apple change is
+      # the generated API client: the build for testing above compiles the
+      # app with it, and the tests below run the Kit's.
       - name: Build for release
-        if: needs.changes.outputs.apple == 'true'
+        if: needs.changes.outputs.apple == 'true' && needs.changes.outputs.apple-short != 'true'
         run: make apple-build-release PATH="$PATH"
       # The tests run whether or not the Release build passed.
       - name: Test on a simulator
@@ -1122,10 +1144,18 @@ jobs:
     # (apple/scripts/tv-ui-shard.py): one simulator ran them past 20 minutes
     # (2026-11-14), and two clones in one job saved nothing. Share 1 also runs
     # the Kit's tests; share 2 the Release build.
+    #
+    # The short check, on a pull request whose only Apple change is the
+    # generated API client: share 1 alone, which builds the app and its
+    # tests with the new client and runs the Kit's tests on tvOS, with no
+    # remote UI tests and no Release build. The remote tests run the app on
+    # its fakes, which the client's types reach only through code that
+    # must compile. In December 2026 they took 1,932 job-minutes on pull
+    # requests that changed nothing else of Apple's.
     strategy:
       fail-fast: false
       matrix:
-        share: [1, 2]
+        share: ${{ fromJSON(needs.changes.outputs.apple-tv-short == 'true' && '[1]' || '[1, 2]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Use the release Xcode
@@ -1167,7 +1197,7 @@ jobs:
         # every test it had run passed.
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 40
-        run: make apple-tv-test-without-building TV_UI_SHARD=${{ matrix.share }}/2 TV_KIT_TESTS=${{ matrix.share == 1 && 'yes' || 'no' }} APPLE_TV_TEST_DIAGNOSTICS=never APPLE_TEST_FLAGS='-enableCodeCoverage NO' PATH="$PATH"
+        run: make apple-tv-test-without-building TV_UI_SHARD=${{ matrix.share }}/2 TV_KIT_TESTS=${{ matrix.share == 1 && 'yes' || 'no' }} TV_UI_TESTS=${{ needs.changes.outputs.apple-tv-short == 'true' && 'no' || 'yes' }} APPLE_TV_TEST_DIAGNOSTICS=never APPLE_TEST_FLAGS='-enableCodeCoverage NO' PATH="$PATH"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: "!cancelled() && matrix.share == 1 && steps.packages.outputs.cache-hit != 'true' && runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'"
         with:
@@ -1441,9 +1471,15 @@ jobs:
   # The Windows app beside windows-server and windows-live-tv: the tray app's
   # tests, the app and its installers built with this run's web build, and
   # the tray, installer and platform smoke tests on the hosted Windows Server.
+  # On a pull request this and windows-update run for the Windows files and
+  # the parts of the server they install and start, not for any server
+  # change as the two jobs above do (deploy/ci/changes.py, windows-app):
+  # they build and install the same server whatever changed in it, and in
+  # December 2026 server-only pull requests spent 1,433 job-minutes here.
+  # main runs both for any server change.
   windows-app:
     needs: [changes, web]
-    if: needs.changes.outputs.windows == 'true'
+    if: needs.changes.outputs.windows-app == 'true'
     runs-on: windows-latest
     # actions: write removes the cache this job's new one replaces, on main
     # only, as in the server job.
@@ -1666,10 +1702,11 @@ jobs:
   # a standard user's tray, restarting while converting). The installers
   # are signed with a certificate made for the run, which only these CI-only
   # builds accept, never as WatchMyMedia; nothing here reads a secret. Its
-  # own job, beside windows-app, so neither waits for the other.
+  # own job, beside windows-app, so neither waits for the other. It runs
+  # when windows-app does.
   windows-update:
     needs: [changes, web]
-    if: needs.changes.outputs.windows == 'true'
+    if: needs.changes.outputs.windows-app == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

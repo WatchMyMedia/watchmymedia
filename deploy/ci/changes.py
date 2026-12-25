@@ -23,6 +23,21 @@ this run's changes. Without such a run it is the commit before the push.
 On main, pull requests' merges do not build the Apple apps again (ONCE):
 each pull request's own run just did. Any other commit there builds them.
 
+A pull request runs a job's short check when everything that started the
+job is on the job's short list (SHORT): the generated Swift client builds
+the Apple apps and runs the Kit's tests without the remote tests and the
+Release builds, how the server starts installs the Linux packages on two
+releases and not twelve, and an API change compiles Android and runs its
+tests without lint, coverage and the release build. Each job reads
+`needs.changes.outputs.<area>-short`, and runs in full unless it is 'true'.
+main, a manual run and a change to the job itself always run in full.
+
+The Windows app's jobs build, install and start the server whatever
+changed in it, so on a pull request they run for the Windows files and the
+parts of the server they install and start (the windows-app area); the
+Windows server jobs still run for any server change, and so do the app's
+jobs on main (ON_MAIN).
+
 An area can be one step of a job: mac-updater is the Mac updater's tests in
 server-macos, which the rest of that job runs without.
 
@@ -113,10 +128,26 @@ AREAS = {
     # apple-api: the committed Swift client is what api/ generates.
     'apple-api': ['api/', 'apple/Tools/', 'apple/Kit/Sources/WMMAPI/', 'apple/scripts/openapi-for-swift.py',
                   'apple/scripts/open-response-enums.py'],
-    # windows-server, windows-live-tv and windows-app: the app holds the
-    # server, the Makefile builds both, and its icons are brand/export's.
+    # windows-server and windows-live-tv: the server's own tests on Windows,
+    # for any change to it, and what the Windows app's jobs run for.
     'windows': ['windows/', 'deploy/windows/', 'brand/export/windows/', 'Makefile', 'server/',
                 'deploy/macos/fetch-ffmpeg.sh'],
+    # windows-app and windows-update: the app holds the server, the Makefile
+    # builds both, and its icons are brand/export's. They build the
+    # installers, install, update and remove them, start the server from the
+    # tray and as a Windows service, and update a worker; none of that
+    # depends on most of the server's code, which windows-server tests. So
+    # of server/, only: what it is built with (go.mod, go.sum), how it starts
+    # and runs as a service (cmd/server, config, tcptable), the worker and
+    # how it and the server are updated and replaced (workers, updates,
+    # replace), what the hardware check and the service's tests ask it
+    # (hwdevice, shares, winpath), and every file built only for Windows
+    # (ENDINGS). On main they run for any server change (ON_MAIN).
+    'windows-app': ['windows/', 'deploy/windows/', 'brand/export/windows/', 'Makefile', 'deploy/macos/fetch-ffmpeg.sh',
+                    'server/go.mod', 'server/go.sum', 'server/cmd/server/', 'server/internal/config/',
+                    'server/internal/tcptable/', 'server/internal/workers/', 'server/internal/updates/',
+                    'server/internal/replace/', 'server/internal/hwdevice/', 'server/internal/shares/',
+                    'server/internal/winpath/'],
     # macos-app: the menu bar app's Swift package. Its tests stand in for
     # the server and the worker, and read the server's files of what the
     # program says (the sample statuses, the floor, Plays at once's
@@ -132,8 +163,13 @@ AREAS = {
     'mac-updater': ['server/internal/workers/macupdate/', 'server/internal/workers/floor/'],
 }
 
-# What an area's folders hold that its job neither builds nor tests.
-ELSEWHERE = {'web': TV, 'docker': TV}
+# Files an area is also built from, by how their names end, under a folder:
+# Go builds a file named so for Windows alone, wherever it is.
+ENDINGS = {'windows-app': ('server/', ('_windows.go', '_windows_test.go'))}
+
+# What an area's folders hold that its job neither builds nor tests: the
+# TV app, and for the Windows app's jobs the Mac updater beside the worker.
+ELSEWHERE = {'web': TV, 'docker': TV, 'windows-app': ['server/internal/workers/macupdate/']}
 
 # Guidance for people and agents: no build reads it, wherever it is. The
 # scripts job checks the paths and make targets it names.
@@ -141,7 +177,29 @@ GUIDANCE = ('AGENTS.md', 'CLAUDE.md', 'README.md')
 
 # An area that runs brings these with it: windows-app installs the web
 # job's build.
-ALSO = {'windows': ['web']}
+ALSO = {'windows-app': ['web']}
+
+# On main, an area that runs brings these with it: there the Windows app's
+# jobs run for any change to the server they install, as before, so a
+# change outside their own list that breaks an install shows after its
+# merge and not on the next Windows pull request.
+ON_MAIN = {'windows': ['windows-app']}
+
+# A job's short check, on a pull request: when every file that started the
+# area is on its list here, the job leaves out its longest steps, which
+# such a change can't break (the workflow says which, at each job).
+#   - apple, apple-tv: the Swift client generated from the API. It can
+#     break the Kit and the apps compiling and the Kit's tests; the remote
+#     tests run the app on its fakes.
+#   - linux-packages: how the server starts and finds its config. It can
+#     break the service starting, which one .deb and one .rpm show.
+#   - android: the API its client is generated from when it builds.
+SHORT = {
+    'apple': ['apple/Kit/Sources/WMMAPI/'],
+    'apple-tv': ['apple/Kit/Sources/WMMAPI/'],
+    'linux-packages': ['server/cmd/server/', 'server/internal/config/'],
+    'android': ['api/'],
+}
 
 # What a pull request's merge does not build again on main: the pull
 # request's run just built it, on GitHub's scarce Macs, and the push after it
@@ -161,12 +219,23 @@ def matches(path, name):
     return path.startswith(name) if name.endswith('/') else path == name
 
 
+def ends(path, area):
+    folder, endings = ENDINGS.get(area, ('', ()))
+    return bool(endings) and path.startswith(folder) and path.endswith(endings)
+
+
 def changed_areas(files):
     """For each area, the changed files it is built from."""
     built = [path for path in files if path.rsplit('/', 1)[-1] not in GUIDANCE]
-    return {area: [path for path in built if any(matches(path, name) for name in names)
+    return {area: [path for path in built if (any(matches(path, name) for name in names) or ends(path, area))
                    and not any(matches(path, name) for name in ELSEWHERE.get(area, []))]
             for area, names in AREAS.items()}
+
+
+def short(why):
+    """The areas a pull request runs the short check of: each runs, and for nothing off its short list."""
+    return {area for area, names in SHORT.items()
+            if why[area] and all(any(matches(reason, name) for name in names) for reason in why[area])}
 
 
 def code(text):
@@ -193,8 +262,11 @@ def edited_areas(before, after):
     return areas & set(AREAS)
 
 
-def plan(files, workflow_before, workflow_after, merged=False):
-    """For each area, why it runs: empty when it doesn't. merged: the change is a pull request's merge on main."""
+def plan(files, workflow_before, workflow_after, merged=False, on_main=False):
+    """For each area, why it runs: empty when it doesn't.
+
+    merged: the change is a pull request's merge on main. on_main: the run is main's.
+    """
     why = changed_areas(files)
     if merged:
         for area in ONCE:
@@ -204,6 +276,10 @@ def plan(files, workflow_before, workflow_after, merged=False):
             return everything('there is no earlier ci.yml to compare with')
         for area in sorted(edited_areas(workflow_before, workflow_after)):
             why[area].append('its job in ci.yml')
+    for area, others in (ON_MAIN if on_main else {}).items():
+        for other in others:
+            if why[area] and not why[other]:
+                why[other].append(f'main runs it with {area}')
     for area, others in ALSO.items():
         for other in others:
             if why[area] and not why[other]:
@@ -263,11 +339,11 @@ def merges_pull_requests(base):
                     for parents, subject in commits))
 
 
-def plan_from(base, merged=False):
+def plan_from(base, merged=False, on_main=False):
     files = [path for path in git('diff', '--name-only', '--no-renames', '-z', base, 'HEAD').split('\0') if path]
     shown = subprocess.run(['git', 'show', f'{base}:{WORKFLOW}'], capture_output=True, text=True)
     with open(WORKFLOW) as workflow:
-        return plan(files, shown.stdout if shown.returncode == 0 else None, workflow.read(), merged)
+        return plan(files, shown.stdout if shown.returncode == 0 else None, workflow.read(), merged, on_main)
 
 
 def reason(started):
@@ -282,16 +358,20 @@ def main(argv):
     elif event:
         before = os.environ.get('BEFORE', '')
         base = base_of(event, before, os.environ.get('FINISHED', '').split())
-        why = plan_from(base) if base else everything('there is no earlier commit to compare with')
-        if base and event == 'push':
+        on_main = event == 'push'
+        why = plan_from(base, on_main=on_main) if base else everything('there is no earlier commit to compare with')
+        if base and on_main:
             print(f"since {base[:8]}, {'the commit before this push' if base == before else 'where the last run finished'}\n")
             if merges_pull_requests(base):
-                merged = plan_from(base, merged=True)
+                merged = plan_from(base, merged=True, on_main=True)
                 built = {area for area in why if why[area] and not merged[area]}
                 why = merged
     else:
         why = plan_from(git('merge-base', argv[1] if len(argv) > 1 else 'origin/main', 'HEAD').strip())
-    answers = {area: f'runs: {reason(started)}' if started else
+    # Only a pull request runs a short check, and what this prints for a
+    # branch is what its pull request would run.
+    shortened = short(why) if event in ('', 'pull_request') else set()
+    answers = {area: (f"runs{' its short check' if area in shortened else ''}: {reason(started)}") if started else
                "skipped: the pull requests' runs built it" if area in built else 'skipped'
                for area, started in why.items()}
     width = max(map(len, answers))
@@ -301,6 +381,8 @@ def main(argv):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             for area, started in why.items():
                 output.write(f"{area}={'true' if started else 'false'}\n")
+            for area in SHORT:
+                output.write(f"{area}-short={'true' if area in shortened else 'false'}\n")
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
             summary.write('| Area | This run |\n|---|---|\n')

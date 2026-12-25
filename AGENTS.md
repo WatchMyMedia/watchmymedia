@@ -177,11 +177,15 @@ every pull request and release share five. So:
   the batch is done: all of a review's fixes together, and a reworded comment
   or message with the next real change, not by itself.
 - **Look at what the push will run**: `python3 -I deploy/ci/changes.py`. A
-  regenerated Swift client (`apple/Kit/Sources/WMMAPI/`) runs both Apple apps'
-  builds and the Apple TV remote tests, about 80 minutes of Macs for each
-  push; a change under `server/cmd/server/` or `server/internal/config/`
-  runs the Linux packages' thirteen jobs; any change under `server/` runs
-  four Windows jobs.
+  job it says "runs its short check" leaves out its longest steps
+  (Validation says which, and for what). One more file can undo that: a
+  regenerated Swift client (`apple/Kit/Sources/WMMAPI/`) with any other
+  Apple file runs both apps' builds and the Apple TV remote tests, about 80
+  minutes of Macs for each push; `server/cmd/server/` or
+  `server/internal/config/` with a file of `deploy/linux/` runs the Linux
+  packages' thirteen jobs, not three; any change under `server/` runs two
+  Windows jobs, and four when it touches what the Windows app installs and
+  starts.
 - **Merge `origin/main` into the branch only when it is needed**: a conflict,
   the same code changed on `main` (the Apple rule under Validation), or the
   branch below it in a chain. Not to keep a branch current: 37 such pushes
@@ -233,7 +237,7 @@ here, and no workflow may name a self-hosted runner or pick one at run time
 (`deploy/ci/security_test.py` checks).
 Each job runs only when what it builds or tests changed.
 `deploy/ci/changes.py` holds the rules, and the `changes` job runs it: the
-server jobs for `server/`, the web's for `web/` except the TV app,
+server jobs for `server/` (the Windows app's for part of it, below), the web's for `web/` except the TV app,
 the `samsung` and `lg` jobs' for that app (`web/tv/`, its Vite configs,
 `deploy/samsung/` and `deploy/lg/`) and what it shares with the web app (`web/src/lib/`,
 `web/src/api/`, the dependencies and configs), Android's for `android/` and
@@ -241,7 +245,7 @@ the `samsung` and `lg` jobs' for that app (`web/tv/`, its Vite configs,
 jobs for `deploy/linux/` and the server's start-up and configuration, the
 `macos-app` job for `macos/` and the server's worker files its tests
 read (`server/internal/workers/testdata/` and
-`server/internal/workers/macupdate/testdata/`). Five rules keep long jobs from running for nothing (45% of the job time in the
+`server/internal/workers/macupdate/testdata/`). Seven rules keep long jobs from running for nothing (45% of the job time in the
 60 runs of 17 to 19 November 2026 went to them):
 
 - A change to a job in `ci.yml` runs that job, not the others, and a comment
@@ -276,6 +280,49 @@ read (`server/internal/workers/testdata/` and
   run `go test ./internal/workers/macupdate` on a Mac or start CI by hand,
   which runs everything. `changes_test.py` fails when the updater's code
   imports a package of the server the rule doesn't name.
+- On a pull request, three jobs run a short check when everything that
+  started them is on the job's short list (`SHORT` in `changes.py`). The
+  script prints "runs its short check", and `main`, a manual run and a
+  change to the job itself always run in full:
+  - **The generated Swift client alone** (`apple/Kit/Sources/WMMAPI/`, as
+    an API change regenerates it): `apple` leaves out its Release build,
+    and `apple-tv` runs one job, not two, which builds the app and its
+    tests and runs the Kit's tests on tvOS with no remote UI tests and no
+    Release build. A new client can break the Kit and the apps compiling
+    and the Kit's tests; the remote tests run the app on its fakes. Any
+    other Apple file with it runs everything. Before, each push of a server
+    pull request that added one field spent 83 minutes of Macs.
+  - **How the server starts alone** (`server/cmd/server/`,
+    `server/internal/config/`, with nothing of `deploy/linux/` or what it
+    packs): the packages are built in full and installed on `debian:13`
+    and `fedora:45` on amd64, one `.deb` and one `.rpm`, not on six
+    releases for two processors.
+  - **`api/` alone, for Android**: the unit tests and the debug build,
+    which compile the client generated from the new API, without lint, the
+    coverage report and the release build.
+
+  What this gives up shows on `main` after the merge for the Linux
+  installs and Android, and on the next Apple pull request for a remote
+  test or a Release build that only the new client breaks. When a change
+  on a short list is risky in the way the left-out steps check (a config
+  default the service needs on one release, a generated type the TV app's
+  screens read), start CI by hand for the branch, which runs everything.
+- On a pull request the Windows app's jobs (`windows-app`,
+  `windows-update`) run for the Windows files and the parts of the server
+  they install and start, not for any server change: what it is built with
+  (`go.mod`, `go.sum`), how it starts and runs as a service
+  (`server/cmd/server/`, `config`, `tcptable`), the worker and how it and
+  the server are updated and replaced (`workers`, `updates`, `replace`),
+  what the hardware check and the service's tests ask it (`hwdevice`,
+  `shares`, `winpath`), and every `_windows.go` file. `windows-server` and
+  `windows-live-tv` still run for any server change and test its code on
+  Windows. On `main` the app's jobs run for any server change, so an
+  install that code outside the list breaks shows after the merge. The
+  `web` job, which they install, no longer runs for a server change that
+  starts neither. `changes_test.py` holds the list to every file Go builds
+  for Windows alone and to what the service's start-up code imports; when
+  the app's scripts come to rely on another part of the server, name it in
+  the `windows-app` area.
 
 A run on `main` is never cancelled. A newer push to a pull request cancels
 its older run, but a run on `main` is the only one that saves the caches and

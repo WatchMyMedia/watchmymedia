@@ -1,5 +1,6 @@
 """Each CI job runs for what it builds or tests, and for nothing else."""
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -19,7 +20,8 @@ spec.loader.exec_module(changes)
 GATES = {'server': ['server'], 'server-macos': ['server', 'mac-updater'], 'server-race': ['race'], 'contract': ['contract'],
          'web': ['web'], 'samsung': ['samsung'], 'lg': ['lg'], 'docker': ['docker'], 'android': ['android'], 'gradle-caches': ['android'],
          'apple': ['apple', 'apple-api'], 'apple-tv': ['apple-tv'], 'windows-server': ['windows'],
-         'windows-live-tv': ['windows'], 'windows-app': ['windows'], 'windows-update': ['windows'], 'linux-packages': ['linux-packages'],
+         'windows-live-tv': ['windows'], 'windows-app': ['windows-app'], 'windows-update': ['windows-app'],
+         'linux-packages': ['linux-packages'],
          'linux-packages-install': ['linux-packages'], 'macos-app': ['macos-app']}
 UNGATED = {'changes', 'scripts', 'windows-signing'}
 
@@ -38,11 +40,24 @@ def running(why):
 
 class RulesTest(unittest.TestCase):
     def test_a_change_runs_the_jobs_built_from_it_and_no_others(self):
-        server = {'server', 'race', 'contract', 'docker', 'windows', 'web'}
+        server = {'server', 'race', 'contract', 'docker', 'windows'}
+        # The Windows app's jobs, and the web build they install.
+        app = {'windows-app', 'web'}
         for files, expected in (
                 (['server/internal/api/activity.go'], server),
-                # How the server starts is also what the Linux packages rely on.
-                (['server/cmd/server/main.go'], server | {'linux-packages'}),
+                (['server/internal/playback/session.go', 'server/internal/db/queries.sql.go'], server),
+                # How the server starts is also what the Linux packages and
+                # the Windows app's jobs rely on.
+                (['server/cmd/server/main.go'], server | app | {'linux-packages'}),
+                (['server/internal/config/config.go'], server | app | {'linux-packages'}),
+                # What else of the server the Windows app's jobs install
+                # and start, and any file built for Windows alone.
+                (['server/internal/hwdevice/inventory.go'], server | app),
+                (['server/internal/updates/updates.go'], server | app),
+                (['server/internal/api/folders_windows.go'], server | app),
+                (['server/internal/playback/share_windows_test.go'], server | app),
+                (['server/internal/playback/share_other.go'], server),
+                (['windows/notes_windows.go'], {'windows', *app}),
                 (['web/src/App.tsx'], {'web', 'docker'}),
                 (['web/receiver/main.ts', 'web/vite.receiver.config.ts'], {'web', 'docker'}),
                 # The TV app's own files are its jobs' alone, and
@@ -80,7 +95,7 @@ class RulesTest(unittest.TestCase):
                 (['deploy/linux/nfpm.yaml'], {'linux-packages'}),
                 (['macos/Sources/WatchMyMedia/WorkerController.swift', 'macos/Package.resolved'], {'macos-app'}),
                 # The server's files the Mac app's tests read run them too.
-                (['server/internal/workers/testdata/plays-choices.json'], {'server', 'race', 'contract', 'docker', 'windows', 'web', 'macos-app'}),
+                (['server/internal/workers/testdata/plays-choices.json'], server | app | {'macos-app'}),
                 (['server/internal/workers/macupdate/testdata/service-constraint.json'],
                  server | {'macos-app', 'mac-updater'}),
                 # The Mac updater's tests run for its own code and the one
@@ -88,18 +103,18 @@ class RulesTest(unittest.TestCase):
                 # what calls it.
                 (['server/internal/workers/macupdate/system_darwin.go'], server | {'mac-updater'}),
                 (['server/internal/workers/macupdate/stage_darwin_test.go'], server | {'mac-updater'}),
-                (['server/internal/workers/floor/floor.go'], server | {'mac-updater'}),
-                (['server/internal/workers/claim/claim.go'], server),
-                (['server/internal/workers/control.go', 'server/internal/playback/session.go'], server),
-                (['server/cmd/server/update_darwin.go'], server | {'linux-packages'}),
-                (['server/go.mod', 'server/go.sum'], server),
+                (['server/internal/workers/floor/floor.go'], server | app | {'mac-updater'}),
+                (['server/internal/workers/claim/claim.go'], server | app),
+                (['server/internal/workers/control.go', 'server/internal/playback/session.go'], server | app),
+                (['server/cmd/server/update_darwin.go'], server | app | {'linux-packages'}),
+                (['server/go.mod', 'server/go.sum'], server | app),
                 (['deploy/ci/baseline_profile.py'], {'android'}),
                 (['deploy/ci/docker-smoke.sh'], {'docker'}),
-                (['brand/export/windows/tray-light.ico'], {'windows', 'web'}),
+                (['brand/export/windows/tray-light.ico'], {'windows', *app}),
                 # The web app keeps its own copies of the icons.
                 (['brand/export/web/icon-512.png', 'brand/export/logo/logo.svg'], set()),
-                (['windows/tray/main.go'], {'windows', 'web'}),
-                (['Makefile'], {'server', 'contract', 'windows', 'web'}),
+                (['windows/tray/main.go'], {'windows', *app}),
+                (['Makefile'], {'server', 'contract', 'windows', *app}),
                 (['.github/workflows/release.yml', 'deploy/ci/security_test.py'], set()),
                 ([], set())):
             with self.subTest(files=files):
@@ -117,12 +132,14 @@ class RulesTest(unittest.TestCase):
 
     def test_a_job_that_uses_anothers_build_runs_it(self):
         why = changes.plan(['windows/tray/main.go'], None, '')
-        self.assertEqual(['windows needs it'], why['web'])
+        self.assertEqual(['windows-app needs it'], why['web'])
+        # The Windows server jobs install nothing, and need no web build.
+        self.assertEqual([], changes.plan(['server/internal/api/activity.go'], None, '')['web'])
         # Named once, by what changed, when it runs for its own files too.
         self.assertEqual(['web/src/App.tsx'], changes.plan(['windows/tray/main.go', 'web/src/App.tsx'], None, '')['web'])
 
     def test_a_pull_requests_merge_does_not_build_the_apple_apps_again(self):
-        server = {'server', 'race', 'contract', 'docker', 'windows', 'web'}
+        server = {'server', 'race', 'contract', 'docker', 'windows'}
         for files, expected in (
                 (['apple/App/Screens/Home.swift', 'apple/UITests/HomeTests.swift'], set()),
                 (['apple/Kit/Sources/WMMUI/Artwork.swift', 'apple/TV/Screens/Home.swift'], set()),
@@ -186,6 +203,131 @@ class RulesTest(unittest.TestCase):
         for name in names:
             with self.subTest(name=name):
                 self.assertTrue(any(changes.matches(name, listed) for listed in changes.AREAS['server']))
+
+    def test_the_windows_apps_area_names_what_its_jobs_install_and_start(self):
+        # windows-app and windows-update build the server into installers,
+        # install them and start it; windows-server tests the server's own
+        # code. So their area names, of server/, what those jobs lean on,
+        # and this holds it to what can be read from the code.
+        names = changes.AREAS['windows-app']
+        started = lambda path: bool(changes.changed_areas([path])['windows-app'])
+        # Everything the Windows server jobs run for outside server/.
+        for name in changes.AREAS['windows']:
+            if name != 'server/':
+                with self.subTest(name=name):
+                    self.assertIn(name, names)
+        # Nothing the Windows server jobs don't also run for.
+        for name in names:
+            with self.subTest(name=name):
+                self.assertTrue(any(changes.matches(name, listed) for listed in changes.AREAS['windows']))
+        folder, endings = changes.ENDINGS['windows-app']
+        self.assertEqual(('server/', ('_windows.go', '_windows_test.go')), (folder, endings))
+        # Every file of the server that Go builds for Windows alone, by its
+        # name or by a build line that asks for Windows.
+        tracked = subprocess.run(['git', 'ls-files', '-z', 'server'], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        only = []
+        for path in filter(None, tracked.split('\0')):
+            if not path.endswith('.go'):
+                continue
+            line = re.search(r'(?m)^//go:build (.+)$', (ROOT / path).read_text())
+            if path.endswith(endings) or (line and re.search(r'(?<!!)\bwindows\b', line.group(1))):
+                only.append(path)
+        self.assertGreater(len(only), 20)
+        for path in only:
+            with self.subTest(path=path):
+                self.assertTrue(started(path))
+        # What the server's own start as a Windows service is built from,
+        # beyond its folder: each package those files import.
+        service = sorted((ROOT / 'server/cmd/server').glob('*_windows.go')) + [ROOT / 'server/cmd/server/service.go',
+                                                                               ROOT / 'server/cmd/server/servicelog.go']
+        imported = {name for path in service if not path.name.endswith('_test.go')
+                    for name in re.findall(r'"watchmymedia/(server/[\w/]+)"', path.read_text())}
+        # The database, the libraries and the settings are the server's
+        # whole, which the Windows server jobs test for any change.
+        whole = {'server/internal/db', 'server/internal/library', 'server/internal/settings'}
+        self.assertLessEqual({'server/internal/config', 'server/internal/tcptable'}, imported)
+        for package in sorted(imported - whole):
+            with self.subTest(package=package):
+                self.assertTrue(started(package + '/x.go'))
+        # The server's commands the jobs' scripts run are its start-up
+        # code's, and what the service's tests ask the server over its API.
+        scripts = ''.join(path.read_text() for path in sorted((ROOT / 'windows').glob('*.ps1')))
+        for word in ("@('version')", "@('gpu-adapters')", "'probe-transcoder'", '/api/settings/share-sign-ins',
+                     '/api/settings/check-path', '/api/control/status'):
+            self.assertIn(word, scripts)
+        for path in ('server/cmd/server/probe.go', 'server/internal/hwdevice/inventory.go', 'server/internal/shares/shares.go',
+                     'server/internal/winpath/path_windows.go', 'server/internal/workers/control.go', 'server/internal/updates/updates.go',
+                     'server/internal/replace/replace.go', 'server/go.sum'):
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                self.assertTrue(started(path))
+        # Not the rest: a handler, the player or a query starts the Windows
+        # server jobs alone, and the Mac updater is no part of a Windows app.
+        for path in ('server/internal/api/activity.go', 'server/internal/playback/session.go', 'server/internal/db/queries.sql.go',
+                     'server/internal/workers/macupdate/system_darwin.go'):
+            with self.subTest(path=path):
+                self.assertFalse(started(path))
+                self.assertTrue(changes.changed_areas([path])['windows'])
+        # On main they run whenever the Windows server jobs do.
+        self.assertEqual({'windows': ['windows-app']}, changes.ON_MAIN)
+        why = changes.plan(['server/internal/api/activity.go'], None, '', on_main=True)
+        self.assertEqual(['main runs it with windows'], why['windows-app'])
+        self.assertEqual(['windows-app needs it'], why['web'])
+        self.assertEqual([], changes.plan(['server/internal/api/activity.go'], None, '')['windows-app'])
+        self.assertEqual(['windows/tray/main.go'], changes.plan(['windows/tray/main.go'], None, '', on_main=True)['windows-app'])
+
+    def test_a_job_runs_its_short_check_only_for_what_is_on_its_short_list(self):
+        client = 'apple/Kit/Sources/WMMAPI/Generated/Types.swift'
+        for files, expected in (
+                # The generated Swift client alone, as an API change brings it.
+                ([client], {'apple', 'apple-tv'}),
+                (['server/internal/api/activity.go', 'api/openapi.json', 'api/openapi-3.0.json', 'web/src/api/schema.d.ts', client],
+                 {'apple', 'apple-tv', 'android'}),
+                # And its opposite: one other file of the Kit, or of an app.
+                ([client, 'apple/Kit/Sources/WMMUI/Artwork.swift'], set()),
+                ([client, 'apple/App/Screens/Home.swift'], {'apple-tv'}),
+                ([client, 'apple/TV/Screens/Home.swift'], {'apple'}),
+                ([client, 'apple/project.yml'], set()),
+                # The Kit's tests read Search settings' cases; Apple TV's job doesn't.
+                ([client, 'web/src/lib/settingsSearch.cases.json'], {'apple-tv'}),
+                # How the server starts, with none of the packaging.
+                (['server/cmd/server/main.go'], {'linux-packages'}),
+                (['server/internal/config/config.go', 'server/cmd/server/service_windows.go', 'server/internal/api/activity.go'],
+                 {'linux-packages'}),
+                (['server/cmd/server/main.go', 'deploy/linux/nfpm.yaml'], set()),
+                (['server/cmd/server/main.go', 'deploy/config.example.yaml'], set()),
+                (['deploy/linux/smoke.sh'], set()),
+                # The API alone, for Android; not with a file of the app,
+                # the profile check or the search cases its tests read.
+                (['api/openapi.json'], {'android'}),
+                (['api/openapi.json', 'android/app/src/main/kotlin/Home.kt'], set()),
+                (['api/openapi.json', 'deploy/ci/baseline_profile.py'], set()),
+                (['api/openapi.json', 'web/src/lib/settingsSearch.cases.json'], set()),
+                (['android/tv/src/main/kotlin/Home.kt'], set()),
+                ([], set())):
+            with self.subTest(files=files):
+                why = changes.plan(files, None, '')
+                self.assertEqual(expected, changes.short(why))
+                # A short check is a job that runs.
+                self.assertLessEqual(changes.short(why), running(why))
+        # A job that changed runs in full, whatever came with the change,
+        # and so does everything when there is nothing to compare with.
+        text = workflow()
+        after = text.replace("  android:\n    needs: changes\n", "  android:\n    timeout-minutes: 99\n    needs: changes\n")
+        self.assertNotEqual(text, after)
+        why = changes.plan([changes.WORKFLOW, 'api/openapi.json', client], text, after)
+        self.assertEqual(['api/openapi.json', 'its job in ci.yml'], why['android'])
+        self.assertEqual({'apple', 'apple-tv'}, changes.short(why))
+        self.assertEqual(set(), changes.short(changes.everything('a manual run')))
+        self.assertEqual(set(), changes.short(changes.plan([changes.WORKFLOW, client], None, text)))
+        # Each list is part of what its area is built from, so the job runs.
+        self.assertEqual({'apple', 'apple-tv', 'linux-packages', 'android'}, set(changes.SHORT))
+        for area, names in changes.SHORT.items():
+            for name in names:
+                with self.subTest(area=area, name=name):
+                    self.assertTrue((ROOT / name).is_dir())
+                    self.assertTrue(changes.changed_areas([name + 'x'])[area])
+                    self.assertNotEqual(changes.AREAS[area], [name])
 
     def test_what_an_area_leaves_to_another_job_starts_that_job(self):
         # The TV app's files are in web/, and only the TV jobs build them:
@@ -278,7 +420,7 @@ class WorkflowEditsTest(unittest.TestCase):
                 after = shared + '\njobs:\n' + body[:match.end(1)] + ':\n    timeout-minutes: 99' + body[match.end(1) + 1:]
                 self.assertEqual(text.count('\n') + 1, after.count('\n'))
                 self.assertEqual(set(GATES.get(name, [])), changes.edited_areas(text, after))
-                self.assertEqual(set(GATES.get(name, [])) | ({'web'} if name.startswith('windows-') and name in GATES else set()),
+                self.assertEqual(set(GATES.get(name, [])) | ({'web'} if 'windows-app' in GATES.get(name, []) else set()),
                                  running(changes.plan([changes.WORKFLOW], text, after)))
                 # On main too: a job's cache-saving steps run nowhere else.
                 self.assertEqual(running(changes.plan([changes.WORKFLOW, 'apple/App/Home.swift'], text, after)) - {'apple'}
@@ -298,7 +440,9 @@ class WorkflowEditsTest(unittest.TestCase):
         # Every area starts a job, and the changes job hands each one on.
         self.assertEqual(set(changes.AREAS), {area for areas in GATES.values() for area in areas})
         outputs = re.findall(r'(?m)^      ([\w-]+): \$\{\{ steps\.areas\.outputs\.([\w-]+) \}\}$', ci['changes'])
-        self.assertEqual(sorted(changes.AREAS), sorted(area for area, _ in outputs))
+        # And whether each job with a short check runs it.
+        self.assertEqual(sorted([*changes.AREAS, *(area + '-short' for area in changes.SHORT)]),
+                         sorted(area for area, _ in outputs))
         for area, output in outputs:
             self.assertEqual(area, output)
         # The scripts job waits for nothing and runs for every change.
@@ -332,6 +476,63 @@ class WorkflowEditsTest(unittest.TestCase):
         self.assertIn('-f branch=main -f event=push -f status=completed', step)
         self.assertIn('select(.conclusion == "success" or .conclusion == "failure") | .head_sha', step)
         self.assertNotIn('-X POST', step)
+
+    def test_each_job_with_a_short_check_runs_in_full_unless_told(self):
+        # A job reads its answer as "not 'true'": with no answer, or one it
+        # doesn't know, every step runs. Nothing but these lines reads one.
+        ci = jobs()
+        text = workflow()
+        reads = re.findall(r'needs\.changes\.outputs\.([\w-]+-short)\b', text)
+        self.assertEqual({'apple-short': 1, 'apple-tv-short': 2, 'linux-packages-short': 2, 'android-short': 1},
+                         {name: reads.count(name) for name in set(reads)})
+        # apple: no Release build.
+        self.assertIn("      - name: Build for release\n"
+                      "        if: needs.changes.outputs.apple == 'true' && needs.changes.outputs.apple-short != 'true'\n"
+                      '        run: make apple-build-release PATH="$PATH"\n', ci['apple'])
+        self.assertEqual(1, ci['apple'].count('apple-short'))
+        # apple-tv: share 1 alone, which builds, and the Kit's tests with
+        # no remote tests; share 2, which is not there, has the Release build.
+        tv = ci['apple-tv']
+        self.assertIn("        share: ${{ fromJSON(needs.changes.outputs.apple-tv-short == 'true' && '[1]' || '[1, 2]') }}\n", tv)
+        self.assertIn("      - name: Build for release\n        if: matrix.share == 2\n", tv)
+        self.assertIn("TV_KIT_TESTS=${{ matrix.share == 1 && 'yes' || 'no' }} "
+                      "TV_UI_TESTS=${{ needs.changes.outputs.apple-tv-short == 'true' && 'no' || 'yes' }} ", tv)
+        self.assertNotRegex(tv, r"(?m)^      - name: Build for testing\n        id: build\n        if:")
+        makefile = (ROOT / 'Makefile').read_text()
+        self.assertIn('TV_UI_TESTS ?= yes\n', makefile)
+        recipe = re.search(r'(?m)^apple-tv-test-without-building:.*\n((?:\t.*\n)+)', makefile).group(1)
+        self.assertIn("$(if $(filter yes,$(TV_UI_TESTS)),xcodebuild ", recipe)
+        self.assertIn('$(error TV_KIT_TESTS=no and TV_UI_TESTS=no leave no test to run)', recipe)
+        # linux-packages-install: the newest Debian and Fedora on amd64, of
+        # the six releases on two architectures.
+        install = ci['linux-packages-install']
+        self.assertIn("        image: ${{ fromJSON(needs.changes.outputs.linux-packages-short == 'true' && "
+                      "'[\"debian:13\", \"fedora:45\"]' || "
+                      "'[\"debian:12\", \"debian:13\", \"ubuntu:24.04\", \"ubuntu:26.04\", \"fedora:44\", \"fedora:45\"]') }}\n", install)
+        self.assertIn("        runner: ${{ fromJSON(needs.changes.outputs.linux-packages-short == 'true' && "
+                      "'[\"ubuntu-latest\"]' || '[\"ubuntu-latest\", \"ubuntu-24.04-arm\"]') }}\n", install)
+        # The packages are built in full either way.
+        self.assertNotIn('-short', ci['linux-packages'])
+        # Each list a matrix is read from is JSON, and the short one is
+        # part of the full one.
+        lists = re.findall(r"fromJSON\(needs\.changes\.outputs\.[\w-]+-short == 'true' && '([^']+)' \|\| '([^']+)'\)", text)
+        self.assertEqual(3, len(lists))
+        for few, every in lists:
+            with self.subTest(short=few):
+                few, every = json.loads(few), json.loads(every)
+                self.assertTrue(few)
+                self.assertLess(len(few), len(every))
+                self.assertLessEqual(set(few), set(every))
+        # android: the tests and the debug build.
+        self.assertIn("      - name: Test, lint and build\n        env:\n"
+                      "          TASKS: ${{ needs.changes.outputs.android-short == 'true' && 'testDebugUnitTest assembleDebug' || "
+                      "'testDebugUnitTest coverageReport lintDebug assembleDebug :app:assembleRelease -x lintVitalRelease' }}\n"
+                      "        run: ./gradlew $TASKS --continue --console=plain\n", ci['android'])
+        # No job starts or is skipped by a short answer: its first condition
+        # names its areas alone (test_every_job_waits_for_its_area).
+        for name, job in ci.items():
+            with self.subTest(job=name):
+                self.assertNotIn('-short', re.search(r'(?m)^    if: (.+)$', job).group(1) if name in GATES else '')
 
     def test_main_finishes_the_runs_it_starts(self):
         # A pull request's newer push cancels its older run. On main none is
@@ -394,9 +595,11 @@ class RunTest(unittest.TestCase):
                                 env=dict(self.env, GITHUB_OUTPUT=str(output), **env))
         self.assertEqual(0, result.returncode, result.stderr)
         answers = dict(line.split('=') for line in output.read_text().splitlines())
-        self.assertEqual(set(changes.AREAS), set(answers))
+        self.assertEqual(set(changes.AREAS) | {area + '-short' for area in changes.SHORT}, set(answers))
         self.assertLessEqual(set(answers.values()), {'true', 'false'})
-        return {area for area, answer in answers.items() if answer == 'true'}, result.stdout
+        # The areas whose jobs run their short check, for the tests of those.
+        self.short = {area for area in changes.SHORT if answers[area + '-short'] == 'true'}
+        return {area for area in changes.AREAS if answers[area] == 'true'}, result.stdout
 
     def pull_request(self, files, message='Merge pull request #7 from WatchMyMedia/topic'):
         """A branch with a change, merged into main as GitHub merges one; main moves on first."""
@@ -425,6 +628,44 @@ class RunTest(unittest.TestCase):
         self.assertRegex(printed, r'(?m)^android +runs: android/app\.kt$')
         self.assertRegex(printed, r'(?m)^web +skipped$')
 
+    def test_only_a_pull_request_runs_a_short_check(self):
+        client = 'apple/Kit/Sources/WMMAPI/Generated/Types.swift'
+        change = {'server/internal/api/activity.go': 'package api\n', 'server/cmd/server/main.go': 'package main\n',
+                  'api/openapi.json': '{}\n', client: '\n'}
+        merge = self.pull_request(change)
+        ran, printed = self.run_script(self.checkout(merge), EVENT='pull_request')
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'windows-app', 'web', 'linux-packages', 'android',
+                          'apple', 'apple-tv', 'apple-api'}, ran)
+        self.assertEqual({'apple', 'apple-tv', 'linux-packages', 'android'}, self.short)
+        self.assertRegex(printed, r'(?m)^android +runs its short check: api/openapi\.json$')
+        self.assertRegex(printed, r'(?m)^apple-tv +runs its short check: apple/Kit/Sources/WMMAPI/Generated/Types\.swift$')
+        self.assertRegex(printed, r'(?m)^linux-packages +runs its short check: server/cmd/server/main\.go$')
+        self.assertRegex(printed, r'(?m)^server +runs: server/cmd/server/main\.go and 1 more$')
+        # The same change on main: every job that runs, runs in full. The
+        # Apple apps are left to the pull request's run.
+        clone = self.checkout(merge, depth=0)
+        ran, printed = self.run_script(clone, EVENT='push', BEFORE=self.git('rev-parse', merge + '^1'))
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'windows-app', 'web', 'linux-packages', 'android',
+                          'apple-api'}, ran)
+        self.assertEqual(set(), self.short)
+        self.assertNotIn('short check', printed)
+        # By hand, and with nothing to compare with.
+        for env in ({'EVENT': 'workflow_dispatch'}, {'EVENT': 'pull_request'}):
+            with self.subTest(env=env):
+                ran, _ = self.run_script(self.checkout(merge, depth=1) if env['EVENT'] == 'pull_request' else clone, **env)
+                self.assertEqual(set(changes.AREAS), ran)
+                self.assertEqual(set(), self.short)
+        # A server change that touches nothing the Windows app's jobs
+        # install or start: not those jobs, nor the web build they need.
+        self.git('checkout', '--quiet', 'main')
+        merge = self.merge(8, {'server/internal/api/activity.go': 'package api\n\nfunc Activity() {}\n'})
+        ran, printed = self.run_script(self.checkout(merge), EVENT='pull_request')
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows'}, ran)
+        self.assertRegex(printed, r'(?m)^windows-app +skipped$')
+        ran, printed = self.run_script(self.checkout(merge, depth=0), EVENT='push', BEFORE=self.git('rev-parse', merge + '^1'))
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'windows-app', 'web'}, ran)
+        self.assertRegex(printed, r'(?m)^windows-app +runs: main runs it with windows$')
+
     def test_a_pull_request_that_changes_one_job_runs_that_job(self):
         text = workflow()
         server_macos = ("    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.mac-updater == 'true'\n"
@@ -440,14 +681,17 @@ class RunTest(unittest.TestCase):
         merge = self.pull_request({'server/main.go': 'package main\n\nfunc main() {}\n',
                                    'server/internal/workers/control.go': 'package workers\n'})
         ran, printed = self.run_script(self.checkout(merge), EVENT='pull_request')
-        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'web'}, ran)
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'windows-app', 'web'}, ran)
         self.assertRegex(printed, r'(?m)^mac-updater +skipped$')
         # Its own code, pushed to main: the server's jobs, and its tests.
         self.write({'server/internal/workers/macupdate/system_darwin.go': 'package macupdate\n'})
         after = self.commit('Change the updater')
         ran, printed = self.run_script(self.checkout(after), EVENT='push', BEFORE=merge)
-        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'web', 'mac-updater'}, ran)
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'windows-app', 'web', 'mac-updater'}, ran)
         self.assertRegex(printed, r'(?m)^mac-updater +runs: server/internal/workers/macupdate/system_darwin\.go$')
+        # The updater is no part of the Windows app; main runs its jobs
+        # with the Windows server's all the same.
+        self.assertRegex(printed, r'(?m)^windows-app +runs: main runs it with windows$')
 
     def test_a_push_runs_for_everything_since_the_commit_before_it(self):
         self.write({'server/main.go': 'package main\n\nfunc main() {}\n'})
@@ -462,7 +706,7 @@ class RunTest(unittest.TestCase):
         self.assertNotEqual(0, subprocess.run(['git', 'cat-file', '-e', self.first], cwd=clone, env=self.env,
                                               capture_output=True).returncode)
         ran, _ = self.run_script(clone, EVENT='push', BEFORE=self.first)
-        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'web', 'linux-packages'}, ran)
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'windows-app', 'web', 'linux-packages'}, ran)
 
     def test_a_merge_on_main_leaves_the_apple_apps_to_its_pull_request(self):
         merge = self.pull_request({'apple/App/Home.swift': '\n', 'apple/TV/Home.swift': '\n', 'android/app.kt': 'class App\n'})
@@ -490,7 +734,7 @@ class RunTest(unittest.TestCase):
         # Android changes are never run on main.
         self.assertEqual(set(), self.run_script(clone, EVENT='push', BEFORE=second)[0])
         ran, printed = self.run_script(clone, EVENT='push', BEFORE=second, FINISHED=self.first)
-        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'web', 'android'}, ran)
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'windows-app', 'web', 'android'}, ran)
         self.assertIn(f'since {self.first[:8]}, where the last run finished\n', printed)
         # Each of the three is a pull request's merge, whose run built the Apple apps.
         self.assertRegex(printed, r"(?m)^apple +skipped: the pull requests' runs built it$")

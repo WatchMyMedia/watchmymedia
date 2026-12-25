@@ -125,9 +125,12 @@ apple-tv-test-sim: apple-gen ## Build the Apple TV app and run every test on the
 # CI splits the UI tests between two jobs instead: TV_UI_SHARD=1/2 runs the
 # first share of the test classes (apple/scripts/tv-ui-shard.py shares them out
 # by test count), and TV_KIT_TESTS=no leaves the Kit's tests to the other job.
+# TV_UI_TESTS=no runs the Kit's tests alone, as CI does for a change that
+# only regenerates the API client.
 TV_UI_WORKERS ?= 1
 TV_UI_SHARD ?=
 TV_KIT_TESTS ?= yes
+TV_UI_TESTS ?= yes
 comma := ,
 # A share that does not exist fails here, before the build.
 apple-tv-build-for-testing: apple-gen ## Build the Apple TV app and its tests for the $(TV_SIM) simulator, booting nothing (as CI does)
@@ -137,6 +140,7 @@ apple-tv-build-for-testing: apple-gen ## Build the Apple TV app and its tests fo
 	  -derivedDataPath $(APPLE_DERIVED) $(APPLE_SIM_SIGNING) $(APPLE_TEST_FLAGS) build-for-testing
 
 apple-tv-test-without-building: ## The Kit tests and the UI tests apart, on what apple-tv-build-for-testing built (TV_UI_SHARD=1/2 for half the UI tests)
+	$(if $(filter yes,$(TV_KIT_TESTS) $(TV_UI_TESTS)),,$(error TV_KIT_TESTS=no and TV_UI_TESTS=no leave no test to run))
 	ui_tests="$$($(if $(TV_UI_SHARD),python3 -I apple/scripts/tv-ui-shard.py $(subst /, ,$(TV_UI_SHARD)),echo -only-testing:WatchMyMediaTVUITests))" && \
 	[ -n "$$ui_tests" ] && \
 	id=$$(apple/scripts/simulator.sh "$(TV_SIM)" appletv) && \
@@ -146,12 +150,12 @@ apple-tv-test-without-building: ## The Kit tests and the UI tests apart, on what
 	    -derivedDataPath $(APPLE_DERIVED) -resultBundlePath apple/build/TVTests.xcresult $(APPLE_TEST_FLAGS) \
 	    $(if $(APPLE_TV_TEST_DIAGNOSTICS),-collect-test-diagnostics $(APPLE_TV_TEST_DIAGNOSTICS)) \
 	    -skip-testing:WatchMyMediaTVUITests test-without-building || kit=$$?;) \
-	  xcodebuild -project apple/WatchMyMedia.xcodeproj -scheme 'WatchMyMedia TV' -destination "platform=tvOS Simulator,id=$$id" \
+	  $(if $(filter yes,$(TV_UI_TESTS)),xcodebuild -project apple/WatchMyMedia.xcodeproj -scheme 'WatchMyMedia TV' -destination "platform=tvOS Simulator$(comma)id=$$id" \
 	    -derivedDataPath $(APPLE_DERIVED) -resultBundlePath apple/build/TVUITests.xcresult $(APPLE_TEST_FLAGS) \
 	    $(if $(APPLE_TV_TEST_DIAGNOSTICS),-collect-test-diagnostics $(APPLE_TV_TEST_DIAGNOSTICS)) \
 	    $$ui_tests \
 	    $(if $(filter-out 1,$(TV_UI_WORKERS)),-parallel-testing-enabled YES -parallel-testing-worker-count $(TV_UI_WORKERS)) \
-	    test-without-building || ui=$$?; \
+	    test-without-building || ui=$$?;) \
 	  echo "Kit tests: exit $$kit; UI tests: exit $$ui"; \
 	  [ $$kit -eq 0 ] && [ $$ui -eq 0 ]; }
 
