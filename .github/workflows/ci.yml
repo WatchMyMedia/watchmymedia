@@ -864,9 +864,11 @@ jobs:
   # whether the service still starts. In December 2026 41 such pull
   # requests ran the twelve at each push, 1,477 job-minutes. main runs the
   # twelve. The runner is the matrix's second side, and names the
-  # architecture: amd64 on ubuntu-latest, arm64 on ubuntu-24.04-arm.
+  # architecture: amd64 on ubuntu-latest, arm64 on ubuntu-24.04-arm. The job
+  # has no name of its own: GitHub shows a skipped job's name as written, so
+  # one that reads the matrix would list its expression on every pull
+  # request that skips these jobs.
   linux-packages-install:
-    name: linux-packages-install (${{ matrix.image }}, ${{ matrix.runner == 'ubuntu-24.04-arm' && 'arm64' || 'amd64' }})
     needs: [changes, linux-packages]
     if: needs.changes.outputs.linux-packages == 'true'
     runs-on: ${{ matrix.runner }}
