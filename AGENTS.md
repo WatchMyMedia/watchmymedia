@@ -53,21 +53,23 @@ who work on the code.
 | Path | What |
 |---|---|
 | `server/` | Go module: chi + huma API, SQLite (modernc) through sqlc and goose, ffmpeg orchestration, embedded web UI |
-| `web/` | React + Vite web app (`src/`), Cast receiver (`receiver/`) and the TV app (`tv/`, built for Samsung TVs, signed and run on a QN90D, and for LG webOS TVs, packaged but not yet run on one; neither submitted) |
+| `web/` | React + Vite web app (`src/`), Cast receiver (`receiver/`) and the TV app (`tv/`, built for Samsung TVs, signed and run on a QN90D, for LG webOS TVs, packaged but not yet run on one, and for Fire TVs on Vega OS, run on Amazon's Virtual Device only) |
+| `vega/` | The Vega app that holds the TV app's page in a WebView on a Fire TV; what it does, building it and running it are in [vega/README.md](vega/README.md) |
 | `api/` | The OpenAPI documents the native apps generate their clients from. Generated |
 | `android/` | Android app; modules and conventions in [android/README.md](android/README.md) |
 | `apple/` | iPhone, iPad and Apple TV apps and the `Kit` package; layout and conventions in [apple/README.md](apple/README.md) |
 | `windows/` | Native Go/Win32 tray app; built by `make windows-app` (development installer; signing pending) |
 | `macos/` | The menu bar app (SwiftPM, Sparkle): a server, or a transcoding worker that joins one; built by `macos/build-app.sh` |
 | `deploy/` | Dockerfile and compose files, the Unraid template, the Debian, Ubuntu and Fedora packages (`deploy/linux/`), the fixture library, CI support |
-| `brand/export/` | The icons and logos the Mac, Windows, Samsung and LG builds read. Generated; don't edit |
+| `brand/export/` | The icons and logos the Mac, Windows, Samsung, LG and Fire TV builds read. Generated; don't edit |
 | `docs/` | The reference for people: install, the library, the apps, playback, Live TV, integrations, remote access, accounts and security, development and releasing. Step-by-step setup is on watchmy.media's guide, which the root README and these pages link to. `docs/screenshots/` holds the root README's pictures of the web app, the same four as watchmy.media's home page |
 | `Makefile` | `make help` lists every target |
 
 Not source, never commit: `data/` (databases, the fixture library), `bin/`,
 `build/`, `dist/` (kept release DMGs and signed Android bundles),
 `server/internal/webui/dist/*`, `web/dist/`, `web/dist-receiver/`,
-`web/dist-tizen/`, `web/dist-webos/`, `android/secrets/`,
+`web/dist-tizen/`, `web/dist-webos/`, `web/dist-vega/`, `vega/assets/`,
+`vega/build/`, `android/secrets/`,
 `android/local.properties`, `.claude/worktrees/`, `server.log`.
 
 ## Sources of truth and generated files
@@ -263,8 +265,8 @@ here, and no workflow may name a self-hosted runner or pick one at run time
 Each job runs only when what it builds or tests changed.
 `deploy/ci/changes.py` holds the rules, and the `changes` job runs it: the
 server jobs for `server/` (the Windows app's for part of it, below), the web's for `web/` except the TV app,
-the `samsung` and `lg` jobs' for that app (`web/tv/`, its Vite configs,
-`deploy/samsung/` and `deploy/lg/`) and what it shares with the web app (`web/src/lib/`,
+the `samsung`, `lg` and `vega` jobs' for that app (`web/tv/`, its Vite configs,
+`deploy/samsung/`, `deploy/lg/` and `deploy/vega/`) and what it shares with the web app (`web/src/lib/`,
 `web/src/api/`, the dependencies and configs), Android's for `android/` and
 `api/`, each Apple app's for its own folders and the Kit, the Linux package
 jobs for `deploy/linux/` and the server's start-up and configuration, the
@@ -449,7 +451,8 @@ keeps of earlier commits for five days.
 | History, statistics, home, browse, search or recording-list queries | `make bench` |
 | API types | `make gen-api`, `make apple-api`, `make apple-test`, `cd web && pnpm typecheck`; Android's client if used |
 | Web app | `cd web && pnpm lint && pnpm typecheck && pnpm test && pnpm build` (these cover the Samsung TV app too; CI's `web` job runs the `:web` scripts, which leave it out) |
-| TV app (`web/tv/`, `deploy/samsung/`, `deploy/lg/`), or the `web/src/lib/` and `web/src/api/` code it imports | `cd web && pnpm lint:tv && pnpm test:tv && pnpm build:tizen && pnpm check:tizen && pnpm build:webos && pnpm check:webos` (each build checks the types first), `pnpm package:webos` with LG's `ares-package` installed, and `python3 -I -m unittest discover -s deploy/samsung -p '*_test.py'` and the same for `deploy/lg` |
+| TV app (`web/tv/`, `deploy/samsung/`, `deploy/lg/`, `deploy/vega/`), or the `web/src/lib/` and `web/src/api/` code it imports | `cd web && pnpm lint:tv && pnpm test:tv && pnpm build:tizen && pnpm check:tizen && pnpm build:webos && pnpm check:webos && pnpm build:vega && pnpm check:vega` (each build checks the types first), `pnpm package:webos` with LG's `ares-package` installed, and `python3 -I -m unittest discover -s deploy/samsung -p '*_test.py'` and the same for `deploy/lg` and `deploy/vega` |
+| The Fire TV app's shell (`vega/`), on a machine with Amazon's Vega SDK | `cd vega && npm ci && npm run typecheck`, then `pnpm package:vega` in `web/`, and the app on the Virtual Device ([vega/README.md](vega/README.md)). CI has no Vega CLI: it checks the page, the manifest and the icon only |
 | Cast receiver | the web checks plus `cd web && pnpm build:receiver` |
 | Android | `cd android && ./gradlew testDebugUnitTest lintDebug` (CI adds `coverageReport`, `assembleDebug` and an unsigned `:app:assembleRelease` without `lintVitalRelease`) |
 | Apple Kit | `make apple-test` |

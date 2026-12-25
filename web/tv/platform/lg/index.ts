@@ -1,6 +1,7 @@
+import { HlsPlayer } from '../hls/player'
 import type { TvPlatform } from '../platform'
+import { pageStorage } from '../storage'
 import { BACK_KEY, LG_KEY_CODES, REPEAT_MS } from './keys'
-import { WebOSPlayer } from './player'
 import { lgProfiles } from './profile'
 import { bringForward, Captions, captionScale, onTV, platformBack, readDevice, ScreenSaver, webOSName, type DeviceFacts } from './webos'
 
@@ -36,8 +37,12 @@ export const platform: TvPlatform = {
     remindersSeen: 'wmm.webos.reminders.seen',
     lastChannels: 'watchmymedia.webos.lastChannels.v1',
   },
+  kept: pageStorage,
+  // As Samsung's: LG's page asks from the same kind of origin.
+  server: { apiLevel: 32, version: '1.8', refusesUnread: false },
+  passwords: true,
   keyCodes: LG_KEY_CODES,
-  typing: { done: [], cancel: [BACK_KEY] },
+  typing: { done: [], cancel: [BACK_KEY], focusOnPress: false },
   repeatMs: REPEAT_MS,
   numberKeys: false,
   pointer: true,
@@ -70,7 +75,7 @@ export const platform: TvPlatform = {
     // The preview plays through the development players (main.tsx); on the TV, its own video.
     if (import.meta.env.DEV && !onTV()) return undefined
     const video = document.querySelector<HTMLVideoElement>('#browser-player')
-    return video ? new WebOSPlayer(video) : undefined
+    return video ? new HlsPlayer('LG webOS', video) : undefined
   },
   profiles: lgProfiles,
   captionsOn: () => captions.on,

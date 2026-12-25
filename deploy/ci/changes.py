@@ -99,16 +99,25 @@ AREAS = {
     # samsung: the TV app's own files, what it imports from the web
     # app (the API types and src/lib), the web's dependencies, the configs
     # its lint, types and tests read, its packaging helpers and bundle check
-    # (deploy/samsung), and the icon its build packs.
+    # (deploy/samsung), and the icon its build packs. Its tests also run
+    # the parts of the Fire TV shell that need no Fire TV (vega/src), and
+    # read the shell's manifest.
     'samsung': [*TV, 'web/src/lib/', 'web/src/api/', 'web/package.json', 'web/pnpm-lock.yaml',
                 'web/eslint.config.js', 'web/tsconfig.json', 'web/vite.config.ts', 'deploy/samsung/',
-                'brand/export/android/play-store-icon-512.png'],
+                'brand/export/android/play-store-icon-512.png', 'vega/src/', 'vega/manifest.toml'],
     # lg: the same app and what it reads, built for LG: its packaging and
     # bundle check (deploy/lg, which reads deploy/samsung's), and the icons
     # its build packs.
     'lg': [*TV, 'web/src/lib/', 'web/src/api/', 'web/package.json', 'web/pnpm-lock.yaml',
            'web/eslint.config.js', 'web/tsconfig.json', 'web/vite.config.ts', 'deploy/lg/', 'deploy/samsung/bundle.py',
            'brand/export/webos/'],
+    # vega: the same app and what it reads, built for Fire TV: its bundle
+    # check (deploy/vega, which reads deploy/samsung's and deploy/lg's), the
+    # shell's manifest and the icon the packaging puts in. Not the shell's
+    # code: building it needs Amazon's Vega CLI, which no runner has.
+    'vega': [*TV, 'web/src/lib/', 'web/src/api/', 'web/package.json', 'web/pnpm-lock.yaml',
+             'web/eslint.config.js', 'web/tsconfig.json', 'web/vite.config.ts', 'deploy/vega/', 'deploy/samsung/bundle.py',
+             'deploy/lg/bundle.py', 'vega/manifest.toml', 'brand/export/vega/'],
     'docker': ['deploy/Dockerfile', 'deploy/entrypoint.sh', '.dockerignore', 'deploy/ci/docker-smoke.sh',
                'deploy/ci/prepare-docker.py', 'server/', 'web/'],
     # linux-packages and linux-packages-install, thirteen jobs, so this list

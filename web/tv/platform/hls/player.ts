@@ -23,7 +23,7 @@ const realHls: HlsMaker = {
 /**
  * hls.js's buffer on a TV: half a minute ahead, a minute at most, and no
  * more than 60 MB, so a 4K stream doesn't take the TV's memory. Back buffer
- * is let go after 30 s.
+ * is let go after 30 s. A make whose apps get less memory gives its own.
  */
 export const HLS_CONFIG: Partial<HlsConfig> = {
   maxBufferLength: 30,
@@ -57,17 +57,26 @@ export function hlsFailure(data: Pick<HlsError, 'type' | 'details' | 'response'>
 
 const isHls = (url: string) => { try { return new URL(url).pathname.endsWith('.m3u8') } catch { return false } }
 
+export type HlsPlayerOptions = {
+  /** Stands in for hls.js (tests). */
+  hls?: HlsMaker
+  /** hls.js's buffer on this make: HLS_CONFIG unless it says otherwise. */
+  buffer?: Partial<HlsConfig>
+  /** How long a stream may take to say what it is. */
+  timeoutMs?: number
+}
+
 /**
- * The LG TV's player: its one HTML video, with HLS through hls.js on Media
- * Source Extensions and files given to the video directly. webOS plays one
- * video at a time, so this is the app's only one. hls.js rather than
- * webOS's own HLS: the server's playlists use tags LG lists as unsupported
- * (independent segments, the discontinuity sequence), and hls.js reports
- * what Automatic quality reads. Track switching is left to the server, so
- * another audio track comes as a new stream.
+ * The player of a TV that plays through its page, LG's and Fire TV's: the
+ * page's one HTML video, with HLS through hls.js on Media Source Extensions
+ * and files given to the video directly. These TVs decode one video at a
+ * time, so this is the app's only one. hls.js rather than the TV's own HLS:
+ * the server's playlists use tags LG lists as unsupported (independent
+ * segments, the discontinuity sequence), and hls.js reports what Automatic
+ * quality reads. Track switching is left to the server, so another audio
+ * track comes as a new stream.
  */
-export class WebOSPlayer implements Player {
-  readonly name = 'LG webOS'
+export class HlsPlayer implements Player {
   private hls?: HlsLike
   private generation = 0
   private active = false
@@ -78,7 +87,14 @@ export class WebOSPlayer implements Player {
   private retrying = new Set<string>()
   private listeners = new Set<PlayerListener>()
 
-  constructor(private video: HTMLVideoElement, private hlsMaker: HlsMaker = realHls, private timeoutMs = 25_000) {
+  private hlsMaker: HlsMaker
+  private buffer: Partial<HlsConfig>
+  private timeoutMs: number
+
+  constructor(readonly name: string, private video: HTMLVideoElement, options: HlsPlayerOptions = {}) {
+    this.hlsMaker = options.hls ?? realHls
+    this.buffer = options.buffer ?? HLS_CONFIG
+    this.timeoutMs = options.timeoutMs ?? 25_000
     const v = video
     v.addEventListener('timeupdate', () => this.emit({ positionMs: v.currentTime * 1000, bufferedMs: bufferedAhead(v.buffered, v.currentTime) * 1000 }))
     v.addEventListener('playing', () => this.emit({ state: 'playing' }))
@@ -156,7 +172,7 @@ export class WebOSPlayer implements Player {
     try {
       if (isHls(url) && this.hlsMaker.isSupported()) {
         // A resume starts loading where it resumes, rather than at 0 and then seeking.
-        const hls = this.hlsMaker.create({ ...HLS_CONFIG, ...(this.live ? { liveSyncDurationCount: 3 } : { startPosition: startMs / 1000 }) })
+        const hls = this.hlsMaker.create({ ...this.buffer, ...(this.live ? { liveSyncDurationCount: 3 } : { startPosition: startMs / 1000 }) })
         this.hls = hls
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (generation !== this.generation) return
@@ -219,7 +235,7 @@ export class WebOSPlayer implements Player {
     for (const listener of this.listeners) listener({ state: 'idle' })
   }
 
-  /** The video element itself moves: webOS draws it where the page puts it. */
+  /** The video element itself moves: the TV draws it where the page puts it. */
   place(area?: VideoArea) { placeVideo(this.video, area) }
 
   /** The last frame stays on the paused video; hls.js stops fetching, and what it says next is not reported. */

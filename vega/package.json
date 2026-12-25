@@ -1,0 +1,38 @@
+{
+  "name": "watchmymedia-vega",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@amazon-devices/kepler-graphics": "~2.4.1",
+    "@amazon-devices/kepler-identifiers": "~0.2.7",
+    "@amazon-devices/keplermediadescriptor": "~1.1.17",
+    "@amazon-devices/react-native-kepler": "~4.0.0",
+    "@amazon-devices/webview": "~4.0.0",
+    "react": "19.2.0",
+    "react-native": "0.83.0"
+  },
+  "devDependencies": {
+    "@amazon-devices/kepler-cli-platform": "^0",
+    "@react-native-community/cli": "20.0.0",
+    "@react-native/babel-preset": "0.83.0",
+    "@react-native/metro-config": "0.83.0",
+    "@types/react": "^19.2.0",
+    "typescript": "5.8.3"
+  },
+  "engines": {
+    "node": ">=22.14"
+  },
+  "kepler": {
+    "projectType": "application",
+    "appName": "watchmymedia",
+    "targets": [
+      "tv"
+    ]
+  },
+  "overrides": {
+    "react": "19.2.0",
+    "react-native": "0.83.0"
+  }
+}

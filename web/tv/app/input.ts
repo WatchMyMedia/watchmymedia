@@ -91,6 +91,8 @@ export class Input {
     if (!input) return
     event.preventDefault()
     if (!this.repeats.take(input, event.timeStamp)) return
+    // Held, Play/Pause is still one press: its repeats would play and pause again and again.
+    if (input.action === 'playPause' && input.repeat) return
     if (input.action === 'left') this.focus.run.press(event.timeStamp, event.repeat)
     else this.focus.run.reset()
     if (input.action === 'ok') { this.press(); this.hold.keydown(); return }

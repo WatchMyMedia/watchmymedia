@@ -63,6 +63,7 @@ jobs:
       web: ${{ steps.areas.outputs.web }}
       samsung: ${{ steps.areas.outputs.samsung }}
       lg: ${{ steps.areas.outputs.lg }}
+      vega: ${{ steps.areas.outputs.vega }}
       docker: ${{ steps.areas.outputs.docker }}
       linux-packages: ${{ steps.areas.outputs.linux-packages }}
       android: ${{ steps.areas.outputs.android }}
@@ -669,6 +670,34 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The TV app (web/tv) built for Fire TVs on Vega OS, a page in the WebView
+  # of a small Vega app (vega/): its build, and the check that it loads there
+  # and that the shell's manifest and the icon are what Amazon asks
+  # (deploy/vega/bundle.py). The samsung job lints and tests the shared app.
+  # Packaging it needs Amazon's Vega CLI, which no runner has.
+  vega:
+    needs: changes
+    if: needs.changes.outputs.vega == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      # build:vega checks the types first.
+      - run: pnpm build:vega
+      - run: pnpm check:vega
+
   # The scripts under deploy/ (releases, the Unraid template, these
   # workflows' own checks) and the guidance's paths and make targets. For
   # every change, without waiting for the changes job: there is no build, so
@@ -680,7 +709,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Test the release, Unraid, Samsung, LG, Apple and CI scripts
+      - name: Test the release, Unraid, Samsung, LG, Fire TV, Apple and CI scripts
         run: |
           python3 -I -m unittest discover -s deploy/release -p '*_test.py'
           python3 -I -m unittest discover -s deploy/ci -p '*_test.py'
@@ -689,6 +718,7 @@ jobs:
           python3 -I -m unittest discover -s deploy/linux -p '*_test.py'
           python3 -I -m unittest discover -s deploy/samsung -p '*_test.py'
           python3 -I -m unittest discover -s deploy/lg -p '*_test.py'
+          python3 -I -m unittest discover -s deploy/vega -p '*_test.py'
           python3 -I -m unittest discover -s apple/scripts -p '*_test.py'
       - name: Check the guidance's paths and make targets
         run: python3 -I deploy/ci/check-agent-docs.py

@@ -1,0 +1,61 @@
+# The Vega app's package manifest. deploy/vega/package.py checks it and
+# builds from it (README.md). It carries no version or build number: the
+# packaging gives the package both, from the TV app's own version
+# (TV_APP_VERSION in web/tv/session/device.ts), so there is one to raise.
+schema-version = 1
+
+[package]
+title = "WatchMyMedia"
+# The store identity, the Android app's on the same Amazon listing. It never changes.
+id = "media.watchmy.client"
+# Put in assets/image/ by the packaging, from brand/export/.
+icon = "@image/icon.png"
+
+[os.version]
+min = "2.0"
+target = "2.0"
+
+# The category is what puts the app on the Fire TV's Home; Amazon refuses a package without it.
+[components]
+[[components.interactive]]
+id = "media.watchmy.client.main"
+runtime-module = "/com.amazon.kepler.runtime.react_native_kepler_4@IReactNativeKepler_0"
+launch-type = "singleton"
+categories = ["com.amazon.category.main"]
+
+[wants]
+# The WebView.
+[[wants.service]]
+id = "com.amazon.webview.renderer_service"
+# The TV's keyboard, for the server's address and searching.
+[[wants.service]]
+id = "com.amazon.inputmethod.service"
+# Video and sound in the WebView.
+[[wants.service]]
+id = "com.amazon.media.server"
+[[wants.service]]
+id = "com.amazon.mediametrics.service"
+[[wants.service]]
+id = "com.amazon.mediabuffer.service"
+[[wants.service]]
+id = "com.amazon.mediatransform.service"
+[[wants.service]]
+id = "com.amazon.audio.stream"
+[[wants.service]]
+id = "com.amazon.audio.control"
+# VoiceView, the TV's screen reader.
+[[wants.service]]
+id = "com.amazon.kepler.ucc.publisher"
+# How the WebView reaches the media services.
+[[wants.service]]
+id = "com.amazon.gipc.uuid.*"
+
+[offers]
+[[offers.service]]
+id = "com.amazon.gipc.uuid.*"
+
+# Plain http to any address: a server's address is whatever its owner gave
+# it, most often a home network's http://192.168.1.20:27587. Without this
+# section Vega lets only https through.
+[network-traffic-policy.cleartext]
+allowed-domains = ["*"]

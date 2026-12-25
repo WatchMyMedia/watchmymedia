@@ -1,4 +1,6 @@
 import { ApiError, unwrap } from '../../src/api/client'
+import { platform } from '../platform/current'
+import type { KeptStorage } from '../platform/storage'
 import { addressCandidates, AddressError } from './address'
 import { bearerClient } from './client'
 import { clientInfo, type ClientInfo } from './device'
@@ -7,13 +9,14 @@ import { ServerStore, type Account, type RememberedServer } from './servers'
 import { ActiveSession, type ServerInfo } from './active'
 
 /**
- * The API level this app needs: the level at which packaged TV apps may
- * pair and send bearer requests cross-origin. Servers below it get the
- * "too old" problem; there are no branches for older levels.
+ * The API level this app needs: the level at which this make's packaged app
+ * may pair and send bearer requests cross-origin (32 on Samsung's and LG's
+ * TVs, 50 on a Fire TV). Servers below it get the "too old" problem; there
+ * are no branches for older levels.
  */
-export const REQUIRED_API_LEVEL = 32
+export const REQUIRED_API_LEVEL = platform.server.apiLevel
 /** The release that has it, as the screens word it. */
-export const MIN_SERVER_VERSION = '1.8'
+export const MIN_SERVER_VERSION = platform.server.version
 
 /** The server a sign-in or a problem is about. */
 export type Target = { id?: string; name: string; baseUrl: string; version?: string }
@@ -89,11 +92,25 @@ export class AlreadyAddedError extends Error {
   }
 }
 
+/**
+ * Something is at the address typed, but its answer can't be read: what a
+ * server too old for this make's app looks like (`refusesUnread`). What
+ * answered hasn't said that it is WatchMyMedia at all.
+ */
+export class UnreadServerError extends Error {
+  constructor() {
+    super('answered, unread')
+    this.name = 'UnreadServerError'
+  }
+}
+
 function cancelled(error: unknown) {
   return error instanceof DOMException && error.name === 'AbortError'
 }
 
 const PROBE_MS = 10_000
+/** How long an address whose answer couldn't be read is asked whether anything is there. */
+const KNOCK_MS = 5000
 /** A switch from the signed-in app asks the other server for this long at most. */
 export const SWITCH_MS = 5000
 
@@ -123,7 +140,7 @@ export class AppSession {
   readonly store: ServerStore
   readonly client: ClientInfo
 
-  constructor(storage: Storage | undefined, options: { model?: string; initialAddress?: string } = {}) {
+  constructor(storage: KeptStorage | undefined, options: { model?: string; initialAddress?: string } = {}) {
     this.store = new ServerStore(storage)
     this.client = clientInfo(storage, options.model)
     this.initialAddress = options.initialAddress ?? ''
@@ -221,6 +238,24 @@ export class AppSession {
     return info as ServerInfo
   }
 
+  /**
+   * Whether anything answers at an address, without reading what it says: a
+   * `no-cors` request fails only when nothing is there.
+   */
+  private async knock(baseUrl: string, signal: AbortSignal): Promise<boolean> {
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    signal.addEventListener('abort', abort, { once: true })
+    const timer = setTimeout(abort, KNOCK_MS)
+    try {
+      await fetch(`${baseUrl}/api/server`, { mode: 'no-cors', credentials: 'omit', cache: 'no-store', signal: controller.signal })
+      return true
+    } catch { return false } finally {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', abort)
+    }
+  }
+
   /** Connects to the address typed on the server screen. */
   async connect() {
     if (this.state.screen !== 'servers') return
@@ -241,7 +276,11 @@ export class AppSession {
         return
       } catch (error) {
         if (!this.current(gen) || cancelled(error) && signal.aborted) return
-        lastError = error
+        // fetch fails the same way whether nothing is there or what is there won't be read.
+        const unread = platform.server.refusesUnread && error instanceof TypeError && await this.knock(baseUrl, signal)
+        if (!this.current(gen)) return
+        // An address stands for two ports when it names only http: the one something answered at says more.
+        if (!(lastError instanceof UnreadServerError)) lastError = unread ? new UnreadServerError() : error
       }
     }
     if (this.current(gen) && this.state.screen === 'servers') this.set({ ...this.state, busy: undefined, error: lastError })
@@ -355,7 +394,7 @@ export class AppSession {
 
   /** "Sign in with a password instead": the form, and no code polling meanwhile. */
   usePassword() {
-    if (this.state.screen !== 'signIn' || this.state.info.turnstile) return
+    if (this.state.screen !== 'signIn' || !platform.passwords || this.state.info.turnstile) return
     this.begin()
     this.set({ ...this.state, mode: 'password', pairing: { state: 'expired' }, password: { busy: false } })
   }

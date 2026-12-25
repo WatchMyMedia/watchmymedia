@@ -18,7 +18,7 @@ spec.loader.exec_module(changes)
 # The areas each job waits for. scripts runs for every change, and
 # windows-signing only when asked by hand.
 GATES = {'server': ['server'], 'server-macos': ['server', 'mac-updater'], 'server-race': ['race'], 'contract': ['contract'],
-         'web': ['web'], 'samsung': ['samsung'], 'lg': ['lg'], 'docker': ['docker'], 'android': ['android'], 'gradle-caches': ['android'],
+         'web': ['web'], 'samsung': ['samsung'], 'lg': ['lg'], 'vega': ['vega'], 'docker': ['docker'], 'android': ['android'], 'gradle-caches': ['android'],
          'apple': ['apple', 'apple-api'], 'apple-tv': ['apple-tv'], 'windows-server': ['windows'],
          'windows-live-tv': ['windows'], 'windows-app': ['windows-app'], 'windows-update': ['windows-app'],
          'linux-packages': ['linux-packages'],
@@ -62,20 +62,26 @@ class RulesTest(unittest.TestCase):
                 (['web/receiver/main.ts', 'web/vite.receiver.config.ts'], {'web', 'docker'}),
                 # The TV app's own files are its jobs' alone, and
                 # what it shares with the web app runs both.
-                (['web/tv/app/App.tsx'], {'samsung', 'lg'}),
-                (['web/vite.tv.config.ts', 'web/vite.tizen-core.config.ts'], {'samsung', 'lg'}),
-                (['deploy/samsung/bundle.py'], {'samsung', 'lg'}),
+                (['web/tv/app/App.tsx'], {'samsung', 'lg', 'vega'}),
+                (['web/vite.tv.config.ts', 'web/vite.tizen-core.config.ts'], {'samsung', 'lg', 'vega'}),
+                (['deploy/samsung/bundle.py'], {'samsung', 'lg', 'vega'}),
                 (['deploy/samsung/package.py'], {'samsung'}),
                 (['brand/export/android/play-store-icon-512.png'], {'samsung'}),
+                (['brand/export/vega/icon-512.png'], {'vega'}),
                 (['deploy/lg/package.py', 'brand/export/webos/icon-80.png'], {'lg'}),
-                (['web/src/lib/play/rules.ts'], {'web', 'docker', 'samsung', 'lg'}),
-                (['web/src/lib/moreToWatch.ts'], {'web', 'docker', 'samsung', 'lg'}),
+                (['deploy/lg/bundle.py'], {'lg', 'vega'}),
+                (['deploy/vega/package.py'], {'vega'}),
+                (['vega/manifest.toml'], {'samsung', 'vega'}),
+                (['vega/src/bridge.ts'], {'samsung'}),
+                (['vega/index.js', 'vega/package-lock.json'], set()),
+                (['web/src/lib/play/rules.ts'], {'web', 'docker', 'samsung', 'lg', 'vega'}),
+                (['web/src/lib/moreToWatch.ts'], {'web', 'docker', 'samsung', 'lg', 'vega'}),
                 # Search settings' cases, which Android's and the Apple Kit's
                 # tests read too.
-                (['web/src/lib/settingsSearch.cases.json'], {'web', 'docker', 'samsung', 'lg', 'android', 'apple'}),
-                (['web/src/api/schema.d.ts'], {'web', 'docker', 'contract', 'samsung', 'lg'}),
-                (['web/pnpm-lock.yaml'], {'web', 'docker', 'contract', 'samsung', 'lg'}),
-                (['web/tv/app/App.tsx', 'web/src/App.tsx'], {'web', 'docker', 'samsung', 'lg'}),
+                (['web/src/lib/settingsSearch.cases.json'], {'web', 'docker', 'samsung', 'lg', 'vega', 'android', 'apple'}),
+                (['web/src/api/schema.d.ts'], {'web', 'docker', 'contract', 'samsung', 'lg', 'vega'}),
+                (['web/pnpm-lock.yaml'], {'web', 'docker', 'contract', 'samsung', 'lg', 'vega'}),
+                (['web/tv/app/App.tsx', 'web/src/App.tsx'], {'web', 'docker', 'samsung', 'lg', 'vega'}),
                 (['android/tv/src/main/kotlin/Home.kt'], {'android'}),
                 (['apple/App/Screens/Home.swift', 'apple/UITests/HomeTests.swift'], {'apple'}),
                 (['apple/TV/Screens/Home.swift', 'apple/TVUITests/HomeTests.swift'], {'apple-tv'}),
@@ -357,7 +363,7 @@ class RulesTest(unittest.TestCase):
                  'server/internal/workers/macupdate/system_darwin.go', 'deploy/linux/nfpm.yaml']
         ready = changes.plan(files, None, '')
         draft = changes.plan(files, None, '', draft=True)
-        self.assertEqual(set(changes.AREAS) - {'samsung', 'lg'}, running(ready))
+        self.assertEqual(set(changes.AREAS) - {'samsung', 'lg', 'vega'}, running(ready))
         self.assertEqual({'server', 'race', 'contract', 'web', 'docker', 'linux-packages'}, running(draft))
         # What is left runs for the same files, and nothing new starts: the
         # web job for its own change, not for the Windows app that waits.

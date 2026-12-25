@@ -51,6 +51,7 @@ Type is Inter: Bold for "watchmy" / "WatchMy", SemiBold for "media", tracking
 | Windows app | `export/windows/watchmymedia.ico` (16–256 px); `tray-light.ico` and `tray-dark.ico` (16–32 px, for the taskbar theme) |
 | Linux desktop | `export/linux/hicolor` (install under `/usr/share/icons/hicolor`) |
 | LG webOS TV app | `export/webos/icon-80.png` and `icon-130.png` (the package's `icon` and `largeIcon`, packed by `pnpm build:webos`), and `icon-400.png` for LG's store |
+| Fire TV app for Vega OS | `export/vega/icon-512.png`, the package's one icon, put in by `pnpm package:vega`. The Fire TV's Home draws it across a 16:9 tile and cuts off what is above and below, so the reel and the name sit in the middle 288 px on burgundy |
 | Logos for documents and sites | `export/logo/*.svg` (PNG @2x for the horizontal and app lockups) |
 
 Pick `-dark` files for dark backgrounds and `-light` files for light ones. Use
