@@ -43,7 +43,8 @@
 .home-words { position: absolute; left: var(--content-left); top: 7rem; width: 62.5rem; display: flex; flex-direction: column; align-items: flex-start; gap: .875rem; }
 .home-words__kicker { display: flex; align-items: center; gap: .75rem; color: var(--text-3); }
 .home-words__dot { width: .875rem; height: .875rem; border-radius: 50%; background: var(--danger-line); flex: none; }
-.home-words__title { max-width: 100%; font-size: var(--t-display); font-weight: 700; letter-spacing: -.02em; line-height: 1.06; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The padding, taken back by the margin, is room for a g or a y: Fire TV's own font reaches below a line this short, and the overflow cut it off. */
+.home-words__title { max-width: 100%; font-size: var(--t-display); font-weight: 700; letter-spacing: -.02em; line-height: 1.06; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: .08em; margin-bottom: -.08em; }
 /* A long title: two lines at the title size, and the line about it gives way to one. */
 .home-words__title--long { font-size: var(--t-title); letter-spacing: -.01em; line-height: 1.12; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .home-words__about { max-width: 53.75rem; font-size: var(--t-body); line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -151,7 +152,7 @@
 .list-page { position: absolute; inset: 0; overflow: hidden; }
 .list-head { position: absolute; left: var(--content-left); right: var(--gutter); top: 3.5rem; display: flex; align-items: flex-end; justify-content: space-between; gap: 2.5rem; }
 .list-head__text { display: flex; flex-direction: column; gap: .625rem; min-width: 0; }
-.list-title { font-size: 3.5rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-title { font-size: 3.5rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: .08em; margin-bottom: -.08em; }
 .list-line { font-size: var(--t-small); color: var(--text-3); }
 .list-count { font-size: var(--t-small); color: var(--muted); }
 .list-failed { display: flex; align-items: flex-start; gap: .875rem; width: 38.75rem; flex: none; padding: 1.125rem 1.25rem; border-radius: var(--radius-m); background: var(--surface-2); border: 1px solid var(--warn); font-size: var(--t-small); line-height: 1.7rem; color: var(--text); }
