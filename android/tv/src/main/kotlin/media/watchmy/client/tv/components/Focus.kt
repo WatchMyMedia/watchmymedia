@@ -32,6 +32,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Rect
@@ -86,6 +91,8 @@ private val FocusShadow = 24.dp
  * outside, growth by [focusedScale] and a shadow. OK (centre or Enter)
  * clicks, holding it long-clicks, and while the key is down the target
  * sinks to [PRESSED_SCALE] with a thicker ring, so every press shows.
+ * The Menu key (☰, on every Fire TV remote) opens at once the menu that
+ * holding OK opens, unless the hold opens none and acts [AtOnce].
  * [content] gets the focused state, to lift its fill ([TvPalette.Lift]).
  * [growFrom] keeps something at the safe area's edge growing away from it.
  * Under an open panel (a window of its own) nothing is drawn focused.
@@ -150,6 +157,7 @@ fun FocusableBox(
         modifier
             .zIndex(if (shown) 1f else 0f)
             .focusRequester(own)
+            .then(if (onLongClick != null && onLongClick !is AtOnce) Modifier.onMenuKey(enabled, onLongClick) else Modifier)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -179,6 +187,25 @@ fun FocusableBox(
             .then(if (ring) Modifier.focusRing(focused, cornerRadius, ringOffset, if (pressed) PressedRing else 4.dp, ringColor) else Modifier),
         contentAlignment = contentAlignment,
     ) { content(focused) }
+}
+
+/**
+ * What holding OK does where it opens no menu: play an episode, mark a movie
+ * watched, empty a field. The remote's Menu key does nothing there, since
+ * whoever presses it wants to see choices, not have one made for them.
+ */
+internal class AtOnce(private val act: () -> Unit) : () -> Unit {
+    override fun invoke() = act()
+}
+
+/**
+ * The remote's Menu key does [onMenu], once for each press. The players take
+ * the key before it gets here, for Audio and Quality.
+ */
+private fun Modifier.onMenuKey(enabled: Boolean, onMenu: () -> Unit): Modifier = onKeyEvent { e ->
+    val pressed = enabled && e.key == Key.Menu && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0
+    if (pressed) onMenu()
+    pressed
 }
 
 /**

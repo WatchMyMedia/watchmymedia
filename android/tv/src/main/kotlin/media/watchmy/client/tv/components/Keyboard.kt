@@ -86,6 +86,7 @@ fun OnScreenKeyboard(
     var layer by remember { mutableStateOf(Layer.Lower) }
     val gap = 8.dp
     val unit = keySize + gap
+    val empty = remember(onBackspace) { AtOnce { repeat(64) { onBackspace() } } }
     fun type(s: String) {
         onText(s)
         if (layer == Layer.Upper) layer = Layer.Lower
@@ -144,7 +145,7 @@ fun OnScreenKeyboard(
                 fontSize = 22.sp,
             )
             Key(null, { onText(" ") }, Modifier.width(unit * 3 - gap * 2).height(keySize), icon = WmmIcons.Space, name = "Space")
-            Key(null, onBackspace, Modifier.width(unit * 1.5f - gap / 2).height(keySize), onLongClick = { repeat(64) { onBackspace() } }, icon = WmmIcons.DeleteLetter, name = "Delete a letter")
+            Key(null, onBackspace, Modifier.width(unit * 1.5f - gap / 2).height(keySize), onLongClick = empty, icon = WmmIcons.DeleteLetter, name = "Delete a letter")
             if (onDone != null) {
                 Key(doneLabel, onDone, Modifier.width(unit * 2.5f - gap * 1.5f).height(keySize), fontSize = 22.sp)
             }

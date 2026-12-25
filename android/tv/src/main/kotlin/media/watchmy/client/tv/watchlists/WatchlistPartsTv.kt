@@ -59,6 +59,7 @@ import media.watchmy.client.model.WatchlistWords
 import media.watchmy.client.model.watchlistTitle
 import media.watchmy.client.presentation.watchlists.Naming
 import media.watchmy.client.presentation.watchlists.WatchlistPickerActions
+import media.watchmy.client.tv.components.AtOnce
 import media.watchmy.client.tv.components.BackClosesHint
 import media.watchmy.client.tv.components.FocusableBox
 import media.watchmy.client.tv.components.InitialFocus
@@ -273,7 +274,7 @@ internal val LocalCardMenu = staticCompositionLocalOf<CardMenuHost?> { null }
  */
 @Composable
 internal fun holdFor(item: BrowseItem, toggleWatched: ((BrowseItem) -> Unit)?): (() -> Unit)? {
-    val toggle = toggleWatched?.takeIf { item.kind == ItemKind.Movie }?.let { t -> { t(item) } }
+    val toggle = remember(item, toggleWatched) { toggleWatched?.takeIf { item.kind == ItemKind.Movie }?.let { t -> AtOnce { t(item) } } }
     val saving = LocalWatchlistControls.current?.item(item.watchlistTitle(), item.watchlisted)
     val host = LocalCardMenu.current
     if (saving == null || host == null) return toggle

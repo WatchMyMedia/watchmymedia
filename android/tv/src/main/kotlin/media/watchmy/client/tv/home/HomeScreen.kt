@@ -99,6 +99,7 @@ import media.watchmy.client.tv.components.TitleMarks
 import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.tv.components.ArtProgress
 import media.watchmy.client.tv.components.ArtWatched
+import media.watchmy.client.tv.components.AtOnce
 import media.watchmy.client.tv.components.CardRow
 import media.watchmy.client.tv.components.ContentStart
 import media.watchmy.client.tv.components.EmptyState
@@ -356,7 +357,7 @@ private fun HomeContent(
                                     seed = e.showTitle,
                                     // Select opens the episode on its show, focused on Play; holding it plays at once.
                                     onClick = { onOpenEpisode(e.showId, e.season, e.episodeId) },
-                                    onLongClick = { e.playRequest()?.let(onPlay) ?: onOpenEpisode(e.showId, e.season, e.episodeId) },
+                                    onLongClick = remember(e, onPlay, onOpenEpisode) { AtOnce { e.playRequest()?.let(onPlay) ?: onOpenEpisode(e.showId, e.season, e.episodeId) } },
                                     modifier = Modifier.focusMemory(memory, "aired:${e.episodeId}"),
                                 ) {
                                     if (!e.hasFile) ArtBadge("Not in library", Modifier.align(Alignment.TopEnd).padding(10.dp), BadgeStyle.Warn)

@@ -91,6 +91,33 @@ class HomeFocusTest {
     }
 
     @Test
+    fun `the Menu key opens the menu Hold OK opens, on a title and on a channel`() {
+        press(Key.Menu)
+        assertTrue("on its first entry too", focusedInPanel().startsWith("Go to the "))
+        // It opens nothing more over it.
+        pressInPanel(Key.Menu)
+        assertTrue(focusedInPanel().startsWith("Go to the "))
+        pressInPanel(Key.DirectionDown)
+        assertEquals(media.watchmy.client.model.REMOVE_FROM_CONTINUE, focusedInPanel())
+        pressInPanel(Key.DirectionCenter)
+        compose.waitUntil(5_000) { runCatching { focused() == home.continueWatching[1].title }.getOrDefault(false) }
+
+        press(Key.DirectionDown) // Live TV, as the fakes arrange it.
+        press(Key.Menu)
+        assertEquals("Record", focusedInPanel())
+    }
+
+    @Test
+    fun `the Menu key on an episode that Hold OK plays does nothing`() {
+        repeat(4) { press(Key.DirectionDown) } // Live TV, Recently added shows, a list, then Recently aired.
+        val aired = home.recentlyAired.first()
+        assertEquals(aired.showTitle, focused())
+        press(Key.Menu)
+        assertEquals("still on its card", aired.showTitle, focused())
+        assertTrue(compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun `Hold OK on an On now card offers Record and See the guide`() {
         press(Key.DirectionDown) // Live TV, as the fakes arrange it.
         assertTrue("${focused()} is a channel card", focused().endsWith("Watch live"))
