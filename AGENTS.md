@@ -167,10 +167,11 @@ Several agent sessions use this repository at once.
 
 Every push to an open pull request runs every CI job the pull request touches
 from the start, and cancels the run before it. From 1 to 24 December 2026 the
-first runs of all pull requests took about 9,800 job-minutes and the runs for
-later pushes about 18,100; 5,568 of those minutes were in jobs a newer push
-cut short, which gave no result, most of them on GitHub's Macs, of which
-every pull request and release share five. So:
+first runs of all pull requests took about 9,400 job-minutes and the runs for
+later pushes about 17,300; 3,150 of the minutes were in jobs a newer push cut
+short, which gave no result, 1,360 of them on GitHub's Macs, of which every
+pull request and release share five. In those days 137 jobs waited a quarter
+of an hour for a Mac and got none. So:
 
 - **Open a pull request as a draft, and mark it ready when it is done.**
   `gh pr create --draft`, then `gh pr ready <n>` once the work and its
@@ -202,8 +203,8 @@ every pull request and release share five. So:
   starts.
 - **Merge `origin/main` into the branch only when it is needed**: a conflict,
   the same code changed on `main` (the Apple rule under Validation), or the
-  branch below it in a chain. Not to keep a branch current: 37 such pushes
-  cost 2,470 job-minutes.
+  branch below it in a chain. Not to keep a branch current: 36 such pushes
+  cost 2,050 job-minutes.
 - **Use CI as the test bench only for what this machine can't run.** From a
   Mac that is the Windows jobs; the Go tests, the web's, Android's, the Apple
   apps' and the Mac app's run here first. A branch that has to try Windows
@@ -212,6 +213,16 @@ every pull request and release share five. So:
 - **Read a failure, then re-run only the failed jobs**
   (`gh run rerun <run> --failed`). A test that passes the second time on the
   same code fails now and then: say so in the pull request, so it gets fixed.
+
+`python3 -I deploy/ci/usage.py <first day> <last day>` prints where CI's time
+went between two days, the figures above among them: job-minutes by job and
+by what started the run, the runs for later pushes and what each push was,
+the work in cancelled runs, why the long jobs ran, `main`, the re-runs with
+the jobs that failed and then passed on the same code, the jobs GitHub found
+no machine for, and each release. Run it for the same number of days before
+and after a change to the workflows or to these rules, to see what the
+change did. It only reads, through `gh api` (some 2,500 requests for a
+month); `--save` keeps what it fetched and `--read` prints from that file.
 
 ### Commits and pull requests
 
