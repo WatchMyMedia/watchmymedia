@@ -227,7 +227,9 @@ A Fire TV that runs Fire OS runs the same app, so Amazon gets the signed
 takes an APK or a bundle, removes our signature and signs it with a key of its own, so
 somebody who installed the APK themselves has to remove it before the Appstore's can be
 installed. Upload it by hand in Amazon's Developer Console and choose the Fire TV devices
-there: the APK also installs on Fire tablets, which the app hasn't been tried on.
+there: the APK also installs on Fire tablets, which the app hasn't been tried on. A Fire TV
+on Vega OS runs no Android apps and takes the TV app's package instead, on the same listing
+([Releasing the TV apps](#releasing-the-tv-apps)).
 
 Don't send the Android TV track's build. It requires leanback, and Amazon leaves out devices
 that lack a feature an app requires without saying whether its own have that one.
@@ -254,7 +256,8 @@ suffix), and stops before building if not: number them in the changelog's pull r
 The Fire TV app for Vega OS is the same app with the same number, and no workflow builds it:
 its package needs Amazon's Vega SDK. Build it from the tag on a Mac that has it
 ([vega/README.md](../vega/README.md#build-it)) and upload the `armv7` package to Amazon's
-Developer Console. It takes its version from `TV_APP_VERSION` in
+Developer Console, on the listing that has the Android app's APK for Fire TVs on Fire OS
+([Amazon's Appstore, for Fire TV](#amazons-appstore-for-fire-tv)). It takes its version from `TV_APP_VERSION` in
 `web/tv/session/device.ts`, which the TV app's tests hold to the two files above, and its
 build number from the version, so numbering those numbers it too.
 

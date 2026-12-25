@@ -86,7 +86,7 @@ Not included: music, photos, IPTV or M3U playlists, and apps for Roku and Xbox.
 | iPhone and iPad | iOS and iPadOS 18 or later | [App Store](https://apps.apple.com/app/watchmymedia/id6828975407) |
 | Apple TV | tvOS 18 or later | [App Store](https://apps.apple.com/app/watchmymedia/id6828975407) |
 | Android phones and tablets, Android TV and Google TV | Android 8.0 or later | [Google Play](https://play.google.com/store/apps/details?id=media.watchmy.client), or the APK on each [release](https://github.com/WatchMyMedia/watchmymedia/releases) ([how](docs/apps.md#installing-the-apk-yourself)) |
-| Fire TV | | The APK on each [release](https://github.com/WatchMyMedia/watchmymedia/releases) ([how](docs/apps.md#installing-the-apk-yourself)) |
+| Fire TV on Fire OS | | The APK on each [release](https://github.com/WatchMyMedia/watchmymedia/releases) ([how](docs/apps.md#installing-the-apk-yourself)). A stick on Vega OS, such as the Fire TV Stick 4K Select, runs no Android apps: its app is on its way to Amazon's Appstore |
 | Samsung TVs | 2022 or later | The unsigned app on each [release](https://github.com/WatchMyMedia/watchmymedia/releases), signed with your own certificate ([how](docs/apps.md#installing-on-a-samsung-tv)) |
 | LG TVs | 2024 or later (webOS 24) | The `.ipk` on each [release](https://github.com/WatchMyMedia/watchmymedia/releases), in Developer Mode ([how](docs/apps.md#installing-on-an-lg-tv)) |
 | Chromecast and AirPlay devices | | Cast from a browser or the apps |
