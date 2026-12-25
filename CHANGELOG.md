@@ -70,6 +70,13 @@ Amazon's Fire TVs run one of two systems, and each has its own WatchMyMedia app.
   the TV has a YouTube app, and opens it directly. It showed wherever anything took a YouTube
   link, as a browser does, and then listed those apps to choose from.
 
+**Android phones and tablets**
+
+- Told no to Android 17's question about your network, the Look on this network sheet came
+  back with the words it had before, as if nothing had been answered. It now says WatchMyMedia
+  can't look on your Wi-Fi, with Continue, which asks again, and Enter an address both still
+  there.
+
 **Fire TV on Vega OS**
 
 - The app is the Samsung and LG TV app in Amazon's shell, with the same screens: Home, Movies,
@@ -128,14 +135,15 @@ Amazon's Fire TVs run one of two systems, and each has its own WatchMyMedia app.
   a Mac with made-up media: a first start, an address typed on the TV's keyboard, signing in by
   code, Home, a file played as it is, one remuxed and one converted, Play/Pause, Back, and still
   signed in after the app was stopped. That device stops the picture of H.264 video with
-  B-frames, which most files have, so every play there used video without them. The US English
-  words were held by each app's tests and not read on a screen. The LG app's package was built
-  and checked with LG's tools. Each app's test suite and the server's passed. Not tried yet: a
-  real Fire TV on either system; a server found by looking on a Fire TV's network; ordinary
-  video, HEVC, HDR, Dolby and 5.1 sound, Live TV and YouTube trailers in the Fire TV app for
-  Vega OS; a trailer opened in a Fire TV's YouTube app; Amazon's review of either app; the LG
-  app on a webOS 26 TV; a real phone, tablet, TV or Apple TV; the Windows app on Windows; and a
-  screen reader.
+  B-frames, which most files have, so every play there used video without them. The phone's
+  sheet after a refusal was run on a phone emulator with Android 17, at a phone's and a tablet's
+  size. The US English words were held by each app's tests and not read on a screen. The LG
+  app's package was built and checked with LG's tools. Each app's test suite and the server's
+  passed. Not tried yet: a real Fire TV on either system; a server found by looking on a Fire
+  TV's network; ordinary video, HEVC, HDR, Dolby and 5.1 sound, Live TV and YouTube trailers in
+  the Fire TV app for Vega OS; a trailer opened in a Fire TV's YouTube app; Amazon's review of
+  either app; the LG app on a webOS 26 TV; a real phone, tablet, TV or Apple TV; the Windows app
+  on Windows; and a screen reader.
 
 ## 3.5.0
 
