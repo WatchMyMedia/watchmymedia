@@ -94,6 +94,9 @@ android {
             signingConfig = signingConfigs.findByName("upload")
         }
     }
+    // An emulator hasn't a Fire TV's system feature, so a debug build acting as one asks for the permission without it.
+    if (forceFireTv) sourceSets.named("debug") { manifest.srcFile("src/debugFireTv/AndroidManifest.xml") }
+
     // ShortcutsTest reads res/xml/shortcuts.xml, as the other modules' tests read their resources.
     testOptions { unitTests.isIncludeAndroidResources = true }
 

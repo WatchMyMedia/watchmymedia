@@ -75,6 +75,7 @@ import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.tryFocus
 import media.watchmy.client.ui.LocalAppServices
+import media.watchmy.client.ui.LocalFireTv
 import media.watchmy.client.ui.LocalNetworkAccess
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.BrandMark
@@ -115,7 +116,7 @@ fun ServerPickerScreen(onServerChosen: () -> Unit, onBack: (() -> Unit)? = null,
     // The row the first screen opens on: the address, and after On this network the row that led there.
     var openOn by remember { mutableStateOf(ADDRESS) }
     val access = rememberLocalNetworkAccess(onGranted = { vm.accessAllowed(toLook = looking) })
-    LaunchedEffect(vm, access.needed) { vm.setAccessNeeded(access.needed) }
+    LaunchedEffect(vm, access.needed) { vm.setAccessNeeded(access.needed, access.blocksAddresses) }
 
     val leave = when {
         // Back gives up on a server that is slow to answer before it leaves the screen.
@@ -272,7 +273,7 @@ private fun BoxScope.Connect(
     }
     Column(Modifier.align(Alignment.TopStart).padding(start = 1220.dp, top = 370.dp).width(600.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(ConnectWords.TV_PHONE, style = TvType.CardTitle, color = WmmColors.Text)
-        Text(ConnectWords.TV_PHONE_LINE, style = TvType.Body, color = WmmColors.TextSoft)
+        Text(if (LocalFireTv.current) ConnectWords.TV_PHONE_LINE_FIRE_TV else ConnectWords.TV_PHONE_LINE, style = TvType.Body, color = WmmColors.TextSoft)
     }
 }
 
@@ -308,7 +309,7 @@ private fun OnThisNetwork(form: ServerPickerViewModel.State, vm: ServerPickerVie
     LaunchedEffect(look, gone) { if (look == Look.None && focused == BOTTOM || gone) top.tryFocus() }
 
     val (title, words) = when (look) {
-        Look.Ask -> ConnectWords.LET_IT_LOOK to ConnectWords.LET_IT_LOOK_BODY
+        Look.Ask -> ConnectWords.LET_IT_LOOK to if (LocalFireTv.current) ConnectWords.LET_IT_LOOK_BODY_FIRE_TV else ConnectWords.LET_IT_LOOK_BODY
         Look.Off -> ConnectWords.ACCESS_OFF to ConnectWords.ACCESS_OFF_BODY
         Look.None -> (if (form.alreadyAdded.isEmpty()) ConnectWords.NONE_FOUND else ConnectWords.NO_OTHERS_FOUND) to ConnectWords.NONE_FOUND_BODY
         Look.Looking, Look.Found -> null to ConnectWords.TV_FOUND_LINE

@@ -126,8 +126,12 @@ class ServerPickerViewModel(
         val revision: Int = 0,
     )
 
-    /** Whether this network may be looked at, and how many times the person asked to look again. */
-    private data class Look(val allowed: Boolean = false, val times: Int = 0)
+    /**
+     * Whether this network may be looked at, whether an address on it is out
+     * of reach until it may ([setAccessNeeded]), and how many times the
+     * person asked to look again.
+     */
+    private data class Look(val allowed: Boolean = false, val blocksAddresses: Boolean = true, val times: Int = 0)
 
     private val local = MutableStateFlow(Local())
     private val look = MutableStateFlow(Look())
@@ -239,9 +243,14 @@ class ServerPickerViewModel(
      * Nothing is looked for until the screen says they don't. Once they
      * don't, what failed for want of it is worth trying again, so its
      * message goes.
+     *
+     * Where the system is only known to ask before looking (Fire OS 16),
+     * [blocksAddresses] is false: an address is tried as ever, and one that
+     * fails says what it says anywhere, with the offer to allow access
+     * ([ConnectProblem.accessOff]) in case that was why.
      */
-    fun setAccessNeeded(needed: Boolean) {
-        look.update { it.copy(allowed = !needed) }
+    fun setAccessNeeded(needed: Boolean, blocksAddresses: Boolean = true) {
+        look.update { it.copy(allowed = !needed, blocksAddresses = blocksAddresses) }
         if (!needed) local.update { if (it.problem?.accessOff == true) it.copy(problem = null, problemKey = null) else it }
     }
 
@@ -340,18 +349,24 @@ class ServerPickerViewModel(
     }
 
     /** Nothing answered at the typed address: which way that is likely, and whom to ask. Anything else says itself. */
-    private fun addressProblem(e: Throwable, address: String): ConnectProblem = when {
-        e !is ServerUnreachableException -> ConnectProblem(null, errorMessage(e))
-        keptOff(e, address) -> ConnectProblem(null, localNetworkOff(address, device), accessOff = true)
-        isHomeOnlyAddress(address) -> ConnectProblem(ConnectWords.HOME_ONLY, ConnectWords.HOME_ONLY_BODY)
-        else -> ConnectProblem(ConnectWords.NO_ANSWER, ConnectWords.NO_ANSWER_BODY)
+    private fun addressProblem(e: Throwable, address: String): ConnectProblem {
+        if (e !is ServerUnreachableException) return ConnectProblem(null, errorMessage(e))
+        val off = keptOff(e, address)
+        return when {
+            off && look.value.blocksAddresses -> ConnectProblem(null, localNetworkOff(address, device), accessOff = true)
+            isHomeOnlyAddress(address) -> ConnectProblem(ConnectWords.HOME_ONLY, ConnectWords.HOME_ONLY_BODY, accessOff = off)
+            else -> ConnectProblem(ConnectWords.NO_ANSWER, ConnectWords.NO_ANSWER_BODY, accessOff = off)
+        }
     }
 
     /** A listed server's address wasn't typed, so it is called by its name. */
-    private fun rowProblem(e: Throwable, row: Row): ConnectProblem = when {
-        e !is ServerUnreachableException -> ConnectProblem(null, errorMessage(e))
-        keptOff(e, row.key) -> ConnectProblem(null, localNetworkOff(row.name, device), accessOff = true)
-        else -> ConnectProblem(couldntReach(row.name), couldntReachBody(stillOn = null))
+    private fun rowProblem(e: Throwable, row: Row): ConnectProblem {
+        if (e !is ServerUnreachableException) return ConnectProblem(null, errorMessage(e))
+        val off = keptOff(e, row.key)
+        return when {
+            off && look.value.blocksAddresses -> ConnectProblem(null, localNetworkOff(row.name, device), accessOff = true)
+            else -> ConnectProblem(couldntReach(row.name), couldntReachBody(stillOn = null), accessOff = off)
+        }
     }
 
     /** Local network access isn't allowed here, and the address is on the local network. */

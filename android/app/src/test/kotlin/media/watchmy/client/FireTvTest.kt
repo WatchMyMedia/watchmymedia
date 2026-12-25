@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
+import android.content.res.XmlResourceParser
 import android.os.Build
 import android.provider.Settings
 import media.watchmy.client.model.CastReceiver
@@ -80,5 +81,23 @@ class FireTvTest {
         assertFalse(app.isFireTv)
         assertTrue(app.isTv)
         assertEquals("Streamer", app.services.client.model)
+    }
+
+    /**
+     * requiredFeature is what keeps the permission off phones, tablets and
+     * other TVs: without the feature, Android takes the app as not asking for it.
+     */
+    @Test fun `only a Fire TV is asked for nearby devices, never for a location, and only until Android 17's own permission`() {
+        val parser = context.assets.openXmlResourceParser("AndroidManifest.xml")
+        val found = mutableListOf<List<String?>>()
+        while (parser.next() != XmlResourceParser.END_DOCUMENT) {
+            if (parser.eventType != XmlResourceParser.START_TAG || !parser.name.startsWith("uses-permission")) continue
+            fun value(name: String) = parser.getAttributeValue("http://schemas.android.com/apk/res/android", name)
+            if (value("name") == "android.permission.NEARBY_WIFI_DEVICES") {
+                found += listOf(value("requiredFeature"), value("maxSdkVersion"), value("usesPermissionFlags"))
+            }
+        }
+        // 0x10000 is neverForLocation.
+        assertEquals(listOf(listOf(FIRE_TV_FEATURE, "36", "0x10000")), found)
     }
 }

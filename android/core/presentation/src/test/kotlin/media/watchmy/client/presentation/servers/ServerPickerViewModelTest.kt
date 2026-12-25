@@ -262,6 +262,26 @@ class ServerPickerViewModelTest {
         assertEquals("10.0.0.9", vm.state.value.address)
     }
 
+    @Test fun `where only looking needs access, an address is tried and fails in its usual words, with the offer to allow it`() = runTest {
+        val vm = picker(device = "TV", accessNeeded = null)
+        vm.setAccessNeeded(true, blocksAddresses = false)
+        keepCollecting(vm.state)
+        assertNull("nothing is looked for", vm.state.value.found)
+        val homeOnly = vm.fail("10.0.0.9:8080")!!
+        assertEquals("That address only works at the server’s home", homeOnly.title)
+        assertTrue("it may be why", homeOnly.accessOff)
+        assertEquals(noAnswer.copy(accessOff = true), vm.fail("split.example.net"))
+        assertEquals("a name elsewhere has nothing to do with it", noAnswer, vm.fail("down.example.net"))
+        vm.choose(vm.state.value.used.first { it.name == "Den server" })
+        assertEquals(ConnectProblem("Couldn’t reach Den server", "It may be off, or only reachable on its own network.", accessOff = true), vm.state.value.problem)
+
+        // Refused for good, an address on this network that answers connects all the same.
+        vm.setAddress("192.168.4.31")
+        vm.connectToAddress()
+        assertNull(vm.state.value.problem)
+        assertEquals("http://192.168.4.31:27587", servers.current.value?.server?.baseUrl)
+    }
+
     @Test fun `once access is allowed, what failed for want of it is tried again, unless it was allowed to look`() = runTest {
         val network = Network(servers)
         var blocked = true
