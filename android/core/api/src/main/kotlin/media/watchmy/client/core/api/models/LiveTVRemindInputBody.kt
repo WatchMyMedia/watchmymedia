@@ -34,13 +34,13 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param programmeId A programme from the guide or search that hasn't started.
+ * @param programmeId A program from the guide or search that hasn't started.
  */
 @Serializable
 
 data class LiveTVRemindInputBody (
 
-    /* A programme from the guide or search that hasn't started. */
+    /* A program from the guide or search that hasn't started. */
     @SerialName(value = "programmeId")
     val programmeId: kotlin.String
 

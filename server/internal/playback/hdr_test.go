@@ -95,7 +95,7 @@ func TestDecideHDRAndDolbyVision(t *testing.T) {
 		{"dv 5 to an sdr screen", dvNew(5, 0), ".mkv", sdr, vt, want{mode: ModeTranscode, hdr: "dolbyvision", toneMap: true,
 			reason: "client cannot play Dolby Vision 5"}},
 		{"dv 5 colours off without tonemapx", dvNew(5, 0), ".mkv", sdr, vt, want{mode: ModeTranscode, hdr: "dolbyvision", toneMap: true,
-			reason: "the server cannot convert Dolby Vision 5's colours, so they will be off"}},
+			reason: "the server cannot convert Dolby Vision 5's colors, so they will be off"}},
 
 		// An HDR10 screen, and one that also shows HLG.
 		{"hdr10 to an hdr10 screen", hdrSource("hevc", "hdr10"), ".mkv", hdr10, vt, want{mode: ModeDirect, hdr: "hdr10"}},
@@ -148,7 +148,7 @@ func TestDecideHDRAndDolbyVision(t *testing.T) {
 			if w.reason != "" && !slices.Contains(d.Reasons, w.reason) {
 				t.Errorf("reasons %q lack %q", d.Reasons, w.reason)
 			}
-			colours := slices.ContainsFunc(d.Reasons, func(r string) bool { return strings.Contains(r, "colours") })
+			colours := slices.ContainsFunc(d.Reasons, func(r string) bool { return strings.Contains(r, "colors") })
 			if colours != (!caps.DoviToneMap && w.toneMap && w.hdr == "dolbyvision") {
 				t.Errorf("colour warning %v, reasons %q", colours, d.Reasons)
 			}

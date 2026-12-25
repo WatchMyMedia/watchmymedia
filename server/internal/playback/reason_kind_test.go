@@ -85,7 +85,7 @@ func TestReasonKindShapes(t *testing.T) {
 	for reason, want := range map[string]string{
 		"audio track 2 (fra) from the person's audio languages":                   ReasonAudioTrack,
 		"h264_videotoolbox failed, so the transcode runs in software":             "",
-		"the server cannot convert Dolby Vision 5's colours, so they will be off": "",
+		"the server cannot convert Dolby Vision 5's colors, so they will be off": "",
 		"audio converted to EAC3 5.1, which keeps it surround":                    "",
 		"3840x2160 exceeds the client's 1920x1080":                                ReasonResolution,
 		"bitrate 24000 kb/s exceeds the client's 8000 kb/s":                       ReasonBitrate,

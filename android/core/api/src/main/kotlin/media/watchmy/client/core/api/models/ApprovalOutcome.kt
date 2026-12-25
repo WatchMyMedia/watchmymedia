@@ -35,7 +35,7 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param request The ID of the request the sign-in was made to approve.
- * @param state approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was cancelled as the page was left, or it was signed out), so the page may sign in for it again.
+ * @param state approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was canceled as the page was left, or it was signed out), so the page may sign in for it again.
  * @param keyId approved: the ID of the worker's own key, its keyId on getWorkers.
  * @param worker approved: the worker it made, by name, as getWorker takes it; getWorkers names its request too.
  */
@@ -47,7 +47,7 @@ data class ApprovalOutcome (
     @SerialName(value = "request")
     val request: kotlin.String,
 
-    /* approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was cancelled as the page was left, or it was signed out), so the page may sign in for it again. */
+    /* approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was canceled as the page was left, or it was signed out), so the page may sign in for it again. */
     @SerialName(value = "state")
     val state: ApprovalOutcome.State,
 
@@ -62,7 +62,7 @@ data class ApprovalOutcome (
 ) {
 
     /**
-     * approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was cancelled as the page was left, or it was signed out), so the page may sign in for it again.
+     * approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was canceled as the page was left, or it was signed out), so the page may sign in for it again.
      *
      * Values: approved,turnedMinusAway,gone,waiting,unknown_default_open_api
      */

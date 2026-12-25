@@ -2,7 +2,7 @@
 # version where it says X.Y.Z, or have Settings › Transcoding › Add a
 # worker write the file with them filled in. Written by make
 # worker-examples from the server's templates: don't edit it here.
-# WatchMyMedia workers on the nodes labelled for them,
+# WatchMyMedia workers on the nodes labeled for them,
 # converting plays for the server at http://192.0.2.10:27587.
 # Apply it in the namespace of your choice:
 #   kubectl apply -f watchmymedia-workers.yaml

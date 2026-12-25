@@ -68,7 +68,7 @@ type Settings struct {
 	Upload            *upload.Snapshot         `json:"upload,omitempty" required:"false" doc:"Remote media ceiling and live delivery accounting. The configured, reserved and delivered rates have different meanings."`
 	Storage           *PlaybackCacheLoad       `json:"storage,omitempty" required:"false" doc:"Owned temporary playback storage usage and configured limits. Library files and recordings are excluded."`
 	TrailersYouTube   bool                     `json:"trailersYouTube" required:"false" doc:"Movie pages offer TMDB's trailers, which play from YouTube (on by default). Absent on older servers."`
-	RestoreKeys       bool                     `json:"restoreKeys" required:"false" doc:"The Android app may enrol a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46."`
+	RestoreKeys       bool                     `json:"restoreKeys" required:"false" doc:"The Android app may enroll a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46."`
 	SortSkipArticles  bool                     `json:"sortSkipArticles" required:"false" doc:"Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39."`
 	// RatingsEnabled and RatingsSources are from API level 43.
 	RatingsEnabled bool     `json:"ratingsEnabled" required:"false" doc:"Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43."`
@@ -132,7 +132,7 @@ type ChallengeSettings struct {
 	Disabled      bool   `json:"disabled" doc:"auth.turnstile.disabled or auth.recaptcha.disabled (or their WATCHMYMEDIA_AUTH_*_DISABLED variables) turns sign-in protection off, whichever check is on."`
 	// Google's free limit: the checks this server sent, and whether Google
 	// says the month's are used up.
-	ChecksThisMonth int  `json:"checksThisMonth,omitempty" required:"false" doc:"Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organisation share Google's free limit."`
+	ChecksThisMonth int  `json:"checksThisMonth,omitempty" required:"false" doc:"Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organization share Google's free limit."`
 	FreeChecks      int  `json:"freeChecks,omitempty" required:"false" doc:"Google reCAPTCHA: the checks a month Google gives free. Absent for a check without a monthly limit."`
 	OverQuota       bool `json:"overQuota,omitempty" required:"false" doc:"Google's last answer said this month's free checks are used up, so password sign-in is refused until a check passes (billing linked, the month turning, or the check switched)."`
 }

@@ -46,7 +46,7 @@ type AuthStatus struct {
 	Passkeys     bool             `json:"passkeys,omitempty" required:"false" doc:"Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off."`
 	PasskeysHere int              `json:"passkeysHere,omitempty" required:"false" doc:"For a signed-in person: how many of their passkeys work at this address. Absent when none."`
 	PasskeysOn   bool             `json:"passkeysOn,omitempty" required:"false" doc:"Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off."`
-	RestoreKeys  bool             `json:"restoreKeys,omitempty" required:"false" doc:"The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46."`
+	RestoreKeys  bool             `json:"restoreKeys,omitempty" required:"false" doc:"The Android app may enroll its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46."`
 	// ConfirmedUntil is AdminConfirmedUntil for anyone signed in, so the
 	// web can skip the step that asks again before adding a passkey.
 	ConfirmedUntil *time.Time `json:"confirmedUntil,omitempty" required:"false" doc:"For anyone signed in who confirmed it's them on this sign-in (confirmPassword or confirmPasskey): when that runs out."`
@@ -74,7 +74,7 @@ type CredentialsInput struct {
 		// instead of a cookie, and the session lasts much longer.
 		Client *playback.Client `json:"client,omitempty" doc:"Native apps: sign in as this device and receive a bearer token instead of a cookie."`
 		// ForApproval is in a sign-in's body for passkeys too.
-		ForApproval string `json:"forApproval,omitempty" required:"false" pattern:"^[0-9a-f]{16}$" doc:"Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in."`
+		ForApproval string `json:"forApproval,omitempty" required:"false" pattern:"^[0-9a-f]{16}$" doc:"Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant canceled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in."`
 	}
 }
 

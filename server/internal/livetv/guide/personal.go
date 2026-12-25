@@ -66,8 +66,8 @@ func ChangedData(kind string) any {
 }
 
 var (
-	ErrProgramme = errors.New("that programme is not in the listings")
-	ErrStarted   = errors.New("that programme has already started")
+	ErrProgramme = errors.New("that program is not in the listings")
+	ErrStarted   = errors.New("that program has already started")
 	ErrReminders = fmt.Errorf("a person may have at most %d reminders", MaxReminders)
 )
 

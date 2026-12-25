@@ -236,7 +236,7 @@ open class LiveTvApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
 
     /**
      * POST /api/live-tv/recordings
-     * Record a programme or its series
+     * Record a program or its series
      * 
      * @param liveTVRecordingCreate 
      * @return LiveTVRecording
@@ -268,7 +268,7 @@ open class LiveTvApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
 
     /**
      * POST /api/live-tv/recordings
-     * Record a programme or its series
+     * Record a program or its series
      * 
      * @param liveTVRecordingCreate 
      * @return ApiResponse<LiveTVRecording?>
@@ -2172,9 +2172,9 @@ open class LiveTvApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
 
     /**
      * GET /api/live-tv/guide/search
-     * Find programmes on now and later by title
+     * Find programs on now and later by title
      * 
-     * @param q Words to find in programmes&#39; titles and episode titles. (optional)
+     * @param q Words to find in programs&#39; titles and episode titles. (optional)
      * @param limit  (optional, default to 50L)
      * @return LiveTVSearchOutputBody
      * @throws IllegalStateException If the request is not correctly configured
@@ -2205,9 +2205,9 @@ open class LiveTvApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
 
     /**
      * GET /api/live-tv/guide/search
-     * Find programmes on now and later by title
+     * Find programs on now and later by title
      * 
-     * @param q Words to find in programmes&#39; titles and episode titles. (optional)
+     * @param q Words to find in programs&#39; titles and episode titles. (optional)
      * @param limit  (optional, default to 50L)
      * @return ApiResponse<LiveTVSearchOutputBody?>
      * @throws IllegalStateException If the request is not correctly configured
@@ -2226,7 +2226,7 @@ open class LiveTvApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
     /**
      * To obtain the request config of the operation searchLiveTVGuide
      *
-     * @param q Words to find in programmes&#39; titles and episode titles. (optional)
+     * @param q Words to find in programs&#39; titles and episode titles. (optional)
      * @param limit  (optional, default to 50L)
      * @return RequestConfig
      */
@@ -2551,7 +2551,7 @@ open class LiveTvApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
 
     /**
      * PUT /api/live-tv/reminders
-     * Remind the signed-in viewer before a programme starts
+     * Remind the signed-in viewer before a program starts
      * 
      * @param liveTVRemindInputBody 
      * @return LiveTVReminder
@@ -2583,7 +2583,7 @@ open class LiveTvApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
 
     /**
      * PUT /api/live-tv/reminders
-     * Remind the signed-in viewer before a programme starts
+     * Remind the signed-in viewer before a program starts
      * 
      * @param liveTVRemindInputBody 
      * @return ApiResponse<LiveTVReminder?>

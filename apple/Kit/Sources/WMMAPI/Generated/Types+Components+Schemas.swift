@@ -2376,7 +2376,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/AuthStatus/passkeysOn`.
             public var passkeysOn: Swift.Bool?
-            /// The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46.
+            /// The Android app may enroll its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46.
             ///
             /// - Remark: Generated from `#/components/schemas/AuthStatus/restoreKeys`.
             public var restoreKeys: Swift.Bool?
@@ -2406,7 +2406,7 @@ extension Components {
             ///   - passkeys: Someone has a passkey for the address this request came to, so the sign-in page offers passkeys. Absent on older servers and while passkeys are off.
             ///   - passkeysHere: For a signed-in person: how many of their passkeys work at this address. Absent when none.
             ///   - passkeysOn: Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off.
-            ///   - restoreKeys: The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46.
+            ///   - restoreKeys: The Android app may enroll its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46.
             ///   - setupRequired: True until the first admin account is created.
             ///   - turnstileSiteKey: Set while password sign-in and setup need a Cloudflare Turnstile token: render the widget with this site key and send its token as turnstileToken (or challengeToken). Absent while another check is on; see challenge.
             ///   - user: The signed-in user, if any.
@@ -3597,7 +3597,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/client`.
             public var client: Components.Schemas.Client?
-            /// Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.
+            /// Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant canceled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.
             ///
             /// - Remark: Generated from `#/components/schemas/CredentialsInputBody/forApproval`.
             public var forApproval: Swift.String?
@@ -3614,7 +3614,7 @@ extension Components {
             /// - Parameters:
             ///   - challengeToken: The token of the check /auth/status reports in challenge (Cloudflare Turnstile or Google reCAPTCHA), required while it reports one. Single use: get a new one for every attempt.
             ///   - client: Native apps: sign in as this device and receive a bearer token instead of a cookie.
-            ///   - forApproval: Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.
+            ///   - forApproval: Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant canceled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.
             ///   - name:
             ///   - password:
             ///   - turnstileToken: The sign-in check's token, required while /auth/status reports a challenge (or a turnstileSiteKey); challengeToken is the same, and takes longer tokens. Single use: get a new one for every attempt.
@@ -6256,7 +6256,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVCapabilities/enabled`.
             public var enabled: Swift.Bool
-            /// Programme listings are on and at least one channel has them (API level 13).
+            /// Program listings are on and at least one channel has them (API level 13).
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVCapabilities/guide`.
             public var guide: Swift.Bool
@@ -6283,7 +6283,7 @@ extension Components {
             ///   - canRecord: This person may manage household recordings (API level 19).
             ///   - cast: This account may cast a channel: the server issues cast tokens and a cast token may play Live TV (API level 14).
             ///   - enabled: At least one tuner is configured and enabled.
-            ///   - guide: Programme listings are on and at least one channel has them (API level 13).
+            ///   - guide: Program listings are on and at least one channel has them (API level 13).
             ///   - pauseSeconds:
             ///   - playback: Live HLS playback is available.
             ///   - recording: The server has recording enabled and an output folder (API level 19).
@@ -6602,7 +6602,7 @@ extension Components {
             public var now: Components.Schemas.LiveTVProgramme?
             /// - Remark: Generated from `#/components/schemas/LiveTVGuideChannel/number`.
             public var number: Swift.String
-            /// Programmes overlapping the window, in start order. Gaps stay gaps.
+            /// Programs overlapping the window, in start order. Gaps stay gaps.
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVGuideChannel/programmes`.
             public var programmes: [Components.Schemas.LiveTVProgramme]
@@ -6623,7 +6623,7 @@ extension Components {
             ///   - next: What follows, when the channel has listings.
             ///   - now: What is on now, when the channel has listings.
             ///   - number:
-            ///   - programmes: Programmes overlapping the window, in start order. Gaps stay gaps.
+            ///   - programmes: Programs overlapping the window, in start order. Gaps stay gaps.
             ///   - reason:
             ///   - sourceId:
             public init(
@@ -6981,7 +6981,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVProgramme/id`.
             public var id: Swift.String
-            /// episode, show (a programme without episodes, such as news) or movie. Other values may follow.
+            /// episode, show (a program without episodes, such as news) or movie. Other values may follow.
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVProgramme/kind`.
             public var kind: Swift.String?
@@ -7009,7 +7009,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVProgramme/recording`.
             public var recording: Components.Schemas.LiveTVRecordingMark?
-            /// The viewer has a reminder for this programme (API level 15), in the guide and search replies.
+            /// The viewer has a reminder for this program (API level 15), in the guide and search replies.
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVProgramme/reminder`.
             public var reminder: Swift.Bool?
@@ -7025,7 +7025,7 @@ extension Components {
             public var seriesKey: Swift.String?
             /// - Remark: Generated from `#/components/schemas/LiveTVProgramme/start`.
             public var start: Foundation.Date
-            /// A TMDB episode still or movie backdrop matched to this programme: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl.
+            /// A TMDB episode still or movie backdrop matched to this program: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl.
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVProgramme/stillUrl`.
             public var stillUrl: Swift.String?
@@ -7044,7 +7044,7 @@ extension Components {
             ///   - episodeTitle:
             ///   - hd:
             ///   - id: Stable for this channel and start time.
-            ///   - kind: episode, show (a programme without episodes, such as news) or movie. Other values may follow.
+            ///   - kind: episode, show (a program without episodes, such as news) or movie. Other values may follow.
             ///   - live:
             ///   - new:
             ///   - pictureSource: provider or tmdb.
@@ -7052,12 +7052,12 @@ extension Components {
             ///   - posterUrl: A movie's 2:3 poster: a path on this server.
             ///   - rating: A parental rating, when the provider gives one.
             ///   - recording: Household recording state, only for people who may record (API level 19).
-            ///   - reminder: The viewer has a reminder for this programme (API level 15), in the guide and search replies.
+            ///   - reminder: The viewer has a reminder for this program (API level 15), in the guide and search replies.
             ///   - _repeat:
             ///   - season: A season the provider numbers by year is that year, such as 2026.
             ///   - seriesKey: The provider series identity, for recording a series (API level 19).
             ///   - start:
-            ///   - stillUrl: A TMDB episode still or movie backdrop matched to this programme: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl.
+            ///   - stillUrl: A TMDB episode still or movie backdrop matched to this program: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl.
             ///   - title:
             public init(
                 airDate: Swift.String? = nil,
@@ -7223,7 +7223,7 @@ extension Components {
             public var gaps: [Components.Schemas.LiveTVGap]
             /// - Remark: Generated from `#/components/schemas/LiveTVRecording/id`.
             public var id: Swift.String
-            /// What was recorded, from its listing: episode, show (a programme without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34).
+            /// What was recorded, from its listing: episode, show (a program without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34).
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVRecording/kind`.
             public var kind: Swift.String?
@@ -7301,7 +7301,7 @@ extension Components {
             ///   - episodeTitle:
             ///   - gaps:
             ///   - id:
-            ///   - kind: What was recorded, from its listing: episode, show (a programme without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34).
+            ///   - kind: What was recorded, from its listing: episode, show (a program without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34).
             ///   - mediaFileId:
             ///   - new: The listing called it new. From API level 34; absent for a recording scheduled before, whose listing was gone.
             ///   - nextAiring: For a repeat that won't record (state conflict): when the same episode airs again in the listings (API level 34).
@@ -7566,7 +7566,7 @@ extension Components {
             public var canCancel: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/LiveTVRecordingMark/id`.
             public var id: Swift.String
-            /// Why the programme won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19).
+            /// Why the program won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19).
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVRecordingMark/reason`.
             public var reason: Swift.String?
@@ -7579,7 +7579,7 @@ extension Components {
             /// - Parameters:
             ///   - canCancel:
             ///   - id:
-            ///   - reason: Why the programme won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19).
+            ///   - reason: Why the program won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19).
             ///   - series:
             ///   - state:
             public init(
@@ -7879,14 +7879,14 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/LiveTVRemindInputBody`.
         public struct LiveTVRemindInputBody: Codable, Hashable, Sendable {
-            /// A programme from the guide or search that hasn't started.
+            /// A program from the guide or search that hasn't started.
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVRemindInputBody/programmeId`.
             public var programmeId: Swift.String
             /// Creates a new `LiveTVRemindInputBody`.
             ///
             /// - Parameters:
-            ///   - programmeId: A programme from the guide or search that hasn't started.
+            ///   - programmeId: A program from the guide or search that hasn't started.
             public init(programmeId: Swift.String) {
                 self.programmeId = programmeId
             }
@@ -7920,7 +7920,7 @@ extension Components {
             public var season: Swift.Int64?
             /// - Remark: Generated from `#/components/schemas/LiveTVReminder/start`.
             public var start: Foundation.Date
-            /// set; moved, when a refresh moved the programme to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow.
+            /// set; moved, when a refresh moved the program to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow.
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVReminder/state`.
             public var state: Swift.String
@@ -7939,7 +7939,7 @@ extension Components {
             ///   - programmeId: The listing it is for, as in the guide.
             ///   - season:
             ///   - start:
-            ///   - state: set; moved, when a refresh moved the programme to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow.
+            ///   - state: set; moved, when a refresh moved the program to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow.
             ///   - title:
             public init(
                 channelId: Swift.String? = nil,
@@ -7989,7 +7989,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVRemindersOutputBody/items`.
             public var items: [Components.Schemas.LiveTVReminder]
-            /// How long before a programme starts to remind the viewer: their liveTVReminderMinutes preference.
+            /// How long before a program starts to remind the viewer: their liveTVReminderMinutes preference.
             ///
             /// - Remark: Generated from `#/components/schemas/LiveTVRemindersOutputBody/leadMinutes`.
             public var leadMinutes: Swift.Int64
@@ -7997,7 +7997,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - items: Those that haven't ended, soonest first.
-            ///   - leadMinutes: How long before a programme starts to remind the viewer: their liveTVReminderMinutes preference.
+            ///   - leadMinutes: How long before a program starts to remind the viewer: their liveTVReminderMinutes preference.
             public init(
                 items: [Components.Schemas.LiveTVReminder],
                 leadMinutes: Swift.Int64
@@ -12999,7 +12999,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Preferences/hideSpoilers`.
             public var hideSpoilers: Swift.Bool?
-            /// Minutes before a programme starts that a Live TV reminder comes: 0, 1, 5, 10 or 15 (API level 15).
+            /// Minutes before a program starts that a Live TV reminder comes: 0, 1, 5, 10 or 15 (API level 15).
             ///
             /// - Remark: Generated from `#/components/schemas/Preferences/liveTVReminderMinutes`.
             public var liveTVReminderMinutes: Swift.Int64?
@@ -13037,7 +13037,7 @@ extension Components {
             ///   - audio: The person's audio languages: a play that names no audioIndex starts on the best track in the first of them the file has (API level 21).
             ///   - autoplayNext: Play the next episode by itself after the credits.
             ///   - hideSpoilers: The person asked not to see what happens in episodes they haven't watched. The server hides nothing; each app hides what it draws for those episodes. Off by default (API level 34).
-            ///   - liveTVReminderMinutes: Minutes before a programme starts that a Live TV reminder comes: 0, 1, 5, 10 or 15 (API level 15).
+            ///   - liveTVReminderMinutes: Minutes before a program starts that a Live TV reminder comes: 0, 1, 5, 10 or 15 (API level 15).
             ///   - skip: Per segment kind: none (no button), ask (a Skip button), auto (skip at once) or auto-delay (skip after 3 s).
             ///   - subtitles: The person's subtitle languages, starting mode and opt-in automatic download (API level 18).
             public init(

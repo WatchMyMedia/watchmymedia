@@ -16,7 +16,7 @@ type Programme struct {
 	Episode      *int      `json:"episode,omitempty" required:"false"`
 	EpisodeLabel string    `json:"episodeLabel,omitempty" required:"false" doc:"The provider's own episode numbering when it isn't a season and episode."`
 	AirDate      string    `json:"airDate,omitempty" required:"false" doc:"The original air date as YYYY-MM-DD, or a movie's year as YYYY."`
-	Kind         string    `json:"kind,omitempty" required:"false" doc:"episode, show (a programme without episodes, such as news) or movie. Other values may follow."`
+	Kind         string    `json:"kind,omitempty" required:"false" doc:"episode, show (a program without episodes, such as news) or movie. Other values may follow."`
 	New          bool      `json:"new,omitempty" required:"false"`
 	Live         bool      `json:"live,omitempty" required:"false"`
 	Repeat       bool      `json:"repeat,omitempty" required:"false"`
@@ -32,9 +32,9 @@ type Programme struct {
 	PosterURL         string `json:"posterUrl,omitempty" required:"false" doc:"A movie's 2:3 poster: a path on this server."`
 	// The provider's picture is the series' card on every episode, so a
 	// matched TMDB still goes first where there is room for it.
-	StillURL string `json:"stillUrl,omitempty" required:"false" doc:"A TMDB episode still or movie backdrop matched to this programme: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl."`
+	StillURL string `json:"stillUrl,omitempty" required:"false" doc:"A TMDB episode still or movie backdrop matched to this program: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl."`
 	// The viewer's own.
-	Reminder  bool           `json:"reminder,omitempty" required:"false" doc:"The viewer has a reminder for this programme (API level 15), in the guide and search replies."`
+	Reminder  bool           `json:"reminder,omitempty" required:"false" doc:"The viewer has a reminder for this program (API level 15), in the guide and search replies."`
 	Recording *RecordingMark `json:"recording,omitempty" required:"false" doc:"Household recording state, only for people who may record (API level 19)."`
 }
 
@@ -45,5 +45,5 @@ type RecordingMark struct {
 	CanCancel bool   `json:"canCancel" required:"false"`
 	// Clients draw the record dots only for scheduled, recording and
 	// conflict; the other states explain why a programme won't record.
-	Reason string `json:"reason,omitempty" required:"false" doc:"Why the programme won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19)."`
+	Reason string `json:"reason,omitempty" required:"false" doc:"Why the program won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19)."`
 }

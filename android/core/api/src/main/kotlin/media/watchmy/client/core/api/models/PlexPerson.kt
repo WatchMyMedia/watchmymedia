@@ -36,7 +36,7 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param plexUserId The person's Plex user ID, which links them.
  * @param status Only ready people can be linked.
- * @param title Plex's display name, to recognise the person by. Never used to match anyone.
+ * @param title Plex's display name, to recognize the person by. Never used to match anyone.
  * @param historyAccountId The person's account in the server's own play history; absent when the server doesn't list them.
  * @param kind owner; account: signs in to plex.tv (invited, or a Home member); managed: a Home profile with no plex.tv sign-in. Absent when Plex lists the person with conflicting kinds.
  * @param linkedUserId The local account they are linked to.
@@ -54,7 +54,7 @@ data class PlexPerson (
     @SerialName(value = "status")
     val status: PlexPerson.Status,
 
-    /* Plex's display name, to recognise the person by. Never used to match anyone. */
+    /* Plex's display name, to recognize the person by. Never used to match anyone. */
     @SerialName(value = "title")
     val title: kotlin.String,
 

@@ -47,7 +47,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param episodeLabel The provider's own episode numbering when it isn't a season and episode.
  * @param episodeTitle
  * @param hd
- * @param kind episode, show (a programme without episodes, such as news) or movie. Other values may follow.
+ * @param kind episode, show (a program without episodes, such as news) or movie. Other values may follow.
  * @param live
  * @param new
  * @param pictureSource provider or tmdb.
@@ -55,11 +55,11 @@ import kotlinx.serialization.encoding.Encoder
  * @param posterUrl A movie's 2:3 poster: a path on this server.
  * @param rating A parental rating, when the provider gives one.
  * @param recording
- * @param reminder The viewer has a reminder for this programme (API level 15), in the guide and search replies.
+ * @param reminder The viewer has a reminder for this program (API level 15), in the guide and search replies.
  * @param repeat
  * @param season A season the provider numbers by year is that year, such as 2026.
  * @param seriesKey The provider series identity, for recording a series (API level 19).
- * @param stillUrl A TMDB episode still or movie backdrop matched to this programme: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl.
+ * @param stillUrl A TMDB episode still or movie backdrop matched to this program: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl.
  */
 @Serializable
 
@@ -105,7 +105,7 @@ data class LiveTVProgramme (
     @SerialName(value = "hd")
     val hd: kotlin.Boolean? = null,
 
-    /* episode, show (a programme without episodes, such as news) or movie. Other values may follow. */
+    /* episode, show (a program without episodes, such as news) or movie. Other values may follow. */
     @SerialName(value = "kind")
     val kind: kotlin.String? = null,
 
@@ -134,7 +134,7 @@ data class LiveTVProgramme (
     @SerialName(value = "recording")
     val recording: LiveTVRecordingMark? = null,
 
-    /* The viewer has a reminder for this programme (API level 15), in the guide and search replies. */
+    /* The viewer has a reminder for this program (API level 15), in the guide and search replies. */
     @SerialName(value = "reminder")
     val reminder: kotlin.Boolean? = null,
 
@@ -149,7 +149,7 @@ data class LiveTVProgramme (
     @SerialName(value = "seriesKey")
     val seriesKey: kotlin.String? = null,
 
-    /* A TMDB episode still or movie backdrop matched to this programme: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl. */
+    /* A TMDB episode still or movie backdrop matched to this program: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl. */
     @SerialName(value = "stillUrl")
     val stillUrl: kotlin.String? = null
 

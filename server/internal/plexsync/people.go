@@ -39,7 +39,7 @@ const (
 type PlexPerson struct {
 	PlexUserID       int64  `json:"plexUserId" doc:"The person's Plex user ID, which links them."`
 	Kind             string `json:"kind,omitempty" enum:"owner,account,managed" doc:"owner; account: signs in to plex.tv (invited, or a Home member); managed: a Home profile with no plex.tv sign-in. Absent when Plex lists the person with conflicting kinds."`
-	Title            string `json:"title" doc:"Plex's display name, to recognise the person by. Never used to match anyone."`
+	Title            string `json:"title" doc:"Plex's display name, to recognize the person by. Never used to match anyone."`
 	Status           string `json:"status" enum:"ready,needs_profile_authorization,needs_pin,unavailable" doc:"Only ready people can be linked."`
 	Reason           string `json:"reason,omitempty" doc:"Why the person isn't ready, as a reason code."`
 	HistoryAccountID int64  `json:"historyAccountId,omitempty" doc:"The person's account in the server's own play history; absent when the server doesn't list them."`

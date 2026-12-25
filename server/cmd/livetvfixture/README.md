@@ -57,7 +57,7 @@ free-space floor to zero so short checks can finish without reserving 50 GB.
 `GET /_fixture/status` identifies it as `dvr-fixture-v1`; integration tests check
 that marker before signing in or scheduling anything.
 
-Check Record and series options from a programme, list paging, conflicts, manual
+Check Record and series options from a program, list paging, conflicts, manual
 repeats, Watch from the start, Go to now, Stop and natural completion. Completed
 recordings gain a media file ID and play through the ordinary file route. Delete
 one from Recorded, with Don't record it again checked; another person's recording

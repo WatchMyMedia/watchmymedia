@@ -39,7 +39,7 @@ type Preferences struct {
 	AutoplayNext bool              `json:"autoplayNext" doc:"Play the next episode by itself after the credits."`
 	// LiveTVReminderMinutes is how long before a programme starts a Live TV
 	// reminder comes.
-	LiveTVReminderMinutes int                          `json:"liveTVReminderMinutes" required:"false" doc:"Minutes before a programme starts that a Live TV reminder comes: 0, 1, 5, 10 or 15 (API level 15)."`
+	LiveTVReminderMinutes int                          `json:"liveTVReminderMinutes" required:"false" doc:"Minutes before a program starts that a Live TV reminder comes: 0, 1, 5, 10 or 15 (API level 15)."`
 	Subtitles             playback.SubtitlePreferences `json:"subtitles" required:"false" doc:"The person's subtitle languages, starting mode and opt-in automatic download (API level 18)."`
 	Audio                 playback.AudioPreferences    `json:"audio" required:"false" doc:"The person's audio languages: a play that names no audioIndex starts on the best track in the first of them the file has (API level 21)."`
 	// HideSpoilers is from API level 34.

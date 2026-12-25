@@ -86,7 +86,7 @@ func registerSeasonLineUps(h huma.API, deps Deps) {
 		Method:      http.MethodPost,
 		Path:        Prefix + "/libraries/{id}/season-lineups/suggest",
 		Summary:     "Find the seasons TMDB numbers differently from the files, and a line-up for each",
-		Description: "Saves nothing. A suggestion comes from one of TMDB's other episode orders, from numbers that run on into the next season, from the episode names in the files, from a later show TMDB lists the season as, or from a neighbouring season already lined up.",
+		Description: "Saves nothing. A suggestion comes from one of TMDB's other episode orders, from numbers that run on into the next season, from the episode names in the files, from a later show TMDB lists the season as, or from a neighboring season already lined up.",
 		Tags:        []string{"files"},
 	}), func(ctx context.Context, in *SuggestSeasonsInput) (*SuggestSeasonsOutput, error) {
 		lib, files, err := loadGroupFiles(ctx, deps, in.ID, in.Body.FileIDs)

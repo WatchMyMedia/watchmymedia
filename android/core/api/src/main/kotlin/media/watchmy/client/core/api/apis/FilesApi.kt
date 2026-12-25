@@ -1651,7 +1651,7 @@ open class FilesApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     /**
      * POST /api/libraries/{id}/season-lineups/suggest
      * Find the seasons TMDB numbers differently from the files, and a line-up for each
-     * Saves nothing. A suggestion comes from one of TMDB&#39;s other episode orders, from numbers that run on into the next season, from the episode names in the files, from a later show TMDB lists the season as, or from a neighbouring season already lined up.
+     * Saves nothing. A suggestion comes from one of TMDB&#39;s other episode orders, from numbers that run on into the next season, from the episode names in the files, from a later show TMDB lists the season as, or from a neighboring season already lined up.
      * @param id Library ID.
      * @param suggestSeasonsInputBody 
      * @return SeasonLineUpList
@@ -1684,7 +1684,7 @@ open class FilesApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
     /**
      * POST /api/libraries/{id}/season-lineups/suggest
      * Find the seasons TMDB numbers differently from the files, and a line-up for each
-     * Saves nothing. A suggestion comes from one of TMDB&#39;s other episode orders, from numbers that run on into the next season, from the episode names in the files, from a later show TMDB lists the season as, or from a neighbouring season already lined up.
+     * Saves nothing. A suggestion comes from one of TMDB&#39;s other episode orders, from numbers that run on into the next season, from the episode names in the files, from a later show TMDB lists the season as, or from a neighboring season already lined up.
      * @param id Library ID.
      * @param suggestSeasonsInputBody 
      * @return ApiResponse<SeasonLineUpList?>

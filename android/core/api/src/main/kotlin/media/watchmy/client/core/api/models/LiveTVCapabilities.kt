@@ -36,7 +36,7 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param allowed This account may watch live television.
  * @param enabled At least one tuner is configured and enabled.
- * @param guide Programme listings are on and at least one channel has them (API level 13).
+ * @param guide Program listings are on and at least one channel has them (API level 13).
  * @param playback Live HLS playback is available.
  * @param automatic API level 26: shared-source live Automatic and output generations are available.
  * @param bufferSeconds
@@ -58,7 +58,7 @@ data class LiveTVCapabilities (
     @SerialName(value = "enabled")
     val enabled: kotlin.Boolean,
 
-    /* Programme listings are on and at least one channel has them (API level 13). */
+    /* Program listings are on and at least one channel has them (API level 13). */
     @SerialName(value = "guide")
     val guide: kotlin.Boolean,
 

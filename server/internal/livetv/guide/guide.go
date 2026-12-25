@@ -68,8 +68,8 @@ type Status struct {
 	Matched       int        `json:"matched" doc:"Channels the feed lists."`
 	Flagged       int        `json:"flagged" doc:"Channels matched by number whose names disagree."`
 	Missing       int        `json:"missing" doc:"Channels the feed doesn't list; they still play."`
-	Overlaps      int        `json:"overlaps" doc:"Programmes in the last fetch moved to start when the one before ended."`
-	Dropped       int        `json:"dropped" doc:"Programmes in the last fetch left out as invalid."`
+	Overlaps      int        `json:"overlaps" doc:"Programs in the last fetch moved to start when the one before ended."`
+	Dropped       int        `json:"dropped" doc:"Programs in the last fetch left out as invalid."`
 	RefreshesLeft int        `json:"refreshesLeft" doc:"How many more times Refresh now works today."`
 }
 
@@ -87,7 +87,7 @@ type ChannelMatch struct {
 // Settings is the listings section of Live TV's settings.
 type Settings struct {
 	Enabled  bool           `json:"enabled" doc:"Fetch listings from SiliconDust about once a day."`
-	TMDB     bool           `json:"tmdb" doc:"Use TMDB pictures and descriptions matched to the same programme, when TMDB is configured."`
+	TMDB     bool           `json:"tmdb" doc:"Use TMDB pictures and descriptions matched to the same program, when TMDB is configured."`
 	Email    string         `json:"email" doc:"An HDHomeRun DVR account's email, sent with the tuners' device IDs when their firmware gives no DeviceAuth."`
 	Status   Status         `json:"status"`
 	Channels []ChannelMatch `json:"channels" nullable:"false"`

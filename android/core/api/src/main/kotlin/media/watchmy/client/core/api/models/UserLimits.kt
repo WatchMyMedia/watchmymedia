@@ -38,7 +38,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param allFolders Every folder, now and later. False: only the folders in folderIds, and a folder added later starts kept back.
  * @param titles Titles allowed or hidden by name; they win over the rating, never over the folders or quality.
  * @param convertAbove Offer files above maxQuality, converted down as they play. Absent: they are left out, and a title only above it is hidden.
- * @param folderIds The folders ticked (library folder ids), when allFolders is false.
+ * @param folderIds The folders checked (library folder ids), when allFolders is false.
  * @param hideUnrated Hide titles with no US rating, unmatched files and recordings. Absent: they are shown.
  * @param highestMovieRating custom only: the highest US movie rating allowed (G, PG, PG-13, R, NC-17). Absent: no limit on movies.
  * @param highestShowRating custom only: the highest US TV rating allowed (TV-Y, TV-Y7, TV-G, TV-PG, TV-14, TV-MA). Absent: no limit on shows.
@@ -49,7 +49,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param savedAt Replies: when they were last saved.
  * @param savedBy Replies: the admin who last saved them.
  * @param showRatings Replies: the TV ratings allowed. Absent: no limit on shows.
- * @param undecidedFolderIds When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked.
+ * @param undecidedFolderIds When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unchecked.
  * @param version Replies: the limits' version. Saving: the version you opened, absent or 0 when the person had none; a save from an older one is refused (limits-changed).
  */
 @Serializable
@@ -68,7 +68,7 @@ data class UserLimits (
     @SerialName(value = "convertAbove")
     val convertAbove: kotlin.Boolean? = null,
 
-    /* The folders ticked (library folder ids), when allFolders is false. */
+    /* The folders checked (library folder ids), when allFolders is false. */
     @SerialName(value = "folderIds")
     val folderIds: kotlin.collections.List<kotlin.Long>? = null,
 
@@ -112,7 +112,7 @@ data class UserLimits (
     @SerialName(value = "showRatings")
     val showRatings: kotlin.collections.List<kotlin.String>? = null,
 
-    /* When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked. */
+    /* When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unchecked. */
     @SerialName(value = "undecidedFolderIds")
     val undecidedFolderIds: kotlin.collections.List<kotlin.Long>? = null,
 

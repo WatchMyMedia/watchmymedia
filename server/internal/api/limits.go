@@ -77,11 +77,11 @@ func viewerMiddleware(deps Deps) func(http.Handler) http.Handler {
 // them. Every part left out limits nothing.
 type UserLimits struct {
 	AllFolders bool    `json:"allFolders" doc:"Every folder, now and later. False: only the folders in folderIds, and a folder added later starts kept back."`
-	FolderIDs  []int64 `json:"folderIds,omitempty" required:"false" nullable:"false" doc:"The folders ticked (library folder ids), when allFolders is false."`
+	FolderIDs  []int64 `json:"folderIds,omitempty" required:"false" nullable:"false" doc:"The folders checked (library folder ids), when allFolders is false."`
 	// UndecidedFolderIDs round-trips the folders an admin hasn't decided
 	// on yet, so saving one part of someone's limits doesn't decide new
 	// folders behind the admin's back.
-	UndecidedFolderIDs []int64 `json:"undecidedFolderIds,omitempty" required:"false" nullable:"false" doc:"When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked."`
+	UndecidedFolderIDs []int64 `json:"undecidedFolderIds,omitempty" required:"false" nullable:"false" doc:"When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unchecked."`
 	MaxQuality         string  `json:"maxQuality,omitempty" required:"false" doc:"The highest quality the person can play: SD, 720p, 1080p or 4K. Absent: any."`
 	// ConvertAbove makes titles that exist only above the quality play
 	// converted down, rather than be hidden.
@@ -188,7 +188,7 @@ type LimitStops struct {
 
 // LimitProblem is something wrong with limits that aren't saved yet.
 type LimitProblem struct {
-	Code    string `json:"code" doc:"noFolders (folders chosen, none ticked), folderGone (a ticked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know."`
+	Code    string `json:"code" doc:"noFolders (folders chosen, none checked), folderGone (a checked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know."`
 	Message string `json:"message"`
 }
 
@@ -331,7 +331,7 @@ func foldersExist(ctx context.Context, deps Deps, l *access.Limits) error {
 	}
 	for id, ticked := range l.Folders {
 		if ticked && !slices.Contains(ids, id) {
-			return huma.Error422UnprocessableEntity("a folder ticked here is no longer on the server: open the folders again")
+			return huma.Error422UnprocessableEntity("a folder checked here is no longer on the server: open the folders again")
 		}
 	}
 	return nil
@@ -760,11 +760,11 @@ func checkLimits(ctx context.Context, deps Deps, id int64, l *access.Limits) (*L
 			}
 			ticked++
 			if !slices.ContainsFunc(lib.Folders, func(f access.Folder) bool { return f.ID == fid }) {
-				out.Problems = append(out.Problems, LimitProblem{Code: "folderGone", Message: "a folder ticked here is no longer on the server"})
+				out.Problems = append(out.Problems, LimitProblem{Code: "folderGone", Message: "a folder checked here is no longer on the server"})
 			}
 		}
 		if ticked == 0 {
-			out.Problems = append(out.Problems, LimitProblem{Code: "noFolders", Message: "tick at least one folder, or choose every folder"})
+			out.Problems = append(out.Problems, LimitProblem{Code: "noFolders", Message: "check at least one folder, or choose every folder"})
 		}
 	}
 	for _, t := range out.Titles {
