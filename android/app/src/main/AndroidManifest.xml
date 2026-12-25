@@ -35,14 +35,13 @@
     <!-- Ethernet-only TVs must not be filtered out on Play. -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
-    <!-- The TV's Trailer button hands YouTube trailers to the YouTube app, and shows only when an
-         app can open a YouTube watch link: without this, Android 11 and
-         later hide the YouTube app from resolveActivity. -->
+    <!-- The YouTube apps a TV hands trailers to, by name: without these, Android 11 and later
+         say none is there. The list is YOUTUBE_APPS in the tv module (YouTubeHandOff.kt), and a
+         test there holds the two together. -->
     <queries>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="https" android:host="www.youtube.com" />
-        </intent>
+        <package android:name="com.google.android.youtube.tv" />
+        <package android:name="com.amazon.firetv.youtube" />
+        <package android:name="com.google.android.youtube" />
     </queries>
 
     <application

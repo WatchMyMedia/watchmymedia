@@ -60,6 +60,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import media.watchmy.client.model.LIVE_REMINDERS_EMPTY_FIRE_TV
 import media.watchmy.client.model.LIVE_REMINDERS_EMPTY_TV
 import media.watchmy.client.model.LIVE_REMINDERS_NOTE_TV
 import media.watchmy.client.model.LiveChannel
@@ -94,6 +95,7 @@ import media.watchmy.client.tv.components.TvScaffold
 import media.watchmy.client.tv.components.inter
 import media.watchmy.client.tv.components.tryFocus
 import media.watchmy.client.ui.LocalAppServices
+import media.watchmy.client.ui.LocalFireTv
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.ChannelLogo
 import media.watchmy.client.ui.components.LiveProgress
@@ -168,7 +170,7 @@ fun LiveRemindersScreenTv(channels: List<LiveChannel>, onNavigate: (Any) -> Unit
             LiveTabsHeader(LiveTab.Reminders, liveTabs(recordings = recorder.canRecord, reminders = true), onNavigate, first = tab, onShowing = { first.tryFocus() })
             Column(Modifier.weight(1f).padding(top = 28.dp, end = TvSafeEnd)) {
                 Text(liveRemindersCountTv(state.items.size, state.leadMinutes), style = TvType.Second, color = TvPalette.Muted, modifier = Modifier.padding(bottom = 24.dp))
-                if (state.items.isEmpty() && !state.loading) Text(LIVE_REMINDERS_EMPTY_TV, style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.widthIn(max = 900.dp))
+                if (state.items.isEmpty() && !state.loading) Text(if (LocalFireTv.current) LIVE_REMINDERS_EMPTY_FIRE_TV else LIVE_REMINDERS_EMPTY_TV, style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.widthIn(max = 900.dp))
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
                     items(state.items, key = { it.id }) { reminder ->
                         TvReminderRow(
@@ -246,7 +248,7 @@ internal fun TvReminderBanner(reminder: LiveReminder, leadMinutes: Int, channel:
             }
         }
         HintBar(
-            listOfNotNull(KeyHint(RemoteKey.HoldOk, "Watch ${reminder.number}").takeIf { reminder.channelId != null }, KeyHint(RemoteKey.Back, "Dismiss")),
+            listOfNotNull(KeyHint(RemoteKey.HoldOk, "Watch ${reminder.number}", holdOnly = true).takeIf { reminder.channelId != null }, KeyHint(RemoteKey.Back, "Dismiss")),
             strong = true,
         )
     }

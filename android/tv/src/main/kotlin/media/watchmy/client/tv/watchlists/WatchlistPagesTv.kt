@@ -67,6 +67,7 @@ import media.watchmy.client.tv.components.Kicker
 import media.watchmy.client.tv.components.LoadingState
 import media.watchmy.client.tv.components.Notice
 import media.watchmy.client.tv.components.RailSection
+import media.watchmy.client.tv.components.RemoteKey
 import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvButtonSize
 import media.watchmy.client.tv.components.TvChip
@@ -74,6 +75,7 @@ import media.watchmy.client.tv.components.TvDialog
 import media.watchmy.client.tv.components.TvScaffold
 import media.watchmy.client.tv.components.focusMemory
 import media.watchmy.client.tv.components.inter
+import media.watchmy.client.tv.components.onThisTv
 import media.watchmy.client.tv.components.rememberFocusMemory
 import media.watchmy.client.tv.settings.Toggle
 import media.watchmy.client.ui.LocalAppServices
@@ -123,13 +125,25 @@ internal fun WatchlistHeader(
                 if (hint != null) {
                     Text(hint, style = inter(22.sp), color = WmmColors.TextFaint, maxLines = 1)
                     Text("·", style = inter(22.sp), color = WmmColors.TextFaint)
-                    Text("Hold OK", style = inter(22.sp, FontWeight.Bold), color = WmmColors.TextSoft, modifier = Modifier.border(1.dp, WmmColors.Line2, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                    HoldCap(RemoteKey.HoldOk.onThisTv())
                     Text(WatchlistWords.removeFrom(list.name), style = inter(22.sp), color = WmmColors.TextFaint, maxLines = 1)
                 }
                 Text("Sort", style = inter(22.sp), color = WmmColors.TextMuted, modifier = Modifier.padding(start = 12.dp))
                 TvChip(sort.label, selected = false, onClick = onSort, modifier = Modifier.focusMemory(memory, "wl:sort"), trailingIcon = WmmIcons.Expand)
             }
         }
+    }
+}
+
+/** The key in the hint's line, in a cap as tall as its words. */
+@Composable
+private fun HoldCap(key: RemoteKey) {
+    Row(
+        Modifier.border(1.dp, WmmColors.Line2, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp).clearAndSetSemantics { contentDescription = key.spoken },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        key.word?.let { Text(it, style = inter(22.sp, FontWeight.Bold), color = WmmColors.TextSoft) }
+        key.pictures.forEach { Icon(it, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(28.dp)) }
     }
 }
 

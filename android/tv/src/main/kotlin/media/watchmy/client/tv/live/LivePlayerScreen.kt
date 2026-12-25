@@ -627,7 +627,7 @@ private fun TvRecordingTakeover(session: media.watchmy.client.model.LiveSession,
     ) {
         Text(message, style = TvType.Body, color = WmmColors.Text)
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            HintBar(listOfNotNull(KeyHint(RemoteKey.HoldOk, LIVE_TAKEOVER_DONT_RECORD).takeIf { session.takeoverCanCancel }, KeyHint(RemoteKey.Back, "OK")))
+            HintBar(listOfNotNull(KeyHint(RemoteKey.HoldOk, LIVE_TAKEOVER_DONT_RECORD, holdOnly = true).takeIf { session.takeoverCanCancel }, KeyHint(RemoteKey.Back, "OK")))
         }
         state.error?.let { Text(it, style = TvType.Second, color = TvPalette.Muted) }
     }

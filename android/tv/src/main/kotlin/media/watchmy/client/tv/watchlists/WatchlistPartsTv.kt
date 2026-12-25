@@ -221,7 +221,8 @@ internal fun PanelRow(label: String, line: String?, icon: ImageVector, onClick: 
 
 /**
  * Naming on the TV: the Name field, why it was refused, the keyboard (with
- * Use the TV's keyboard), then Cancel and [confirm], which waits for a name.
+ * Use the TV's keyboard, whose last key is [confirm]), then Cancel and
+ * [confirm], which waits for a name.
  */
 @Composable
 internal fun ColumnScope.NamingTv(naming: Naming, onCancel: () -> Unit, onConfirm: (String) -> Unit, onChanged: () -> Unit, confirm: String = WatchlistWords.CREATE) {
@@ -239,10 +240,12 @@ internal fun ColumnScope.NamingTv(naming: Naming, onCancel: () -> Unit, onConfir
             Text(it, style = inter(22.sp, lineHeight = 31.sp), color = WmmColors.Warn)
         }
     }
-    OnScreenKeyboard(field = field, firstKey = firstKey, keySize = 58.dp)
+    // Asked as the key is pressed: the last word and the key can come in the same frame.
+    val ready = { field.text.isNotBlank() && !naming.busy }
+    OnScreenKeyboard(field = field, firstKey = firstKey, keySize = 58.dp, onTvKeyboardDone = { if (ready()) onConfirm(field.text.toString()) })
     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         TvButton(WatchlistWords.CANCEL, onCancel, size = TvButtonSize.Medium)
-        TvButton(confirm, { onConfirm(field.text.toString()) }, size = TvButtonSize.Medium, style = TvButtonStyle.Primary, enabled = field.text.isNotBlank() && !naming.busy)
+        TvButton(confirm, { onConfirm(field.text.toString()) }, size = TvButtonSize.Medium, style = TvButtonStyle.Primary, enabled = ready())
     }
     InitialFocus(firstKey)
 }

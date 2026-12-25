@@ -31,7 +31,16 @@ internal object TrailerWebViews {
         false
     }
 
-    /** A new WebView, or null when making one failed; [installed] then says no for the rest of the process. */
+    /**
+     * A new WebView, or null when making one failed; [installed] then says no
+     * for the rest of the process.
+     *
+     * [context] is the activity, which can show UI; nothing here keeps it.
+     * A debug build can still log StrictMode's "Tried to access visual
+     * service WindowManager from a non-visual Context" as the first WebView
+     * is made, naming the application: that is a TV's own WebView asking as
+     * it starts, whatever it is given here.
+     */
     fun create(context: Context): WebView? = try {
         factory(context).also { made = true }
     } catch (_: RuntimeException) {

@@ -116,7 +116,9 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   the form started over) moves its state's `revision` on. Driving a field
   through a StateFlow lost characters to fast typing and paste. The TV's
   `OnScreenKeyboard(field = …)` edits the same state and offers "Use the
-  TV's keyboard".
+  TV's keyboard", whose last key does what `onDone` does unless the screen
+  gives `onTvKeyboardDone`. Read the field when that runs, not a value kept
+  from the last composition: the last word and the key can arrive together.
 - **Watchlists.** Saving goes through one `WatchlistRepository`, whose
   `held` says where titles saved or removed on this device now are, and one
   session-wide `WatchlistViewModel`, which the nav hosts hand to every
@@ -503,9 +505,9 @@ didn't start.
   the sample library, and the fake pairing signs in by itself after a few
   seconds.
 - Amazon has no emulator of Fire OS: `-PforceFireTv=true` makes a debug build
-  act as a Fire TV. Nobody here has tried the app on Fire OS either, so what
-  runs only there must not be able to fail: guard each read and each request,
-  fall back to what any other TV does, and test both
+  act as a Fire TV. The app has run on Fire OS only once (2026-12-25), so
+  what runs only there must not be able to fail: guard each read and each
+  request, fall back to what any other TV does, and test both
   ([README.md](README.md), "Fire TV").
 - Drive a mouse (a pointer remote's stand-in) through the device's
   `uinput` tool: `adb shell uinput -` reads JSON commands on its input,

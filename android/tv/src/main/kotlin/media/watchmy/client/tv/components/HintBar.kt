@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import media.watchmy.client.ui.LocalFireTv
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
 
@@ -33,6 +35,9 @@ import media.watchmy.client.ui.components.WmmIcons
 internal enum class RemoteKey(val word: String?, val pictures: List<ImageVector>, val spoken: String) {
     Ok("OK", emptyList(), "OK"),
     HoldOk("Hold OK", emptyList(), "Hold OK"),
+
+    /** A Fire TV remote's Menu key, which Google TV's remotes don't have ([onThisTv]). */
+    Menu(null, listOf(WmmIcons.KeyMenu), "Menu"),
     Back(null, listOf(WmmIcons.KeyBack), "Back"),
     PlayPause(null, listOf(WmmIcons.KeyPlayPause), "Play/Pause"),
     LeftRight(null, listOf(WmmIcons.KeyLeft, WmmIcons.KeyRight), "Left and Right"),
@@ -47,9 +52,23 @@ internal enum class RemoteKey(val word: String?, val pictures: List<ImageVector>
     HoldDeleteLetter("Hold", listOf(WmmIcons.DeleteLetter), "Hold Delete a letter"),
 }
 
-/** One key and what it does: only for what a key does that no button on the screen shows. */
+/**
+ * One key and what it does: only for what a key does that no button on the
+ * screen shows. [holdOnly] is for a held OK that the Menu key doesn't
+ * match: a banner that never has the focus, or a hold that does something
+ * at once ([AtOnce]).
+ */
 @Immutable
-internal data class KeyHint(val key: RemoteKey, val does: String)
+internal data class KeyHint(val key: RemoteKey, val does: String, val holdOnly: Boolean = false)
+
+/**
+ * The key a hint names on this TV. A Fire TV's remote has a Menu key, which
+ * does what holding OK does and at once ([FocusableBox]), so there it is the
+ * one to name, unless the hint is [holdOnly]. Holding OK still works.
+ */
+@Composable
+@ReadOnlyComposable
+internal fun RemoteKey.onThisTv(holdOnly: Boolean = false): RemoteKey = if (this == RemoteKey.HoldOk && !holdOnly && LocalFireTv.current) RemoteKey.Menu else this
 
 /**
  * The keys' hints, one bar for every screen and panel: each key in its cap,
@@ -62,7 +81,7 @@ internal fun HintBar(hints: List<KeyHint>, modifier: Modifier = Modifier, vertic
     val items: @Composable () -> Unit = {
         hints.forEach { hint ->
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                KeyCap(hint.key)
+                KeyCap(hint.key.onThisTv(hint.holdOnly))
                 Text(
                     hint.does,
                     style = if (strong) TvType.Caption.copy(fontWeight = FontWeight.SemiBold) else TvType.Caption,
