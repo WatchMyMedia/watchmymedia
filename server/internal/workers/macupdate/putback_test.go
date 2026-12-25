@@ -43,6 +43,15 @@ func TestPutBackPutsTheKeptAppBack(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dir, keptName)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the refused app is still kept: %v", err)
 	}
+	// A worker of the refused app that comes to its check only now stops.
+	late := *ti.in
+	late.Running = "3.3.1"
+	if err := late.Confirm(context.Background()); !errors.Is(err, ErrUnconfirmed) {
+		t.Errorf("a start of the refused app after the put back: %v", err)
+	}
+	if err := ti.in.Confirm(context.Background()); err != nil {
+		t.Errorf("a start of the app put back: %v", err)
+	}
 	if p := r.Progress("3.3.1", ti.now); p.State != StateFailed || p.Error != CodeNotSigned || p.Detail != DetailHelper || p.RetryAt.IsZero() {
 		t.Errorf("the old worker would say %+v", p)
 	}

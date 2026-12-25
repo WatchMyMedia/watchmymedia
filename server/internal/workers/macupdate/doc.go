@@ -68,7 +68,9 @@
 //     the copy the install put there is checked again, and once it passes
 //     the old app goes; when it fails, the old app is put back, the
 //     version is recorded as failed, and the program stops, for the old
-//     one to start. Nothing at the name leaves the old app kept, the only
+//     one to start, as does any other start of that program which comes
+//     to its check within a minute after (the record names the put back).
+//     Nothing at the name leaves the old app kept, the only
 //     one left; anything else is an app put there since, which stays, and
 //     the old app goes. An installer stopped after the record named its
 //     swap leaves the same to that start. A put back that fails holds the
