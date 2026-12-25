@@ -5,7 +5,10 @@
 # matter. First it checks that the tag is a version the apps can number
 # (apple/scripts/version.sh), that it is newer than every release tag so far,
 # that it is not before the workers' floor on main (floor.sh), and that
-# CHANGELOG.md on main has its notes (notes.sh).
+# CHANGELOG.md on main has its notes (notes.sh). It shows which apps the
+# release will build, those with a change since the release before
+# (apps.py), and says so when the TV apps will build but are not numbered
+# for this release, which stops their job.
 #
 #   deploy/release/tag.sh v1.2.3          shows what it will tag and asks
 #   YES=1 deploy/release/tag.sh v1.2.3    does not ask
@@ -44,7 +47,24 @@ echo "Tag $(git log -1 --format='%h "%s"' "$commit") on origin/main as $tag, a $
 echo
 sed 's/^/    /' <<<"$notes"
 echo
-echo "Pushing the tag starts release.yml, which builds and publishes every app."
+apps=$(python3 -I deploy/release/apps.py "$tag" "$commit") || die "could not work out which apps $tag builds"
+echo "Pushing the tag starts release.yml, which builds the server, the Linux packages, the Mac and"
+echo "Windows apps and the image, and of the other apps those that changed:"
+echo
+sed 's/^/    /' <<<"$apps"
+if grep -q '^tv  *builds' <<<"$apps"; then
+  number=${tag#v} number=${number%%-*}
+  samsung=$(git show "$commit:web/tv/platform/samsung/public/config.xml" |
+    python3 -I -c 'import sys, xml.etree.ElementTree as ET; print(ET.parse(sys.stdin).getroot().get("version"))') || samsung=unreadable
+  lg=$(git show "$commit:web/tv/platform/lg/public/appinfo.json" |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["version"])') || lg=unreadable
+  if [[ $samsung != "$number" || $lg != "$number" ]]; then
+    echo
+    echo "    The TV apps are numbered $samsung (Samsung) and $lg (LG), not $number: the tv job will stop"
+    echo "    before building. Number them in the changelog's pull request first."
+  fi
+fi
+echo
 if [[ ${YES:-} != 1 ]]; then
   [[ -t 0 ]] || die "not a terminal, so cannot ask; set YES=1 to tag without asking"
   read -r -p "Tag and push $tag? [y/N] " answer
