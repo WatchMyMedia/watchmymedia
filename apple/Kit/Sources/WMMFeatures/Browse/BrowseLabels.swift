@@ -354,7 +354,7 @@ extension ShowDetail {
     /// "Continuing · next Nov 5" (gold), "Ended" or "Cancelled"; nil when the server has no status.
     public var statusPill: StatusPill? {
         guard let status else { return nil }
-        if !continuing { return StatusPill(text: status.localizedCaseInsensitiveContains("cancel") ? "Cancelled" : "Ended", active: false) }
+        if !continuing { return StatusPill(text: status.localizedCaseInsensitiveContains("cancel") ? "Canceled" : "Ended", active: false) }
         let next = parseDay(nextAirDate)?.formatted(.dateTime.month(.abbreviated).day())
         return StatusPill(text: next.map { "Continuing · next \($0)" } ?? "Continuing", active: true)
     }

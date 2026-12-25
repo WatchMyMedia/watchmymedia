@@ -557,7 +557,7 @@ public final class FakeAIRepository: AIRepository {
 
         Maren takes her father’s logbook to the coastguard on the mainland, who says it proves nothing without the ledger. On the ferry back she meets a surveyor who has been asking the same questions for the insurers, and who has heard that the harbour is to be sold once it is declared unsafe.
 
-        At the inquest the pilots are blamed again, and one of them, an old friend of her father’s, loses his licence. Maren speaks for him and is told to sit down. Tobias is not there, and the boatyard is shut for the day.
+        At the inquest the pilots are blamed again, and one of them, an old friend of her father’s, loses his license. Maren speaks for him and is told to sit down. Tobias is not there, and the boatyard is shut for the day.
 
         That is the story so far: the end of the recap.
         """

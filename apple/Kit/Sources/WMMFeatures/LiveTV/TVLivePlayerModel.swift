@@ -27,8 +27,8 @@ public struct TVLivePlayerAction: Hashable, Sendable, Identifiable {
     /// "Channel up, 4.3 Coast Shop".
     public var accessibilityLabel: String {
         let name = switch kind {
-        case .record: "Record this programme"
-        case .stopRecording: "Stop recording this programme"
+        case .record: "Record this program"
+        case .stopRecording: "Stop recording this program"
         case .lastChannel: "Last channel"
         case .goToChannel: "Go to channel"
         case .guide: "Guide"

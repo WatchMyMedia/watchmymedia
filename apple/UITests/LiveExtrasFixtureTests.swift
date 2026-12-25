@@ -61,7 +61,7 @@ final class LiveExtrasFixtureTests: XCTestCase {
         XCTAssertTrue(stars.firstMatch.waitForExistence(timeout: 30), "The fixture's level 15 guide has stars")
         let first = stars.element(boundBy: 0)
         let number = String(first.identifier.dropFirst("live-star-".count))
-        let wasFavourite = first.label == "Remove \(number) from Favourites"
+        let wasFavourite = first.label == "Remove \(number) from Favorites"
         first.tap()
         try await eventually("the server keeps the star") {
             (try await api.channels().first { $0.number == number }?.favourite ?? false) == !wasFavourite
@@ -76,9 +76,9 @@ final class LiveExtrasFixtureTests: XCTestCase {
         let channels = try await api.channels()
         let otherID = try XCTUnwrap(channels.first { $0.number == otherNumber }?.id)
         try await api.setFavourite(otherID)
-        XCTAssertTrue(app.buttons["Remove \(otherNumber) from Favourites"].waitForExistence(timeout: 20), "live.favourites.changed reaches the app")
+        XCTAssertTrue(app.buttons["Remove \(otherNumber) from Favorites"].waitForExistence(timeout: 20), "live.favourites.changed reaches the app")
         try await api.removeFavourite(otherID)
-        XCTAssertTrue(app.buttons["Add \(otherNumber) to Favourites"].waitForExistence(timeout: 20), "and so does its removal")
+        XCTAssertTrue(app.buttons["Add \(otherNumber) to Favorites"].waitForExistence(timeout: 20), "and so does its removal")
 
         // Search listings and remind.
         app.buttons["live-guide-search"].tap()

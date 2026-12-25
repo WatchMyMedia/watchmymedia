@@ -14,8 +14,8 @@ enum PanelWords {
     static let hintCodeLarger = "Select shows the code larger · Menu goes back to the list"
 
     static func qualityHere(device: String) -> String { "Remembered on this \(device) alone; the rest of Playback follows your account." }
-    static let leadAbout = "How long before a programme you asked to be reminded of."
-    static let remindersAbout = "The programmes you asked to be reminded of, by day. Select one to find it in the guide, or remove it."
+    static let leadAbout = "How long before a program you asked to be reminded of."
+    static let remindersAbout = "The programs you asked to be reminded of, by day. Select one to find it in the guide, or remove it."
     static let savesAtOnce = "Each change saves at once, on every device."
     static let subtitlesUseAudio = "Until you add one, subtitles use your audio languages."
 
@@ -55,7 +55,7 @@ enum PanelWords {
     static let requestsAbout = "What you asked for, and where it is. Select one that waits to cancel it."
     static let privacyAbout = [
         "WatchMyMedia talks only to your own server, and sends nothing to anyone else.",
-        "Select shows a code to read the policy on your phone, with the credits and licences.",
+        "Select shows a code to read the policy on your phone, with the credits and licenses.",
     ]
 
     static func diagnosticsAbout(device: String) -> [String] {

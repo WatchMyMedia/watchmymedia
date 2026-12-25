@@ -88,7 +88,7 @@ import WMMModel
         #expect(ended.facts.hasPrefix("2020 · 2 seasons"))
         #expect(ended.statusPill == StatusPill(text: "Ended", active: false))
         show.status = "Canceled"
-        #expect(show.statusPill == StatusPill(text: "Cancelled", active: false))
+        #expect(show.statusPill == StatusPill(text: "Canceled", active: false))
         show.status = nil
         #expect(show.statusPill == nil)
         #expect(SeasonSummary(id: 1, number: 0, name: "Specials", episodeCount: 4, availableCount: 4, watchedCount: 0).chipName == "Specials")

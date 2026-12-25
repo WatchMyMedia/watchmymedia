@@ -156,15 +156,15 @@ public func liveAccessibilityLabel(_ programme: LiveProgramme, clock: LiveClock 
 // The boards' words, as Android's `core:model` words them.
 
 /// The Favourites chip, first among the filters once the person has a favourite.
-public let liveFavouritesTitle = "Favourites"
+public let liveFavouritesTitle = "Favorites"
 
 /// A star's accessible name: "Add 4.1 to Favourites", "Remove 4.1 from Favourites".
 public func liveFavouriteLabel(_ channel: LiveChannel, favourite: Bool) -> String {
-    favourite ? "Remove \(channel.number) from Favourites" : "Add \(channel.number) to Favourites"
+    favourite ? "Remove \(channel.number) from Favorites" : "Add \(channel.number) to Favorites"
 }
 
 /// A long press on an Apple TV channel: "Add to Favourites", "Remove from Favourites".
-public func liveFavouriteAction(favourite: Bool) -> String { favourite ? "Remove from Favourites" : "Add to Favourites" }
+public func liveFavouriteAction(favourite: Bool) -> String { favourite ? "Remove from Favorites" : "Add to Favorites" }
 
 public let liveRemindMe = "Remind me"
 public let liveRemoveReminder = "Remove reminder"
@@ -286,7 +286,7 @@ public func liveRemindersPanelNote(leadMinutes: Int, device: String) -> String {
 /// The Apple TV's: "A banner comes 5 min before, while WatchMyMedia is open on
 /// this Apple TV. One set on another device shows up here the next time the app opens."
 public func liveRemindersTVNote(leadMinutes: Int) -> String {
-    let when = leadMinutes <= 0 ? "when a programme starts" : "\(leadMinutes) min before"
+    let when = leadMinutes <= 0 ? "when a program starts" : "\(leadMinutes) min before"
     return "A banner comes \(when), while WatchMyMedia is open on this Apple TV. One set on another device shows up here the next time the app opens."
 }
 
@@ -377,7 +377,7 @@ public let liveSearchNothingTitle = "Nothing in the listings"
 public func liveSearchNothingDetail(_ query: String, listedThrough: Date?, clock: LiveClock = .device) -> String {
     let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
     let span = listedThrough.map { "between now and \(liveListingsEnd($0, clock: clock))" } ?? "in the listings"
-    return "No programme \(span) is called “\(q)”. \(liveSearchLooksAt)"
+    return "No program \(span) is called “\(q)”. \(liveSearchLooksAt)"
 }
 
 /// The Apple TV's On Live TV heading detail: "4 · now and later".
@@ -420,7 +420,7 @@ public func liveReminderCardLine(_ reminder: LiveReminder, now: Date) -> String 
 public let liveReminderPanelNote = "Your reminder comes first while it’s due. Click a channel to watch it. Swipe up or press Back to close."
 
 /// Under Remind me on iPhone and iPad.
-public let liveLeadSettingsNote = "Kept on the server, so every app you sign in to reminds you at the same time. Reminders go once their programme ends."
+public let liveLeadSettingsNote = "Kept on the server, so every app you sign in to reminds you at the same time. Reminders go once their program ends."
 
 /// "This iPhone notifies you even when the app is closed. A reminder set on another device reaches it the next time WatchMyMedia opens here."
 public func liveDeviceNotifiesNote(device: String) -> String {

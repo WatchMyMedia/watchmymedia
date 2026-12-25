@@ -27,7 +27,7 @@ extension FakeLiveTVRepository {
         _ = try await recordings(section: .upcoming, cursor: nil)
         if let item = recordingItems.first(where: { $0.programmeID == programmeID && $0.state != .cancelled }) { return item }
         guard let hit = listings?.programmes(from: now().addingTimeInterval(-12 * 3600)).first(where: { $0.programme.id == programmeID }), hit.programme.end > now() else {
-            throw APIError(status: 409, message: "That programme has ended or left the listings.")
+            throw APIError(status: 409, message: "That program has ended or left the listings.")
         }
         let p = hit.programme
         var result = LiveRecording(id: UUID().uuidString, userName: "Sam", channelID: hit.channel.id, number: hit.channel.number,

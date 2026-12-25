@@ -110,13 +110,13 @@ final class LiveExtrasTests: XCTestCase {
         let channel = app.buttons["live-channel-2.1"]
         remote.press(.left)
         XCTAssertTrue(channel.hasFocus, "Left from the first programme reaches the channel")
-        XCTAssertTrue(channel.label.contains("favourite"), channel.label)
+        XCTAssertTrue(channel.label.contains("favorite"), channel.label)
         longPress()
-        let remove = menuItem(app, "Remove from Favourites")
+        let remove = menuItem(app, "Remove from Favorites")
         XCTAssertTrue(remove.waitUntilExists(timeout: 5))
         snap("tv-menu-channel")
         remote.press(.select)
-        XCTAssertTrue(channel.wait(until: NSPredicate(format: "NOT (label CONTAINS 'favourite')"), timeout: 10), channel.label)
+        XCTAssertTrue(channel.wait(until: NSPredicate(format: "NOT (label CONTAINS 'favorite')"), timeout: 10), channel.label)
         app.terminate()
     }
 

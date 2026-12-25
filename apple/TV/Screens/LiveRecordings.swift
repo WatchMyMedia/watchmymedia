@@ -407,7 +407,7 @@ private struct TVRecordingsEmpty: View {
             Image(symbol: .recording).font(.system(size: 64, weight: .medium)).foregroundStyle(Palette.muted)
                 .accessibilityHidden(true)
             Text("Nothing recorded yet").font(.tv(.title2)).foregroundStyle(Palette.text)
-            Text("Choose a programme in the guide, then Record. It shows up here as soon as it starts.")
+            Text("Choose a program in the guide, then Record. It shows up here as soon as it starts.")
                 .font(.tv(.body)).foregroundStyle(Palette.textSecondary).frame(maxWidth: 860, alignment: .leading)
             Button("Open the guide", action: openGuide)
                 .buttonStyle(TVButtonStyle(kind: .primary))

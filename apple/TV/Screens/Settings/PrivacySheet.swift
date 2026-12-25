@@ -21,7 +21,7 @@ struct PrivacySheet: View {
                     .foregroundStyle(Palette.text)
             }
             VStack(alignment: .leading, spacing: 20) {
-                Text("Privacy policy and licences").font(.system(size: 44, weight: .heavy)).foregroundStyle(Palette.text)
+                Text("Privacy policy and licenses").font(.system(size: 44, weight: .heavy)).foregroundStyle(Palette.text)
                 Text("WatchMyMedia talks only to your own server. It keeps your sign-in in this Apple TV’s Keychain, and sends nothing to anyone else.")
                     .font(.system(size: 22)).lineSpacing(6).foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

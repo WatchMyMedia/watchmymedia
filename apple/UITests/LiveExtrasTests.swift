@@ -49,11 +49,11 @@ final class LiveExtrasTests: XCTestCase {
         defer { app.terminate() }
         let star = app.buttons["live-star-9.1"]
         XCTAssertTrue(star.waitForExistence(timeout: 20), "Each channel has a star")
-        XCTAssertEqual(star.label, "Add 9.1 to Favourites")
-        XCTAssertEqual(app.buttons["live-star-2.1"].label, "Remove 2.1 from Favourites")
+        XCTAssertEqual(star.label, "Add 9.1 to Favorites")
+        XCTAssertEqual(app.buttons["live-star-2.1"].label, "Remove 2.1 from Favorites")
         snap("guide")
         star.tap()
-        XCTAssertTrue(app.buttons["Remove 9.1 from Favourites"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Remove 9.1 from Favorites"].waitForExistence(timeout: 5))
         let chip = app.buttons["live-filter-favourites"]
         XCTAssertTrue(chip.exists, "Favourites comes first once there is one")
         chip.tap()
@@ -62,7 +62,7 @@ final class LiveExtrasTests: XCTestCase {
         XCTAssertFalse(app.buttons["live-star-2.2"].exists, "Only favourites show")
         snap("favourites")
         app.buttons["live-star-9.1"].tap()
-        XCTAssertTrue(app.buttons["Add 9.1 to Favourites"].waitForExistence(timeout: 5) || !app.buttons["live-star-9.1"].exists)
+        XCTAssertTrue(app.buttons["Add 9.1 to Favorites"].waitForExistence(timeout: 5) || !app.buttons["live-star-9.1"].exists)
     }
 
     @MainActor

@@ -175,9 +175,9 @@ public final class FakeLiveTVRepository: LiveTVRepository {
         let listings = try await extras()
         if let existing = reminderItems.first(where: { $0.programmeID == programmeID }) { return existing }
         guard let found = listings.programmes(from: now().addingTimeInterval(-6 * 3600)).first(where: { $0.programme.id == programmeID }) else {
-            throw APIError(status: 404, message: "That programme is not in the listings.")
+            throw APIError(status: 404, message: "That program is not in the listings.")
         }
-        guard found.programme.start > now() else { throw APIError(status: 409, message: "That programme has already started.") }
+        guard found.programme.start > now() else { throw APIError(status: 409, message: "That program has already started.") }
         let reminder = LiveReminder(programme: found.programme, channel: found.channel, id: "rem-\(programmeID)")
         reminderItems.append(reminder)
         return reminder

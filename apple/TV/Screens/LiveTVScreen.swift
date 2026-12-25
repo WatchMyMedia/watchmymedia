@@ -44,7 +44,7 @@ private struct LiveTVContent: View {
                         Text("Channels").font(.tv(.title3)).foregroundStyle(Palette.text)
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("live-tv-title")
-                        Text("No programme listings yet. Every channel still plays.")
+                        Text("No program listings yet. Every channel still plays.")
                             .font(.tv(.body)).foregroundStyle(Palette.textSecondary)
                     }
                     .padding(.top, 20)

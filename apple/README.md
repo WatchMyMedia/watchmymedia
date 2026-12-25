@@ -370,7 +370,7 @@ Unwatched, Genre and More filters, which holds the other filters and the
 decade (`TVLibraryControls.swift` in the Kit); only the focused poster
 carries words, under it (`GridPoster`). Search on Apple TV lists movies
 and shows in one row (`SearchListing.titles`), offers the recent searches
-before anything is typed, and watches a programme on now from On live TV
+before anything is typed, and watches a program on now from On live TV
 on Select (`LiveSearchHit.searchSelect`).
 
 Sorted by title, the Apple TV grid has a letter index down its right edge,
@@ -511,7 +511,7 @@ first row's first card at once; after one, focus and its row stay where
 they are on the screen. A show's card,
 on Home and everywhere else on the TV (the libraries, lists and
 watchlists, Search, a person, More like this), has a gold count of the
-episodes left, from two up, a tick when all are watched, and a bar of the
+episodes left, from two up, a check mark when all are watched, and a bar of the
 share watched while it is started (`TVCardMarks`, from API level 34; an
 older server's show card has neither). No card on Home and no poster
 says New; an episode's card does outside Home.
@@ -546,7 +546,7 @@ The first screen asks for the address the person was given and for nothing
 else, and looks for nothing as it opens. `ServerPickerModel` is the model on
 every device, Add a server's first step included, and `ConnectWords` the
 words; the screens are `App/Screens/SignIn/ConnectScreen.swift` with
-`App/Components/Account/ConnectParts.swift` (one column, centred on iPad) and
+`App/Components/Account/ConnectParts.swift` (one column, centered on iPad) and
 `TV/Screens/SignIn/ConnectScreen.swift` with `TV/Components/ConnectRows.swift`.
 
 - **The address** (`ServerAddress.candidates`, held to a table in
@@ -917,7 +917,7 @@ On iPhone and iPad (`App/Screens/Settings/`):
   title, groups with a note, rows whose own line says how a change went (the
   Kit's `SaveState` as a `RowLine`: Saving, the Saved line, or why it failed,
   said to VoiceOver with the system's success or error tap), choices as menus
-  from their row (each choice a `Toggle`, so the menu ticks the chosen one and
+  from their row (each choice a `Toggle`, so the menu checks the chosen one and
   shows its line), and a red row apart at the bottom for what signs out.
   A row keeps its value whole at its right and puts it under the title when it
   can't share the line, and always at the accessibility text sizes.
@@ -1015,7 +1015,7 @@ The words are the Kit's (`NewEpisodeWords`), the rules too:
   their ids), so coming back to a server announces what arrived there
   meanwhile. A server's cursor goes when it is removed or signed out of, or
   when someone else signs in there, and every cursor goes when the switch
-  goes off (not on an Add a server that was cancelled). Only the server in
+  goes off (not on an Add a server that was canceled). Only the server in
   use is checked. A first check only keeps the cursor; an unreachable
   server, or a 404 from a proxy in front of a restarting one, keeps it too.
   A check asked for while one runs runs once more after it, and the
@@ -1110,8 +1110,8 @@ server, or one with ratings off, sends none.
   own under the facts, "RT 92% · RT Audience 88% · IMDb 7.8 · Metacritic
   73", and TMDB's star leaves the facts while there is one
   (`Score(_:reviews:)`); with none, the page is as before. `ScoresLineView`
-  (WMMUI) draws it on both apps: labels in the facts' colour, numbers
-  semibold in the text colour, no logos, no red or green, and each score
+  (WMMUI) draws it on both apps: labels in the facts' color, numbers
+  semibold in the text color, no logos, no red or green, and each score
   whole with its dot, so a line that wraps ends on a dot. On iPhone and iPad
   it is under the movie's facts and, on a show, in About the show between
   the facts and the status; on Apple TV (`TVScoresLine`) under the facts at
@@ -1207,7 +1207,7 @@ says whose key is used and which of them are on.
   environment, read at launch, on foreground, when the event stream
   reconnects and on ai.changed: what the server offers this person
   (`has(_:)`, `showsSettings`). An entry point shows only when it says so,
-  and is absent otherwise, never greyed. A 403 of problem type
+  and is absent otherwise, never grayed. A 403 of problem type
   `ai-unavailable` reads it again (`checkUnavailable(_:)`). Below level 44,
   with AI off, or for a person without access nothing changes.
 - **The models** (`MyAIModel`, `AskModel`, `RecapModel`,
@@ -1274,7 +1274,7 @@ says whose key is used and which of them are on.
   question asked last), so Who is two presses from watching and Ask
   something else… five, and Down or Menu folds them away again. AVKit uses
   Down, Left, Right and Select, and has no use for Up
-  while its transport bar and info panel are away; the recognisers on the
+  while its transport bar and info panel are away; the recognizers on the
   player's view pass the press to AVKit whenever its bar is up or focus is
   in one of its info tabs (`SystemPlayer.swift`, `SystemPlayerBehavior.up`),
   and AVKit's controls are off while the questions or an answer show
@@ -1403,8 +1403,8 @@ after a change the banner says so in one line for six seconds when the kind
 shown changed. They start on when Starting subtitles is On or the device's
 Closed Captions + SDH is on (`LiveSubtitles.startOn`).
 
-On Apple TV the tab opens on the row after Off when Off is ticked, so one
-click turns them on, else on the ticked row (`LiveSubtitles.openingRow`);
+On Apple TV the tab opens on the row after Off when Off is checked, so one
+click turns them on, else on the checked row (`LiveSubtitles.openingRow`);
 picking one leaves the panel open. Beside the list, Subtitle size's four
 chips show while something shows, on a server that keeps the size (API
 level 35): `LiveSubtitleSizeModel` saves it for the person, as Settings does,
@@ -1543,15 +1543,15 @@ and the server’s recording capability and permission; iPhone/iPad casting is
 described above under Google Cast.
 
 On servers at API level 13 or later whose capabilities say `guide`, Live TV
-shows programme listings.
+shows program listings.
 The guide is a grid of channels against an hour (iPhone), two (iPad) or
 ninety minutes (Apple TV, 500 pt a half hour) from the half hour, with the
 days listed, Now, earlier and later, category chips and Go to channel. On
-iPhone the selected programme's card sits above the grid and its details open
+iPhone the selected program's card sits above the grid and its details open
 in a sheet; a wide iPad shows them in a panel beside the grid and switches
 between Guide and Channels. On Apple TV three lines above at most eight chips
 follow focus (what is on and where, the title, time left or when it starts,
-its times and what is next); Select on a programme on now watches it, and
+its times and what is next); Select on a program on now watches it, and
 Select (a long press too) on a later one opens its sheet: Record this episode,
 Record every new episode, Remind me and Watch now, with a clash said there.
 Play/Pause on any cell watches that channel now. Moving up or down keeps the
@@ -1561,9 +1561,9 @@ there. Without listings it is the channels, five across. Home's On now row, the
 watch screen's banner and On now list, and the players' banners and channel
 panels show what is on with pictures. Pictures load through the server's
 `/api/live-tv/art/` with the usual sign-in, never from the listings provider;
-a programme without one shows the channel's logo. `LiveGuideStore` fetches
+a program without one shows the channel's logo. `LiveGuideStore` fetches
 6-hour windows, prefetches the next and forgets them when the server or
-sign-in changes; now and next move on at a programme's end, and the channel
+sign-in changes; now and next move on at a program's end, and the channel
 list is asked again only then. `LiveGuideModel` keeps its rows, chips and
 selection until something they read changes (observation says when), and each
 guide cell is a view of its own compared by what it shows, so a focus move on
@@ -1573,9 +1573,9 @@ the listings. Without listings every screen stays as it was.
 
 On servers at API level 15 with listings, each channel in the guide
 has a star (its own 44 pt button on iPhone and iPad; on Apple TV the channel
-column takes focus and a long press stars it), and Favourites leads the chips
-once there is one: it shows the favourite channels, with or without listings,
-in channel order. A later programme offers Remind me (in its sheet on Apple
+column takes focus and a long press stars it), and Favorites leads the chips
+once there is one: it shows the favorite channels, with or without listings,
+in channel order. A later program offers Remind me (in its sheet on Apple
 TV) and then says its reminder is set, moved or no longer in the listings,
 with Remove; its cell has a bell. The guide's search button and bell open
 Search listings and Reminders (pushed on iPhone, in the panel beside a wide
@@ -1594,7 +1594,7 @@ after every change. The first Remind me explains before iOS asks; Not now
 keeps the reminder on the server. A tap opens the channel's player. tvOS
 notifications carry only badges, so on Apple TV a reminder is a banner at the
 top right for ten seconds while the app is open, which never takes focus:
-over the tabs it says to open Live TV (the guide is then on that programme),
+over the tabs it says to open Live TV (the guide is then on that program),
 and in the Live TV player to swipe down (Channels puts it first).
 
 The channel belongs to Live TV, not to the player's full-screen cover.
@@ -1605,10 +1605,10 @@ ways) and on Apple TV, leaving a full picture opened from the Live TV tab, or
 its Guide, goes to the tab's guide with the channel still playing, drawn small
 by a second `AVPlayerLayer` on the same `AVPlayer` (`LiveSmallPicture`,
 `TVLiveSmallPicture`): at the head of the iPad's panel beside the grid, above
-the selected programme where there is no panel, and beside the Apple TV
+the selected program where there is no panel, and beside the Apple TV
 guide's details. The guide lands on what that channel shows now, its row has a
-speaker mark and its programme says Watching. Full screen (on Apple TV, Select
-on that programme) goes back to the full picture with no retune, and Watch on
+speaker mark and its program says Watching. Full screen (on Apple TV, Select
+on that program) goes back to the full picture with no retune, and Watch on
 another channel changes it and goes full screen. The channel stops when
 anything else plays, when another tab is chosen (at once on iPad; on Apple TV
 once that tab has stayed chosen for two seconds, since focus passes every tab
@@ -1689,11 +1689,11 @@ does not certify physical AirPlay, PiP, cellular networks or Apple TV remotes.
 Apple TV uses AVKit's native Play/Pause and a linear live transport. Nothing
 about the stream is on the picture: after a channel change, and with the bar,
 a banner at the foot says live (or behind, or paused, or tuning) and the
-channel, the programme, time left in gold, its times and what is next, and
+channel, the program, time left in gold, its times and what is next, and
 under them what a swipe down or Back does; it stays five seconds after a
 change. Record (Stop recording, once this person's recording of it is under
 way) is the transport bar's button, before the system's own, naming the
-programme; as a contextual action it took Select from the bar. Go live stays
+program; as a contextual action it took Select from the bar. Go live stays
 a contextual action. Page Up and Page Down (the remote's channel keys) open
 Channels on the channel after or before the one playing, and nothing tunes
 until one is chosen; the 123 key (tvOS 18.1) or Channels' Go to channel opens a
@@ -1726,7 +1726,7 @@ what the boards show at 8:12 PM, with title cards and logos drawn in code
 `-fakesLiveGuideStale`, `-fakesLiveGuideTMDB` (matched stills in the wide
 panel and the TV hero) or `-fakesLiveGuideNoPictures` for the boards' Tweaks.
 The fakes' server is at level 15 there, with the extras boards' five
-favourites and reminders; `-fakesLiveReminder set|moved|gone` and
+favorites and reminders; `-fakesLiveReminder set|moved|gone` and
 `-fakesLiveNoFavourites` are those boards' Tweaks, `-fakesLiveGuideNoExtras`
 keeps the server at level 13, and `-fakesLiveReminderSoon` (optionally
 followed by a number of seconds, 20 by default) replaces the canned
@@ -1798,19 +1798,19 @@ pause and Go live still need a real-device check.
 ### Live TV recordings
 
 On API level 19 servers with recording enabled, people allowed to record get
-Record beside the reminder controls and Recordings in Live TV. A programme of
+Record beside the reminder controls and Recordings in Live TV. A program of
 a series (one with the listing's series key) offers just this episode or every
 new episode; Options set new-only, channel, retention and minute padding. A film
 or special records at once. When the tuners are booked, the clash shows at once
 (a sheet on iPhone and iPad; on Apple TV one choice of which to leave out, the
 new one last with focus) and asks which recording, not yet recording, gives
 way; Keep leaves the new one under Won’t record, whose rows offer the same
-choice. The guide marks a programme that will record (a red
+choice. The guide marks a program that will record (a red
 dot, ringed for a series), REC while recording and a hollow orange dot for a
 clash; anything else offers Record again with its reason's words. Marks follow
 `live.recordings.changed`: the span on screen is asked for again in one request. iPhone and iPad also make manual recordings by channel and time,
 including daily, weekday and weekly repeats in the device’s time zone. Apple TV
-records from the programme's sheet (Record with options… for the full form)
+records from the program's sheet (Record with options… for the full form)
 and keeps manual scheduling on the phone or web.
 Admins set folders and recording access in the server’s web app.
 
@@ -1842,7 +1842,7 @@ never takes focus; a swipe down puts Don’t record it first in Channels. Stoppe
 for a recording offers Watch it from the start. Recorded files show their channel and start time on
 episode and movie pages. Delete appears only when the server’s existing delete
 policy permits it and confirms permanent file removal, with Don’t record it
-again if it’s shown again ticked by default (sent as `recordAgain`, also from an
+again if it’s shown again checked by default (sent as `recordAgain`, also from an
 episode's page); deleting a rule keeps its finished files. Ad-break
 segments use the existing Skip Ad controls and the person’s saved Ads choice;
 the default offers the button, and an explicit Never stays Never. The server’s
@@ -1873,13 +1873,13 @@ Picture in Picture or real-broadcast ad detection.
 On iPhone a recording set from the phone (Record, a recording by time, Record
 this instead) is a Live Activity on the Lock Screen and in the Dynamic Island:
 "Recording now", the title and channel, the time left and a bar between the
-programme's start and end. A tap opens Recordings (and closes the guide's
-programme sheet, which is often still up from setting it, so the page isn't
+program's start and end. A tap opens Recordings (and closes the guide's
+program sheet, which is often still up from setting it, so the page isn't
 hidden under it).
 
 - **It moves by itself.** The countdown (`Text(timerInterval:)`) and the bar
   (`ProgressView(timerInterval:)`) need no updates, and nothing pushes to it.
-  Its stale date is the programme's end: past it, the system draws the
+  Its stale date is the program's end: past it, the system draws the
   activity again as "Should have finished at 9:00 PM" with "Open WatchMyMedia
   to see how it went.", with no app code running.
 - **When it starts.** A recording running now starts one at once. One set
@@ -1894,7 +1894,7 @@ hidden under it).
   finished one is ended as Recorded, Partly recorded (with what is missing,
   as Recordings words it) or Didn't record with the reason, which stays on
   the Lock Screen a while; one that won't happen
-  (cancelled, deleted, a clash, skipped) is taken away at once; one listed
+  (canceled, deleted, a clash, skipped) is taken away at once; one listed
   nowhere is taken away only when every list was read to its end. Stopping a
   recording here takes its activity away at once
   (`LiveRecordingsStore.onChange`). An account signed out of, or replaced by
@@ -1902,7 +1902,7 @@ hidden under it).
   server's stay until that server is in use again.
 - **What it holds** (`RecordingActivity` in `Kit/Sources/WMMWidgets`): the
   recording's and server's ids, the owner's hash, the title, the channel, the
-  programme's times worded by the app, and the Recordings link published for
+  program's times worded by the app, and the Recordings link published for
   the server (`source=live-activity&server=`). No server address, token or
   person. Its words are `RecordingActivityContent`, which the widget
   extension draws (`Widgets/RecordingActivityWidget.swift`).
@@ -1911,7 +1911,7 @@ hidden under it).
   first one asks "Allow Live Activities" on the Lock Screen, and the person
   can turn them off in Settings, which leaves recordings unaffected.
 
-On a simulator, record a programme that is on now (on the fakes,
+On a simulator, record a program that is on now (on the fakes,
 `-fakes -fakesLiveRecordings`, or against a throwaway server with Live TV),
 then lock the simulator. The simulator tool's screenshots show the Dynamic
 Island; `simctl io` screenshots don't.
@@ -2111,7 +2111,7 @@ and the control from Control Center's. The snapshot is `snapshot.json` in the
 build the Release configuration for devices without signing (what an archive
 compiles), and CI's `apple` and `apple-tv` jobs run them between building the
 tests and running them, so a
-break that only shows in Release (an `#if DEBUG`, optimisation, a missing
+break that only shows in Release (an `#if DEBUG`, optimization, a missing
 import) shows before a tag. The tests run whether or not it passed. `scripts/check-release-binary.sh` then fails if the
 app has no privacy manifest, holds any `WMMFakes` symbol or still reads
 `-fakesSignedOut`, or if an extension in its `PlugIns` (the Top Shelf, the
@@ -2145,7 +2145,7 @@ add it to the manifest of each app that links that code.
 under subsystem `media.watchmy.client` and category `Performance`: Launch to
 Home, Play to first frame, and its two halves Play to decision and Decision to
 first frame. Its calls are safe in any order: an end without its begin does
-nothing, and a new Play ends an open one as cancelled.
+nothing, and a new Play ends an open one as canceled.
 
 **Measuring**. `make apple-perf` runs
 `UITests/PerformanceTests.swift` (a signed-in launch, flinging Home and the
@@ -2273,7 +2273,7 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   scale); `ImagePipeline` fetches and decodes off the main actor, shares a
   load under way, and keeps decodes by address and size step in a byte budget
   (128 MB, 192 MB on Apple TV), so a small decode never stands in for a large one.
-- **Look**: dark only. `Palette` for colours (gold for progress, selection
+- **Look**: dark only. `Palette` for colors (gold for progress, selection
   and badges; burgundy for primary fills; orange for warnings; red only for
   Live and Recording), the system font with Dynamic Type, 44 pt touch
   targets, real `Button`s.
@@ -2316,7 +2316,7 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   around it: buttons, chips and rows grow and turn white (`TVButtonStyle`,
   `TVChipStyle`, `TVListRowStyle`) and cards lift and catch the light
   (`focusLift`, `FocusSheen`), drawn from `isFocused`. Gold marks what is
-  chosen (a chip's edge, a tick, the selected tab's title), progress and
+  chosen (a chip's edge, a check mark, the selected tab's title), progress and
   badges; burgundy fills the main button. A row of cards is a `ShelfRow`, a
   focus section that remembers its focused card. Every row of cards shows
   where it starts (`RowStartScrolling`, as Android TV's rows do): moving
@@ -2331,7 +2331,7 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   grows with the focus; a row that opens a list or a page ends in the chevron
   symbol (`TVRowLabel(opens:)`), and the tabs, Settings' rows and a panel's
   Delete stay words. Text in a panel or sheet that can run past the screen
-  (the scene answer, a recap, File details, a programme's sheet, the
+  (the scene answer, a recap, File details, a program's sheet, the
   player's can't-play words) goes in a `TVReadingBody`
   (`TV/Components/TVReading.swift`) between the heading and the buttons,
   never cut by a line limit: the buttons stay in view, the text's edges
@@ -2345,7 +2345,7 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   between its heading and its buttons and isn't cut by a line limit, and
   `readingFade()` (WMMUI) fades the edge that has more beyond it, 24 pt
   (48 on Apple TV), and neither edge when it all fits: the scene answer, a
-  programme's details, a reminder whose channel has gone, the player's
+  program's details, a reminder whose channel has gone, the player's
   options, the Duo's panels and the request forms.
 - **Tests**: Swift Testing. Run `make apple-test` before handing work back,
   `make apple-test-sim` when the iPhone app or anything UIKit changed, and

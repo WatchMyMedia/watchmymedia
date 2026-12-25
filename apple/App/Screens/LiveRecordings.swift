@@ -286,7 +286,7 @@ struct LiveRecordingsScreen: View {
         .alert("Stop recording this series?", isPresented: Binding(get: { removeRule != nil }, set: { if !$0 { removeRule = nil } }), presenting: removeRule) { rule in
             Button(liveStopSeries, role: .destructive) { Task { await recordings.remove(rule) } }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("Upcoming episodes are cancelled. Recordings already made stay in the library.") }
+        } message: { _ in Text("Upcoming episodes are canceled. Recordings already made stay in the library.") }
         .messageToast(Binding(get: { recordings.message }, set: { recordings.message = $0 }))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("live-recordings")

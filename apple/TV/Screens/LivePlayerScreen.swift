@@ -440,7 +440,7 @@ private struct TVLiveBanner: View {
                 FactsLine(lead: liveTimeLeft(programme, now: now), parts: [LiveClock.device.range(programme.start, programme.end)],
                           after: [channel?.programme(after: now).map { "Next: \($0.title)" }].compactMap { $0 })
             } else {
-                Text("No programme listings").font(.tv(.body)).foregroundStyle(Palette.textSecondary)
+                Text("No program listings").font(.tv(.body)).foregroundStyle(Palette.textSecondary)
             }
             if state.status == .paused {
                 Text("Paused · \(liveTunerReleasesIn(seconds: state.pauseRemainingSeconds))")

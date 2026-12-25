@@ -249,7 +249,7 @@ public final class LiveExtrasStore {
             guard identity == repository.contextID else { return false }
             items.removeAll { $0.id == pending.id }
             if !(error is CancellationError) {
-                message = (error as? APIError)?.status == 409 ? "That programme has already started." : error.displayMessage
+                message = (error as? APIError)?.status == 409 ? "That program has already started." : error.displayMessage
             }
             return false
         }

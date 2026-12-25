@@ -343,7 +343,7 @@ struct TVLiveGuideScreen: View {
                 }
                 Button { navigator.playLive(.init(channel: row.channel)) } label: { Label("Watch \(row.channel.number)", systemImage: Symbol.play.name) }
             }
-            .accessibilityLabel("Watch \(row.channel.number) \(row.channel.name)\(favourite ? ", favourite" : "")\(watched ? ", watching" : "")")
+            .accessibilityLabel("Watch \(row.channel.number) \(row.channel.name)\(favourite ? ", favorite" : "")\(watched ? ", watching" : "")")
             .accessibilityIdentifier("live-channel-\(row.channel.number)")
         } else {
             TVLiveChannelLabel(channel: row.channel, watching: watched)
@@ -697,7 +697,7 @@ struct TVLiveChannelLabel: View {
         }
         .foregroundStyle(focused ? Palette.ground : Palette.text)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(channel.number) \(channel.name)\(favourite ? ", favourite" : "")\(watching ? ", watching" : "")")
+        .accessibilityLabel("\(channel.number) \(channel.name)\(favourite ? ", favorite" : "")\(watching ? ", watching" : "")")
     }
 }
 
