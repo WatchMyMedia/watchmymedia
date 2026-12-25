@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only in a debug build made with -PforceFireTv=true (app/build.gradle.kts), which acts as an
+     Amazon Fire TV on an emulator without the system feature the main manifest asks for. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        tools:remove="android:requiredFeature" />
+</manifest>

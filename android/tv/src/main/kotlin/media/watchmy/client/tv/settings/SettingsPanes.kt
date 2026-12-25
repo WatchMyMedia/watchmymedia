@@ -29,6 +29,7 @@ import media.watchmy.client.presentation.Load
 import media.watchmy.client.presentation.settings.LanguageList
 import media.watchmy.client.presentation.settings.SettingKey
 import media.watchmy.client.presentation.settings.SettingsViewModel
+import media.watchmy.client.ui.LocalFireTv
 import media.watchmy.client.ui.PRIVACY_POLICY_URL
 import media.watchmy.client.ui.WmmColors
 
@@ -169,7 +170,7 @@ internal fun ColumnScope.AccountPane(state: SettingsViewModel.State, serversLine
     SettingRow(
         "Device name",
         onClick = state.onOk(SettingKey.DeviceName, calls) { calls.show(Overlay.DeviceName) },
-        description = "${Build.MODEL} · Android ${Build.VERSION.RELEASE}",
+        description = "${thisModel(LocalFireTv.current)} · Android ${Build.VERSION.RELEASE}",
         modifier = Modifier.focusRequester(first),
         status = state.status(SettingKey.DeviceName, state.deviceName),
     ) { Value(state.deviceName, chevron = true) }

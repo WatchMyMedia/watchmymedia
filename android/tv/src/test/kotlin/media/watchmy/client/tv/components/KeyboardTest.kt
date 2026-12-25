@@ -65,6 +65,15 @@ class KeyboardTest {
     }
 
     @Test
+    fun `the Menu key empties nothing, though holding Delete does`() {
+        keyboard()
+        text = "harbor"
+        compose.onNodeWithContentDescription("Delete a letter").performSemanticsAction(SemanticsActions.RequestFocus)
+        press(Key.Menu)
+        assertEquals("harbor", text)
+    }
+
+    @Test
     fun `shift types one capital, symbols swap the letters, and space, delete and done work`() {
         keyboard()
         compose.onNodeWithContentDescription("Capitals").performClickByKey()

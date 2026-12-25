@@ -9,6 +9,7 @@ import androidx.annotation.RequiresApi
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.Executors
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -94,8 +95,16 @@ internal class NsdDiscovery(private val browser: NsdBrowser) : ServerDiscovery {
         awaitClose { stop?.invoke() }
     }
 
+    /** Null too when the system refuses to look it up, as one without the permission for it does: that server isn't listed. */
     private suspend fun resolve(info: NsdServiceInfo): NsdServiceInfo? = resolving.withLock {
-        withTimeoutOrNull(RESOLVE_TIMEOUT_MS) { browser.resolve(info) }
+        try {
+            withTimeoutOrNull(RESOLVE_TIMEOUT_MS) { browser.resolve(info) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "mDNS lookup refused", e)
+            null
+        }
     }
 
     private fun toDiscovered(info: NsdServiceInfo): DiscoveredServer? {
@@ -111,6 +120,7 @@ internal class NsdDiscovery(private val browser: NsdBrowser) : ServerDiscovery {
     companion object {
         const val SERVICE_TYPE = "_watchmymedia._tcp"
         private const val RESOLVE_TIMEOUT_MS = 5_000L
+        private const val TAG = "WatchMyMedia"
 
         /** A resolved service as the server picker lists it. */
         fun discoveredServer(serviceName: String, address: InetAddress, port: Int, txt: Map<String, String?>): DiscoveredServer {

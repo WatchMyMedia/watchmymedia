@@ -142,6 +142,7 @@ import media.watchmy.client.tv.components.inter
 import media.watchmy.client.tv.components.rememberFocusMemory
 import media.watchmy.client.tv.components.tryFocus
 import media.watchmy.client.ui.LocalAppServices
+import media.watchmy.client.ui.LocalFireTv
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.onBack
 
@@ -775,7 +776,7 @@ fun SettingsScreen(
         }
         Overlay.Diagnostics -> DiagnosticsPanel(
             services.diagnostics,
-            app = "${services.client.product} ${services.client.version} · Android ${Build.VERSION.RELEASE} · ${Build.MODEL}",
+            app = "${services.client.product} ${services.client.version} · Android ${Build.VERSION.RELEASE} · ${thisModel(LocalFireTv.current)}",
             onDismiss = { overlay = null },
         )
         null -> Unit

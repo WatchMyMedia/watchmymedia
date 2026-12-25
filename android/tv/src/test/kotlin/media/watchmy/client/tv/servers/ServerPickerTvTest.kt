@@ -41,6 +41,7 @@ import media.watchmy.client.model.ServerUnreachableException
 import media.watchmy.client.tv.TvApp
 import media.watchmy.client.ui.LanPermission
 import media.watchmy.client.ui.LocalAppServices
+import media.watchmy.client.ui.LocalFireTv
 import media.watchmy.client.ui.LocalLanPermission
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -83,7 +84,7 @@ class ServerPickerTvTest {
 
     private val network = Network()
 
-    private class Permission(override var missing: Boolean) : LanPermission {
+    private class Permission(override var missing: Boolean, override val blocksAddresses: Boolean = true) : LanPermission {
         override val rationaleDue = false
         var asked = 0
         override fun request(): Boolean {
@@ -104,13 +105,13 @@ class ServerPickerTvTest {
     }
 
     /** A TV with no server chosen; [used] are ones it used before. */
-    private fun start(vararg used: Server, permission: Permission? = null) {
+    private fun start(vararg used: Server, permission: Permission? = null, fireTv: Boolean = false) {
         runBlocking { listOf(RemoteHome, LivingRoom).filter { it !in used }.forEach { fake.servers.forget(it.id) } }
         val services = object : AppServices by fake {
             override val servers: ServerRepository = network
         }
         compose.setContent {
-            CompositionLocalProvider(LocalAppServices provides services, LocalLanPermission provides permission) { TvApp() }
+            CompositionLocalProvider(LocalAppServices provides services, LocalLanPermission provides permission, LocalFireTv provides fireTv) { TvApp() }
         }
         compose.waitForIdle()
     }
@@ -332,6 +333,37 @@ class ServerPickerTvTest {
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.waitForIdle()
         assertEquals("Office Mac mini", focused())
+    }
+
+    @Test fun `a Fire TV says who asks, and refused, a typed address is tried and the TV looks for nothing`() {
+        val permission = Permission(missing = true, blocksAddresses = false)
+        appears(OfficeMini)
+        start(permission = permission, fireTv = true)
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Your Fire TV asks you to allow this.", substring = true).assertExists()
+        assertFalse(shows("Android asks you to allow this. You don’t need it if you were given an address that works from anywhere."))
+        press(Key.DirectionCenter)
+        assertEquals(1, permission.asked)
+        // Refused: back from the question, and back to the address.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertEquals("nothing was looked for", 0, network.looks)
+        back()
+        repeat(3) { if (focused() != "Enter its address") press(Key.DirectionUp) }
+        assertEquals("Enter its address", focused())
+        connectToQ()
+        compose.onNodeWithText("That address only works at the server’s home").assertExists()
+        assertTrue("not told that access is off: the address was tried", compose.onAllNodesWithText("Local network access is off", substring = true).fetchSemanticsNodes().isEmpty())
+
+        // One that answers connects.
+        press(Key.DirectionCenter)
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Connect").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Sign in to Living room server", substring = true, ignoreCase = true).assertExists()
     }
 
     @Test fun `servers used before are under the rows, and one that doesn't answer says so there`() {

@@ -1,5 +1,6 @@
 package media.watchmy.client.tv.settings
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -295,6 +296,17 @@ private val PreviewScene = Brush.verticalGradient(
     0.46f to Color(0xFF0A1216),
     1f to Color(0xFF06090B),
 )
+
+/**
+ * This TV's model, for the lines about it here: "Google TV Streamer". A
+ * [fireTv]'s is a code, so it is said to be one, with the code kept for
+ * whoever is asked to help: "Fire TV (AFTKRT)".
+ */
+internal fun thisModel(fireTv: Boolean, model: String? = Build.MODEL): String = when {
+    !fireTv -> "$model"
+    model.isNullOrBlank() -> "Fire TV"
+    else -> "Fire TV ($model)"
+}
 
 /** A signed-in device's line under its name: "iPad · 2 hours ago", "Google TV Streamer · now". */
 internal fun DeviceSession.line(): String = listOfNotNull(model ?: kindLabel, if (current) "now" else formatAgo(lastSeenAtMs)).joinToString(" · ")

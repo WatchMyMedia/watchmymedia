@@ -220,6 +220,18 @@ and anything sent while it is in review starts the review again: send the phone 
 releases together, or the TV one alone, and nothing more until it is approved. A phone
 release on its own skips the TV review.
 
+### Amazon's Appstore, for Fire TV
+
+A Fire TV that runs Fire OS runs the same app, so Amazon gets the signed
+`WatchMyMedia-<version>.apk` that is on the GitHub release: no build is made for it. Amazon
+takes an APK or a bundle, removes our signature and signs it with a key of its own, so
+somebody who installed the APK themselves has to remove it before the Appstore's can be
+installed. Upload it by hand in Amazon's Developer Console and choose the Fire TV devices
+there: the APK also installs on Fire tablets, which the app hasn't been tried on.
+
+Don't send the Android TV track's build. It requires leanback, and Amazon leaves out devices
+that lack a feature an app requires without saying whether its own have that one.
+
 ## Releasing the TV apps
 
 The `tv` job in `.github/workflows/release.yml` builds the Samsung and LG TV apps
