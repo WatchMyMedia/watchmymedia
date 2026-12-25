@@ -1,11 +1,13 @@
 package media.watchmy.client.tv
 
 import android.content.ComponentName
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInfo
 import android.net.Uri
 import android.util.AndroidRuntimeException
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasText
@@ -23,6 +25,7 @@ import media.watchmy.client.tv.detail.TrailerWebViews
 import media.watchmy.client.ui.LocalAppServices
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -70,10 +73,10 @@ class TrailerTest {
     /** A WebView provider, as far as WebView can tell. */
     private fun installWebView() = ShadowWebView.setCurrentWebViewPackage(PackageInfo().apply { packageName = "com.google.android.webview" })
 
-    /** The YouTube app, as far as the package manager can tell. */
-    private fun installYouTube() {
+    /** The YouTube app, as far as the package manager can tell, or another app that takes its links ([name]). */
+    private fun installYouTube(name: String = "com.google.android.youtube.tv") {
         val pm = shadowOf(compose.activity.packageManager)
-        val app = ComponentName("com.google.android.youtube.tv", "com.google.android.apps.youtube.tv.activity.ShellActivity")
+        val app = ComponentName(name, "$name.WatchActivity")
         pm.addActivityIfNotPresent(app)
         pm.addIntentFilterForActivity(
             app,
@@ -119,6 +122,7 @@ class TrailerTest {
         val started = shadowOf(compose.activity).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, started.action)
         assertEquals(Uri.parse("https://www.youtube.com/watch?v=WhWc3b3KhnY"), started.data)
+        assertEquals("straight to that app", "com.google.android.youtube.tv", started.`package`)
         assertTrue("full screen in the YouTube app", started.getBooleanExtra("force_fullscreen", false))
         assertTrue("and back to the movie page when it ends", started.getBooleanExtra("finish_on_ended", false))
         assertNull(opened)
@@ -141,7 +145,30 @@ class TrailerTest {
     }
 
     @Test
+    fun `the WebView made to see whether one can be is given a context that shows UI, and is thrown away`() {
+        installWebView()
+        val made = mutableListOf<WebView>()
+        TrailerWebViews.factory = { c -> WebView(c).also { made += it } }
+        var opened: TrailerPlay.YouTube? = null
+        open(500, onOpenTrailer = { opened = it })
+        compose.onNodeWithText(TrailerText.BUTTON).performClick()
+        assertNotNull(opened)
+        val tried = made.single()
+        val contexts = generateSequence(tried.context) { (it as? ContextWrapper)?.baseContext }
+        assertTrue("the activity's, not the application's, which StrictMode objects to", compose.activity in contexts)
+        assertTrue("destroyed, so it keeps no activity", shadowOf(tried).wasDestroyCalled())
+    }
+
+    @Test
     fun `without a WebView or an app to open YouTube there is no Trailer for a YouTube trailer`() {
+        open(500)
+        assertTrue(compose.onAllNodes(hasText(TrailerText.BUTTON)).fetchSemanticsNodes().isEmpty())
+        noHint()
+    }
+
+    @Test
+    fun `without a WebView or YouTube, a browser that takes the link doesn't make a Trailer`() {
+        installYouTube("com.example.browser")
         open(500)
         assertTrue(compose.onAllNodes(hasText(TrailerText.BUTTON)).fetchSemanticsNodes().isEmpty())
         noHint()

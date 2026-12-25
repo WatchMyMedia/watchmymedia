@@ -58,9 +58,16 @@ object ConnectWords {
     const val LET_IT_LOOK_BODY_FIRE_TV = "Your Fire TV asks you to allow this. You don’t need it if you were given an address that works from anywhere."
     const val CONTINUE = "Continue"
 
+    /** Told no, on a TV: what that means, and the two ways on. The system can still ask again. */
+    const val TV_REFUSED = "WatchMyMedia can’t look on your Wi-Fi"
+    const val TV_REFUSED_BODY = "You chose not to allow it. Enter the address instead, or choose Continue to be asked again."
+
     /** The system has stopped asking: only its settings can allow it. */
     const val ACCESS_OFF = "Local network access is off"
     const val ACCESS_OFF_BODY = "To look on your Wi-Fi, allow Nearby devices in the app’s settings. You don’t need it if you were given an address that works from anywhere."
+
+    /** On a Fire TV, where nobody has checked that Open settings opens a page: the words say where to go by themselves, with no path to get wrong. */
+    const val ACCESS_OFF_BODY_FIRE_TV = "To look on your Wi-Fi, allow nearby devices for WatchMyMedia in your Fire TV’s settings. You don’t need it if you were given an address that works from anywhere."
     const val OPEN_SETTINGS = "Open settings"
 
     // The sign-in that follows, on the phone and the tablet.

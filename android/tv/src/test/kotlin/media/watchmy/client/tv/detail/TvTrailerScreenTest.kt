@@ -24,6 +24,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import java.io.File
 import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.model.Trailer
 import media.watchmy.client.model.TrailerText
@@ -158,9 +159,10 @@ class TvTrailerScreenTest {
     /** Any text of ours on the screen. */
     private fun anyText() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes().isNotEmpty()
 
-    private fun installYouTube() {
+    /** An app that takes a watch link: YouTube's own on Google TV, unless [name] says another. */
+    private fun installYouTube(name: String = "com.google.android.youtube.tv") {
         val pm = shadowOf(compose.activity.packageManager)
-        val app = ComponentName("com.google.android.youtube.tv", "com.google.android.apps.youtube.tv.activity.ShellActivity")
+        val app = ComponentName(name, "$name.WatchActivity")
         pm.addActivityIfNotPresent(app)
         pm.addIntentFilterForActivity(
             app,
@@ -348,10 +350,43 @@ class TvTrailerScreenTest {
         compose.onNodeWithText(TrailerText.OPEN_IN_YOUTUBE).performClick()
         val started = shadowOf(compose.activity).nextStartedActivity
         assertEquals(Uri.parse(official.watchUrl), started.data)
+        assertEquals("that app and no list of others", "com.google.android.youtube.tv", started.`package`)
         assertTrue("full screen in the YouTube app", started.getBooleanExtra(EXTRA_FORCE_FULLSCREEN, false))
         assertTrue("and back here when it ends", started.getBooleanExtra(EXTRA_FINISH_ON_ENDED, false))
         compose.onNodeWithText(TrailerText.BACK_TO_MOVIE).performClick()
         assertEquals(1, backs)
+    }
+
+    @Test
+    fun `refused where only a browser and a music app take YouTube's link, Back to the movie is the only way`() {
+        installYouTube("com.example.browser")
+        installYouTube("com.example.music")
+        open()
+        post(TrailerEvent.ERROR, official.key, 150)
+        post(TrailerEvent.ERROR, teaser.key, 150)
+        assertTrue(shows(TrailerText.REFUSED_TITLE))
+        assertFalse("neither is YouTube", shows(TrailerText.OPEN_IN_YOUTUBE))
+        compose.onNodeWithText(TrailerText.BACK_TO_MOVIE).assertIsFocused()
+    }
+
+    @Test
+    fun `on a Fire TV, Open in YouTube opens that TV's own YouTube, whatever else takes the link`() {
+        installYouTube("com.example.browser")
+        installYouTube("com.amazon.firetv.youtube")
+        open()
+        post(TrailerEvent.ERROR, official.key, 150)
+        post(TrailerEvent.ERROR, teaser.key, 150)
+        compose.onNodeWithText(TrailerText.OPEN_IN_YOUTUBE).performClick()
+        val started = shadowOf(compose.activity).nextStartedActivity
+        assertEquals("com.amazon.firetv.youtube", started.`package`)
+        assertEquals(Uri.parse(official.watchUrl), started.data)
+    }
+
+    @Test
+    fun `the manifest lets the app see every YouTube app it looks for`() {
+        val android = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile && File(it, "mobile").isDirectory }
+        val queries = File(android, "app/src/main/AndroidManifest.xml").readText().substringAfter("<queries>").substringBefore("</queries>")
+        assertEquals(YOUTUBE_APPS, Regex("<package android:name=\"([^\"]+)\"").findAll(queries).map { it.groupValues[1] }.toList())
     }
 
     @Test

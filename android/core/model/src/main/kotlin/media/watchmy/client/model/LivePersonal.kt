@@ -264,6 +264,9 @@ fun LiveReminder.tvWhen(format: LiveClockFormat): String =
 fun LiveReminder.tvRemoveLabel(format: LiveClockFormat): String = "Remove the reminder for $title, ${tvWhen(format)}"
 
 const val LIVE_REMINDERS_EMPTY_TV = "No reminders. Hold OK on a later programme in the guide and choose Remind me."
+
+/** The same on a Fire TV, whose remote has a Menu key that does what holding OK does. */
+const val LIVE_REMINDERS_EMPTY_FIRE_TV = "No reminders. Press the Menu key on a later program in the guide and choose Remind me."
 const val LIVE_REMINDERS_NOTE_TV = "Reminders show on this TV while WatchMyMedia is open. One set on another device reaches this TV the next time the app opens here."
 const val LIVE_REMINDERS_MENU_NOTE_TV = "Reminders show while WatchMyMedia is open on this TV."
 
