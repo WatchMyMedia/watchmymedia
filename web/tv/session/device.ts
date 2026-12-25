@@ -1,5 +1,6 @@
 import type { components } from '../../src/api/schema'
 import { platform } from '../platform/current'
+import type { KeptStorage } from '../platform/storage'
 
 export type ClientInfo = components['schemas']['Client']
 
@@ -15,7 +16,7 @@ function randomId(random: Pick<Crypto, 'getRandomValues'>) {
 }
 
 /** This TV's device ID: random, made once and kept, so the server tells this TV from others. */
-export function deviceId(storage: Storage | undefined, random: Pick<Crypto, 'getRandomValues'> = crypto): string {
+export function deviceId(storage: KeptStorage | undefined, random: Pick<Crypto, 'getRandomValues'> = crypto): string {
   try {
     const saved = storage?.getItem(DEVICE_KEY)
     if (saved) return saved
@@ -28,7 +29,7 @@ export function deviceId(storage: Storage | undefined, random: Pick<Crypto, 'get
 }
 
 /** How this TV describes itself when it signs in and plays. */
-export function clientInfo(storage: Storage | undefined, model?: string): ClientInfo {
+export function clientInfo(storage: KeptStorage | undefined, model?: string): ClientInfo {
   return {
     deviceId: deviceId(storage),
     name: platform.words.tv,

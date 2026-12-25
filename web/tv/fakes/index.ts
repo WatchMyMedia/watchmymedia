@@ -1,3 +1,5 @@
+import { platform } from '../platform/current'
+import type { KeptStorage } from '../platform/storage'
 import { ServerStore } from '../session/servers'
 import { FakeServer } from './server'
 import { registerStart } from './start'
@@ -80,7 +82,7 @@ export function createFakeServer(mode = '', identity: FakeIdentity = LAKESIDE): 
  * "latecontinue" is the same TV with nothing in progress on Lakeside, so
  * Cabin's Continue watching, 2.5 s late, comes above where Home opened.
  */
-export function installFakes(mode: string, storage: Storage | undefined): string {
+export function installFakes(mode: string, storage: KeptStorage | undefined): string {
   const servers: Pick<FakeServer, 'origin' | 'handle'>[] = [createFakeServer(mode)]
   const day = 86_400_000
   const account = (token: string) => ({ userId: FAKE_USER.id, name: FAKE_USER.name, isAdmin: FAKE_USER.isAdmin, token, sessionId: `${token}-device` })
@@ -113,6 +115,8 @@ export function installFakes(mode: string, storage: Storage | undefined): string
     const request = input instanceof Request && !init ? input : new Request(input, init)
     const origin = new URL(request.url, location.href).origin
     const server = servers.find((s) => s.origin === origin)
+    // A server too old for a page like the Fire TV app's answers it, but the browser gives the page nothing to read.
+    if (server && mode === 'old' && platform.server.refusesUnread) return request.mode === 'no-cors' ? Promise.resolve(new Response(null)) : Promise.reject(new TypeError('Failed to fetch'))
     if (server) return server.handle(request)
     if (origin === location.origin) return real(input, init)
     return Promise.reject(new TypeError('Failed to fetch'))
