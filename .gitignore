@@ -7,6 +7,11 @@
 /web/dist-receiver/
 /web/dist-tizen/
 /web/dist-webos/
+/web/dist-vega/
+# The Vega shell's build, and the page and icon the packaging puts in it (deploy/vega/package.py).
+/vega/build/
+/vega/assets/
+/vega/buildinfo.json
 *.wgt
 /server/tmp/
 /server/internal/webui/dist/*
@@ -23,6 +28,7 @@ __pycache__/
 
 # dependencies
 /web/node_modules/
+/vega/node_modules/
 
 # agent sessions: their worktrees, per-person settings, and server logs they leave
 /.claude/worktrees/
