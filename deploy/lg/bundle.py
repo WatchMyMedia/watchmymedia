@@ -13,6 +13,10 @@ job), failing when:
     there;
   - Back doesn't come to the app as a key (disableBackHistoryAPI), or the
     app doesn't handle being opened again (handlesRelaunch);
+  - requiredACG, the Luna access groups the app declares, isn't a list of
+    names: from webOS 27 LG's store takes no app without it, an empty list
+    when the app calls no Luna service (which groups the app's calls need
+    is held by web/tv/platform/lg/lg.test.ts);
   - icon.png isn't an 80 px PNG or largeIcon.png a 130 px one.
 
     python3 -I deploy/lg/bundle.py [web/dist-webos]
@@ -73,6 +77,10 @@ def appinfo_problems(app):
         found.append('appinfo.json needs disableBackHistoryAPI: the app takes Back (461) as a key')
     if info.get('handlesRelaunch') is not True:
         found.append('appinfo.json needs handlesRelaunch: the app comes forward itself when opened again')
+    groups = info.get('requiredACG')
+    if not isinstance(groups, list) or not all(isinstance(g, str) and g.strip() for g in groups) or len(set(groups)) != len(groups):
+        found.append('appinfo.json needs requiredACG, a list of the Luna access groups the app calls (an empty list for none):'
+                     ' from webOS 27 LG\'s store takes no app without it')
     for key, size in ICONS.items():
         name = info.get(key)
         if isinstance(name, str) and (app / name).is_file() and png_size(app / name) != (size, size):

@@ -199,12 +199,15 @@ To check on the TV: which headers its requests send (Samsung's sent no
 `Origin`), HLS through hls.js at 4K and with 5.1 sound, HDR10, seeking,
 Home and back mid-play, the pointer and a held arrow's pace, Back at Home,
 the screensaver call, the Closed Captions setting and caption size, a YouTube trailer (YouTube refused another LG app's
-framed trailers for three months in 2025), launch time and memory. Its `requiredACG` (the
-Luna access groups its calls need, which LG's store requires from webOS 27)
-is to be set from what a webOS 26 TV allows: LG's table gives
-`systemconfig.query` and `settings.query` for two of its calls and nothing
-for the HDR check's `getConfigs` or the screensaver's `tvpower` calls, and
-the webOS 26 Simulator neither checks the list nor has `tvpower`.
+framed trailers for three months in 2025), launch time and memory, and that
+every Luna call still answers with its `requiredACG` (the Luna access groups
+its calls need, which LG's store requires from webOS 27, and which a webOS 26
+TV holds an app to once it has the list). It declares `systemconfig.query`
+and `settings.query`: LG's table gives them for the system properties and
+the caption settings, and what it says of webOSTV.js's `deviceInfo` puts
+the HDR check's `getConfigs` under `systemconfig.query`. It names no group
+for the screensaver's `tvpower` calls, and the webOS 26 Simulator neither
+checks the list nor has `tvpower`.
 
 In LG's webOS TV 26 Simulator (2026-12-22) the packaged page's requests
 carry no `Origin`, and `Sec-Fetch-Site: cross-site` only to a server at an
