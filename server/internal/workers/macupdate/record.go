@@ -32,8 +32,8 @@ const (
 
 // Record is what the installer keeps between tries, in its private folder:
 // each version's failures in a row, the installs that succeeded within the
-// last day, the download it checked, and the app the last install swapped
-// out.
+// last day, the download it checked, the app the last install swapped out,
+// and the last put back.
 type Record struct {
 	Tries     []Try     `json:"tries,omitempty"`
 	Installed []Install `json:"installed,omitempty"`
@@ -45,6 +45,11 @@ type Record struct {
 	// the app it put in place passes its check at a start of the program
 	// (Installer.Confirm).
 	Kept *Kept `json:"kept,omitempty"`
+	// Back is the last put back, which outlasts Kept: a program started
+	// from the copy that failed can read the record only once nothing is
+	// kept, and learns from this that it is to stop (Installer.behind).
+	// The next swap forgets it.
+	Back *Back `json:"back,omitempty"`
 }
 
 // Kept is an app swapped out and kept: Version is the version put in its
@@ -69,6 +74,28 @@ type Kept struct {
 	Failed    bool      `json:"failed,omitempty"`
 	BackTries int       `json:"backTries,omitempty"`
 	NextBack  time.Time `json:"nextBack,omitzero"`
+}
+
+// Back is a put back: the app installed as Version failed its check, and at
+// At the app it replaced, From's, went back to App's name. Old is that
+// app's identity (Kept.Out).
+type Back struct {
+	Version string    `json:"version"`
+	From    string    `json:"from"`
+	At      time.Time `json:"at"`
+	App     string    `json:"app"`
+	Old     entry     `json:"old"`
+}
+
+// backFor is how long after a put back a program started from the copy
+// swapped out is still told to stop. Such a program was started before the
+// put back, and reads the record within moments of it; past this the
+// record holds nobody up, whatever the app's name holds by then.
+const backFor = time.Minute
+
+// wentBack notes that k's kept app went back to app's name at now.
+func (r *Record) wentBack(k *Kept, app string, now time.Time) {
+	r.Back = &Back{Version: k.Version, From: k.From, At: now, App: app, Old: k.Out}
 }
 
 // entry is a file's identity: its disk and inode, which a rename or a swap

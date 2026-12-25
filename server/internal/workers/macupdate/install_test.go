@@ -675,6 +675,16 @@ func TestTheNewAppIsCheckedInPlace(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dir, stageName)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the new app that was put back out stays: %v", err)
 	}
+	// A program started from the new app while it was in place stops at
+	// its check; the old one's goes on.
+	started := *ti.in
+	started.Running = "3.3.1"
+	if err := started.Confirm(ctx); !errors.Is(err, ErrUnconfirmed) {
+		t.Errorf("a start of the app that failed in place: %v", err)
+	}
+	if err := ti.in.Confirm(ctx); err != nil {
+		t.Errorf("a start of the old app: %v", err)
+	}
 
 	// The swap back fails too: the old app is kept, where nothing sweeps
 	// it, and the record says so.
@@ -1589,67 +1599,222 @@ func (c *cancelOnCheck) Check(ctx context.Context, path string, trust Trust, ver
 	return c.fakeMac.Check(ctx, path, trust, version)
 }
 
-// A start that finds the folder locked waits: for the one that holds it to
-// check the app and say how it went, or to let go.
-func TestAStartWaitsForTheLock(t *testing.T) {
-	ti := newTestInstall(t)
-	dir := installKept(t, ti)
+// waitingStart is a start (Confirm) run beside the test while the test
+// holds the folder's lock, as another start or an install would. The start
+// stops each time it has found the lock held and nothing settled, and
+// looks again only when the test says so: what the test does in between
+// is done while the start waits, whatever the machine's load.
+type waitingStart struct {
+	t      *testing.T
+	found  chan struct{}  // the start found the lock held, and waits
+	look   chan time.Time // has it look again
+	done   chan error
+	unlock func()
+}
+
+// startWaiting takes the lock of ti's folder dir and runs ti's start, and
+// returns once that start waits for the lock.
+func startWaiting(t *testing.T, ti *testInstall, dir string) *waitingStart {
+	t.Helper()
 	unlock, err := lock(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- ti.in.Confirm(context.Background()) }()
+	t.Cleanup(unlock)
+	w := &waitingStart{t: t, found: make(chan struct{}), look: make(chan time.Time), done: make(chan error, 1), unlock: unlock}
+	in := *ti.in
+	in.after = func(time.Duration) <-chan time.Time {
+		w.found <- struct{}{}
+		return w.look
+	}
+	go func() { w.done <- in.Confirm(context.Background()) }()
+	w.waits()
+	return w
+}
+
+// waits returns once the start has found the lock held again.
+func (w *waitingStart) waits() {
+	w.t.Helper()
 	select {
-	case err := <-done:
-		t.Fatalf("didn't wait: %v", err)
-	case <-time.After(3 * confirmPoll):
+	case <-w.found:
+	case err := <-w.done:
+		w.t.Fatalf("the start didn't wait for the lock: %v", err)
 	}
-	unlock()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if r := loadRecord(dir); r.Kept != nil {
-		t.Errorf("still kept: %+v", r.Kept)
-	}
+}
 
-	// Another start puts the old app back while this one waits.
-	ti = newTestInstall(t)
-	dir = installKept(t, ti)
-	unlock, err = lock(dir)
-	if err != nil {
-		t.Fatal(err)
+// ends has the start look again, and is how it ended.
+func (w *waitingStart) ends() error {
+	w.t.Helper()
+	select {
+	case w.look <- time.Time{}:
+	case err := <-w.done:
+		w.t.Fatalf("the start ended before it looked again: %v", err)
 	}
-	go func() { done <- ti.in.Confirm(context.Background()) }()
-	r := loadRecord(dir)
-	k := *r.Kept
-	r.Kept = nil
-	r.Failed("3.3.1", CodeNotSigned, "", "failed at its first start", k.At)
-	if err := r.save(dir); err != nil {
-		t.Fatal(err)
+	select {
+	case err := <-w.done:
+		return err
+	case <-w.found:
+		w.t.Fatal("the start still waits for the lock")
+		return nil
 	}
-	if err := <-done; !errors.Is(err, ErrUnconfirmed) {
-		t.Errorf("another start put the old app back: %v", err)
-	}
-	unlock()
+}
 
-	// Or found it passed.
-	ti = newTestInstall(t)
-	dir = installKept(t, ti)
-	unlock, err = lock(dir)
-	if err != nil {
-		t.Fatal(err)
+// otherStart is another start of the same program settling ti's kept app,
+// under the lock the test holds for it: the old app is put back when the
+// app in place fails its check (fails), and removed when it passes.
+func otherStart(t *testing.T, ti *testInstall, dir string, fails bool) {
+	t.Helper()
+	if fails {
+		ti.mac.fail["check-app"] = CodeNotSigned
 	}
-	defer unlock()
-	go func() { done <- ti.in.Confirm(context.Background()) }()
-	r = loadRecord(dir)
-	r.Kept = nil
-	if err := r.save(dir); err != nil {
-		t.Fatal(err)
+	rec := loadRecord(dir)
+	err := ti.in.confirm(context.Background(), dir, &rec)
+	if fails != errors.Is(err, ErrUnconfirmed) || (!fails && err != nil) {
+		t.Fatalf("the other start: %v", err)
 	}
-	if err := <-done; err != nil {
-		t.Errorf("another start found it passed: %v", err)
+	want := "3.3.1"
+	if fails {
+		want = "3.3.0"
 	}
+	if r := loadRecord(dir); r.Kept != nil || ti.installed() != want {
+		t.Fatalf("the other start left %q installed and kept %+v", ti.installed(), r.Kept)
+	}
+}
+
+// A start that finds the folder locked waits: for the one that holds it to
+// check the app and say how it went, or to let go.
+func TestAStartWaitsForTheLock(t *testing.T) {
+	t.Run("the holder lets go with the app unchecked", func(t *testing.T) {
+		ti := newTestInstall(t)
+		dir := installKept(t, ti)
+		before := len(ti.mac.did())
+		w := startWaiting(t, ti, dir)
+		// It goes on waiting for as long as the lock is held.
+		w.look <- time.Time{}
+		w.waits()
+		w.unlock()
+		if err := w.ends(); err != nil {
+			t.Fatal(err)
+		}
+		if got := ti.mac.did()[before:]; !slices.Equal(got, []string{"check-app"}) {
+			t.Errorf("the start that waited did %v, not the check", got)
+		}
+		if r := loadRecord(dir); r.Kept != nil || ti.installed() != "3.3.1" {
+			t.Errorf("installed %q, still kept: %+v", ti.installed(), r.Kept)
+		}
+	})
+	// The other start's outcome is this start's, whether it looks while the
+	// other still holds the lock or only once it has let go.
+	for _, c := range []struct {
+		name          string
+		fails, letsGo bool
+	}{
+		{"another start puts the old app back, and still holds the lock", true, false},
+		{"another start puts the old app back, and has let go", true, true},
+		{"another start finds the app passes, and still holds the lock", false, false},
+		{"another start finds the app passes, and has let go", false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ti := newTestInstall(t)
+			dir := installKept(t, ti)
+			w := startWaiting(t, ti, dir)
+			otherStart(t, ti, dir, c.fails)
+			checks := ti.mac.times("check-app")
+			if c.letsGo {
+				w.unlock()
+			}
+			if err := w.ends(); c.fails != errors.Is(err, ErrUnconfirmed) || (!c.fails && err != nil) {
+				t.Errorf("the start that waited: %v", err)
+			}
+			if n := ti.mac.times("check-app"); n != checks {
+				t.Errorf("the start that waited checked the app again, %d times", n-checks)
+			}
+		})
+	}
+}
+
+// A program started from the copy that failed can come to its check only
+// after another start has put the old app back and saved that: nothing is
+// kept by then, and it stops all the same, while the program put back
+// goes on.
+func TestAStartJustAfterThePutBackStops(t *testing.T) {
+	// putBack is an install whose app failed at its first start.
+	putBack := func(t *testing.T) (*testInstall, string) {
+		t.Helper()
+		ti := newTestInstall(t)
+		dir := installKept(t, ti)
+		ti.mac.fail["check-app"] = CodeNotSigned
+		if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrUnconfirmed) {
+			t.Fatalf("the first start: %v", err)
+		}
+		if r := loadRecord(dir); r.Kept != nil || r.Back == nil || ti.installed() != "3.3.0" {
+			t.Fatalf("installed %q, record %+v", ti.installed(), r)
+		}
+		return ti, dir
+	}
+	t.Run("the copy that failed", func(t *testing.T) {
+		ti, _ := putBack(t)
+		steps := len(ti.mac.did())
+		if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrUnconfirmed) {
+			t.Errorf("a second start of the copy that failed: %v", err)
+		}
+		if got := ti.mac.did()[steps:]; len(got) != 0 || ti.installed() != "3.3.0" {
+			t.Errorf("it did %v, and %q is installed", got, ti.installed())
+		}
+	})
+	t.Run("the program put back", func(t *testing.T) {
+		ti, _ := putBack(t)
+		ti.in.Running = "3.3.0"
+		if err := ti.in.Confirm(context.Background()); err != nil {
+			t.Errorf("the old app's start: %v", err)
+		}
+	})
+	// Past the moments such a start takes, the record holds nobody up.
+	t.Run("a start a minute on", func(t *testing.T) {
+		ti, _ := putBack(t)
+		ti.later(backFor - time.Second)
+		if err := ti.in.Confirm(context.Background()); !errors.Is(err, ErrUnconfirmed) {
+			t.Errorf("within the minute: %v", err)
+		}
+		ti.later(time.Second)
+		if err := ti.in.Confirm(context.Background()); err != nil {
+			t.Errorf("a minute on: %v", err)
+		}
+		// A clock set back since says nothing of when it was.
+		ti.later(-time.Hour)
+		if err := ti.in.Confirm(context.Background()); err != nil {
+			t.Errorf("on a clock set back: %v", err)
+		}
+	})
+	t.Run("an app put in place since", func(t *testing.T) {
+		ti, _ := putBack(t)
+		if err := os.Rename(ti.app, ti.app+".aside"); err != nil {
+			t.Fatal(err)
+		}
+		writeVersion(t, ti.app, "3.3.1")
+		if err := ti.in.Confirm(context.Background()); err != nil {
+			t.Errorf("the start of an app put there by hand: %v", err)
+		}
+	})
+	t.Run("a copy of the app somewhere else", func(t *testing.T) {
+		ti, _ := putBack(t)
+		ti.in.App = filepath.Join(t.TempDir(), "WatchMyMedia.app")
+		if err := ti.in.Confirm(context.Background()); err != nil {
+			t.Errorf("the start of another copy: %v", err)
+		}
+	})
+	t.Run("the next install forgets it", func(t *testing.T) {
+		ti, dir := putBack(t)
+		ti.in.Running = "3.3.0"
+		delete(ti.mac.fail, "check-app")
+		ti.fs.add(release{version: "3.3.2", body: image("3.3.2")})
+		if err := ti.in.Install(context.Background(), "3.3.2", ti.quiesce); err != nil {
+			t.Fatal(err)
+		}
+		if r := loadRecord(dir); r.Back != nil || r.Kept == nil {
+			t.Errorf("record %+v", r)
+		}
+	})
 }
 
 // otherAtPutBack puts another folder at the app's name just before the

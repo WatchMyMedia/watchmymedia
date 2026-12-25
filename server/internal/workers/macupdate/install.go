@@ -74,6 +74,9 @@ type Installer struct {
 	Wanted func(version string) bool
 	// clearAway removes a staging folder; tests stand in.
 	clearAway func(dir, name string) error
+	// after is time.After, for the wait between two looks at a lock
+	// another holds; tests stand in.
+	after func(time.Duration) <-chan time.Time
 }
 
 func (in *Installer) now() time.Time {
@@ -81,6 +84,15 @@ func (in *Installer) now() time.Time {
 		return in.Now()
 	}
 	return time.Now()
+}
+
+// poll is the wait before the private folder's lock, held by another, is
+// tried again.
+func (in *Installer) poll() <-chan time.Time {
+	if in.after != nil {
+		return in.after(confirmPoll)
+	}
+	return time.After(confirmPoll)
 }
 
 func (in *Installer) tell(p Progress) {
@@ -239,6 +251,12 @@ func (in *Installer) save(dir string, rec *Record) {
 // old one, the swap undone), the kept app goes and nothing is checked;
 // when it holds nothing, the kept app stays, the only one left.
 //
+// Another start, or an install, may settle the kept app first: it holds
+// the private folder's lock while this start waits for it, or is done
+// before this start reads the record. A start that then finds nothing kept
+// asks the record whether the old app was put back since this program
+// started (behind), and stops with ErrUnconfirmed if so.
+//
 // The last check before the swap leaves another process of the
 // installer's own account time to change the app through a file it had
 // opened, which no check sees until this one. Any other error leaves the
@@ -248,9 +266,10 @@ func (in *Installer) Confirm(ctx context.Context) error {
 		return nil
 	}
 	// Most starts have nothing kept, and make no folder.
-	k := loadRecord(in.Dir).Kept
+	rec := loadRecord(in.Dir)
+	k := rec.Kept
 	if k == nil {
-		return nil
+		return in.behind(&rec)
 	}
 	dir, err := Private(in.Dir)
 	if err != nil {
@@ -261,6 +280,11 @@ func (in *Installer) Confirm(ctx context.Context) error {
 		if err == nil {
 			defer unlock()
 			rec := loadRecord(dir)
+			if rec.Kept == nil {
+				// Whoever held the lock settled it, and let go between two
+				// looks of this start.
+				return in.behind(&rec)
+			}
 			return in.confirm(ctx, dir, &rec)
 		}
 		if !errors.Is(err, ErrBusy) {
@@ -268,19 +292,42 @@ func (in *Installer) Confirm(ctx context.Context) error {
 		}
 		// Another start, or an install, holds the lock: it checks the app
 		// first, and this one learns how that went.
-		rec := loadRecord(dir)
-		if now := rec.Kept; now == nil || !now.At.Equal(k.At) {
-			if t := rec.try(k.Version); t != nil && !t.LastTry.Before(k.At) && !floor.Same(in.Running, k.From) {
-				return fmt.Errorf("%w: %s, and %s is back", ErrUnconfirmed, k.Version, k.From)
-			}
-			return nil
+		if rec := loadRecord(dir); rec.Kept == nil || !rec.Kept.At.Equal(k.At) {
+			return in.behind(&rec)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(confirmPoll):
+		case <-in.poll():
 		}
 	}
+}
+
+// behind is how a start with nothing of its own to settle ends: nil, or
+// ErrUnconfirmed when this program was started from a copy that has since
+// failed its check and been swapped out for the old app (Record.Back). It
+// is so when this program's app is the one put back to, the program isn't
+// the version put back, the app's name still holds the app put back, and
+// that was within backFor. Going on, it would run from an app that failed
+// its check and is gone, beside the program put back.
+func (in *Installer) behind(rec *Record) error {
+	b := rec.Back
+	if b == nil || b.App != in.App || floor.Same(in.Running, b.From) {
+		return nil
+	}
+	if since := in.now().Sub(b.At); since < 0 || since >= backFor {
+		return nil
+	}
+	parent, err := holdDir(filepath.Dir(b.App))
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = parent.Close() }()
+	if at, _, err := identity(parent, filepath.Base(b.App)); err != nil || at != b.Old {
+		// Another app put there since: this program may be its own.
+		return nil
+	}
+	return fmt.Errorf("%w: %s, and %s is back", ErrUnconfirmed, b.Version, b.From)
 }
 
 // confirm is Confirm with the private folder's lock held. It returns nil
@@ -357,6 +404,7 @@ func (in *Installer) confirm(ctx context.Context, dir string, rec *Record) error
 		return &HeldError{Version: k.Version, From: k.From, RetryAt: k.NextBack, Err: err}
 	}
 	in.Log.Warn("the app the last update put in place failed its check: the old one is back", "version", k.Version, "back", k.From, "err", why)
+	rec.wentBack(k, app, in.now())
 	in.drop(dir, rec)
 	in.tell(rec.Progress(k.Version, now))
 	if floor.Same(in.Running, k.From) {
@@ -588,7 +636,7 @@ func (in *Installer) swapIn(ctx context.Context, dir string, rec *Record, sw swa
 		return false, fail(CodeNotSigned, "the staged copy: %w", err)
 	}
 	k := &Kept{Version: version, From: floor.Bare(in.Running), At: in.now(), App: in.App, In: sw.copied, Out: sw.installed, Swapping: true}
-	rec.Kept = k
+	rec.Kept, rec.Back = k, nil
 	if err := rec.save(dir); err != nil {
 		return false, fail(CodeFailed, "the installer's record, saved before the swap: %w", err)
 	}
@@ -615,6 +663,9 @@ func (in *Installer) swapIn(ctx context.Context, dir string, rec *Record, sw swa
 			backErr = in.swapBack(sw.held, sw.parent, base, sw.copied, out)
 		}
 		if backErr == nil {
+			// A program started from the copy while it was in place stops
+			// at its check (behind): Install saves the record next.
+			rec.wentBack(k, in.App, in.now())
 			return false, &Error{Code: code, Detail: DetailOf(why), Err: fmt.Errorf("%w, and was put back: %w", errInPlace, why)}
 		}
 		k.Swapping, k.Failed = false, true

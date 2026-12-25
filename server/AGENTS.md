@@ -1610,6 +1610,15 @@ waits on timers runs in a synctest bubble on an in-memory server
   runner's load. A preview of 10,000 items takes about a second alone,
   and on CI's Linux runner beside the playback tests' ffmpeg it missed
   the fixed ten seconds it once had (2026-12-20).
+- A test that changes something "while" a goroutine it started waits has
+  that goroutine say it waits, through a stand-in for what it waits on,
+  and never counts on `go` having run it: `startWaiting` in
+  `internal/workers/macupdate` stands in for the wait between two looks at
+  a lock (`Installer.after`). `TestAStartWaitsForTheLock` saved its change
+  right after `go`, and on CI's Linux runner the goroutine first ran after
+  it (2026-12-24). To see such a failure on a Mac, build the test binary
+  (`go test -c`) and run 200 copies at once with `GOMAXPROCS=1`: that one
+  failed 30 runs of 2,000 so, and none of 3,280 with more threads.
 - `eventually` in `internal/playback` waits up to `eventuallyLimit` (30 s).
   What it waits for is mostly ffmpeg converting or starting, which took over
   5 s on Windows runners busy with the package's other tests; wait with it,

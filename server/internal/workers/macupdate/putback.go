@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"time"
 
 	"watchmymedia/server/internal/workers/floor"
 )
@@ -81,6 +80,7 @@ func (in *Installer) PutBack(ctx context.Context, version string, quiesce Quiesc
 		return fmt.Errorf("putting back %s: %w", k.From, err)
 	}
 	in.Log.Warn("the Mac app refused the worker program of the app the last update put in place: the old one is back", "version", k.Version, "back", k.From)
+	rec.wentBack(k, in.App, in.now())
 	in.drop(dir, &rec)
 	return nil
 }
@@ -96,7 +96,7 @@ func (in *Installer) waitLock(ctx context.Context, dir string) (unlock func(), e
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(confirmPoll):
+		case <-in.poll():
 		}
 	}
 }
