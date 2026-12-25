@@ -39,7 +39,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP_ID = 'media.watchmy.client'
 COMPONENT = f'{APP_ID}.main'
 MANIFEST = ROOT / 'vega/manifest.toml'
-ICON = ROOT / 'brand/export/android/play-store-icon-512.png'
+# Its own: the Fire TV's Home draws the icon across a 16:9 tile and cuts off what is above
+# and below, so the art sits in the middle 288 px (brand/export is generated).
+ICON = ROOT / 'brand/export/vega/icon-512.png'
 ICON_SIZE = 512
 ICON_BYTES = 1_000_000
 FLOOR = 130

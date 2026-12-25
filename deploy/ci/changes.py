@@ -117,7 +117,7 @@ AREAS = {
     # code: building it needs Amazon's Vega CLI, which no runner has.
     'vega': [*TV, 'web/src/lib/', 'web/src/api/', 'web/package.json', 'web/pnpm-lock.yaml',
              'web/eslint.config.js', 'web/tsconfig.json', 'web/vite.config.ts', 'deploy/vega/', 'deploy/samsung/bundle.py',
-             'deploy/lg/bundle.py', 'vega/manifest.toml', 'brand/export/android/play-store-icon-512.png'],
+             'deploy/lg/bundle.py', 'vega/manifest.toml', 'brand/export/vega/'],
     'docker': ['deploy/Dockerfile', 'deploy/entrypoint.sh', '.dockerignore', 'deploy/ci/docker-smoke.sh',
                'deploy/ci/prepare-docker.py', 'server/', 'web/'],
     # linux-packages and linux-packages-install, thirteen jobs, so this list
