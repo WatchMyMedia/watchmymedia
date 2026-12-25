@@ -83,12 +83,26 @@ class WorkflowIsolationTest(unittest.TestCase):
         for job in (build, install):
             for marker in ('secret.asc', 'environment:', 'gh release', 'action-gh-release', 'wrangler', 'id-token'):
                 self.assertNotIn(marker, job)
-        self.assertIn("        image: ['debian:12', 'debian:13', 'ubuntu:24.04', 'ubuntu:26.04', 'fedora:44', 'fedora:45']\n", install)
-        self.assertIn('        arch: [amd64, arm64]\n', install)
-        self.assertIn('          - arch: amd64\n            runner: ubuntu-latest\n'
-                      '          - arch: arm64\n            runner: ubuntu-24.04-arm\n', install)
+        # Six releases on two of GitHub's machines, amd64 and arm64. A pull
+        # request that changed only how the server starts installs on the
+        # newest Debian and Fedora, on amd64 (changes_test.py holds when);
+        # with any other answer, or none, the twelve run.
+        releases = '["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04", "fedora:44", "fedora:45"]'
+        short = "needs.changes.outputs.linux-packages-short == 'true'"
+        self.assertIn("        image: ${{ fromJSON(" + short + " && '[\"debian:13\", \"fedora:45\"]' || '" + releases + "') }}\n", install)
+        self.assertIn("        runner: ${{ fromJSON(" + short + " && '[\"ubuntu-latest\"]' || "
+                      "'[\"ubuntu-latest\", \"ubuntu-24.04-arm\"]') }}\n", install)
+        self.assertIn('    runs-on: ${{ matrix.runner }}\n', install)
+        # The matrix is those two lists and nothing added to them: an
+        # include that names a machine becomes a job of its own, with no
+        # release, when the short list leaves that machine out.
+        matrix = install.split('      matrix:\n', 1)[1].split('    steps:\n', 1)[0]
+        self.assertEqual(['image', 'runner'], re.findall(r'(?m)^        (\w+):', matrix))
+        self.assertNotIn('include', matrix)
         self.assertIn('      fail-fast: false\n', install)
-        self.assertIn("          name: linux-packages-${{ startsWith(matrix.image, 'fedora') && 'rpm' || 'deb' }}-${{ matrix.arch }}\n"
+        arch = "${{ matrix.runner == 'ubuntu-24.04-arm' && 'arm64' || 'amd64' }}"
+        self.assertIn('    name: linux-packages-install (${{ matrix.image }}, ' + arch + ')\n', install)
+        self.assertIn("          name: linux-packages-${{ startsWith(matrix.image, 'fedora') && 'rpm' || 'deb' }}-" + arch + "\n"
                       "          path: build/linux-smoke\n", install)
         self.assertIn('        run: deploy/linux/smoke.sh "${{ matrix.image }}"\n', install)
         # The same six releases the smoke script and the make target name,
@@ -119,9 +133,13 @@ class WorkflowIsolationTest(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         jobs = dict(re.findall(r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)',
                                workflow.split('jobs:\n', 1)[1]))
-        for name in ('linux-packages', 'linux-packages-install'):
-            self.assertEqual(["needs.changes.outputs.linux-packages == 'true'"],
+        # The install job also reads whether to run its short matrix, which
+        # starts nothing.
+        for name, more in (('linux-packages', 0), ('linux-packages-install', 2)):
+            self.assertEqual(["needs.changes.outputs.linux-packages == 'true'"]
+                             + ["needs.changes.outputs.linux-packages-short == 'true'"] * more,
                              re.findall(r"needs\.changes\.outputs\.[\w-]+ == 'true'", jobs[name]), name)
+            self.assertIn("    if: needs.changes.outputs.linux-packages == 'true'\n", jobs[name])
         self.assertEqual({}, {area: others for area, others in changes.ALSO.items()
                               if area == 'linux-packages' or 'linux-packages' in others})
         # What the list leaves out is still what the packages are built with:
@@ -800,13 +818,16 @@ esac
         step = re.search(r'(?ms)- name: Test on an Apple TV simulator\n(.*?)(?=      -)', tv).group(1)
         self.assertIn('timeout-minutes: 40', step)
         self.assertIn("make apple-tv-test-without-building TV_UI_SHARD=${{ matrix.share }}/2 TV_KIT_TESTS=${{ matrix.share == 1 && 'yes' || 'no' }} "
+                      "TV_UI_TESTS=${{ needs.changes.outputs.apple-tv-short == 'true' && 'no' || 'yes' }} "
                       "APPLE_TV_TEST_DIAGNOSTICS=never APPLE_TEST_FLAGS='-enableCodeCoverage NO' PATH=\"$PATH\"", step)
         build = re.search(r'(?ms)- name: Build for testing\n(.*?)(?=      -)', tv).group(1)
         self.assertIn("run: make apple-tv-build-for-testing APPLE_TEST_FLAGS='-enableCodeCoverage NO' PATH=\"$PATH\"", build)
         self.assertNotIn('continue-on-error', tv)
         # Two shares, both run whatever the other does; the Release build once.
         self.assertIn('fail-fast: false', tv)
-        self.assertIn('share: [1, 2]', tv)
+        # (One share, without the remote tests, for a pull request that only
+        # regenerated the API client: changes_test.py holds when.)
+        self.assertIn("share: ${{ fromJSON(needs.changes.outputs.apple-tv-short == 'true' && '[1]' || '[1, 2]') }}", tv)
         release = re.search(r'(?ms)- name: Build for release\n(.*?)(?=      -)', tv).group(1)
         self.assertIn('if: matrix.share == 2', release)
         self.assertIn('name: apple-tv-test-results-${{ matrix.share }}', tv)
@@ -846,6 +867,29 @@ esac
                         self.assertEqual(policy, args[args.index('-collect-test-diagnostics') + 1])
                     else:
                         self.assertNotIn('-collect-test-diagnostics', args)
+            # TV_UI_TESTS=no: the Kit's tests alone, so the last xcodebuild
+            # is theirs; with the Kit's off as well there is nothing to run.
+            alone = ['make', '-f', str(ROOT / 'Makefile'), 'apple-tv-test-without-building', command[-1]]
+            calls = path / 'calls'
+            counting = dict(env, CAPTURE_PATH=str(capture))
+            (path / 'xcodebuild').write_text('#!/bin/sh\necho call >> "' + str(calls) + '"\n'
+                                             'printf "%s\\n" "$@" > "$CAPTURE_PATH"\nexit "$STUB_EXIT"\n')
+            for flags, count in (([], 2), (['TV_UI_TESTS=no'], 1), (['TV_KIT_TESTS=no'], 1)):
+                with self.subTest(flags=flags):
+                    calls.write_text('')
+                    subprocess.run(alone + flags, cwd=tmp, env=counting, check=True, capture_output=True)
+                    self.assertEqual(count, len(calls.read_text().splitlines()))
+                    args = capture.read_text().splitlines()
+                    self.assertEqual('test-without-building', args[-1])
+                    kit_last = flags == ['TV_UI_TESTS=no']
+                    self.assertEqual(kit_last, '-skip-testing:WatchMyMediaTVUITests' in args)
+                    self.assertEqual(not kit_last, '-only-testing:WatchMyMediaTVUITests' in args)
+            calls.write_text('')
+            nothing = subprocess.run(alone + ['TV_UI_TESTS=no', 'TV_KIT_TESTS=no'], cwd=tmp, env=counting, capture_output=True, text=True)
+            self.assertNotEqual(0, nothing.returncode)
+            self.assertIn('leave no test to run', nothing.stderr)
+            self.assertEqual('', calls.read_text())
+            (path / 'xcodebuild').write_text('#!/bin/sh\n' + commands['xcodebuild'] + '\n')
             subprocess.run(command + ['APPLE_TEST_FLAGS=-enableCodeCoverage NO'], cwd=tmp, env=env,
                            check=True, capture_output=True)
             args = capture.read_text().splitlines()
