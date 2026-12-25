@@ -79,8 +79,8 @@ An admin can limit what a member watches, on the member's page under **Settings 
 (servers from API level 38; the web app is where they are set). Admins can't be limited:
 an admin manages everything. Limits have four parts:
 
-- **Folders**: every folder, or only the ones you tick. A title shows when at least one of
-  its files is in a ticked folder. A folder added to the server later starts unticked for
+- **Folders**: every folder, or only the ones you check. A title shows when at least one of
+  its files is in a checked folder. A folder added to the server later starts unchecked for
   anyone with chosen folders, and their page and the Users list say there is a folder to
   decide.
 - **Quality**: the highest of 4K, 1080p, 720p and SD they can play. A file above it isn't
@@ -95,7 +95,7 @@ an admin manages everything. Limits have four parts:
   rating, never over the folders or the quality.
 
 The first time, **Choose what *name* can watch** opens a guided setup (folders, quality,
-rating, titles, then a review); afterwards each part has a screen of its own. Every screen
+rating, titles, then a review); afterward each part has a screen of its own. Every screen
 counts what the person could watch as you choose, and the rating shows titles from your
 library on each side of the line. **Copy limits from…** starts from someone else's, and
 **Add a person** asks what a new member can watch (everything, an age band, or the same as
@@ -151,7 +151,7 @@ one more way in: every account keeps its password.
   may have been made with that passkey, so the next sensitive step asks again. Where the
   browser can't tell your password manager, delete it there too.
 - **Admins** see how many passkeys each person has under **Settings › Users**, can remove a
-  person's passkeys, and **Reset password** removes them too unless unticked: a passkey
+  person's passkeys, and **Reset password** removes them too unless unchecked: a passkey
   someone else added to an account would otherwise keep working after the reset. An admin
   can't add a passkey for someone else.
 - **The phone and tablet apps** sign in with a passkey through the server's own page: they
@@ -175,17 +175,17 @@ your servers without your password. It uses a restore key: a key Android keeps f
 the phone's backup, which comes back on the new phone when you copy your old phone to it by
 cable or wirelessly, or restore it from your Google backup.
 
-- **How it works.** The app makes one key and enrols it with each server it is signed in to,
+- **How it works.** The app makes one key and enrolls it with each server it is signed in to,
   in the background. On the new phone it signs each server's challenge with the key, and each
   server signs the new phone in as a device of its own, which appears in your list of devices.
   The old phone stays signed in. For the new phone to know whom to ask, the app's own backup
   keeps the list of servers that hold the key: each one's name and address and your user
-  name there, never a password or a sign-in. The app enrols the key when you sign in, and
+  name there, never a password or a sign-in. The app enrolls the key when you sign in, and
   at its next start with a server you were already signed in to.
 - **Phones and tablets only.** TVs and other apps don't have one.
 - **What the server checks.** The key must be one enrolled here, from the same app: Android
   marks every reply with a fingerprint of the certificate the app is signed with, and the
-  server keeps the one it saw at enrolment, so another app, or a copy of the app signed by
+  server keeps the one it saw at enrollment, so another app, or a copy of the app signed by
   someone else, can't use the key. The reply must answer a challenge the server gave in the
   last five minutes, which works once, and be signed for this server. A key that counts its
   uses must count up. The new phone doesn't ask for your fingerprint, face or PIN, because
@@ -197,7 +197,7 @@ cable or wirelessly, or restore it from your Google backup.
   that signs everyone out, and deleting the account all delete the key, since any of those
   phones may still have it. **Remove restore key**, beside a phone that has one in the web
   app's **Settings › Account & devices**, deletes the key and keeps the phone signed in;
-  admins can remove anyone's under **Everyone's**. The app enrols its key with that server
+  admins can remove anyone's under **Everyone's**. The app enrolls its key with that server
   again only the next time it signs in there; until then, a new phone restored from its
   backup has to sign in to that server another way.
 - **Not a passkey.** A restore key isn't listed or counted with passkeys and can't sign in
@@ -212,7 +212,7 @@ cable or wirelessly, or restore it from your Google backup.
 - **What the server keeps** is each key's public half, the app's certificate fingerprint,
   the devices that held it, and when it was enrolled and last used. Nothing goes to an
   outside service. Backups leave restore keys out, as they leave out sign-ins. The server's
-  log records enrolments, sign-ins with a key, failures and removals, with who and from
+  log records enrollments, sign-ins with a key, failures and removals, with who and from
   where, never a key.
 
 ## Admin settings away from home
@@ -356,7 +356,7 @@ left with no check or with two, and the old keys are forgotten.
    isn't set up for this address, or it isn't an "I'm not a robot" checkbox key.
 
 Google's free 10,000 checks a calendar month are shared by every site in your Google
-organisation. Security shows about how many this server has used this month, and
+organization. Security shows about how many this server has used this month, and
 warns past 8,000. **Over the limit, without billing linked, sign-in fails closed**:
 Google then answers that every check passed, which would wave everyone through just
 when someone is using the checks up, so the server refuses password sign-in with a 503

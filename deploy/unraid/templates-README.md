@@ -103,7 +103,7 @@ CPU, it says so there, with **Test again**.
   stay in appdata. **Settings › General** in the web app says whether a newer
   version is out. Back up first (**Settings › Backups › Back up now**): some
   versions, 2.0.0 among them, change the database, and going back to an
-  older one afterwards means setting **Repository** to its tag, such as
+  older one afterward means setting **Repository** to its tag, such as
   `cr.watchmy.media/watchmymedia/watchmymedia:1.8.0`, and restoring that
   backup.
 - **Back up**: the server makes a backup every night, in the `backups` folder

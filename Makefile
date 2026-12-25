@@ -296,7 +296,7 @@ build-universal: web ## Build a universal (arm64 + x86_64) macOS binary -> bin/w
 	done
 	lipo -create build/watchmymedia-arm64 build/watchmymedia-amd64 -output bin/watchmymedia
 
-macos-dmg: build-universal ffmpeg-macos ## Universal app, signed and notarised when configured -> dist/WatchMyMedia-<version>.dmg
+macos-dmg: build-universal ffmpeg-macos ## Universal app, signed and notarized when configured -> dist/WatchMyMedia-<version>.dmg
 	UNIVERSAL=1 VERSION=$(VERSION) macos/build-app.sh
 	VERSION=$(VERSION) macos/make-dmg.sh
 

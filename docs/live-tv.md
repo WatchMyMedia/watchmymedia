@@ -24,7 +24,7 @@ retain the last good lineup if a refresh fails.
 
 ## Listings
 
-Programme listings come from SiliconDust's guide, the one the HDHomeRun app
+Program listings come from SiliconDust's guide, the one the HDHomeRun app
 uses, and are off until an admin turns them on in **Settings → Live TV**.
 Then the server fetches them about once a day: two days ahead, or fourteen
 with SiliconDust's DVR subscription. Only the server contacts SiliconDust,
@@ -40,9 +40,9 @@ from SiliconDust's picture host on first view and kept under
 `<data_dir>/live-tv-art` (at most 256 MB); turning listings off deletes them
 and the listings. With TMDB configured, and unless an admin turns it off,
 the server adds TMDB's episode still or movie backdrop, and an overview
-where the guide's description is missing or repeated, only for a programme
+where the guide's description is missing or repeated, only for a program
 it matches strictly to the same episode or film; the web app and the apps
-credit them to TMDB. News, sport and shopping are never matched. The web
+credit them to TMDB. News, sports and shopping are never matched. The web
 app and the apps show listings from API level 13.
 
 ## Watching
@@ -80,7 +80,7 @@ before.
 In the iPhone, iPad and Apple TV apps the channel keeps playing while you look
 for another. On iPad and Apple TV, Guide (or leaving the full picture opened
 from Live TV) goes to the Live TV guide with the channel still playing, small,
-beside the programme details; Full screen goes back to it without tuning again.
+beside the program details; Full screen goes back to it without tuning again.
 On iPhone the guide sits under the picture, or around it with the phone on its
 side. On Apple TV, Channels opens with Last channel, Go to channel and Guide,
 the remote's channel keys open Channels rather than changing at once, and the
@@ -153,7 +153,7 @@ chooses who may record. Any of a library's folders can be chosen, so recordings
 can go to a writable folder added for them (on Unraid, `/recordings`) while the
 library's first folder stays read-only. Select a Movies folder before recording
 films. Recording is off until configured; access defaults to Admins only.
-Record a programme or series from the guide, or choose **Live TV → Recordings →
+Record a program or series from the guide, or choose **Live TV → Recordings →
 New recording** for a channel and time, once, daily, weekdays or weekly. TV apps
 can record from the guide; manual schedules are made on the web or a phone.
 Series follow the listings, skip episodes already recorded or in the library,

@@ -52,10 +52,10 @@ can be, surround stays surround (E-AC-3 5.1 where the device takes it), and loss
 Dolby Atmos and passthrough of the film's own track come back once both are Off. Downloads
 keep the film's own sound. Changing one while watching reloads the play at the same place.
 
-Boost dialogue favours the centre channel, where films put dialogue: down to stereo with
-more of it, or kept in surround with the centre raised against the rest; a stereo film's
+Boost dialogue favors the center channel, where films put dialogue: down to stereo with
+more of it, or kept in surround with the center raised against the rest; a stereo film's
 dialogue is found with ffmpeg's `dialoguenhance`, and mono gets a lift in the speech band.
-Reduce loud sounds compresses loud passages towards the level of speech, across all channels
+Reduce loud sounds compresses loud passages toward the level of speech, across all channels
 together so a surround mix keeps its balance. A limiter keeps every peak under −1 dBFS. Both
 add nothing noticeable to the start of a play. An ffmpeg older than 5.1 has no
 `dialoguenhance`, so stereo films then get a gentler boost; the play's reasons on the
@@ -242,10 +242,10 @@ TV play that profile, from the apps' next releases: profiles 5 and 8 by direct p
 remux that keeps the Dolby Vision for Apple TV, Android and Cast to find, profile 7 (UHD
 Blu-ray remuxes) by direct play only. Elsewhere profiles 7 and 8 send their HDR10, HLG or SDR
 base layer with the Dolby Vision taken out, at no transcoding cost, and profile 5, whose
-base layer no plain decoder shows right, is transcoded to SDR. Its colours come out right
+base layer no plain decoder shows right, is transcoded to SDR. Its colors come out right
 only where ffmpeg can apply the Dolby Vision metadata: the jellyfin-ffmpeg the macOS and
 Windows releases bundle can, while the Docker image's (Debian's) and most Linux
-distributions' cannot yet, so there profile 5 transcodes play with the wrong colours.
+distributions' cannot yet, so there profile 5 transcodes play with the wrong colors.
 Settings › Transcoding shows which this server has (`doviToneMap` in the capabilities).
 Older apps keep getting Dolby Vision as they did, on HDR screens only. The web player says
 what the browser's screen shows: HDR10 and HLG on an HDR screen, and Dolby Vision where the
@@ -291,7 +291,7 @@ and credits on its seek bar by name. Segments come from chapter names in the fil
 ("Intro", "Opening", "Recap", "Credits", "ED" and so on) and, for episodes without them,
 from matching audio across each season in the background: a few minutes after a scan
 finishes, the server compares the first and last minutes of each episode with its
-neighbours to find the theme song and the end credits. That costs about a second of
+neighbors to find the theme song and the end credits. That costs about a second of
 CPU per episode, at low priority, and runs once per file; turn it off with
 `scan.detect_segments: false` (or `WATCHMYMEDIA_SCAN_DETECT_SEGMENTS=false`). On a machine
 kept busy by other work at normal priority, such as a transcoder like Tdarr, low priority can
@@ -304,7 +304,7 @@ replaced, or its drive away) is tried again on a later run, not left without its
 While someone scrubs or seeks, the players can show a small picture of the video at that point; the server makes them in the
 background for every file a minute or longer, newest first, a few minutes after a scan. Each is
 320 pixels wide, one every 10 seconds, taken from keyframes only, a hundred to a JPEG sheet,
-with HDR tone mapped as transcodes are: Dolby Vision profile 5's colours come out right where its
+with HDR tone mapped as transcodes are: Dolby Vision profile 5's colors come out right where its
 transcodes' do (the macOS and Windows releases' ffmpeg), and thumbnails made without that are
 made again once the server's ffmpeg can. The job runs at low priority for the CPU and the disk
 (`nice`, and `ionice` on Linux or `taskpolicy` on macOS), starts no sheet while anything is playing and goes on 2 minutes after the last play

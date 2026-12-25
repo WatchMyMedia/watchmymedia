@@ -245,7 +245,7 @@ error said. The values are cleaned before they are kept. What is taken out:
 What a line does have is what an assistant needs: which play, session, channel or recording it is
 about, file names, and what the server did and when. File names say what was watched.
 
-What isn't recognised, and so can be in a line:
+What isn't recognized, and so can be in a line:
 
 - A file's name and a title are kept as they are, with whatever is in them, but for the names of the
   people who have an account here.

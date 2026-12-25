@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/WatchMyMedia/watchmymedia/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/WatchMyMedia/watchmymedia?label=release&color=5A1414"></a>
-  <a href="LICENSE"><img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-5A1414"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-5A1414"></a>
   <a href="https://github.com/WatchMyMedia/watchmymedia/pkgs/container/watchmymedia"><img alt="Docker image on ghcr.io" src="https://img.shields.io/badge/docker-ghcr.io-5A1414?logo=docker&logoColor=white"></a>
   <a href="https://ca.unraid.net/apps/watchmymedia-1q0vytr13s083f"><img alt="Unraid Community Applications" src="https://img.shields.io/badge/unraid-Community%20Apps-5A1414?logo=unraid&logoColor=white"></a>
   <a href="https://apps.apple.com/app/watchmymedia/id6828975407"><img alt="App Store" src="https://img.shields.io/badge/App%20Store-iPhone%20%C2%B7%20iPad%20%C2%B7%20Apple%20TV-5A1414?logo=apple&logoColor=white"></a>
@@ -75,8 +75,8 @@ accounts and what you watch stay on your own computer.
 **Live TV**
 
 - Antenna channels from an HDHomeRun tuner, in a browser and in the apps
-- A programme guide, with favourite channels and reminders
-- Recording: one programme, every new episode of a series, or a channel at a time you choose
+- A program guide, with favorite channels and reminders
+- Recording: one program, every new episode of a series, or a channel at a time you choose
 
 **For everyone in the house**
 
@@ -177,9 +177,9 @@ reference in [docs/](docs/README.md) has every setting and detail:
 [Contributing](CONTRIBUTING.md) ·
 [Security policy](SECURITY.md)
 
-## Licence
+## License
 
 WatchMyMedia is free software under the GNU Affero General Public License, version 3
-([LICENSE](LICENSE)). The bundled ffmpeg has its own licence
+([LICENSE](LICENSE)). The bundled ffmpeg has its own license
 ([deploy/macos/FFMPEG-LICENSE.md](deploy/macos/FFMPEG-LICENSE.md)).
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to send changes.
