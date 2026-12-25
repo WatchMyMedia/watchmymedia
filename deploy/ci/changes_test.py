@@ -329,6 +329,77 @@ class RulesTest(unittest.TestCase):
                     self.assertTrue(changes.changed_areas([name + 'x'])[area])
                     self.assertNotEqual(changes.AREAS[area], [name])
 
+    def test_a_drafts_macs_windows_machines_and_android_wait(self):
+        # Every job on a Mac or on Windows, and Android's, waits while the
+        # pull request is a draft: all of its areas are held, or it reads
+        # the draft answer itself. The other Linux jobs never wait.
+        ci = jobs()
+        for name, areas in GATES.items():
+            machine = re.search(r'(?m)^    runs-on: (.+)$', ci[name]).group(1)
+            with self.subTest(job=name, machine=machine):
+                linux = machine.startswith('ubuntu') or machine == '${{ matrix.runner }}'
+                self.assertEqual(linux, not machine.startswith(('macos', 'xcode', 'windows')))
+                held = [area in changes.HELD for area in areas]
+                itself = "needs.changes.outputs.draft != 'true'" in re.search(r'(?m)^    if: (.+)$', ci[name]).group(1)
+                if not linux:
+                    self.assertTrue(all(held) or itself)
+                elif name in ('android', 'gradle-caches'):
+                    self.assertTrue(all(held))
+                else:
+                    self.assertFalse(any(held) or itself)
+        self.assertEqual(('android', 'apple', 'apple-tv', 'apple-api', 'windows', 'windows-app', 'macos-app', 'mac-updater'),
+                         changes.HELD)
+        for area in changes.HELD:
+            self.assertIn(area, changes.AREAS)
+        client = 'apple/Kit/Sources/WMMAPI/Generated/Types.swift'
+        files = ['server/cmd/server/main.go', 'api/openapi.json', 'web/src/App.tsx', client, 'windows/tray/main.go',
+                 'android/app/src/main/kotlin/Home.kt', 'macos/Sources/WatchMyMedia/App.swift',
+                 'server/internal/workers/macupdate/system_darwin.go', 'deploy/linux/nfpm.yaml']
+        ready = changes.plan(files, None, '')
+        draft = changes.plan(files, None, '', draft=True)
+        self.assertEqual(set(changes.AREAS) - {'samsung', 'lg'}, running(ready))
+        self.assertEqual({'server', 'race', 'contract', 'web', 'docker', 'linux-packages'}, running(draft))
+        # What is left runs for the same files, and nothing new starts: the
+        # web job for its own change, not for the Windows app that waits.
+        for area in running(draft):
+            self.assertEqual(ready[area], draft[area], area)
+        self.assertEqual([], changes.plan(['windows/tray/main.go'], None, '', draft=True)['web'])
+        self.assertEqual(set(), running(changes.plan(['windows/tray/main.go', 'apple/App/Home.swift'], None, '', draft=True)))
+        # A change to a held job in ci.yml waits too.
+        text = workflow()
+        after = text.replace("  android:\n    needs: changes\n", "  android:\n    timeout-minutes: 99\n    needs: changes\n")
+        self.assertEqual({'android'}, running(changes.plan([changes.WORKFLOW], text, after)))
+        self.assertEqual(set(), running(changes.plan([changes.WORKFLOW], text, after, draft=True)))
+        # The short check of what still runs is unchanged.
+        self.assertEqual({'linux-packages'}, changes.short(changes.plan(['server/cmd/server/main.go', 'api/openapi.json'], None, '',
+                                                                       draft=True)))
+
+    def test_a_manual_run_can_name_its_areas(self):
+        for only, expected in (
+                # The Windows server jobs bring the app's, as on main, and
+                # those the web build they install.
+                ('windows', {'windows', 'windows-app', 'web'}),
+                ('windows-app', {'windows-app', 'web'}),
+                ('apple-tv', {'apple-tv'}),
+                ('apple-tv android', {'apple-tv', 'android'}),
+                (' android,apple-tv,\nandroid ', {'apple-tv', 'android'}),
+                ('server', {'server'}),
+                ('mac-updater', {'mac-updater'}),
+                ('linux-packages', {'linux-packages'})):
+            with self.subTest(only=only):
+                why = changes.chosen(only)
+                self.assertEqual(expected, running(why))
+                # Nothing a manual run does is a short check.
+                self.assertEqual(set(), changes.short(why))
+        self.assertEqual(['named in the manual run'], changes.chosen('windows')['windows'])
+        self.assertEqual(['windows brings it'], changes.chosen('windows')['windows-app'])
+        self.assertEqual(['windows-app brings it'], changes.chosen('windows')['web'])
+        # A name that is no area stops the run, and says which names there are.
+        for only in ('ios', 'windows ios', 'Windows', 'windows;rm', '$(id)', 'scripts', 'apple-short', 'draft'):
+            with self.subTest(only=only):
+                with self.assertRaisesRegex(ValueError, r'^only: no area is named .+\. The areas: server, race, '):
+                    changes.chosen(only)
+
     def test_what_an_area_leaves_to_another_job_starts_that_job(self):
         # The TV app's files are in web/, and only the TV jobs build them:
         # none falls between the two.
@@ -437,11 +508,20 @@ class WorkflowEditsTest(unittest.TestCase):
                 self.assertRegex(ci[name], r'(?m)^    needs: (changes|\[changes[^\]]*\])$')
                 condition = re.search(r'(?m)^    if: (.+)$', ci[name]).group(1)
                 self.assertEqual(areas, changes.GATE.findall(condition))
+                # No other answer of the changes job decides, but for the
+                # one job that waits for a draft by itself.
+                written = ' || '.join(f"needs.changes.outputs.{area} == 'true'" for area in areas)
+                self.assertIn(written, condition)
+                others = re.sub(r"needs\.changes\.outputs\.[\w-]+ == 'true'", '', condition)
+                self.assertEqual(name == 'server-macos', 'needs.changes.outputs' in others)
+                if name == 'server-macos':
+                    self.assertEqual(f"({written}) && needs.changes.outputs.draft != 'true'", condition)
         # Every area starts a job, and the changes job hands each one on.
         self.assertEqual(set(changes.AREAS), {area for areas in GATES.values() for area in areas})
         outputs = re.findall(r'(?m)^      ([\w-]+): \$\{\{ steps\.areas\.outputs\.([\w-]+) \}\}$', ci['changes'])
         # And whether each job with a short check runs it.
-        self.assertEqual(sorted([*changes.AREAS, *(area + '-short' for area in changes.SHORT)]),
+        # And whether the pull request is a draft.
+        self.assertEqual(sorted([*changes.AREAS, *(area + '-short' for area in changes.SHORT), 'draft']),
                          sorted(area for area, _ in outputs))
         for area, output in outputs:
             self.assertEqual(area, output)
@@ -453,15 +533,24 @@ class WorkflowEditsTest(unittest.TestCase):
         # A pull request's clone is two commits deep; a push to main gets
         # every commit, to read the merges since the last run that finished.
         self.assertIn("        with:\n          fetch-depth: ${{ github.event_name != 'push' && 2 || 0 }}\n", job)
-        self.assertIn('        id: areas\n        env:\n          EVENT: ${{ github.event_name }}\n'
-                      '          BEFORE: ${{ github.event.before }}\n'
-                      '          FINISHED: ${{ steps.finished.outputs.commits }}\n'
-                      '        run: python3 -I deploy/ci/changes.py\n', job)
+        step = job.split('      - name: Find what changed\n', 1)[1]
+        self.assertEqual(['        id: areas', '        env:', '          EVENT: ${{ github.event_name }}',
+                          '          BEFORE: ${{ github.event.before }}',
+                          '          FINISHED: ${{ steps.finished.outputs.commits }}',
+                          '          DRAFT: ${{ github.event.pull_request.draft }}', '          ONLY: ${{ inputs.only }}',
+                          '        run: python3 -I deploy/ci/changes.py'], changes.code(step))
         # No action decides what runs, and nothing a pull request's author
-        # writes (a title, a branch name) reaches the shell.
+        # writes (a title, a branch name) reaches the shell: of the pull
+        # request, only whether it is a draft is read, and that and a manual
+        # run's words come by the environment, never inside a command.
         self.assertEqual(1, job.count('uses: '))
-        for word in ('pull-requests', 'github.head_ref', 'github.event.pull_request', 'paths-filter'):
+        self.assertEqual(['.draft }}'], re.findall(r'github\.event\.pull_request(.*)', job))
+        self.assertEqual(1, workflow().count('github.event.pull_request'))
+        self.assertEqual(1, workflow().count('inputs.only'))
+        for word in ('pull-requests', 'github.head_ref', 'paths-filter'):
             self.assertNotIn(word, workflow() if word == 'paths-filter' else job)
+        for run in re.findall(r'(?m)^        run: (.*(?:\n          .*)*)', job):
+            self.assertNotIn('${{', run)
         # The token is read-only and is given to one step, which only a push
         # to main runs: it lists the commits main's runs finished on, and a
         # run that was cancelled or replaced while it waited is not one. A
@@ -534,6 +623,18 @@ class WorkflowEditsTest(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertNotIn('-short', re.search(r'(?m)^    if: (.+)$', job).group(1) if name in GATES else '')
 
+    def test_marking_a_pull_request_ready_starts_a_run(self):
+        # A draft's run leaves out the Macs, Windows and Android; the run
+        # that marking it ready starts is the one that has them. Nothing
+        # else about a pull request starts a run: not an edit to its title
+        # or a label, and not turning it back into a draft.
+        shared = workflow().split('\njobs:\n', 1)[0]
+        self.assertIn('\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n', shared)
+        self.assertNotIn('pull_request_target', workflow())
+        # A manual run names its areas in words the script reads.
+        self.assertRegex(shared, r'(?m)^  workflow_dispatch:\n    inputs:\n      only:\n        description: .+\n'
+                                 r"        type: string\n        default: ''\n")
+
     def test_main_finishes_the_runs_it_starts(self):
         # A pull request's newer push cancels its older run. On main none is
         # cancelled: a second push waits and a third replaces the one
@@ -595,8 +696,9 @@ class RunTest(unittest.TestCase):
                                 env=dict(self.env, GITHUB_OUTPUT=str(output), **env))
         self.assertEqual(0, result.returncode, result.stderr)
         answers = dict(line.split('=') for line in output.read_text().splitlines())
-        self.assertEqual(set(changes.AREAS) | {area + '-short' for area in changes.SHORT}, set(answers))
+        self.assertEqual(set(changes.AREAS) | {area + '-short' for area in changes.SHORT} | {'draft'}, set(answers))
         self.assertLessEqual(set(answers.values()), {'true', 'false'})
+        self.assertEqual(env.get('EVENT') == 'pull_request' and env.get('DRAFT') == 'true', answers['draft'] == 'true')
         # The areas whose jobs run their short check, for the tests of those.
         self.short = {area for area in changes.SHORT if answers[area + '-short'] == 'true'}
         return {area for area in changes.AREAS if answers[area] == 'true'}, result.stdout
@@ -666,9 +768,64 @@ class RunTest(unittest.TestCase):
         self.assertEqual({'server', 'race', 'contract', 'docker', 'windows', 'windows-app', 'web'}, ran)
         self.assertRegex(printed, r'(?m)^windows-app +runs: main runs it with windows$')
 
+    def test_a_draft_runs_the_linux_jobs_and_ready_runs_the_rest(self):
+        change = {'server/internal/api/activity.go': 'package api\n', 'server/cmd/server/main.go': 'package main\n',
+                  'android/app.kt': 'class App\n', 'apple/App/Home.swift': '\n', 'windows/tray/main.go': 'package main\n'}
+        merge = self.pull_request(change)
+        clone = self.checkout(merge)
+        ran, printed = self.run_script(clone, EVENT='pull_request', DRAFT='true')
+        self.assertEqual({'server', 'race', 'contract', 'docker', 'linux-packages'}, ran)
+        self.assertEqual({'linux-packages'}, self.short)
+        for area in ('android', 'apple', 'windows', 'windows-app'):
+            self.assertRegex(printed, rf'(?m)^{area} +waits for the pull request to be ready$')
+        # Nothing waits that the change would not run, and the web job is
+        # not started for a Windows app that waits.
+        self.assertRegex(printed, r'(?m)^apple-tv +skipped$')
+        self.assertRegex(printed, r'(?m)^web +skipped$')
+        # Marked ready: the same commit, and everything it needs.
+        for draft in ('false', ''):
+            with self.subTest(draft=draft):
+                ran, printed = self.run_script(clone, EVENT='pull_request', DRAFT=draft)
+                self.assertEqual({'server', 'race', 'contract', 'docker', 'linux-packages', 'android', 'apple', 'windows',
+                                  'windows-app', 'web'}, ran)
+                self.assertNotIn('waits', printed)
+        # Only a pull request is a draft: main and a manual run are not,
+        # whatever the environment says.
+        ran, _ = self.run_script(self.checkout(merge, depth=0), EVENT='push', BEFORE=self.git('rev-parse', merge + '^1'), DRAFT='true')
+        self.assertLessEqual({'android', 'windows', 'windows-app'}, ran)
+        ran, _ = self.run_script(clone, EVENT='workflow_dispatch', DRAFT='true')
+        self.assertEqual(set(changes.AREAS), ran)
+        # A draft with nothing to compare with: every Linux job.
+        ran, printed = self.run_script(self.checkout(merge, depth=1), EVENT='pull_request', DRAFT='true')
+        self.assertEqual(set(changes.AREAS) - set(changes.HELD), ran)
+        self.assertRegex(printed, r'(?m)^apple-tv +waits for the pull request to be ready$')
+
+    def test_a_manual_run_runs_what_it_names(self):
+        clone = self.checkout(self.first)
+        ran, printed = self.run_script(clone, EVENT='workflow_dispatch', ONLY='windows')
+        self.assertEqual({'windows', 'windows-app', 'web'}, ran)
+        self.assertRegex(printed, r'(?m)^windows +runs: named in the manual run$')
+        self.assertRegex(printed, r'(?m)^server +skipped$')
+        self.assertEqual(set(), self.short)
+        # Nothing named: everything, as before.
+        for only in ('', '  '):
+            self.assertEqual(set(changes.AREAS), self.run_script(clone, EVENT='workflow_dispatch', ONLY=only)[0])
+        # The words are a manual run's alone.
+        merge = self.pull_request({'android/app.kt': 'class App\n'})
+        self.assertEqual({'android'}, self.run_script(self.checkout(merge), EVENT='pull_request', ONLY='windows')[0])
+        # A name that is no area fails the job, with nothing answered.
+        output = self.root / 'output'
+        output.write_text('')
+        result = subprocess.run([sys.executable, '-I', str(SCRIPT)], cwd=clone, capture_output=True, text=True,
+                                env=dict(self.env, GITHUB_OUTPUT=str(output), EVENT='workflow_dispatch', ONLY='windows ios'))
+        self.assertEqual(1, result.returncode)
+        self.assertIn('only: no area is named ios. The areas: server, race, ', result.stderr)
+        self.assertEqual('', output.read_text())
+
     def test_a_pull_request_that_changes_one_job_runs_that_job(self):
         text = workflow()
-        server_macos = ("    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.mac-updater == 'true'\n"
+        server_macos = ("    if: (needs.changes.outputs.server == 'true' || needs.changes.outputs.mac-updater == 'true')"
+                        " && needs.changes.outputs.draft != 'true'\n"
                         "    runs-on: macos-26\n")
         self.assertEqual(1, text.count(server_macos))
         merge = self.pull_request({changes.WORKFLOW: text.replace(server_macos, server_macos.replace('macos-26', 'macos-27'))})
@@ -813,7 +970,8 @@ class RunTest(unittest.TestCase):
         result = subprocess.run([sys.executable, '-I', str(SCRIPT), 'main'], cwd=self.origin, env=self.env,
                                 capture_output=True, text=True)
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertRegex(result.stdout, r'(?m)^apple +runs: apple/App/Home\.swift$')
+        # What its pull request would run once it is ready: a draft's Macs wait.
+        self.assertRegex(result.stdout, r'(?m)^apple +runs, once the pull request is ready: apple/App/Home\.swift$')
         self.assertRegex(result.stdout, r'(?m)^apple-tv +skipped$')
 
 

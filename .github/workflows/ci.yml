@@ -1,11 +1,21 @@
 name: CI
 
+# While a pull request is a draft, the jobs on GitHub's Macs and Windows
+# machines and Android's wait; marking it ready (ready_for_review) starts a
+# run with everything its change needs. A run started by hand runs
+# everything, or only the areas its `only` input names. deploy/ci/changes.py
+# decides both.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
+      only:
+        description: "Run only these areas, as deploy/ci/changes.py names them (for example: windows, or apple-tv android). Empty runs everything"
+        type: string
+        default: ''
       sign_windows:
         description: Also sign and verify a Windows installer (seven Artifact Signing signatures)
         type: boolean
@@ -70,6 +80,10 @@ jobs:
       apple-tv-short: ${{ steps.areas.outputs.apple-tv-short }}
       linux-packages-short: ${{ steps.areas.outputs.linux-packages-short }}
       android-short: ${{ steps.areas.outputs.android-short }}
+      # 'true' while the pull request is a draft. The script already answers
+      # 'false' for the areas that wait; server-macos, whose area a Linux
+      # job shares, reads this.
+      draft: ${{ steps.areas.outputs.draft }}
     steps:
       # Two commits deep for a pull request: its changes are those between
       # the commit checked out, which merges it into its base branch, and
@@ -99,6 +113,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           FINISHED: ${{ steps.finished.outputs.commits }}
+          # Whether the pull request is a draft, and the areas a manual run
+          # names: read from the environment, never written into a command.
+          DRAFT: ${{ github.event.pull_request.draft }}
+          ONLY: ${{ inputs.only }}
         run: python3 -I deploy/ci/changes.py
 
   # The Mac menu bar app (macos/): its Swift tests, on the image the release
@@ -284,10 +302,12 @@ jobs:
   # run the same code on every system and are tested in the server job. The
   # server-race job runs on Linux, so the macOS-only code runs under the race
   # detector here. The Mac updater's tests are a step of their own, which
-  # runs only when the updater's code changed.
+  # runs only when the updater's code changed. Like every job on a Mac it
+  # waits while the pull request is a draft; it says so itself, since the
+  # server area also starts the Linux job.
   server-macos:
     needs: changes
-    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.mac-updater == 'true'
+    if: (needs.changes.outputs.server == 'true' || needs.changes.outputs.mac-updater == 'true') && needs.changes.outputs.draft != 'true'
     runs-on: macos-26
     # actions: write removes the cache this job's new one replaces, on main
     # only, as in the server job.

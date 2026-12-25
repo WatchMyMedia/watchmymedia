@@ -14,6 +14,17 @@ its answer (`needs.changes.outputs.<area>`). A job runs when:
   - a job that needs its output runs (ALSO);
   - the run was started by hand, or there is no commit to compare with.
 
+A run started by hand can name the areas to run (ONLY, the workflow's
+`only` input: "windows", "apple-tv android"), to try a branch on one
+platform without the rest; with none named it runs everything. A name that
+is no area stops the run.
+
+While a pull request is a draft (DRAFT), the jobs on GitHub's Macs and
+Windows machines, and Android's, wait (HELD): those machines are the scarce
+and slow ones, and a branch still being built or reviewed is pushed to many
+times. The Linux jobs run as ever. Marking the pull request ready starts a
+run with everything its change needs.
+
 On main a run is never cancelled, and one that waits for another is
 replaced by a newer one. So a push there is measured from the commit of
 main's last run that finished (FINISHED, newest first), not from the commit
@@ -46,8 +57,9 @@ the repository, and it runs for every change.
 
 In the changes job the event comes from the environment:
 
-    EVENT=pull_request python3 -I deploy/ci/changes.py
+    EVENT=pull_request DRAFT=false python3 -I deploy/ci/changes.py
     EVENT=push BEFORE=<sha> FINISHED='<sha> <sha>' python3 -I deploy/ci/changes.py
+    EVENT=workflow_dispatch ONLY='windows' python3 -I deploy/ci/changes.py
 
 Here, it prints what a pull request from this branch would run:
 
@@ -211,6 +223,13 @@ SHORT = {
 ONCE = ('apple', 'apple-tv')
 PINS = ('apple/project.yml', 'apple/Kit/Package.swift', 'apple/Kit/Package.resolved')
 
+# What waits while a pull request is a draft: every area whose jobs run on
+# a Mac or on Windows, and Android's, the longest of the Linux ones.
+# server-macos shares the server area with a Linux job, so that job reads
+# the draft answer itself. deploy/ci/changes_test.py holds this to the
+# machine each job runs on.
+HELD = ('android', 'apple', 'apple-tv', 'apple-api', 'windows', 'windows-app', 'macos-app', 'mac-updater')
+
 JOB = re.compile(r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)')
 GATE = re.compile(r"needs\.changes\.outputs\.([\w-]+) == 'true'")
 
@@ -262,10 +281,11 @@ def edited_areas(before, after):
     return areas & set(AREAS)
 
 
-def plan(files, workflow_before, workflow_after, merged=False, on_main=False):
+def plan(files, workflow_before, workflow_after, merged=False, on_main=False, draft=False):
     """For each area, why it runs: empty when it doesn't.
 
     merged: the change is a pull request's merge on main. on_main: the run is main's.
+    draft: the pull request is a draft, and what waits for it to be ready does not run.
     """
     why = changed_areas(files)
     if merged:
@@ -280,6 +300,9 @@ def plan(files, workflow_before, workflow_after, merged=False, on_main=False):
         for other in others:
             if why[area] and not why[other]:
                 why[other].append(f'main runs it with {area}')
+    if draft:
+        for area in HELD:
+            why[area] = []
     for area, others in ALSO.items():
         for other in others:
             if why[area] and not why[other]:
@@ -289,6 +312,22 @@ def plan(files, workflow_before, workflow_after, merged=False, on_main=False):
 
 def everything(reason):
     return {area: [reason] for area in AREAS}
+
+
+def chosen(only):
+    """For a run started by hand that names its areas: why each runs. Raises ValueError for a name that is no area."""
+    names = only.replace(',', ' ').split()
+    unknown = [name for name in names if name not in AREAS]
+    if unknown:
+        raise ValueError(f"only: no area is named {', '.join(unknown)}. The areas: {', '.join(AREAS)}")
+    why = {area: ['named in the manual run'] if area in names else [] for area in AREAS}
+    # As on main: the Windows app's jobs with the Windows server's, and what a job needs.
+    for more in (ON_MAIN, ALSO):
+        for area, others in more.items():
+            for other in others:
+                if why[area] and not why[other]:
+                    why[other].append(f'{area} brings it')
+    return why
 
 
 def git(*args):
@@ -339,11 +378,11 @@ def merges_pull_requests(base):
                     for parents, subject in commits))
 
 
-def plan_from(base, merged=False, on_main=False):
+def plan_from(base, merged=False, on_main=False, draft=False):
     files = [path for path in git('diff', '--name-only', '--no-renames', '-z', base, 'HEAD').split('\0') if path]
     shown = subprocess.run(['git', 'show', f'{base}:{WORKFLOW}'], capture_output=True, text=True)
     with open(WORKFLOW) as workflow:
-        return plan(files, shown.stdout if shown.returncode == 0 else None, workflow.read(), merged, on_main)
+        return plan(files, shown.stdout if shown.returncode == 0 else None, workflow.read(), merged, on_main, draft)
 
 
 def reason(started):
@@ -353,13 +392,24 @@ def reason(started):
 def main(argv):
     event = os.environ.get('EVENT', '')
     built = set()
+    # A draft pull request: what waits for it to be ready, and would run.
+    draft = event == 'pull_request' and os.environ.get('DRAFT', '') == 'true'
+    waits = set()
     if event == 'workflow_dispatch':
-        why = everything('a manual run')
+        only = os.environ.get('ONLY', '')
+        try:
+            why = chosen(only) if only.strip() else everything('a manual run')
+        except ValueError as problem:
+            sys.exit(str(problem))
     elif event:
         before = os.environ.get('BEFORE', '')
         base = base_of(event, before, os.environ.get('FINISHED', '').split())
         on_main = event == 'push'
         why = plan_from(base, on_main=on_main) if base else everything('there is no earlier commit to compare with')
+        if draft:
+            ready = why
+            why = plan_from(base, draft=True) if base else {area: [] if area in HELD else started for area, started in why.items()}
+            waits = {area for area in HELD if ready[area]}
         if base and on_main:
             print(f"since {base[:8]}, {'the commit before this push' if base == before else 'where the last run finished'}\n")
             if merges_pull_requests(base):
@@ -371,7 +421,9 @@ def main(argv):
     # Only a pull request runs a short check, and what this prints for a
     # branch is what its pull request would run.
     shortened = short(why) if event in ('', 'pull_request') else set()
-    answers = {area: (f"runs{' its short check' if area in shortened else ''}: {reason(started)}") if started else
+    answers = {area: (f"runs{' its short check' if area in shortened else ''}"
+                      f"{', once the pull request is ready' if not event and area in HELD else ''}: {reason(started)}") if started else
+               'waits for the pull request to be ready' if area in waits else
                "skipped: the pull requests' runs built it" if area in built else 'skipped'
                for area, started in why.items()}
     width = max(map(len, answers))
@@ -383,6 +435,7 @@ def main(argv):
                 output.write(f"{area}={'true' if started else 'false'}\n")
             for area in SHORT:
                 output.write(f"{area}-short={'true' if area in shortened else 'false'}\n")
+            output.write(f"draft={'true' if draft else 'false'}\n")
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
             summary.write('| Area | This run |\n|---|---|\n')
