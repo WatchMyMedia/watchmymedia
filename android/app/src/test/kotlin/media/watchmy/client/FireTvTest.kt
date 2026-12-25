@@ -57,7 +57,7 @@ class FireTvTest {
         assertTrue(isFireTv(context.packageManager, forced = false))
     }
 
-    @Test fun `on a Fire TV the app starts as a TV, with its own name, and no casting`() {
+    @Test fun `on a Fire TV the app starts as a TV, with its own name, no casting and nothing for Android TV's launcher`() {
         packages.setSystemFeature("amazon.hardware.fire_tv", true)
         modelIs("AFTKRT")
         Settings.Global.putString(context.contentResolver, Settings.Global.DEVICE_NAME, null)
@@ -71,6 +71,7 @@ class FireTvTest {
         assertSame(CastService.None, app.services.cast)
         assertSame(CastReceiver.None, app.services.castReceiver)
         assertNull(app.castConnect)
+        assertFalse("Home isn't copied to Watch Next", copiesHome(app))
     }
 
     @Test fun `on Google TV the app starts as it always did`() {
@@ -81,7 +82,11 @@ class FireTvTest {
         assertFalse(app.isFireTv)
         assertTrue(app.isTv)
         assertEquals("Streamer", app.services.client.model)
+        assertTrue("Home keeps Watch Next", copiesHome(app))
     }
+
+    /** Whether the screens read the library through the one that keeps Watch Next (core:playback's WatchNextLibrary). */
+    private fun copiesHome(app: WatchMyMediaApp) = app.services.library.javaClass.simpleName == "WatchNextLibrary"
 
     /**
      * requiredFeature is what keeps the permission off phones, tablets and

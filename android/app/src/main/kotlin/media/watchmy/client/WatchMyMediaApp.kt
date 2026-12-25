@@ -215,6 +215,8 @@ class WatchMyMediaApp : Application(), SingletonImageLoader.Factory, OfflineDown
                 library = library, watchNextAccount = account(), playerSources = downloads?.playerSources ?: { it },
                 artwork = ArtworkLoader(this), httpClient = { data.mediaHttpClient },
                 gatewayOn = data::playbackGatewayOn, inUse = { data.servers.current.value?.server?.id },
+                // Amazon's home screen has rows of its own and doesn't say it reads Android TV's.
+                launcherRows = isTv && !isFireTv,
             )
         }.also { engine = it }
         data.onSessionChange { playback.setWatchNextAccount(account()) }
