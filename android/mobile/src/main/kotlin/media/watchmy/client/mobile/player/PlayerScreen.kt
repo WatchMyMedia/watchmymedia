@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -603,11 +604,16 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                     CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = WmmColors.Accent, strokeWidth = 3.dp, trackColor = Color.Transparent)
                 }
 
+                // What sits over the picture at a set distance from the controls keeps clear of what they keep
+                // clear of. While casting the system bars show and the controls move in by them; a Skip button
+                // that didn't sat on the end of the seek bar and the time left.
+                val clear = Modifier.windowInsetsPadding(playerControlsInsets)
+
                 // Automatic's note, under the top bar whether or not the controls show.
                 val note = latest(state.note)
                 androidx.compose.animation.AnimatedVisibility(
                     state.note != null && picker == null && !showEpisodes && state.error == null,
-                    Modifier.align(Alignment.TopCenter).padding(top = if (split != null) 12.dp else 76.dp, start = 16.dp, end = 16.dp),
+                    Modifier.align(Alignment.TopCenter).then(clear).padding(top = if (split != null) 12.dp else 76.dp, start = 16.dp, end = 16.dp),
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) {
@@ -616,7 +622,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                 val shownFillNote = latest(fillNote)
                 androidx.compose.animation.AnimatedVisibility(
                     fillNote != null && picker == null && !showEpisodes,
-                    Modifier.align(Alignment.TopCenter).padding(top = (if (state.note != null) 48.dp else 0.dp) + (if (split != null) 12.dp else 76.dp), start = 16.dp, end = 16.dp),
+                    Modifier.align(Alignment.TopCenter).then(clear).padding(top = (if (state.note != null) 48.dp else 0.dp) + (if (split != null) 12.dp else 76.dp), start = 16.dp, end = 16.dp),
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) {
@@ -633,12 +639,12 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                 val upNext = latest(state.upNext)
                 // A question's answer has the picture paused under it: the card and Skip wait until it closes.
                 val cardShown = state.upNext != null && (!controls.visible || split != null) && picker == null && !showEpisodes && !sceneOpen && state.error == null
-                androidx.compose.animation.AnimatedVisibility(cardShown && split == null, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 20.dp), enter = fadeIn(), exit = fadeOut()) {
+                androidx.compose.animation.AnimatedVisibility(cardShown && split == null, Modifier.align(Alignment.BottomStart).then(clear).padding(start = 16.dp, bottom = 20.dp), enter = fadeIn(), exit = fadeOut()) {
                     MiniProgress(readProgress)
                 }
                 androidx.compose.animation.AnimatedVisibility(
                     cardShown,
-                    Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp),
+                    Modifier.align(Alignment.BottomEnd).then(clear).padding(end = 16.dp, bottom = 16.dp),
                     enter = fadeIn() + slideInHorizontally { it / 3 },
                     exit = fadeOut(),
                 ) {
@@ -657,7 +663,7 @@ private fun PlayerContent(controller: PlaybackController, selection: PlayerSelec
                 androidx.compose.animation.AnimatedVisibility(
                     // It makes way for a seek thumbnail (PlayerScrub).
                     state.skip != null && picker == null && !showEpisodes && !sceneOpen && !cardShown && state.error == null && !(scrubbing && state.trickplay != null),
-                    Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = skipBottom),
+                    Modifier.align(Alignment.BottomEnd).then(clear).padding(end = 16.dp, bottom = skipBottom),
                     enter = fadeIn(),
                     exit = fadeOut(),
                 ) {
