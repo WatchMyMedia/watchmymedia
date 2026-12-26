@@ -232,6 +232,77 @@ func (t *Tracker) Device(ctx context.Context, id int64) (DeviceDetail, error) {
 	return d, nil
 }
 
+// AddressSeen is one person's device that played from an address.
+type AddressSeen struct {
+	User     UserRef   `json:"user"`
+	Device   *Device   `json:"device,omitempty" required:"false" doc:"Absent when the device is gone."`
+	Viewings int64     `json:"viewings"`
+	LastAt   time.Time `json:"lastAt" doc:"When its newest viewing from the address started."`
+}
+
+// AddressDetail is an address plays came from: the kind of network it is
+// on, and who played from it.
+type AddressDetail struct {
+	IP       string        `json:"ip"`
+	Network  string        `json:"network" enum:"local,tailnet,remote" doc:"local (at home), tailnet or remote."`
+	Viewings int64         `json:"viewings" doc:"The viewings in the history that came from it."`
+	FirstAt  time.Time     `json:"firstAt" doc:"When the first of them started."`
+	LastAt   time.Time     `json:"lastAt" doc:"When the newest did."`
+	Seen     []AddressSeen `json:"seen" nullable:"false" doc:"Each person's devices that played from it, the one that did last first; at most 50."`
+}
+
+// Address is who played from an address, by the viewings still in the
+// history. sql.ErrNoRows when none did.
+func (t *Tracker) Address(ctx context.Context, ip netip.Addr) (AddressDetail, error) {
+	ip = ip.Unmap()
+	a := AddressDetail{IP: ip.String(), Network: netguard.Classify(ip), Seen: []AddressSeen{}}
+	if t.db == nil || !ip.IsValid() {
+		return a, sql.ErrNoRows
+	}
+	type seen struct {
+		AddressSeen
+		first time.Time
+	}
+	// A viewing is at the address its newest sitting came from, which one
+	// index holds; its person and device are read from its row.
+	rows, err := readAll(ctx, t.db, func(rows *sql.Rows, s *seen) error {
+		var user, device sql.NullInt64
+		var d Device
+		var first, last string
+		if err := rows.Scan(&user, &s.User.Name, &device, &d.Name, &d.Product, &d.Platform, &d.Version, &s.Viewings, &first, &last); err != nil {
+			return err
+		}
+		s.User.ID, s.first, s.LastAt = user.Int64, db.ParseTime(first), db.ParseTime(last)
+		if d.ID = device.Int64; device.Valid {
+			s.Device = &d
+		}
+		return nil
+	}, `
+		SELECT p.user_id, COALESCE(u.name, p.user_name), d.id, COALESCE(d.name, ''), COALESCE(d.product, ''), COALESCE(d.platform, ''), COALESCE(d.version, ''),
+			COUNT(*), MIN(p.started_at), MAX(p.started_at)
+		FROM plays p INDEXED BY plays_latest_ip_idx LEFT JOIN users u ON u.id = p.user_id LEFT JOIN devices d ON d.id = p.device_id
+		WHERE p.ip = ? AND p.group_latest = 1 AND `+finished+`
+		GROUP BY p.user_id, d.id ORDER BY 10 DESC, 1, 3`, a.IP)
+	if err != nil {
+		return a, err
+	}
+	if len(rows) == 0 {
+		return a, sql.ErrNoRows
+	}
+	a.FirstAt = rows[0].first
+	for _, s := range rows {
+		a.Viewings += s.Viewings
+		a.FirstAt = minTime(a.FirstAt, s.first)
+		if s.LastAt.After(a.LastAt) {
+			a.LastAt = s.LastAt
+		}
+		if len(a.Seen) < addressesShown {
+			a.Seen = append(a.Seen, s.AddressSeen)
+		}
+	}
+	return a, nil
+}
+
 // tidyDevices deletes the devices no play in the history is of, once they
 // have not been seen for deviceUnseen: a play too short to keep, or since
 // deleted or trimmed, was all they had. It returns how many went.

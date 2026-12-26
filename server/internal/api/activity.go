@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -510,6 +511,12 @@ type DeviceIDInput struct {
 
 type ActivityDeviceOutput struct{ Body activity.DeviceDetail }
 
+type AddressInput struct {
+	Address string `path:"address" maxLength:"64" doc:"An IPv4 or IPv6 address, as a play has it."`
+}
+
+type ActivityAddressOutput struct{ Body activity.AddressDetail }
+
 type SeriesInput struct {
 	Days   int    `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"Today and the days before it, so many in all, in the server's time zone; 0 is all time."`
 	By     string `query:"by" enum:"plays,time" default:"plays"`
@@ -969,6 +976,28 @@ func registerActivityDevices(h huma.API, deps Deps) {
 			return nil, notFound(err, "device not found")
 		}
 		return &ActivityDeviceOutput{Body: d}, nil
+	})
+
+	huma.Register(h, huma.Operation{
+		OperationID: "getActivityAddress",
+		Method:      http.MethodGet,
+		Path:        Prefix + "/activity/addresses/{address}",
+		Summary:     "An address plays came from: its kind of network and who played from it (admin)",
+		Description: "The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on, and nothing of where in the world it is.",
+		Tags:        []string{"activity"},
+	}, func(ctx context.Context, in *AddressInput) (*ActivityAddressOutput, error) {
+		if err := admin(ctx); err != nil {
+			return nil, err
+		}
+		ip, err := netip.ParseAddr(in.Address)
+		if err != nil {
+			return nil, huma.Error422UnprocessableEntity("not an address")
+		}
+		a, err := deps.Activity.Address(ctx, ip)
+		if err != nil {
+			return nil, notFound(err, "nothing in the history came from this address")
+		}
+		return &ActivityAddressOutput{Body: a}, nil
 	})
 }
 

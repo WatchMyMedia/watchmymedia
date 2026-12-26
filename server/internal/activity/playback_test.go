@@ -674,6 +674,20 @@ func TestDevices(t *testing.T) {
 	if _, err := tr.Device(ctx, 9999); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("a device that isn't there: %v", err)
 	}
+	// Who played from an address: at home, three of ann's and one of bob's,
+	// the newest first. The play too short to keep isn't one.
+	home, err := tr.Address(ctx, mustAddr("::ffff:192.168.1.20"))
+	if err != nil || home.IP != "192.168.1.20" || home.Network != "local" || home.Viewings != 3 || len(home.Seen) != 3 ||
+		home.Seen[0].User.Name != "bob" || home.Seen[0].Device.Name != "Chrome on Android" || home.Seen[0].Viewings != 1 ||
+		!home.FirstAt.Before(home.LastAt) || !home.LastAt.Equal(home.Seen[0].LastAt) {
+		t.Errorf("the address at home = %+v, %v", home, err)
+	}
+	if away, err := tr.Address(ctx, mustAddr("203.0.113.7")); err != nil || away.Network != "remote" || away.Viewings != 1 || len(away.Seen) != 1 || away.Seen[0].Device.Name != "Bedroom TV" {
+		t.Errorf("the address away = %+v, %v", away, err)
+	}
+	if _, err := tr.Address(ctx, mustAddr("203.0.113.8")); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("an address nothing came from: %v", err)
+	}
 
 	// Nothing goes while it was seen lately; after, only what has no play.
 	if n, err := tr.tidyDevices(ctx); err != nil || n != 0 {

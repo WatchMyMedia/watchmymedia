@@ -810,6 +810,81 @@
         ],
         "type": "object"
       },
+      "ActivityAddressDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "firstAt": {
+            "description": "When the first of them started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "lastAt": {
+            "description": "When the newest did.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "network": {
+            "description": "local (at home), tailnet or remote.",
+            "enum": [
+              "local",
+              "tailnet",
+              "remote"
+            ],
+            "type": "string"
+          },
+          "seen": {
+            "description": "Each person's devices that played from it, the one that did last first; at most 50.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityAddressSeen"
+            },
+            "type": "array"
+          },
+          "viewings": {
+            "description": "The viewings in the history that came from it.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ip",
+          "network",
+          "viewings",
+          "firstAt",
+          "lastAt",
+          "seen"
+        ],
+        "type": "object"
+      },
+      "ActivityAddressSeen": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/ActivityDevice",
+            "description": "Absent when the device is gone."
+          },
+          "lastAt": {
+            "description": "When its newest viewing from the address started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/ActivityUserRef"
+          },
+          "viewings": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user",
+          "viewings",
+          "lastAt"
+        ],
+        "type": "object"
+      },
       "ActivityAutoSwitch": {
         "additionalProperties": false,
         "properties": {
@@ -25367,6 +25442,51 @@
           "activity"
         ],
         "x-asked-often": true
+      }
+    },
+    "/api/activity/addresses/{address}": {
+      "get": {
+        "description": "The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on, and nothing of where in the world it is.",
+        "operationId": "getActivityAddress",
+        "parameters": [
+          {
+            "description": "An IPv4 or IPv6 address, as a play has it.",
+            "in": "path",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "description": "An IPv4 or IPv6 address, as a play has it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityAddressDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "An address plays came from: its kind of network and who played from it (admin)",
+        "tags": [
+          "activity"
+        ]
       }
     },
     "/api/activity/devices": {

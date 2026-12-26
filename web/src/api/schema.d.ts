@@ -24,6 +24,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/activity/addresses/{address}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An address plays came from: its kind of network and who played from it (admin)
+         * @description The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on, and nothing of where in the world it is.
+         */
+        get: operations["getActivityAddress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/activity/devices": {
         parameters: {
             query?: never;
@@ -6399,6 +6419,43 @@ export interface components {
              * @description The Seerr user this person requests as; absent when not linked.
              */
             seerrUserId?: number;
+        };
+        ActivityAddressDetail: {
+            /**
+             * Format: date-time
+             * @description When the first of them started.
+             */
+            firstAt: string;
+            ip: string;
+            /**
+             * Format: date-time
+             * @description When the newest did.
+             */
+            lastAt: string;
+            /**
+             * @description local (at home), tailnet or remote.
+             * @enum {string}
+             */
+            network: "local" | "tailnet" | "remote";
+            /** @description Each person's devices that played from it, the one that did last first; at most 50. */
+            seen: components["schemas"]["ActivityAddressSeen"][];
+            /**
+             * Format: int64
+             * @description The viewings in the history that came from it.
+             */
+            viewings: number;
+        };
+        ActivityAddressSeen: {
+            /** @description Absent when the device is gone. */
+            device?: components["schemas"]["ActivityDevice"];
+            /**
+             * Format: date-time
+             * @description When its newest viewing from the address started.
+             */
+            lastAt: string;
+            user: components["schemas"]["ActivityUserRef"];
+            /** Format: int64 */
+            viewings: number;
         };
         ActivityAutoSwitch: {
             /** Format: date-time */
@@ -16547,6 +16604,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveActivity"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getActivityAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An IPv4 or IPv6 address, as a play has it. */
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityAddressDetail"];
                 };
             };
             /** @description Error */

@@ -336,6 +336,8 @@ func TestHistorySpeed(t *testing.T) {
 		{"one user's playback, 365 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Playback(ctx, PlaybackQuery{Days: 365, UserID: 3}); return err })},
 		{"devices", 50 * time.Millisecond, fresh(func() error { _, err := tr.Devices(ctx); return err })},
 		{"one device", 50 * time.Millisecond, fresh(func() error { _, err := tr.Device(ctx, 31); return err })},
+		// A home address has a tenth of everything one person watched.
+		{"who played from an address", 50 * time.Millisecond, func() error { _, err := tr.Address(ctx, netip.MustParseAddr("192.168.1.13")); return err }},
 		{"users", 50 * time.Millisecond, fresh(func() error { _, err := tr.Users(ctx); return err })},
 		{"one user", 90 * time.Millisecond, fresh(func() error { _, err := tr.User(ctx, 3); return err })},
 	}

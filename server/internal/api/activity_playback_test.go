@@ -67,6 +67,16 @@ func TestPlaybackStatisticsAndDevices(t *testing.T) {
 	refused(e.member, "/activity/devices", http.StatusForbidden)
 	refused(e.member, fmt.Sprintf("/activity/devices/%d", devices.Items[0].Device.ID), http.StatusForbidden)
 
+	var address activity.AddressDetail
+	e.get(e.client, "/activity/addresses/192.168.1.20", &address)
+	if address.Network != "local" || address.Viewings != 2 || len(address.Seen) != 2 || address.Seen[0].User.ID != e.memberID || address.Seen[1].Device == nil {
+		t.Errorf("an address = %s", asJSON(t, address))
+	}
+	refused(e.client, "/activity/addresses/192.168.1.21", http.StatusNotFound)
+	refused(e.client, "/activity/addresses/2001:db8::1", http.StatusNotFound)
+	refused(e.client, "/activity/addresses/nowhere", http.StatusUnprocessableEntity)
+	refused(e.member, "/activity/addresses/192.168.1.20", http.StatusForbidden)
+
 	// History by what the waiting was down to: this one's has no known cause.
 	var page activity.Page
 	for path, want := range map[string]int{"/history?trouble=true": 1, "/history?cause=server": 0, "/history?cause=connection": 0, "/history": 2} {
