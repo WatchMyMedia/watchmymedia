@@ -24,9 +24,12 @@ const CountCap = 10_000
 type Filter struct {
 	// Q matches titles (any part of three or more characters, or SxxEyy),
 	// user and device names, and the start of an IP address.
-	Q         string
-	UserID    int64
-	DeviceID  int64
+	Q        string
+	UserID   int64
+	DeviceID int64
+	// IP keeps what came from one address, written as netip.Addr writes it:
+	// a viewing any sitting of which did, or with Ungrouped the plays that did.
+	IP        string
 	Type      string // movie, episode or file
 	LibraryID int64
 	Mode      string
@@ -173,6 +176,13 @@ func (t *Tracker) where(f Filter) (string, []any) {
 	}
 	if f.DeviceID != 0 {
 		add("p.device_id = ?", f.DeviceID)
+	}
+	// A viewing is at every address a sitting of it came from, as who
+	// connected from an address counts them (Address).
+	if f.IP != "" && f.Ungrouped {
+		add("p.ip = ?", f.IP)
+	} else if f.IP != "" {
+		add("p.group_id IN (SELECT group_id FROM plays INDEXED BY plays_ip_idx WHERE ip = ? AND stopped_at IS NOT NULL)", f.IP)
 	}
 	if f.Type != "" {
 		add("p.item_type = ?", f.Type)

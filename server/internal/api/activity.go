@@ -414,6 +414,7 @@ type HistoryInput struct {
 	Q         string `query:"q" maxLength:"200" doc:"Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address."`
 	User      int64  `query:"user" doc:"Admins only; others always see their own."`
 	Device    int64  `query:"device"`
+	IP        string `query:"ip" maxLength:"64" required:"false" doc:"Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start."`
 	Type      string `query:"type" enum:",movie,episode,file"`
 	Library   int64  `query:"library"`
 	Mode      string `query:"mode" enum:",direct,remux,audio,transcode"`
@@ -438,6 +439,12 @@ func (in *HistoryInput) filter(ctx context.Context, v activity.Viewer, vis *acti
 	if in.Completed != "" {
 		c := in.Completed == "true"
 		f.Completed = &c
+	}
+	// An address as plays keep it. One that isn't an address finds nothing.
+	if f.IP = in.IP; f.IP != "" {
+		if ip, err := netip.ParseAddr(f.IP); err == nil {
+			f.IP = ip.Unmap().String()
+		}
 	}
 	f.UserID = scopeUser(ctx, v, f.UserID)
 	return f

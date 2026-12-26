@@ -74,8 +74,13 @@ the user asks in this conversation; see Authority in the root file.
   Stats as Watching or Playback) starts with `TopLine.tsx`: a link to each
   view, with the view in the address, and what the one shown adds up to. An
   IP address is always drawn by `Address` (`Address.tsx`), a button for who
-  connected from it to an admin and words alone to anyone else, and a
-  device by `DeviceLink` (`links.tsx`), which does the same. The pages' words are in
+  connected from it to an admin and words alone to anyone else. A list
+  whose rows go by themselves (Now playing) wraps them in `AddressesHeld`,
+  so the panel outlives its row. The device a viewing was on, in the
+  history, Stats or an address's panel, is drawn by `DeviceLink`
+  (`links.tsx`), a link to its page for an admin. Now playing names a
+  play's device in words: one playing for the first time has no page
+  until that play is in the history. The pages' words are in
   `src/lib/activityWords.ts`, `viewings.ts` (rows), `oneViewing.ts`,
   `statsWords.ts`, `playbackWords.ts`, `reasons.ts`, `peopleWords.ts`,
   `deviceWords.ts`, `addressWords.ts`, `logWords.ts` (with

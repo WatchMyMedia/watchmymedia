@@ -73,6 +73,22 @@ func TestPlaybackStatisticsAndDevices(t *testing.T) {
 		t.Errorf("an address = %s", asJSON(t, address))
 	}
 	refused(e.client, "/activity/addresses/192.168.1.21", http.StatusNotFound)
+	// History narrowed to the address lists the viewings it counted, however the address is written, and a member's are still their own.
+	var at activity.Page
+	e.get(e.client, "/history?ip=::ffff:192.168.1.20", &at)
+	if at.Total != address.Viewings || len(at.Items) != int(address.Viewings) {
+		t.Errorf("history at the address = %d viewings, the address counts %d", at.Total, address.Viewings)
+	}
+	e.get(e.client, "/history?ip=192.168.1.2", &at)
+	if at.Total != 0 {
+		t.Errorf("an address that only starts the same lists %d viewings", at.Total)
+	}
+	e.get(e.member, "/history?ip=192.168.1.20", &at)
+	for _, r := range at.Items {
+		if r.User.ID != e.memberID {
+			t.Errorf("a member narrowing by address sees %s's viewing", r.User.Name)
+		}
+	}
 	refused(e.client, "/activity/addresses/2001:db8::1", http.StatusNotFound)
 	refused(e.client, "/activity/addresses/nowhere", http.StatusUnprocessableEntity)
 	refused(e.member, "/activity/addresses/192.168.1.20", http.StatusForbidden)

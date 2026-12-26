@@ -210,6 +210,8 @@ function Filters({ search, set, admin, now, rows }: { search: HistorySearch; set
   // Only Stats narrows by library, and its link says which by number.
   const libraries = useQuery({ ...librariesQuery, enabled: !!search.library, staleTime: 60_000 })
   if (search.library) applied.push({ key: 'library', name: 'Library', label: libraries.data?.items.find((l) => l.id === search.library)?.name ?? 'One library' })
+  // Only who connected from an address narrows by one, whole.
+  if (search.ip) applied.push({ key: 'ip', name: 'Address', label: search.ip })
   const [row] = rows
   if (search.device) applied.push({ key: 'device', name: 'Device', label: row?.device?.name ?? 'One device' })
   if (search.movie || search.show || search.episode) {

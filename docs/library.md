@@ -255,7 +255,8 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   addresses it played from.
 - **An address**, wherever an admin sees one, opens a panel of who connected from it: whether it is
   on your home network, over your tailnet or away from home, when it was first and last seen, and
-  each person and device with how many viewings, and a way to those in History.
+  each person and device with how many viewings, and a way to those in History. A viewing counts at
+  every address a sitting of it came from, so one begun away and finished at home is at both.
 - **Downloads**: what each phone and tablet holds to watch without a connection, whose it is,
   how much space it takes and what is on its way, for everyone or one person, with Revoke for
   one title or for everything on a device (see [Offline downloads](apps.md#offline-downloads)).

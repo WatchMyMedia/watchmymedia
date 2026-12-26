@@ -58,6 +58,23 @@ describe('Now playing', () => {
     expect(member.maybeButton('198.51.100.4')).toBeUndefined()
   })
 
+  it('keeps the address open when its play ends, and closed, hands focus to the list', async () => {
+    holdClock(NOW, true)
+    const p = await draw(<NowPlaying />)
+    await openPanel(/^Stream details/, 1)
+    await press(p.button('198.51.100.4'))
+    // The play ends while its address is read: its row goes at the next look.
+    answer(server, { '/api/activity': live([livePlay()], { max: 1 }) })
+    await pass(16_000)
+    expect(p.words()).not.toContain('Kitchen iPad')
+    expect(dialog()?.textContent).toContain('198.51.100.4')
+    await key(document.activeElement!, 'Escape')
+    expect(dialog()).toBeNull()
+    // Its button went with the row. Focus is not left on the page's body, where a keyboard starts over.
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.textContent).toContain('Watching now')
+  })
+
   it('with a worker converting, the numbers say which and how it reads the file', async () => {
     const worker = { name: 'node-a', state: 'ready', encoder: 'h264_qsv', hwaccel: 'qsv', limit: 3, used: 1 } as never
     answer(server, { '/api/activity': live([livePlay({ stream: converted, transcode: { speed: 2.4, positionMs: 20 * MIN, machine: 'node-a', reads: 'server' } as never })], { sessions: 0, workers: [worker] }) })

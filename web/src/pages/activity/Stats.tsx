@@ -31,6 +31,8 @@ export function Stats({ search }: { search: StatsSearch }) {
   const played = useQuery({ ...playbackQuery(which), enabled: playback })
   const [viewings, playedMs] = playback ? [played.data?.viewings, played.data?.playedMs ?? 0] : [cards.data?.plays, cards.data?.playedMs ?? 0]
   const { keptFrom } = (playback ? played : cards).data ?? {}
+  // What is shown while another choice is read is the last one's, and says nothing of this one.
+  const stale = (playback ? played : cards).isPlaceholderData
   // How far back the charts go: one library's are counted from the plays kept, as are a member's who has limits, which this page isn't told of.
   const charts = playback || which.library ? 'kept' : admin ? columnsOf(days) : undefined
 
@@ -73,7 +75,7 @@ export function Stats({ search }: { search: StatsSearch }) {
         )}
       </div>
 
-      {keptFrom && !!viewings && (
+      {keptFrom && !!viewings && !stale && (
         <p className="mt-3.5 text-[13px] text-neutral-400">
           {keptWords(keptFrom, new Date(), charts)}
           {manage && (
@@ -88,7 +90,7 @@ export function Stats({ search }: { search: StatsSearch }) {
       )}
 
       {playback ? <Playback of={played} which={which} /> : <Watching of={cards} which={which} by={by} order={search.order} onOrder={(order) => set({ order })} />}
-      {viewings === 0 && <Nothing>{nothingWords(days, keptFrom, new Date())}</Nothing>}
+      {viewings === 0 && !stale && <Nothing>{nothingWords(days, keptFrom, new Date())}</Nothing>}
     </div>
   )
 }

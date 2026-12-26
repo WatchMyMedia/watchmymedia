@@ -222,8 +222,8 @@ func (t *Tracker) Device(ctx context.Context, id int64) (DeviceDetail, error) {
 		}
 		return nil
 	}, `
-		SELECT p.ip, COUNT(*), MIN(p.started_at), MAX(p.started_at)
-		FROM plays p INDEXED BY plays_device_idx WHERE p.device_id = ? AND p.group_latest = 1 AND p.ip != ''
+		SELECT p.ip, COUNT(DISTINCT p.group_id), MIN(p.started_at), MAX(p.started_at)
+		FROM plays p INDEXED BY plays_device_idx WHERE p.device_id = ? AND `+finished+` AND p.ip != ''
 		GROUP BY p.ip ORDER BY 4 DESC LIMIT ?`, id, addressesShown)
 	if err != nil {
 		return d, err
@@ -245,61 +245,61 @@ type AddressSeen struct {
 type AddressDetail struct {
 	IP       string        `json:"ip"`
 	Network  string        `json:"network" enum:"local,tailnet,remote" doc:"local (at home), tailnet or remote."`
-	Viewings int64         `json:"viewings" doc:"The viewings in the history that came from it."`
+	Viewings int64         `json:"viewings" doc:"The viewings in the history any part of which came from it; history's ip filter lists them."`
 	FirstAt  time.Time     `json:"firstAt" doc:"When the first of them started."`
 	LastAt   time.Time     `json:"lastAt" doc:"When the newest did."`
-	Seen     []AddressSeen `json:"seen" nullable:"false" doc:"Each person's devices that played from it, the one that did last first; at most 50."`
+	Seen     []AddressSeen `json:"seen" nullable:"false" doc:"Each person's devices that played from it, the one that did last first; at most 50. A viewing that changed device there is on both lines."`
 }
 
 // Address is who played from an address, by the viewings still in the
-// history. sql.ErrNoRows when none did.
+// history: a viewing counts at each address any sitting of it came from, so
+// one begun somewhere and finished at home is found at both. sql.ErrNoRows
+// when none did.
 func (t *Tracker) Address(ctx context.Context, ip netip.Addr) (AddressDetail, error) {
 	ip = ip.Unmap()
 	a := AddressDetail{IP: ip.String(), Network: netguard.Classify(ip), Seen: []AddressSeen{}}
 	if t.db == nil || !ip.IsValid() {
 		return a, sql.ErrNoRows
 	}
-	type seen struct {
-		AddressSeen
-		first time.Time
+	// A viewing that changed device at the address is on two lines and is
+	// one viewing, so the total is counted apart from the lines.
+	var first, last sql.NullString
+	if err := t.db.QueryRowContext(ctx, `
+		SELECT COUNT(DISTINCT p.group_id), MIN(p.started_at), MAX(p.started_at)
+		FROM plays p INDEXED BY plays_ip_idx WHERE p.ip = ? AND `+finished, a.IP).Scan(&a.Viewings, &first, &last); err != nil {
+		return a, err
 	}
-	// A viewing is at the address its newest sitting came from, which one
-	// index holds; its person and device are read from its row.
-	rows, err := readAll(ctx, t.db, func(rows *sql.Rows, s *seen) error {
+	if a.Viewings == 0 {
+		return a, sql.ErrNoRows
+	}
+	a.FirstAt, a.LastAt = db.ParseTime(first.String), db.ParseTime(last.String)
+	// The plays are read from the index alone, and a person and a device
+	// are looked up once for each line. People whose accounts are gone are
+	// told apart by the names their plays kept.
+	seen, err := readAll(ctx, t.db, func(rows *sql.Rows, s *AddressSeen) error {
 		var user, device sql.NullInt64
 		var d Device
-		var first, last string
-		if err := rows.Scan(&user, &s.User.Name, &device, &d.Name, &d.Product, &d.Platform, &d.Version, &s.Viewings, &first, &last); err != nil {
+		var last string
+		if err := rows.Scan(&user, &s.User.Name, &device, &d.Name, &d.Product, &d.Platform, &d.Version, &s.Viewings, &last); err != nil {
 			return err
 		}
-		s.User.ID, s.first, s.LastAt = user.Int64, db.ParseTime(first), db.ParseTime(last)
+		s.User.ID, s.LastAt = user.Int64, db.ParseTime(last)
 		if d.ID = device.Int64; device.Valid {
 			s.Device = &d
 		}
 		return nil
 	}, `
-		SELECT p.user_id, COALESCE(u.name, p.user_name), d.id, COALESCE(d.name, ''), COALESCE(d.product, ''), COALESCE(d.platform, ''), COALESCE(d.version, ''),
-			COUNT(*), MIN(p.started_at), MAX(p.started_at)
-		FROM plays p INDEXED BY plays_latest_ip_idx LEFT JOIN users u ON u.id = p.user_id LEFT JOIN devices d ON d.id = p.device_id
-		WHERE p.ip = ? AND p.group_latest = 1 AND `+finished+`
-		GROUP BY p.user_id, d.id ORDER BY 10 DESC, 1, 3`, a.IP)
+		SELECT s.user_id, COALESCE(u.name, s.user_name), d.id, COALESCE(d.name, ''), COALESCE(d.product, ''), COALESCE(d.platform, ''), COALESCE(d.version, ''), s.viewings, s.last
+		FROM (
+			SELECT p.user_id, p.user_name, p.device_id, COUNT(DISTINCT p.group_id) AS viewings, MAX(p.started_at) AS last
+			FROM plays p INDEXED BY plays_ip_idx WHERE p.ip = ? AND `+finished+`
+			GROUP BY p.user_id, CASE WHEN p.user_id IS NULL THEN p.user_name END, p.device_id
+		) s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN devices d ON d.id = s.device_id
+		ORDER BY s.last DESC, s.user_id, s.device_id LIMIT ?`, a.IP, addressesShown)
 	if err != nil {
 		return a, err
 	}
-	if len(rows) == 0 {
-		return a, sql.ErrNoRows
-	}
-	a.FirstAt = rows[0].first
-	for _, s := range rows {
-		a.Viewings += s.Viewings
-		a.FirstAt = minTime(a.FirstAt, s.first)
-		if s.LastAt.After(a.LastAt) {
-			a.LastAt = s.LastAt
-		}
-		if len(a.Seen) < addressesShown {
-			a.Seen = append(a.Seen, s.AddressSeen)
-		}
-	}
+	a.Seen = append(a.Seen, seen...)
 	return a, nil
 }
 

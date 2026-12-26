@@ -38,6 +38,9 @@ function day(v: unknown): string | undefined {
   return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(v) ? v : undefined
 }
 
+/** An IP address as a link wrote it: IPv4 or IPv6, with a zone where it has one. The server finds nothing for one that isn't. */
+const address = (v: unknown) => (typeof v === 'string' && /^[0-9a-f:.]{2,45}(%[\w.-]{1,16})?$/i.test(v) ? v : undefined)
+
 const oneOf = <T extends string>(v: unknown, xs: readonly T[]) => (xs.includes(v as T) ? (v as T) : undefined)
 const yes = (v: unknown) => (v === true || v === 'true' ? true : undefined)
 
@@ -53,6 +56,7 @@ export function validateHistorySearch(s: Record<string, unknown>): HistorySearch
     q: words(s.q),
     user: positive(s.user),
     device: positive(s.device),
+    ip: address(s.ip),
     type: oneOf(s.type, ['movie', 'episode', 'file'] as const),
     mode: oneOf(s.mode, ['direct', 'remux', 'audio', 'transcode'] as const),
     network: oneOf(s.network, ['local', 'tailnet', 'remote'] as const),

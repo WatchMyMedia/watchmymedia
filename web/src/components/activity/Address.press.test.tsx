@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ago, answer, holdClock, leo, sam } from '../../testing/household'
 import { answerDialog, dialog, draw, fakeServer, key, person, press } from '../../testing/press'
@@ -84,12 +85,20 @@ describe('An address', () => {
     await press(p.button('203.0.113.48'))
     await press(p.button('See its 12 viewings in History'))
     expect(p.router.state.location.pathname).toBe('/activity/history')
-    expect(p.router.state.location.search).toEqual({ q: '203.0.113.48' })
+    // By the address itself, whole: a search would also find those that only start the same.
+    expect(p.router.state.location.search).toEqual({ ip: '203.0.113.48' })
     expect(dialog()).toBeNull()
   })
 
   it('opens for one nothing in the history came from, with what its page knows', async () => {
     server.on('GET', '/api/activity/addresses/{address}', () => ({ status: 404, body: { title: 'Not Found', status: 404, detail: 'other words' } }))
+    // Draws with the app's own way of asking again, which would keep "Loading…" up for a second try.
+    const asks = await draw(<Address ip="203.0.113.48" network="remote" />, { qc: new QueryClient() })
+    await press(asks.button('203.0.113.48'))
+    expect(said(dialog())).toContain('No viewing in History came from this address.')
+    expect(server.to('GET', '/api/activity/addresses/203.0.113.48')).toHaveLength(1)
+    await key(document.activeElement!, 'Escape')
+    server.sent.length = 0
     const p = await draw(<Address ip="2001:db8::1" network="remote" />)
     await press(p.button('2001:db8::1'))
     expect(server.sent[0].path).toBe('/api/activity/addresses/2001%3Adb8%3A%3A1')

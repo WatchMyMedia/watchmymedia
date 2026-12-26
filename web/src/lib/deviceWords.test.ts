@@ -67,6 +67,8 @@ describe('how a device’s plays went', () => {
 
   it('doesn’t take waits that weren’t kept for none', () => {
     expect([played(4), played(4, { known: 0 }), played(4, { troubled: 1 }), played(0)].map(noTroubleWords)).toEqual(['None', 'Not kept', '', ''])
+    // Waits kept of only some: none of those had trouble, which is not none of them all.
+    expect([played(30, { known: 1 }), played(30, { known: 29 })].map(noTroubleWords)).toEqual(['None of the 1 kept', 'None of the 29 kept'])
   })
 
   it('names the reason behind most of what it plays, and no other', () => {

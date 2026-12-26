@@ -134,6 +134,16 @@ describe('History', () => {
     expect(troubled.router.state.location.search).not.toHaveProperty('trouble')
   })
 
+  it('says which address it is kept to, asks for it whole, and drops it alone', async () => {
+    const p = await at({ ip: '203.0.113.48', days: 30 })
+    expect(asked()).toMatchObject({ ip: '203.0.113.48', days: '30' })
+    expect(asked()).not.toHaveProperty('q')
+    expect(p.words()).toContain('Address 203.0.113.48')
+    await press(document.querySelector('[aria-label="Stop showing only 203.0.113.48"]')!)
+    expect(p.router.state.location.search).toMatchObject({ days: 30 })
+    expect(p.router.state.location.search).not.toHaveProperty('ip')
+  })
+
   it('says which library a link from Stats kept it to, and drops it alone', async () => {
     answer(server, { '/api/libraries': { items: [{ id: 4, name: 'TV Shows', type: 'tv' }] } })
     const p = await at({ library: 4, trouble: true })

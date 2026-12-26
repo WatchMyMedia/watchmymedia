@@ -245,6 +245,11 @@ func TestHistorySpeed(t *testing.T) {
 			return f()
 		}
 	}
+	// An address few plays came from.
+	var rare string
+	if err := conn.QueryRowContext(ctx, `SELECT ip FROM plays WHERE ip LIKE '203.%' ORDER BY id DESC LIMIT 1`).Scan(&rare); err != nil {
+		t.Fatal(err)
+	}
 	history := func(f Filter) func() error {
 		return func() error { _, err := tr.History(ctx, f); return err }
 	}
@@ -265,6 +270,15 @@ func TestHistorySpeed(t *testing.T) {
 		{"search a user", 10 * time.Millisecond, history(Filter{Q: "user07"})},
 		{"search an address prefix", 10 * time.Millisecond, history(Filter{Q: "203.0.1"})},
 		{"search with no match", 10 * time.Millisecond, history(Filter{Q: "zzzqqq"})},
+		// One address, whole: a home address with most of what one person
+		// watched, one a single play came from, and one nothing came from.
+		// A viewing is at an address when any sitting of it was, so each
+		// sitting there is followed to its viewing's row: 16,000 of them at
+		// this address with 250,000 plays, which no household's has.
+		{"one address at home", 60 * time.Millisecond, history(Filter{IP: "192.168.1.13"})},
+		{"one address away", 10 * time.Millisecond, history(Filter{IP: rare})},
+		{"an address nothing came from", 10 * time.Millisecond, history(Filter{IP: "198.51.100.1"})},
+		{"one address, every play", 10 * time.Millisecond, history(Filter{IP: "192.168.1.13", Ungrouped: true})},
 		{"one show's plays", 10 * time.Millisecond, history(Filter{ShowID: 42, Limit: 10})},
 		{"one movie's plays", 10 * time.Millisecond, history(Filter{MovieID: 42, Limit: 10})},
 		{"newest 50 with day totals", 10 * time.Millisecond, history(Filter{DayTotals: true})},

@@ -836,14 +836,14 @@
             "type": "string"
           },
           "seen": {
-            "description": "Each person's devices that played from it, the one that did last first; at most 50.",
+            "description": "Each person's devices that played from it, the one that did last first; at most 50. A viewing that changed device there is on both lines.",
             "items": {
               "$ref": "#/components/schemas/ActivityAddressSeen"
             },
             "type": "array"
           },
           "viewings": {
-            "description": "The viewings in the history that came from it.",
+            "description": "The viewings in the history any part of which came from it; history's ip filter lists them.",
             "format": "int64",
             "type": "integer"
           }
@@ -29305,6 +29305,17 @@
             }
           },
           {
+            "description": "Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start.",
+            "explode": false,
+            "in": "query",
+            "name": "ip",
+            "schema": {
+              "description": "Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
             "explode": false,
             "in": "query",
             "name": "type",
@@ -29582,6 +29593,17 @@
             "schema": {
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start.",
+            "explode": false,
+            "in": "query",
+            "name": "ip",
+            "schema": {
+              "description": "Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start.",
+              "maxLength": 64,
+              "type": "string"
             }
           },
           {

@@ -2,7 +2,7 @@
 import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answer, holdClock, leo, MIN, robin, sam, stat as item, summary } from '../../testing/household'
-import { choose, draw, fakeServer, menuItems, person, press, settle } from '../../testing/press'
+import { choose, draw, fakeServer, json, menuItems, person, press, settle } from '../../testing/press'
 import { Stats } from './Stats'
 
 const stat = (title: string, plays: number, over = {}) => item(title, { plays, playedMs: plays * 44 * MIN, ...over })
@@ -332,5 +332,22 @@ describe('Stats', () => {
   it('says when nothing was watched', async () => {
     answer(server, { '/api/stats/cards': { ...cards, plays: 0, playedMs: 0 } })
     expect((await draw(<Stats search={{ days: 7 }} />)).words()).toContain('Nothing was watched in the last 7 days.')
+  })
+
+  it('doesn’t say it of a period still being read, over the last one’s figures', async () => {
+    let answerNow: (r: Response) => void = () => {}
+    const none = { ...cards, plays: 0, playedMs: 0 }
+    // The page opens on 30 days, with nothing watched; 7 days is held back until told.
+    server.on('GET', '/api/stats/cards', (sent) => (sent.query?.days === '7' ? new Promise<Response>((r) => (answerNow = r)) : json(200, none)))
+    const p = await draw(function Page() {
+      return <Stats search={useSearch({ strict: false })} />
+    })
+    expect(p.words()).toContain('Nothing was watched in the last 30 days.')
+    await press(p.button('7 days'))
+    expect(p.router.state.location.search).toEqual({ days: 7 })
+    expect(p.words()).not.toContain('Nothing was watched')
+    answerNow(json(200, none))
+    await settle()
+    expect(p.words()).toContain('Nothing was watched in the last 7 days.')
   })
 })

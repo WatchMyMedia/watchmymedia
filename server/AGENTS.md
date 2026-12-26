@@ -283,6 +283,12 @@ SQLite plans joins without statistics, and a plan that looks fine after
   `internal/db/queries/metadata.sql` do.
 - Adding `ANALYZE` or `PRAGMA optimize` would change many plans at once; it is
   a change of its own, not part of another.
+- A partial index changes plans it was not written for. An index of plays
+  `WHERE stopped_at IS NOT NULL` looked like the cheapest way to read every
+  ended play, and History's searches of every play took it and then opened
+  each row: 45 ms became 200 ms at 250,000 plays. After adding any index to
+  `plays`, run the strict speed test (`make bench`) and read every line of
+  it, not only the new ones.
 - An `EXISTS` is planned like a join. "Has a present file" written as
   `EXISTS (SELECT 1 FROM episode_files ef JOIN media_files f ...)` started
   from every present file in the library, once for each row outside it: one
@@ -584,6 +590,13 @@ admin's, and show only devices with a viewing still in the history, a
 person's browsers of one name and kind on one line. A device's row goes when
 no play points at it and it has not been seen for 90 days (`tidyDevices`,
 run with the history's trim); nothing else deletes one.
+
+**Addresses.** Who played from an address (`Address`, an admin's) and
+History narrowed to one (`Filter.IP`) go by the same rule: a viewing is at
+every address a sitting of it came from, so one begun somewhere else and
+finished at home is found at both. They read `plays_ip_idx`, which holds
+every play. `q` finds addresses by how they start, among each viewing's
+newest sitting only. Neither says where in the world an address is.
 
 **Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
 function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know

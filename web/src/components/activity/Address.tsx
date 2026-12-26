@@ -1,9 +1,8 @@
-import { useState, type MouseEvent } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { activityAddressQuery } from '../../api/activity'
-import { ApiError } from '../../api/client'
 import { inHistoryWords, newestOnly, onNetwork, seenWords, viewingsLast } from '../../lib/addressWords'
 import { useActivityAdmin } from '../../pages/activity/shared'
 import { Dialog } from '../Dialog'
@@ -19,8 +18,10 @@ import { smallButton } from './styles'
  */
 export function Address({ ip, network }: { ip: string; network?: string }) {
   const admin = useActivityAdmin()
-  const [open, setOpen] = useState(false)
+  const held = useContext(Held)
+  const [own, setOwn] = useState(false)
   if (!admin) return ip
+  const open = held ? held.ip === ip : own
   return (
     <>
       <button
@@ -30,15 +31,42 @@ export function Address({ ip, network }: { ip: string; network?: string }) {
         onClick={(e) => {
           // Safari leaves a pressed button without focus, and closing the panel gives it back to whatever had it.
           e.currentTarget.focus()
-          setOpen(true)
+          if (held) held.open(ip, network)
+          else setOwn(true)
         }}
         className="relative break-all text-left tabular-nums text-neutral-300 underline decoration-dotted underline-offset-[3px] before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] hover:text-accent aria-expanded:text-accent"
       >
         {ip}
       </button>
       {/* Over the page and not in the panel the address is in, some of which hold what is fixed inside them. */}
-      {open && createPortal(<AddressPanel ip={ip} network={network} onClose={() => setOpen(false)} />, document.body)}
+      {own && createPortal(<AddressPanel ip={ip} network={network} onClose={() => setOwn(false)} />, document.body)}
     </>
+  )
+}
+
+const Held = createContext<{ ip?: string; open: (ip: string, network?: string) => void } | null>(null)
+
+/**
+ * Holds the panel of the addresses inside it, for a list whose rows go by
+ * themselves: a play that ends takes its row with it, and the panel an admin
+ * is reading must not go too. Its address's button may be gone when it
+ * closes, and focus then goes to `back`.
+ */
+export function AddressesHeld({ back, children }: { back: () => void; children: ReactNode }) {
+  const [shown, setShown] = useState<{ ip: string; network?: string }>()
+  const lost = useRef(back)
+  useEffect(() => {
+    lost.current = back
+  }, [back])
+  // After the panel has given focus back: to nothing, if the button went.
+  useEffect(() => {
+    if (!shown && document.activeElement === document.body) lost.current()
+  }, [shown])
+  return (
+    <Held value={{ ip: shown?.ip, open: (ip, network) => setShown({ ip, network }) }}>
+      {children}
+      {shown && createPortal(<AddressPanel ip={shown.ip} network={shown.network} onClose={() => setShown(undefined)} />, document.body)}
+    </Held>
   )
 }
 
@@ -47,15 +75,15 @@ function AddressPanel({ ip, network, onClose }: { ip: string; network?: string; 
   const address = useQuery(activityAddressQuery(ip))
   const now = new Date(useNow(60_000))
   // A play going on now is in the history once it ends, and until then its address may be in none.
-  const none = address.error instanceof ApiError && address.error.status === 404
-  const a = none ? undefined : address.data
+  const none = address.data === null
+  const a = address.data ?? undefined
   // A link in it leads off the page it lies over; one opened in another tab doesn't.
   const leaving = (e: MouseEvent) => {
     if (e.defaultPrevented) onClose()
   }
   const footer = a && (
     <div onClick={leaving} className="border-t border-line px-6 py-4">
-      <Link to="/activity/history" search={{ q: a.ip }} className={smallButton}>
+      <Link to="/activity/history" search={{ ip: a.ip }} className={smallButton}>
         {inHistoryWords(a.viewings)}
       </Link>
     </div>
@@ -74,7 +102,8 @@ function AddressPanel({ ip, network, onClose }: { ip: string; network?: string; 
           Who connected from it
         </h3>
         {address.isPending && <p className="mt-3 text-sm text-neutral-400">Loading…</p>}
-        {none ? <p className="mt-3 text-sm text-neutral-300">No viewing in History came from this address.</p> : <Failed of={address} />}
+        {none && <p className="mt-3 text-sm text-neutral-300">No viewing in History came from this address.</p>}
+        <Failed of={address} />
         {a && (
           <ul className="mt-1.5 divide-y divide-line">
             {a.seen.map((s) => (

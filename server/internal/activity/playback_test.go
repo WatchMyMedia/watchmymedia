@@ -707,6 +707,75 @@ func TestDevices(t *testing.T) {
 	}
 }
 
+// TestAddressViewings checks that a viewing counts at every address a
+// sitting of it came from, that History narrowed to an address lists the
+// viewings counted there and no address that only starts the same, and
+// that people whose accounts are gone stay apart.
+func TestAddressViewings(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := newTracker(t, noMin())
+	ctx := t.Context()
+	at := func(user int64, item int64, ip string, from time.Duration) {
+		play(t, tr, c, playOpts{user: user, item: movie(item, "Harbor Lights"), from: from, length: 10 * time.Minute, ip: ip})
+		c.add(time.Hour)
+	}
+	at(1, 1, "192.168.1.2", 0)
+	at(2, 2, "192.168.1.20", 0)
+	at(2, 3, "192.168.1.21", 0)
+	// Begun away, finished at home.
+	at(1, 9, "203.0.113.7", 0)
+	at(1, 9, "192.168.1.2", 10*time.Minute)
+	// A link-local address keeps its zone.
+	at(2, 11, "fe80::1%en0", 0)
+
+	listed := func(f Filter) int {
+		t.Helper()
+		f.Limit = 50
+		h, err := tr.History(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Total != int64(len(h.Items)) {
+			t.Errorf("%+v: a total of %d for %d rows", f, h.Total, len(h.Items))
+		}
+		return len(h.Items)
+	}
+	for ip, want := range map[string]int64{"192.168.1.2": 2, "203.0.113.7": 1, "192.168.1.20": 1, "fe80::1%en0": 1} {
+		a, err := tr.Address(ctx, mustAddr(ip))
+		if err != nil || a.Viewings != want || a.IP != ip {
+			t.Errorf("%s = %+v, %v; want %d viewings", ip, a, err, want)
+		}
+		if got := listed(Filter{IP: ip}); int64(got) != want {
+			t.Errorf("history at %s lists %d viewings, the address counts %d", ip, got, want)
+		}
+	}
+	// The viewing begun away is one row, found at both its addresses; its two sittings are found one at each.
+	if n := listed(Filter{IP: "203.0.113.7", Ungrouped: true}); n != 1 {
+		t.Errorf("%d plays from the address away, want the first sitting alone", n)
+	}
+	if n := listed(Filter{IP: "192.168.1.2", Ungrouped: true}); n != 2 {
+		t.Errorf("%d plays from 192.168.1.2, want 2", n)
+	}
+	if n := listed(Filter{IP: "192.168.1.2", UserID: 2}); n != 0 {
+		t.Errorf("%d of bob's viewings at ann's address", n)
+	}
+	away, err := tr.Address(ctx, mustAddr("203.0.113.7"))
+	if err != nil || len(away.Seen) != 1 || away.Seen[0].User.Name != "ann" || !away.FirstAt.Equal(away.LastAt) {
+		t.Errorf("the address a viewing began at = %+v, %v", away, err)
+	}
+
+	// Two people whose accounts went before their plays went with them.
+	at(1, 21, "198.51.100.9", 0)
+	at(2, 22, "198.51.100.9", 0)
+	if _, err := conn.ExecContext(ctx, `UPDATE plays SET user_id = NULL, device_id = NULL WHERE ip = '198.51.100.9'`); err != nil {
+		t.Fatal(err)
+	}
+	gone, err := tr.Address(ctx, mustAddr("198.51.100.9"))
+	if err != nil || gone.Viewings != 2 || len(gone.Seen) != 2 || gone.Seen[0].User.Name != "bob" || gone.Seen[1].User.Name != "ann" || gone.Seen[0].Viewings != 1 || gone.Seen[0].Device != nil {
+		t.Errorf("two people who are gone = %+v, %v", gone, err)
+	}
+}
+
 // Time is counted in the hours it was watched in.
 func TestHoursWatched(t *testing.T) {
 	t.Parallel()

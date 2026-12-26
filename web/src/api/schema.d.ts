@@ -6437,11 +6437,11 @@ export interface components {
              * @enum {string}
              */
             network: "local" | "tailnet" | "remote";
-            /** @description Each person's devices that played from it, the one that did last first; at most 50. */
+            /** @description Each person's devices that played from it, the one that did last first; at most 50. A viewing that changed device there is on both lines. */
             seen: components["schemas"]["ActivityAddressSeen"][];
             /**
              * Format: int64
-             * @description The viewings in the history that came from it.
+             * @description The viewings in the history any part of which came from it; history's ip filter lists them.
              */
             viewings: number;
         };
@@ -18974,6 +18974,8 @@ export interface operations {
                 /** @description Admins only; others always see their own. */
                 user?: number;
                 device?: number;
+                /** @description Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start. */
+                ip?: string;
                 type?: "" | "movie" | "episode" | "file";
                 library?: number;
                 mode?: "" | "direct" | "remux" | "audio" | "transcode";
@@ -19068,6 +19070,8 @@ export interface operations {
                 /** @description Admins only; others always see their own. */
                 user?: number;
                 device?: number;
+                /** @description Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start. */
+                ip?: string;
                 type?: "" | "movie" | "episode" | "file";
                 library?: number;
                 mode?: "" | "direct" | "remux" | "audio" | "transcode";

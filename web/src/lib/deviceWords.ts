@@ -1,7 +1,7 @@
 import type { DeviceEntry, Reason } from '../api/activity'
 import type { components } from '../api/schema'
 import { dayKey, dayName, midSentence, monthName, onDay, whenWords } from './days'
-import { plural } from './format'
+import { count, plural } from './format'
 import { timeOfDay } from './timeOfDay'
 import { listed } from './wording'
 
@@ -80,9 +80,15 @@ export function usedWords(iso: string, now: Date, locale?: string): string {
 /** "first used October 30", "first used yesterday". */
 export const firstUsedWords = (iso: string, now: Date, locale?: string): string => `first used ${midSentence(dayName(iso, now, locale))}`
 
-/** "None", or "Not kept" where the server kept the waits of none of its viewings; nothing without a viewing, or where some had trouble. */
+/**
+ * "None"; "None of the 4 kept" where the server kept the waits of only some of
+ * its viewings, as it does of none from before it kept them; "Not kept" where
+ * of none. Nothing without a viewing, or where some had trouble.
+ */
 export function noTroubleWords({ viewings, troubled, known }: Pick<Played, 'viewings' | 'troubled' | 'known'>): string {
-  return troubled || !viewings ? '' : known ? 'None' : 'Not kept'
+  if (troubled || !viewings) return ''
+  if (!known) return 'Not kept'
+  return known < viewings ? `None of the ${count(known)} kept` : 'None'
 }
 
 /** Why a device's viewings are converted, as the start of a sentence. */

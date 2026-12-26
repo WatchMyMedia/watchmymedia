@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, unwrap } from './client'
+import { api, ApiError, unwrap } from './client'
 import type { components, operations } from './schema'
 
 export type LivePlay = components['schemas']['ActivityLivePlay']
@@ -30,6 +30,8 @@ export type HistoryFilters = {
   q?: string
   user?: number
   device?: number
+  /** One address, whole: the viewings any part of which came from it, as who connected from an address counts them. */
+  ip?: string
   type?: 'movie' | 'episode' | 'file'
   mode?: 'direct' | 'remux' | 'audio' | 'transcode'
   network?: 'local' | 'tailnet' | 'remote'
@@ -108,7 +110,15 @@ export const activityDeviceQuery = (id: number) =>
 export const activityAddressQuery = (address: string) =>
   queryOptions({
     queryKey: ['activity', 'addresses', address],
-    queryFn: async () => unwrap(await api.GET('/api/activity/addresses/{address}', { params: { path: { address } } })),
+    // Null for an address nothing in the history came from: an answer, and not a failure to ask about again.
+    queryFn: async () => {
+      try {
+        return unwrap(await api.GET('/api/activity/addresses/{address}', { params: { path: { address } } }))
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return null
+        throw e
+      }
+    },
   })
 
 export function useStopPlay() {
