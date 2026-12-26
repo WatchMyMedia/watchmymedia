@@ -24,6 +24,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/activity/addresses/{address}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An address plays came from: its kind of network and who played from it (admin)
+         * @description The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on, and nothing of where in the world it is.
+         */
+        get: operations["getActivityAddress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every device with a viewing in the history, and how its plays went (admin)
+         * @description One entry for each device that still has a viewing in the history, with how its plays of the last 30 days went. A person's browsers of one name and kind stand on one line (browsers). A device left with nothing in the history is not listed, and is forgotten once it has not been seen for 90 days.
+         */
+        get: operations["listActivityDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity/devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A device: how its plays went, why it converts and where it played from (admin) */
+        get: operations["getActivityDevice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/activity/users": {
         parameters: {
             query?: never;
@@ -5607,6 +5664,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/playback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How plays went: how soon they started, which had trouble and where
+         * @description The period's figures with those of the period before, trouble day by day, and the same figures by device, by network and by how it was sent. An admin reading everyone's plays also gets how busy the server was (server): the most streams at once, what it sent and which machines converted. Other users get the figures for their own plays.
+         */
+        get: operations["getStatsPlayback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stats/series": {
         parameters: {
             query?: never;
@@ -6343,6 +6420,43 @@ export interface components {
              */
             seerrUserId?: number;
         };
+        ActivityAddressDetail: {
+            /**
+             * Format: date-time
+             * @description When the first of them started.
+             */
+            firstAt: string;
+            ip: string;
+            /**
+             * Format: date-time
+             * @description When the newest did.
+             */
+            lastAt: string;
+            /**
+             * @description local (at home), tailnet or remote.
+             * @enum {string}
+             */
+            network: "local" | "tailnet" | "remote";
+            /** @description Each person's devices that played from it, the one that did last first; at most 50. A viewing that changed device there is on both lines. */
+            seen: components["schemas"]["ActivityAddressSeen"][];
+            /**
+             * Format: int64
+             * @description The viewings in the history any part of which came from it; history's ip filter lists them.
+             */
+            viewings: number;
+        };
+        ActivityAddressSeen: {
+            /** @description Absent when the device is gone. */
+            device?: components["schemas"]["ActivityDevice"];
+            /**
+             * Format: date-time
+             * @description When its newest viewing from the address started.
+             */
+            lastAt: string;
+            user: components["schemas"]["ActivityUserRef"];
+            /** Format: int64 */
+            viewings: number;
+        };
         ActivityAutoSwitch: {
             /** Format: date-time */
             at: string;
@@ -6371,6 +6485,8 @@ export interface components {
         ActivityCards: {
             /** @description With conversions=true: why the period's plays had their sound or picture converted (API level 34). */
             conversions?: components["schemas"]["ActivityConversions"];
+            /** @description Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, the lists and totals here cover. The daily series outlives the plays, and covers the whole period. */
+            keptFrom?: string;
             /**
              * Format: int64
              * @description Of playedMs, the time those played.
@@ -6407,6 +6523,8 @@ export interface components {
             watchers?: number;
         };
         ActivityConversionReason: {
+            /** @description What more than half of those plays came from, when one thing did: a person, for a reason that is a person's own choice (sound-settings and smaller), and a device for any other. Absent for one person's or one device's own. */
+            mostly?: components["schemas"]["ActivityReasonSource"];
             /** Format: int64 */
             plays: number;
             /** @description video-format (a codec, profile, bit depth or HDR the device can't play), resolution, bitrate, smaller (a quality below the original, chosen or Automatic's, such as away from home), audio-format, audio-channels, audio-track (the chosen track needed a remux), container, subtitles (burned in), sound-settings (only for the person's Boost dialogue or Reduce loud sounds) or other. Apps show kinds they don't know as other. */
@@ -6440,6 +6558,75 @@ export interface components {
             product?: string;
             version?: string;
         };
+        ActivityDeviceAddress: {
+            /**
+             * Format: date-time
+             * @description When the first viewing from it started.
+             */
+            firstAt: string;
+            ip: string;
+            /**
+             * Format: date-time
+             * @description When the newest did.
+             */
+            lastAt: string;
+            /** @description local (at home), tailnet or remote. */
+            network?: string;
+            /** Format: int64 */
+            viewings: number;
+        };
+        ActivityDeviceDetail: {
+            /** @description The addresses its viewings in the history came from, newest first, the 50 newest. */
+            addresses: components["schemas"]["ActivityDeviceAddress"][];
+            /** @description Set on a line that stands for a person's browsers of one name and kind, which each count as a device: those browsers, newest first. The line's own figures are theirs together, and its device is the newest of them. */
+            browsers?: components["schemas"]["ActivityDeviceEntry"][];
+            /** @description Why this device's plays of the last 30 days had their sound or picture converted. */
+            conversions: components["schemas"]["ActivityConversions"];
+            device: components["schemas"]["ActivityDevice"];
+            /** Format: date-time */
+            firstSeenAt: string;
+            /** @description How its plays of the last 30 days went. */
+            last30Days: components["schemas"]["ActivityPlayed"];
+            lastIp: string;
+            /**
+             * Format: date-time
+             * @description When its newest viewing in the history started.
+             */
+            lastPlayedAt: string;
+            /** @description The network lastIp is on: local (at home), tailnet or remote. Absent without an address. */
+            network?: string;
+            /** @description Whose it is. */
+            user: components["schemas"]["ActivityUserRef"];
+            /**
+             * Format: int64
+             * @description Its viewings in the history, all of them.
+             */
+            viewings: number;
+        };
+        ActivityDeviceEntry: {
+            /** @description Set on a line that stands for a person's browsers of one name and kind, which each count as a device: those browsers, newest first. The line's own figures are theirs together, and its device is the newest of them. */
+            browsers?: components["schemas"]["ActivityDeviceEntry"][];
+            device: components["schemas"]["ActivityDevice"];
+            /** Format: date-time */
+            firstSeenAt: string;
+            /** @description How its plays of the last 30 days went. */
+            last30Days: components["schemas"]["ActivityPlayed"];
+            lastIp: string;
+            /**
+             * Format: date-time
+             * @description When its newest viewing in the history started.
+             */
+            lastPlayedAt: string;
+            /** @description The network lastIp is on: local (at home), tailnet or remote. Absent without an address. */
+            network?: string;
+            /** @description Whose it is. */
+            user: components["schemas"]["ActivityUserRef"];
+            /**
+             * Format: int64
+             * @description Its viewings in the history, all of them.
+             */
+            viewings: number;
+        };
         ActivityDeviceSummary: {
             device: components["schemas"]["ActivityDevice"];
             /** Format: date-time */
@@ -6451,6 +6638,10 @@ export interface components {
             network?: string;
             /** Format: int64 */
             plays: number;
+        };
+        ActivityDevicesOutputBody: {
+            /** @description Every device with a viewing in the history, the one used last first. */
+            items: components["schemas"]["ActivityDeviceEntry"][];
         };
         ActivityDirective: {
             /** @enum {string} */
@@ -6495,6 +6686,11 @@ export interface components {
             waiting?: number;
         };
         ActivityHistoryRow: {
+            /**
+             * @description What most of that waiting was down to, as far as the server could tell: server or connection. Absent when it didn't wait, and when most of it has no known cause.
+             * @enum {string}
+             */
+            cause?: "server" | "connection";
             completed: boolean;
             /** @description The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play. */
             day?: string;
@@ -6671,6 +6867,15 @@ export interface components {
             uploadGeneration?: number;
             user: components["schemas"]["ActivityUserRef"];
         };
+        ActivityMachinePlays: {
+            /** @description A transcoding worker's name; empty for this server. */
+            machine: string;
+            /**
+             * Format: int64
+             * @description Sittings whose sound or picture it converted.
+             */
+            plays: number;
+        };
         ActivityMediaInfo: {
             /** Format: int64 */
             audioChannels?: number;
@@ -6753,10 +6958,25 @@ export interface components {
             afterJumpMs?: number;
             /** Format: date-time */
             at: string;
+            /**
+             * @description What a wait was down to, as far as the server could tell: server, when the stream it was making was not ahead of the viewer, or connection, when the link was slower than the stream needs. Absent when not known, as for every wait from before this was kept.
+             * @enum {string}
+             */
+            cause?: "server" | "connection";
             /** @description The wait is one of the viewing's waits and waitedMs. A short one straight after a jump isn't. */
             counted?: boolean;
             /** @description start, jump, wait, switch (the viewer changed the sound, the subtitles or the quality) or stop. */
             kind: string;
+            /**
+             * Format: int64
+             * @description For a wait, the link's speed then, in bits per second, by the player's own estimate. Absent when not known.
+             */
+            linkBps?: number;
+            /**
+             * Format: int64
+             * @description For a wait, what the stream needed then, in bits per second. Absent when not known.
+             */
+            needsBps?: number;
             /**
              * Format: int64
              * @description The sitting it belongs to: an item's id.
@@ -6785,9 +7005,209 @@ export interface components {
             bufferingMs: number;
             /** Format: int64 */
             bytesSent: number;
+            /** @description Admins: the transcoding worker that made the play's stream, by name; absent when this server made it, and for a play from before this was kept. */
+            machine?: string;
             /** Format: int64 */
             startPositionMs: number;
             stream: components["schemas"]["ActivityStream"];
+        };
+        ActivityPlaybackDay: {
+            /**
+             * Format: int64
+             * @description Of troubled, those that waited mostly for a link slower than the stream needs.
+             */
+            connection: number;
+            /** @description YYYY-MM-DD in the server's time zone. */
+            day: string;
+            /**
+             * Format: int64
+             * @description Admins reading everyone's plays: the most streams running at once among those that started that day.
+             */
+            peak?: number;
+            /**
+             * Format: int64
+             * @description Of troubled, those that waited mostly for a stream this server was making.
+             */
+            server: number;
+            /**
+             * Format: int64
+             * @description Viewings that had trouble: the next two, and those with no known cause.
+             */
+            troubled: number;
+            /** Format: int64 */
+            viewings: number;
+        };
+        ActivityPlaybackPart: {
+            device?: components["schemas"]["ActivityDevice"];
+            /** @description The device's id, the network (local, tailnet or remote), or how it was sent: original (as the file is), audio (its sound converted) or video (its picture converted). */
+            key: string;
+            /**
+             * Format: int64
+             * @description Of viewings, those whose waits are known: troubled is out of these.
+             */
+            known: number;
+            /**
+             * Format: int64
+             * @description Of viewings, those sent as the file is: played directly, or only repackaged.
+             */
+            original: number;
+            /**
+             * Format: int64
+             * @description Time played, over every sitting.
+             */
+            playedMs: number;
+            /**
+             * Format: int64
+             * @description What nine sittings in ten started within.
+             */
+            slowStartMs?: number;
+            /**
+             * Format: int64
+             * @description The typical time to the first picture: half the sittings started within it.
+             */
+            startMs?: number;
+            /**
+             * Format: int64
+             * @description Sittings whose player timed the start: the two times below are of these.
+             */
+            starts: number;
+            /**
+             * Format: int64
+             * @description Of those, the viewings that waited long or often enough to have had trouble.
+             */
+            troubled: number;
+            /** @description Whose device it is. */
+            user?: components["schemas"]["ActivityUserRef"];
+            /**
+             * Format: int64
+             * @description Viewings, each counted once however many sittings it took.
+             */
+            viewings: number;
+            /**
+             * Format: int64
+             * @description How long the viewings waited in all, in the waits that count.
+             */
+            waitedMs: number;
+        };
+        ActivityPlaybackStats: {
+            /** @description Every day of the period, oldest first; for all time, from the first day there is history of. */
+            days: components["schemas"]["ActivityPlaybackDay"][];
+            /** @description By device, most viewings first, the 50 with the most. */
+            devices: components["schemas"]["ActivityPlaybackPart"][];
+            /** @description Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, these figures cover. */
+            keptFrom?: string;
+            /**
+             * Format: int64
+             * @description Of viewings, those whose waits are known: troubled is out of these.
+             */
+            known: number;
+            /** @description By the network the player was on. */
+            networks: components["schemas"]["ActivityPlaybackPart"][];
+            /**
+             * Format: int64
+             * @description Of viewings, those sent as the file is: played directly, or only repackaged.
+             */
+            original: number;
+            /**
+             * Format: int64
+             * @description Time played, over every sitting.
+             */
+            playedMs: number;
+            /** @description The same figures for the same number of days, ending where the period starts. Absent for all time, when plays that old aren't kept, and when the server's history starts later than that period does. */
+            previous?: components["schemas"]["ActivityPlayed"];
+            /** @description By how it was sent: original, audio or video. */
+            sent: components["schemas"]["ActivityPlaybackPart"][];
+            /** @description Admins reading everyone's plays: how busy the server was. */
+            server?: components["schemas"]["ActivityServerPlayback"];
+            /**
+             * Format: int64
+             * @description What nine sittings in ten started within.
+             */
+            slowStartMs?: number;
+            /**
+             * Format: int64
+             * @description The typical time to the first picture: half the sittings started within it.
+             */
+            startMs?: number;
+            /**
+             * Format: int64
+             * @description Sittings whose player timed the start: the two times below are of these.
+             */
+            starts: number;
+            /**
+             * Format: int64
+             * @description Of those, the viewings that waited long or often enough to have had trouble.
+             */
+            troubled: number;
+            /**
+             * Format: int64
+             * @description Viewings, each counted once however many sittings it took.
+             */
+            viewings: number;
+            /**
+             * Format: int64
+             * @description How long the viewings waited in all, in the waits that count.
+             */
+            waitedMs: number;
+        };
+        ActivityPlayed: {
+            /**
+             * Format: int64
+             * @description Of viewings, those whose waits are known: troubled is out of these.
+             */
+            known: number;
+            /**
+             * Format: int64
+             * @description Of viewings, those sent as the file is: played directly, or only repackaged.
+             */
+            original: number;
+            /**
+             * Format: int64
+             * @description Time played, over every sitting.
+             */
+            playedMs: number;
+            /**
+             * Format: int64
+             * @description What nine sittings in ten started within.
+             */
+            slowStartMs?: number;
+            /**
+             * Format: int64
+             * @description The typical time to the first picture: half the sittings started within it.
+             */
+            startMs?: number;
+            /**
+             * Format: int64
+             * @description Sittings whose player timed the start: the two times below are of these.
+             */
+            starts: number;
+            /**
+             * Format: int64
+             * @description Of those, the viewings that waited long or often enough to have had trouble.
+             */
+            troubled: number;
+            /**
+             * Format: int64
+             * @description Viewings, each counted once however many sittings it took.
+             */
+            viewings: number;
+            /**
+             * Format: int64
+             * @description How long the viewings waited in all, in the waits that count.
+             */
+            waitedMs: number;
+        };
+        ActivityReasonSource: {
+            device?: components["schemas"]["ActivityDevice"];
+            /** @description device or user. */
+            kind: string;
+            /**
+             * Format: int64
+             * @description How many of the reason's plays.
+             */
+            plays: number;
+            /** @description The person; for a device, whose it is. */
+            user?: components["schemas"]["ActivityUserRef"];
         };
         ActivitySeries: {
             /** @description Days (YYYY-MM-DD) or months (YYYY-MM), oldest first. */
@@ -6799,6 +7219,14 @@ export interface components {
             label: string;
             /** @description Plays, or milliseconds played, per bucket. */
             values: number[];
+        };
+        ActivityServerPlayback: {
+            /** @description Bytes sent to players, by the network they were on. Not downloads. */
+            bytesSent: components["schemas"]["ActivityBandwidths"];
+            /** @description Which machine converted how many sittings, most first; only this server's line without workers. */
+            machines: components["schemas"]["ActivityMachinePlays"][];
+            /** @description The most streams running at once, when, and how many of them were not played directly. */
+            peak: components["schemas"]["ActivityPeak"];
         };
         ActivitySettings: {
             /** @description Join a play that picks up an unfinished one into the same history row. */
@@ -8389,6 +8817,11 @@ export interface components {
             grant: string;
         };
         GroupOutputBody: {
+            /**
+             * @description What most of that waiting was down to, as far as the server could tell: server or connection. Absent when it didn't wait, and when most of it has no known cause.
+             * @enum {string}
+             */
+            cause?: "server" | "connection";
             /** @description What happened along the viewing, oldest first: each item from its start to its stop, with its jumps, waits and changes in between. A play from before these were kept has only its start and stop. */
             events?: components["schemas"]["ActivityPlayEvent"][];
             /** @description True when more happened along one of the items than is kept: its events are the first of them. Its waits and waitedMs count them all. */
@@ -16184,6 +16617,98 @@ export interface operations {
             };
         };
     };
+    getActivityAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An IPv4 or IPv6 address, as a play has it. */
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityAddressDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listActivityDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityDevicesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getActivityDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityDeviceDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listActivityUsers: {
         parameters: {
             query?: never;
@@ -18449,6 +18974,8 @@ export interface operations {
                 /** @description Admins only; others always see their own. */
                 user?: number;
                 device?: number;
+                /** @description Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start. */
+                ip?: string;
                 type?: "" | "movie" | "episode" | "file";
                 library?: number;
                 mode?: "" | "direct" | "remux" | "audio" | "transcode";
@@ -18459,6 +18986,8 @@ export interface operations {
                 episode?: number;
                 /** @description Only what has trouble set. */
                 trouble?: boolean;
+                /** @description Only what waited, and mostly for this cause (cause). */
+                cause?: "" | "server" | "connection";
                 /** @description Only what had its sound or picture converted for this reason, as the statistics' conversions count it. */
                 reason?: "" | "video-format" | "resolution" | "bitrate" | "smaller" | "audio-format" | "audio-channels" | "audio-track" | "container" | "subtitles" | "sound-settings" | "other";
                 /** @description Also total each day this page has rows of (days). */
@@ -18541,6 +19070,8 @@ export interface operations {
                 /** @description Admins only; others always see their own. */
                 user?: number;
                 device?: number;
+                /** @description Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start. */
+                ip?: string;
                 type?: "" | "movie" | "episode" | "file";
                 library?: number;
                 mode?: "" | "direct" | "remux" | "audio" | "transcode";
@@ -18551,6 +19082,8 @@ export interface operations {
                 episode?: number;
                 /** @description Only what has trouble set. */
                 trouble?: boolean;
+                /** @description Only what waited, and mostly for this cause (cause). */
+                cause?: "" | "server" | "connection";
                 /** @description Only what had its sound or picture converted for this reason, as the statistics' conversions count it. */
                 reason?: "" | "video-format" | "resolution" | "bitrate" | "smaller" | "audio-format" | "audio-channels" | "audio-track" | "container" | "subtitles" | "sound-settings" | "other";
                 /** @description Also total each day this page has rows of (days). */
@@ -28066,6 +28599,10 @@ export interface operations {
                 conversions?: boolean;
                 /** @description Also total the same number of days straight before the period (previous). */
                 compare?: boolean;
+                /** @description Find the most streams at once (peak). A page that doesn't show it passes false and spares the server the work; the playback statistics have it too. */
+                peak?: boolean;
+                /** @description List the newest viewings (recent). A page that doesn't show them passes false. */
+                recent?: boolean;
             };
             header?: never;
             path?: never;
@@ -28101,6 +28638,8 @@ export interface operations {
                 by?: "plays" | "time";
                 /** @description Admins only; others always see their own. */
                 user?: number;
+                /** @description Only one library's plays. */
+                library?: number;
             };
             header?: never;
             path?: never;
@@ -28128,6 +28667,41 @@ export interface operations {
             };
         };
     };
+    getStatsPlayback: {
+        parameters: {
+            query?: {
+                /** @description Today and the days before it, so many in all, in the server's time zone; 0 is all time. */
+                days?: number;
+                /** @description Admins only; others always see their own. */
+                user?: number;
+                library?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityPlaybackStats"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getStatsSeries: {
         parameters: {
             query?: {
@@ -28138,6 +28712,8 @@ export interface operations {
                 bucket?: "day" | "month";
                 /** @description Admins only; others always see their own. */
                 user?: number;
+                /** @description Only one library's plays. Such a series covers only the days whose plays are still kept. */
+                library?: number;
             };
             header?: never;
             path?: never;

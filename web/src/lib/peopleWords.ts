@@ -1,12 +1,11 @@
 import type { components } from '../api/schema'
 import { peopleWords, watchedWords } from './activityWords'
-import { dateFormat } from './dateFormat'
-import { dayFrom, dayKey } from './days'
+import { monthName } from './days'
 import { plural } from './format'
 import { listed } from './wording'
 
 // The people who watch, in words: who has lately, whom a list leaves out, and
-// one person's devices and days.
+// one person's days. Their devices are in deviceWords.
 
 type UserSummary = components['schemas']['ActivityUserSummary']
 
@@ -38,30 +37,9 @@ export function historyOffWords(names: readonly string[]): { title: string; note
 
 // ---------------------------------------------------------------- one person
 
-/** "March", or "March 2024" once the year has turned. */
-function monthWords(at: string, now: Date, locale?: string): string {
-  const day = new Date(at)
-  return dateFormat({ month: 'long', ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }, locale).format(day)
-}
-
 /** What the last of a person's figures covers: "Since March", "Since March 2024", "All time" where nobody knows. */
 export function sinceWords(first: string | undefined, now: Date, locale?: string): string {
-  return first ? `Since ${monthWords(first, now, locale)}` : 'All time'
-}
-
-/** A person's devices: those used in the last 30 days, today being one of them as in every period, and the rest, both newest first. */
-export function splitDevices<T extends { lastSeenAt: string }>(devices: readonly T[], now: Date): { used: T[]; idle: T[] } {
-  const first = dayFrom(-29, now)
-  const sorted = [...devices].sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt))
-  const lately = (d: T) => dayKey(new Date(d.lastSeenAt)) >= first
-  return { used: sorted.filter(lately), idle: sorted.filter((d) => !lately(d)) }
-}
-
-/** "2 devices not used since October", and which: "Sam’s old iPad and Firefox on Windows". */
-export function idleDevicesWords(idle: readonly { device: { name: string }; lastSeenAt: string }[], now: Date, locale?: string): { title: string; note: string } {
-  // They come latest first: none of them has been used since that month.
-  const since = idle.length ? ` since ${monthWords(idle[0].lastSeenAt, now, locale)}` : ''
-  return { title: `${plural(idle.length, 'device')} not used${since}`, note: listed(idle.map((d) => d.device.name)) }
+  return first ? `Since ${monthName(first, now, locale)}` : 'All time'
 }
 
 /** A drawing of each day's watching, for whoever can't see it: "Time watched each day for 30 days: something on 22 of them, 3 h 10 min at most". */

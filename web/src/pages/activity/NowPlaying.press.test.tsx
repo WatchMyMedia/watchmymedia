@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ago, answer, coast, converted, historyPage, holdClock, kites, leo, live, livePlay, MIN, noTuner, NOW, robin, sam, viewing } from '../../testing/household'
-import { answerDialog, choose, dialog, draw, fakeServer, menuItems, openPanel, pass, person, press } from '../../testing/press'
+import { answerDialog, choose, dialog, draw, fakeServer, key, menuItems, openPanel, pass, person, press } from '../../testing/press'
 import { ActivityLayout } from './ActivityLayout'
 import { NowPlaying } from './NowPlaying'
 
@@ -39,6 +39,40 @@ describe('Now playing', () => {
     expect(p.words()).toContain('In the file')
     expect(p.words()).toContain('Started in 3.1 s · 1 wait, 4 s')
     expect(p.words()).toContain('198.51.100.4')
+  })
+
+  it('opens an admin the address a play comes from, known before the history has any of it', async () => {
+    const p = await draw(<NowPlaying />)
+    await openPanel(/^Stream details/, 1)
+    await press(p.button('198.51.100.4'))
+    expect(dialog()?.textContent).toContain('Away from home')
+    expect(dialog()?.textContent).toContain('No viewing in History came from this address.')
+    await key(document.activeElement!, 'Escape')
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(p.button('198.51.100.4'))
+    // A member reads their own.
+    answer(server, { '/api/activity': live([livePlay({ ip: '198.51.100.4' })]) })
+    const member = await draw(<NowPlaying />, { auth: person(false) })
+    await openPanel(/^Stream details/)
+    expect(member.words()).toContain('Address198.51.100.4')
+    expect(member.maybeButton('198.51.100.4')).toBeUndefined()
+  })
+
+  it('keeps the address open when its play ends, and closed, hands focus to the list', async () => {
+    holdClock(NOW, true)
+    const p = await draw(<NowPlaying />)
+    await openPanel(/^Stream details/, 1)
+    await press(p.button('198.51.100.4'))
+    // The play ends while its address is read: its row goes at the next look.
+    answer(server, { '/api/activity': live([livePlay()], { max: 1 }) })
+    await pass(16_000)
+    expect(p.words()).not.toContain('Kitchen iPad')
+    expect(dialog()?.textContent).toContain('198.51.100.4')
+    await key(document.activeElement!, 'Escape')
+    expect(dialog()).toBeNull()
+    // Its button went with the row. Focus is not left on the page's body, where a keyboard starts over.
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.textContent).toContain('Watching now')
   })
 
   it('with a worker converting, the numbers say which and how it reads the file', async () => {

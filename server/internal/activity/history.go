@@ -24,9 +24,12 @@ const CountCap = 10_000
 type Filter struct {
 	// Q matches titles (any part of three or more characters, or SxxEyy),
 	// user and device names, and the start of an IP address.
-	Q         string
-	UserID    int64
-	DeviceID  int64
+	Q        string
+	UserID   int64
+	DeviceID int64
+	// IP keeps what came from one address, written as netip.Addr writes it:
+	// a viewing any sitting of which did, or with Ungrouped the plays that did.
+	IP        string
 	Type      string // movie, episode or file
 	LibraryID int64
 	Mode      string
@@ -42,6 +45,9 @@ type Filter struct {
 	EpisodeID int64
 	// Trouble keeps what waited long or often enough to count as trouble.
 	Trouble bool
+	// Cause keeps what waited mostly for one cause: CauseServer or
+	// CauseConnection.
+	Cause string
 	// Reason keeps what was converted for one kind of reason
 	// (playback.ReasonKinds), as the statistics count it.
 	Reason string
@@ -93,6 +99,8 @@ type PlayExtra struct {
 	BytesSent       int64     `json:"bytesSent"`
 	BufferingMs     int64     `json:"bufferingMs"`
 	StartPositionMs int64     `json:"startPositionMs"`
+	// Machine is for admins: the route takes it off for anyone else.
+	Machine string `json:"machine,omitempty" required:"false" doc:"Admins: the transcoding worker that made the play's stream, by name; absent when this server made it, and for a play from before this was kept."`
 }
 
 // Page is one page of history.
@@ -169,6 +177,13 @@ func (t *Tracker) where(f Filter) (string, []any) {
 	if f.DeviceID != 0 {
 		add("p.device_id = ?", f.DeviceID)
 	}
+	// A viewing is at every address a sitting of it came from, as who
+	// connected from an address counts them (Address).
+	if f.IP != "" && f.Ungrouped {
+		add("p.ip = ?", f.IP)
+	} else if f.IP != "" {
+		add("p.group_id IN (SELECT group_id FROM plays INDEXED BY plays_ip_idx WHERE ip = ? AND stopped_at IS NOT NULL)", f.IP)
+	}
 	if f.Type != "" {
 		add("p.item_type = ?", f.Type)
 	}
@@ -195,6 +210,13 @@ func (t *Tracker) where(f Filter) (string, []any) {
 		add(playTroubled)
 	} else if f.Trouble {
 		add(viewingTroubled)
+	}
+	// What waited at all goes first: the index of viewings that waited is
+	// kept by it.
+	if f.Cause != "" && f.Ungrouped {
+		add("p.waits > 0 AND p.cause = ?", f.Cause)
+	} else if f.Cause != "" {
+		add("p.group_waits > 0 AND p.group_cause = ?", f.Cause)
 	}
 	if f.Reason != "" {
 		add(converted+" AND "+hasReason, f.Reason)
@@ -252,7 +274,7 @@ func (t *Tracker) matches(f Filter) matches {
 	// whole viewings only. They are named, as the planner, without
 	// statistics, would rather walk all of history in order until it had
 	// found enough.
-	case f.Trouble && !f.Ungrouped:
+	case (f.Trouble || f.Cause != "") && !f.Ungrouped:
 		m.from += " INDEXED BY plays_waited_idx"
 	case f.Reason != "":
 		m.from += " INDEXED BY plays_conversions_idx"
@@ -420,8 +442,8 @@ var rowColumns = `p.id, COALESCE(p.group_id, p.id), p.group_count, p.started_at,
 	p.played_ms, p.group_played_ms, p.paused_ms, p.end_position_ms, p.max_position_ms, p.duration_ms, p.completed, COALESCE(p.end_reason, ''),
 	h.item_type, h.item_id, h.movie_id, h.show_id, h.library_id, h.title, h.show_title, h.season_number, h.episode_number, h.year, h.poster_path, h.art_path,
 	p.reasons, p.source, p.stream, p.encoder, p.quality, p.auto, p.bytes_sent, p.buffering_ms, p.start_position_ms, p.local_day,
-	p.waits, p.waited_ms, p.startup_ms, COALESCE(` + playTroubled + `, 0),
-	p.group_waits, p.group_waited_ms, p.group_startup_ms, COALESCE(` + viewingTroubled + `, 0)`
+	p.waits, p.waited_ms, p.startup_ms, COALESCE(` + playTroubled + `, 0), p.cause,
+	p.group_waits, p.group_waited_ms, p.group_startup_ms, COALESCE(` + viewingTroubled + `, 0), p.group_cause, p.machine`
 
 // rowTables joins what rowColumns reads to plays (p).
 const rowTables = `
@@ -462,8 +484,8 @@ func scanRow(rows *sql.Rows, grouped, detail bool) (HistoryRow, error) {
 		&r.Item.Type, &r.Item.ItemID, &r.Item.MovieID, &r.Item.ShowID, &r.Item.LibraryID, &r.Item.Title, &r.Item.ShowTitle,
 		&r.Item.SeasonNumber, &r.Item.EpisodeNumber, &r.Item.Year, &r.Item.PosterPath, &r.Item.ArtPath,
 		&reasons, &source, &stream, &extra.Stream.Encoder, &extra.Stream.Quality, &auto, &extra.BytesSent, &extra.BufferingMs, &extra.StartPositionMs, &r.Day,
-		&r.Waits, &r.WaitedMs, &r.StartupMs, &r.Trouble,
-		&r.Viewing.Waits, &r.Viewing.WaitedMs, &r.Viewing.StartupMs, &r.Viewing.Trouble)
+		&r.Waits, &r.WaitedMs, &r.StartupMs, &r.Trouble, &r.Cause,
+		&r.Viewing.Waits, &r.Viewing.WaitedMs, &r.Viewing.StartupMs, &r.Viewing.Trouble, &r.Viewing.Cause, &extra.Machine)
 	if err != nil {
 		return r, err
 	}
@@ -528,7 +550,7 @@ const lookUp = 10_000
 // finds. Few had trouble. For a reason it depends on what the search finds,
 // which their indexes count, but titles have one only for whole viewings.
 func (t *Tracker) narrow(ctx context.Context, f Filter, arms []arm) (bool, error) {
-	if f.Trouble || (f.Reason != "" && f.Ungrouped) {
+	if f.Trouble || f.Cause != "" || (f.Reason != "" && f.Ungrouped) {
 		return true, nil
 	}
 	if f.Reason == "" {

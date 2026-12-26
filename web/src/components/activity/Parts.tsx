@@ -48,8 +48,8 @@ export function Choice<T extends string>({ label, options, value, onPick }: { la
   )
 }
 
-/** A few figures in a strip: a label, the number and a line under it, with room for a small drawing beside the first. */
-export function Figures({ items, className = '' }: { items: readonly { label: string; value: ReactNode; note?: ReactNode; large?: boolean; beside?: ReactNode }[]; className?: string }) {
+/** A few figures in a strip: a label, the number, a line under it and a quieter one, with room for a small drawing beside the first. */
+export function Figures({ items, className = '' }: { items: readonly { label: string; value: ReactNode; note?: ReactNode; also?: ReactNode; large?: boolean; beside?: ReactNode }[]; className?: string }) {
   return (
     <dl className={`flex flex-wrap ${className}`}>
       {items.map((f) => (
@@ -58,6 +58,7 @@ export function Figures({ items, className = '' }: { items: readonly { label: st
             <dt className="text-[13px] text-neutral-400">{f.label}</dt>
             <dd className={`font-semibold tracking-[-.02em] ${f.large ? 'text-[40px] leading-[1.05]' : 'text-2xl leading-[1.15]'}`}>{f.value}</dd>
             {f.note && <dd className="text-[13px] text-neutral-300">{f.note}</dd>}
+            {f.also && <dd className="text-[13px] text-neutral-400">{f.also}</dd>}
           </div>
           {f.beside}
         </div>
@@ -105,10 +106,10 @@ export function PlainTable<T>({ label, columns, rows, rowKey, focused }: { label
   )
 }
 
-export type RankedItem = { key: string; name: string; /** A second line under the name, telling one from another like it. */ detail?: string; link?: Pick<LinkProps, 'to' | 'params' | 'search'>; amount: string; share: number; poster?: string; person?: boolean }
+export type RankedItem = { key: string; name: string; /** A second line under the name: which one it is, or what it mostly comes from. */ detail?: ReactNode; link?: Pick<LinkProps, 'to' | 'params' | 'search'>; amount: string; share: number; poster?: string; person?: boolean }
 
-/** A ranked list: its place, a poster or an initial where it has one, the name, the amount and a bar of it. */
-export function Ranked({ items, pictures = false, places = true }: { items: readonly RankedItem[]; pictures?: boolean; places?: boolean }) {
+/** A ranked list: its place, a poster or an initial where it has one, the name, the amount and a bar of it, orange in a list of trouble. */
+export function Ranked({ items, pictures = false, places = true, warn = false }: { items: readonly RankedItem[]; pictures?: boolean; places?: boolean; warn?: boolean }) {
   // Titles keep to one line; what isn't ranked by place, such as a reason, is said whole.
   const name = `min-w-0 text-sm font-medium ${places ? 'truncate' : ''}`
   return (
@@ -133,7 +134,7 @@ export function Ranked({ items, pictures = false, places = true }: { items: read
               <span className="shrink-0 whitespace-nowrap text-[13px] tabular-nums text-neutral-400">{it.amount}</span>
             </span>
             {it.detail && <span className="block truncate text-[12.5px] text-neutral-400">{it.detail}</span>}
-            <Bar share={it.share} className="mt-1.5" />
+            <Bar share={it.share} warn={warn} className="mt-1.5" />
           </span>
         </li>
       ))}
@@ -151,10 +152,10 @@ export function Meter({ share, label, warn = false }: { share: number; label: st
 }
 
 /** A thin bar beside an amount that is said in words. */
-export function Bar({ share, className = '' }: { share: number; className?: string }) {
+export function Bar({ share, warn = false, className = '' }: { share: number; warn?: boolean; className?: string }) {
   return (
     <span aria-hidden="true" className={`meter h-1 ${className}`}>
-      <i style={{ width: `${Math.max(0, Math.min(1, share)) * 100}%` }} />
+      <i style={{ width: `${Math.max(0, Math.min(1, share)) * 100}%` }} className={warn ? 'bg-warn!' : ''} />
     </span>
   )
 }

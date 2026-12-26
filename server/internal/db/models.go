@@ -770,53 +770,58 @@ type PasskeyHandle struct {
 }
 
 type Play struct {
-	ID              int64   `json:"id"`
-	PublicID        string  `json:"public_id"`
-	UserID          *int64  `json:"user_id"`
-	UserName        string  `json:"user_name"`
-	DeviceID        *int64  `json:"device_id"`
-	HistoryItemID   int64   `json:"history_item_id"`
-	MediaFileID     *int64  `json:"media_file_id"`
-	LibraryID       *int64  `json:"library_id"`
-	ItemType        string  `json:"item_type"`
-	ShowID          *int64  `json:"show_id"`
-	State           string  `json:"state"`
-	StartedAt       string  `json:"started_at"`
-	StoppedAt       *string `json:"stopped_at"`
-	LastSeenAt      string  `json:"last_seen_at"`
-	PlayedMs        int64   `json:"played_ms"`
-	PausedMs        int64   `json:"paused_ms"`
-	BufferingMs     int64   `json:"buffering_ms"`
-	StartPositionMs int64   `json:"start_position_ms"`
-	EndPositionMs   int64   `json:"end_position_ms"`
-	MaxPositionMs   int64   `json:"max_position_ms"`
-	DurationMs      int64   `json:"duration_ms"`
-	Completed       int64   `json:"completed"`
-	EndReason       *string `json:"end_reason"`
-	Mode            string  `json:"mode"`
-	Reasons         string  `json:"reasons"`
-	Source          string  `json:"source"`
-	Stream          string  `json:"stream"`
-	Encoder         string  `json:"encoder"`
-	Quality         string  `json:"quality"`
-	BytesSent       int64   `json:"bytes_sent"`
-	Ip              string  `json:"ip"`
-	Network         string  `json:"network"`
-	LocalDay        string  `json:"local_day"`
-	LocalHour       int64   `json:"local_hour"`
-	LocalWeekday    int64   `json:"local_weekday"`
-	GroupID         *int64  `json:"group_id"`
-	GroupLatest     int64   `json:"group_latest"`
-	GroupStartedAt  *string `json:"group_started_at"`
-	GroupPlayedMs   int64   `json:"group_played_ms"`
-	GroupCount      int64   `json:"group_count"`
-	Auto            string  `json:"auto"`
-	Waits           *int64  `json:"waits"`
-	WaitedMs        *int64  `json:"waited_ms"`
-	StartupMs       *int64  `json:"startup_ms"`
-	GroupWaits      *int64  `json:"group_waits"`
-	GroupWaitedMs   *int64  `json:"group_waited_ms"`
-	GroupStartupMs  *int64  `json:"group_startup_ms"`
+	ID                 int64   `json:"id"`
+	PublicID           string  `json:"public_id"`
+	UserID             *int64  `json:"user_id"`
+	UserName           string  `json:"user_name"`
+	DeviceID           *int64  `json:"device_id"`
+	HistoryItemID      int64   `json:"history_item_id"`
+	MediaFileID        *int64  `json:"media_file_id"`
+	LibraryID          *int64  `json:"library_id"`
+	ItemType           string  `json:"item_type"`
+	ShowID             *int64  `json:"show_id"`
+	State              string  `json:"state"`
+	StartedAt          string  `json:"started_at"`
+	StoppedAt          *string `json:"stopped_at"`
+	LastSeenAt         string  `json:"last_seen_at"`
+	PlayedMs           int64   `json:"played_ms"`
+	PausedMs           int64   `json:"paused_ms"`
+	BufferingMs        int64   `json:"buffering_ms"`
+	StartPositionMs    int64   `json:"start_position_ms"`
+	EndPositionMs      int64   `json:"end_position_ms"`
+	MaxPositionMs      int64   `json:"max_position_ms"`
+	DurationMs         int64   `json:"duration_ms"`
+	Completed          int64   `json:"completed"`
+	EndReason          *string `json:"end_reason"`
+	Mode               string  `json:"mode"`
+	Reasons            string  `json:"reasons"`
+	Source             string  `json:"source"`
+	Stream             string  `json:"stream"`
+	Encoder            string  `json:"encoder"`
+	Quality            string  `json:"quality"`
+	BytesSent          int64   `json:"bytes_sent"`
+	Ip                 string  `json:"ip"`
+	Network            string  `json:"network"`
+	LocalDay           string  `json:"local_day"`
+	LocalHour          int64   `json:"local_hour"`
+	LocalWeekday       int64   `json:"local_weekday"`
+	GroupID            *int64  `json:"group_id"`
+	GroupLatest        int64   `json:"group_latest"`
+	GroupStartedAt     *string `json:"group_started_at"`
+	GroupPlayedMs      int64   `json:"group_played_ms"`
+	GroupCount         int64   `json:"group_count"`
+	Auto               string  `json:"auto"`
+	Waits              *int64  `json:"waits"`
+	WaitedMs           *int64  `json:"waited_ms"`
+	StartupMs          *int64  `json:"startup_ms"`
+	GroupWaits         *int64  `json:"group_waits"`
+	GroupWaitedMs      *int64  `json:"group_waited_ms"`
+	GroupStartupMs     *int64  `json:"group_startup_ms"`
+	WaitedServerMs     int64   `json:"waited_server_ms"`
+	WaitedConnectionMs int64   `json:"waited_connection_ms"`
+	Cause              string  `json:"cause"`
+	GroupCause         string  `json:"group_cause"`
+	Machine            string  `json:"machine"`
 }
 
 type PlayEvent struct {
@@ -828,6 +833,9 @@ type PlayEvent struct {
 	ToMs        *int64 `json:"to_ms"`
 	WaitedMs    int64  `json:"waited_ms"`
 	AfterJumpMs *int64 `json:"after_jump_ms"`
+	Cause       string `json:"cause"`
+	LinkBps     *int64 `json:"link_bps"`
+	NeedsBps    *int64 `json:"needs_bps"`
 }
 
 type PlayExplanation struct {

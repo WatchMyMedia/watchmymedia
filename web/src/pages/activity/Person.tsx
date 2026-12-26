@@ -1,32 +1,33 @@
-import { useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, type LinkProps } from '@tanstack/react-router'
-import { activityUserQuery, historyQuery, type HistoryRow } from '../../api/activity'
+import { activityDevicesQuery, activityUserQuery, historyQuery, type DeviceEntry, type HistoryRow } from '../../api/activity'
 import { plexHistoryQuery } from '../../api/plex'
 import type { components } from '../../api/schema'
-import { cardsQuery, RANKED, seriesQuery, type StatItem } from '../../api/stats'
+import { seriesQuery } from '../../api/stats'
 import { useAuth } from '../../authContext'
 import { Trail } from '../../components/activity/ActivityHead'
+import { Address } from '../../components/activity/Address'
 import { Avatar } from '../../components/activity/Avatar'
-import { Disclosure, Facts, Failed, Figures, FoldLine, Heading, Nothing, PlainTable, Ranked, type Asked, type Column } from '../../components/activity/Parts'
+import { DevicesTable } from '../../components/activity/DevicesTable'
+import { Disclosure, Facts, Failed, Figures, Heading, Nothing, Ranked, type Asked } from '../../components/activity/Parts'
 import { EntryRow, OpenLink } from '../../components/activity/ViewingRow'
 import { WatchingNowLine } from '../../components/activity/WatchingNowLine'
 import { ranked } from '../../components/activity/ranked'
 import { rowsPanel, smallButton } from '../../components/activity/styles'
-import { useWatchingNow } from '../../components/activity/useWatchingNow'
+import { useWatchingNow, useWatchingOn } from '../../components/activity/useWatchingNow'
 import { Icon, PageChevron } from '../../components/Icon'
 import { useNow } from '../../components/useNow'
-import { deviceWords, viewingsWords, watchedWords } from '../../lib/activityWords'
-import { dayName, whenShort } from '../../lib/days'
+import { viewingsWords, watchedWords } from '../../lib/activityWords'
+import { whenShort } from '../../lib/days'
+import { devicesOn, splitDevices } from '../../lib/deviceWords'
 import { plural, relativeTime } from '../../lib/format'
 import { heldWords } from '../../lib/held'
-import { idleDevicesWords, sinceWords, sparkWords, splitDevices } from '../../lib/peopleWords'
+import { sinceWords, sparkWords } from '../../lib/peopleWords'
 import { beganAt, dayEntries, plexSum } from '../../lib/viewings'
 import { useSettingsAccess } from '../settings/shared'
 import { AdminsOnly } from './AdminsOnly'
 
 type Detail = components['schemas']['ActivityUserDetail']
-type Device = Detail['deviceList'][number]
 
 /** What came from Plex is a line here: asked for once, not followed. */
 const ONCE = { refetchInterval: false, staleTime: 5 * 60_000 } as const
@@ -57,10 +58,10 @@ function One({ userId }: { userId: number }) {
   const { admin: atHome } = useSettingsAccess()
   // All of it at once: nothing here waits to be told who they are.
   const user = useQuery(activityUserQuery(userId))
-  const month = useQuery(cardsQuery({ days: 30, by: 'time', user: userId }))
   const daily = useQuery(seriesQuery({ days: 30, by: 'time', user: userId, split: 'type', bucket: 'day' }))
   const recent = useInfiniteQuery({ ...historyQuery({ user: userId }, 12), staleTime: 60_000 })
   const plex = useQuery({ ...plexHistoryQuery(you ? undefined : userId), ...ONCE, enabled: you || atHome })
+  const devices = useQuery(activityDevicesQuery)
   const watching = useWatchingNow()(userId)
   const now = new Date(useNow(60_000))
   if (!user.data)
@@ -107,7 +108,7 @@ function One({ userId }: { userId: number }) {
       <div className="mt-7 flex flex-wrap items-start gap-x-8 gap-y-7">
         <div className="flex min-w-0 flex-[999_1_620px] flex-col gap-7 max-md:flex-[1_1_100%]">
           <Lately userId={userId} name={name} you={you} of={recent} rows={recent.data?.pages[0]?.items} now={now} />
-          <Devices devices={u.deviceList} month={month.data?.topDevices} playingOn={watching?.deviceId} now={now} />
+          <Devices of={devices} devices={devices.data?.items.filter((d) => d.user.id === userId)} last={u.deviceList} />
         </div>
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-[26px] max-md:flex-[1_1_100%]">
           <WatchesMost user={u} />
@@ -186,44 +187,25 @@ function WatchesMost({ user: { topTitles: lately, topShows, topMovies } }: { use
   )
 }
 
-/** The devices they use, with those not used for a month folded away, and where each last connected from. */
-function Devices({ devices, month, playingOn, now }: { devices: readonly Device[]; month?: readonly StatItem[]; playingOn?: number; now: Date }) {
-  const [all, setAll] = useState(false)
-  const { used, idle } = splitDevices(devices, now)
-  if (!devices.length) return null
-  // The server ranks the few used most, so one outside a full list was used, but how much isn't known.
-  const time = (d: Device) => {
-    const it = month?.find((m) => m.deviceId === d.device.id)
-    return it ? watchedWords(it.playedMs) : month && month.length < RANKED ? <span className="text-neutral-400">Nothing</span> : ''
-  }
-  const columns: Column<Device>[] = [
-    { head: 'Device', className: 'w-[34%]', cell: (d) => <b className="font-semibold">{d.device.name}</b> },
-    { head: 'App', wide: true, className: 'w-[24%] text-neutral-400', cell: (d) => deviceWords(d.device) },
-    { head: 'Last used', className: 'w-[20%]', cell: (d) => (playingOn && d.device.id === playingOn ? 'Now' : dayName(d.lastSeenAt, now)) },
-    { head: 'Last 30 days', cell: time },
-  ]
-  const addresses = devices.filter((d) => d.lastIp)
+/** The devices they use, as the Devices tab lists everyone's, and where each last connected from. */
+function Devices({ of, devices, last }: { of: Asked; devices?: readonly DeviceEntry[]; last: Detail['deviceList'] }) {
+  const watching = useWatchingOn()
+  const { used, idle } = splitDevices(devices ?? [], (d) => !!watching(devicesOn(d)))
+  const addresses = last.filter((d) => d.lastIp)
+  if (!devices?.length && !addresses.length && !of.isError) return null
   return (
     <section aria-labelledby="h-dev">
-      <Heading id="h-dev" title="Devices" note={`${used.length ? used.length : 'none'} used in the last 30 days`} />
-      {(used.length > 0 || all) && (
-        <div className="panel @container mt-3.5">
-          <PlainTable label="Devices" columns={columns} rows={all ? [...used, ...idle] : used} rowKey={(d, i) => d.device.id ?? `${d.device.name} ${i}`} />
-        </div>
-      )}
-      {idle.length > 0 && (
-        <div className="panel mt-3">
-          <FoldLine {...idleDevicesWords(idle, now)}>
-            <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={smallButton}>
-              {`${all ? 'Hide' : 'Show'} ${idle.length === 1 ? 'it' : 'them'}`}
-            </button>
-          </FoldLine>
+      <Heading id="h-dev" title="Devices" note={devices && `${used.length || 'none'} used in the last 30 days`} />
+      <Failed of={of} />
+      {!!devices?.length && (
+        <div className="mt-3.5">
+          <DevicesTable used={used} idle={idle} />
         </div>
       )}
       {addresses.length > 0 && (
         <Disclosure name="Addresses" hint={<span className="hint max-md:hidden">Where each device last connected from</span>}>
           <div className="tech-body">
-            <Facts facts={addresses.map((d) => [d.device.name, d.lastIp, 'font-mono text-xs', d.device.id])} />
+            <Facts facts={addresses.map((d) => [d.device.name, <Address ip={d.lastIp} network={d.network} />, 'font-mono text-xs', d.device.id])} />
           </div>
         </Disclosure>
       )}

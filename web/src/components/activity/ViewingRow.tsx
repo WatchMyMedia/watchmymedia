@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { timeWords } from '../../lib/activityWords'
-import { beganAt, entryLink, openLabel, outcomeOf, runResult, runTrouble, runWhere, runWords, whereWords, type Entry, type Outcome, type Viewing } from '../../lib/viewings'
+import { awayMark, beganAt, entryLink, onePlace, openLabel, outcomeOf, runResult, runTrouble, runWhere, runWords, type Entry, type Outcome, type Viewing } from '../../lib/viewings'
 import { Icon } from '../Icon'
 import { Poster } from '../Poster'
-import { PersonLink, SubtitleLink, TitleLink } from './links'
+import { DeviceLink, PersonLink, SubtitleLink, TitleLink } from './links'
 import { overRow } from './styles'
 
 /** What came of something played: done, with a tick, or a short bar and where it stopped; and a mark when it kept waiting. */
@@ -43,7 +43,7 @@ type RowProps = {
   title: ReactNode
   subtitle: ReactNode
   outcome: Outcome
-  where: string
+  where: ReactNode
   /** What its end holds: a way to open it, or a menu. */
   end?: ReactNode
   /** Before everything else, while rows are being chosen. */
@@ -120,8 +120,16 @@ export function RowToggle({ open, label, onToggle }: { open: boolean; label: str
   )
 }
 
-/** A viewing, or a run of episodes, as a line of history. */
-export function EntryRow({ entry, people, at, dated, ...rest }: { entry: Entry; people: boolean; at?: string; dated?: boolean } & Pick<RowProps, 'end' | 'pick' | 'children'>) {
+/** The device a viewing was on, and whether that was away. */
+const Where = ({ viewing: v }: { viewing: Viewing }) => (
+  <>
+    <DeviceLink device={v.device} />
+    {awayMark(v.network)}
+  </>
+)
+
+/** A viewing, or a run of episodes, as a line of history. `where` is said in place of the device, on the device's own page. */
+export function EntryRow({ entry, people, at, dated, where, ...rest }: { entry: Entry; people: boolean; at?: string; dated?: boolean; where?: string } & Pick<RowProps, 'end' | 'pick' | 'children'>) {
   const [first] = entry.rows
   const run = entry.rows.length > 1
   return (
@@ -134,7 +142,7 @@ export function EntryRow({ entry, people, at, dated, ...rest }: { entry: Entry; 
       title={<TitleLink item={first.item} />}
       subtitle={run ? runWords(entry.rows) : <SubtitleLink item={first.item} />}
       outcome={run ? { ...runResult(entry.rows), trouble: runTrouble(entry.rows) } : outcomeOf(first)}
-      where={run ? runWhere(entry.rows) : whereWords(first)}
+      where={where ?? (onePlace(entry.rows) ? <Where viewing={first} /> : runWhere(entry.rows))}
       {...rest}
     />
   )
@@ -158,7 +166,7 @@ export function OtherViewing({ viewing: v, at, you, admin }: { viewing: Viewing;
               <SubtitleLink item={v.item} /> ·{' '}
             </>
           )}
-          {whereWords(v)}
+          <Where viewing={v} />
         </span>
       </span>
       <OpenLink entry={{ key: String(v.groupId), rows: [v] }} you={you} admin={admin} />

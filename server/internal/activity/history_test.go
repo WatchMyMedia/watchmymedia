@@ -535,7 +535,7 @@ func TestStats(t *testing.T) {
 		t.Errorf("monthly series = %+v", m)
 	}
 
-	h, err := tr.Heatmap(ctx, 30, false, 0)
+	h, err := tr.Heatmap(ctx, HeatmapQuery{Days: 30})
 	if err != nil {
 		t.Fatal(err)
 	}

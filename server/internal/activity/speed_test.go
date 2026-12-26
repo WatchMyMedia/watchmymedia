@@ -189,6 +189,12 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 			}
 		}
 	}
+	// How each started, what it sent, which machine converted it, and what
+	// the viewings that waited waited for.
+	exec(`UPDATE plays SET startup_ms = 800 + (id * 37) % 6000, bytes_sent = played_ms * 500,
+		machine = CASE WHEN mode = 'transcode' AND id % 3 = 0 THEN 'den' ELSE '' END,
+		group_cause = CASE WHEN group_waits > 0 THEN CASE id % 3 WHEN 0 THEN 'server' WHEN 1 THEN 'connection' ELSE '' END ELSE '' END,
+		cause = CASE WHEN waits > 0 THEN CASE id % 3 WHEN 0 THEN 'server' WHEN 1 THEN 'connection' ELSE '' END ELSE '' END`)
 	exec(`INSERT INTO activity_daily (local_day, user_id, item_type, mode, network, plays, played_ms)
 		SELECT local_day, COALESCE(user_id, 0), item_type, mode, network, SUM(group_latest), SUM(played_ms) FROM plays GROUP BY 1, 2, 3, 4, 5`)
 	exec(`INSERT INTO activity_monthly (local_month, user_id, item_type, mode, network, plays, played_ms)
@@ -239,6 +245,11 @@ func TestHistorySpeed(t *testing.T) {
 			return f()
 		}
 	}
+	// An address few plays came from.
+	var rare string
+	if err := conn.QueryRowContext(ctx, `SELECT ip FROM plays WHERE ip LIKE '203.%' ORDER BY id DESC LIMIT 1`).Scan(&rare); err != nil {
+		t.Fatal(err)
+	}
 	history := func(f Filter) func() error {
 		return func() error { _, err := tr.History(ctx, f); return err }
 	}
@@ -259,6 +270,15 @@ func TestHistorySpeed(t *testing.T) {
 		{"search a user", 10 * time.Millisecond, history(Filter{Q: "user07"})},
 		{"search an address prefix", 10 * time.Millisecond, history(Filter{Q: "203.0.1"})},
 		{"search with no match", 10 * time.Millisecond, history(Filter{Q: "zzzqqq"})},
+		// One address, whole: a home address with most of what one person
+		// watched, one a single play came from, and one nothing came from.
+		// A viewing is at an address when any sitting of it was, so each
+		// sitting there is followed to its viewing's row: 16,000 of them at
+		// this address with 250,000 plays, which no household's has.
+		{"one address at home", 60 * time.Millisecond, history(Filter{IP: "192.168.1.13"})},
+		{"one address away", 10 * time.Millisecond, history(Filter{IP: rare})},
+		{"an address nothing came from", 10 * time.Millisecond, history(Filter{IP: "198.51.100.1"})},
+		{"one address, every play", 10 * time.Millisecond, history(Filter{IP: "192.168.1.13", Ungrouped: true})},
 		{"one show's plays", 10 * time.Millisecond, history(Filter{ShowID: 42, Limit: 10})},
 		{"one movie's plays", 10 * time.Millisecond, history(Filter{MovieID: 42, Limit: 10})},
 		{"newest 50 with day totals", 10 * time.Millisecond, history(Filter{DayTotals: true})},
@@ -284,6 +304,10 @@ func TestHistorySpeed(t *testing.T) {
 		{"a reason no play has, every play", 75 * time.Millisecond, history(Filter{Reason: "subtitles", Ungrouped: true, DayTotals: true})},
 		{"one reason, every play", 75 * time.Millisecond, history(Filter{Reason: "audio-format", Ungrouped: true, DayTotals: true})},
 		{"trouble, every play", 120 * time.Millisecond, history(Filter{Trouble: true, Ungrouped: true, DayTotals: true})},
+		{"plays that waited for the connection", 10 * time.Millisecond, history(Filter{Cause: CauseConnection, DayTotals: true})},
+		{"one user's that waited for the server", 10 * time.Millisecond, history(Filter{UserID: 3, Cause: CauseServer})},
+		// Sitting by sitting it reads them all, as trouble does.
+		{"a cause, every play", 120 * time.Millisecond, history(Filter{Cause: CauseConnection, Ungrouped: true, DayTotals: true})},
 		{"cards, 30 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Cards(ctx, StatsQuery{Days: 30}); return err })},
 		// 250,000 plays put 50,000 in a year, five times a busy household's.
 		{"cards, 365 days", 60 * time.Millisecond, fresh(func() error { _, err := tr.Cards(ctx, StatsQuery{Days: 365}); return err })},
@@ -306,7 +330,28 @@ func TestHistorySpeed(t *testing.T) {
 			_, err := tr.Series(ctx, SeriesQuery{Split: "mode", Bucket: "month"})
 			return err
 		})},
-		{"heatmap, 365 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Heatmap(ctx, 365, false, 0); return err })},
+		{"heatmap, 365 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Heatmap(ctx, HeatmapQuery{Days: 365}); return err })},
+		// Time is put on the hours it ran through, sitting by sitting.
+		{"hours watched, 365 days", 60 * time.Millisecond, fresh(func() error { _, err := tr.Heatmap(ctx, HeatmapQuery{Days: 365, ByTime: true}); return err })},
+		{"hours of one library, 365 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Heatmap(ctx, HeatmapQuery{Days: 365, LibraryID: 2}); return err })},
+		// A library's series is counted from the plays: the daily totals
+		// don't say what was played.
+		{"one library's series, 365 days", 50 * time.Millisecond, fresh(func() error {
+			_, err := tr.Series(ctx, SeriesQuery{Days: 365, Split: "type", LibraryID: 2})
+			return err
+		})},
+		{"cards without the peak, 365 days", 50 * time.Millisecond, fresh(func() error {
+			_, err := tr.Cards(ctx, StatsQuery{Days: 365, NoPeak: true, NoRecent: true})
+			return err
+		})},
+		{"playback, 30 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Playback(ctx, PlaybackQuery{Days: 30, Server: true}); return err })},
+		// A year reads the year before too, for what it is set against.
+		{"playback, 365 days", 120 * time.Millisecond, fresh(func() error { _, err := tr.Playback(ctx, PlaybackQuery{Days: 365, Server: true}); return err })},
+		{"one user's playback, 365 days", 50 * time.Millisecond, fresh(func() error { _, err := tr.Playback(ctx, PlaybackQuery{Days: 365, UserID: 3}); return err })},
+		{"devices", 50 * time.Millisecond, fresh(func() error { _, err := tr.Devices(ctx); return err })},
+		{"one device", 50 * time.Millisecond, fresh(func() error { _, err := tr.Device(ctx, 31); return err })},
+		// A home address has a tenth of everything one person watched.
+		{"who played from an address", 50 * time.Millisecond, func() error { _, err := tr.Address(ctx, netip.MustParseAddr("192.168.1.13")); return err }},
 		{"users", 50 * time.Millisecond, fresh(func() error { _, err := tr.Users(ctx); return err })},
 		{"one user", 90 * time.Millisecond, fresh(func() error { _, err := tr.User(ctx, 3); return err })},
 	}

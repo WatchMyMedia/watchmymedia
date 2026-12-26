@@ -283,6 +283,12 @@ SQLite plans joins without statistics, and a plan that looks fine after
   `internal/db/queries/metadata.sql` do.
 - Adding `ANALYZE` or `PRAGMA optimize` would change many plans at once; it is
   a change of its own, not part of another.
+- A partial index changes plans it was not written for. An index of plays
+  `WHERE stopped_at IS NOT NULL` looked like the cheapest way to read every
+  ended play, and History's searches of every play took it and then opened
+  each row: 45 ms became 200 ms at 250,000 plays. After adding any index to
+  `plays`, run the strict speed test (`make bench`) and read every line of
+  it, not only the new ones.
 - An `EXISTS` is planned like a join. "Has a present file" written as
   `EXISTS (SELECT 1 FROM episode_files ef JOIN media_files f ...)` started
   from every present file in the library, once for each row outside it: one
@@ -560,6 +566,37 @@ network, audio switched inside the file. So a new thing a person can pick
 goes into `Choice` with what tells their pick from the player's, and when in
 doubt it is no pick. How often a play waited is written once, with its end
 (`updateLast`): `NULL` says nobody knows, never that it played well.
+
+**What a wait is down to, and when a play has started.** A wait's cause has
+one definition too, `conditions.cause` (`internal/activity/cause.go`): this
+server when the stream was still being made and the player had asked for all
+of it, the connection when the player's own fresh estimate of its link is
+under what the stream needs, and otherwise not known, which is an answer and
+not a gap to fill with a guess. What the server sent is no measure of the
+link (a slow disk, or a player that asked for nothing, sends as little), and
+nor is an estimate made under the server's own upload limit. `mostly` (and `mostlySQL`, for a viewing's sittings together) says
+which a sitting's or a viewing's waiting mostly was. The cause is kept with
+each wait and each play, and the history can be kept to one; it is not in
+the words of a play's log. A wait that begins within `settling` of the first
+picture, near where the picture came, is the start's (`along.settles`) while
+the start has stuttered for under `settledMost` in all: it adds to how long
+the play took to start, counts as no wait and is no warning in the log. From
+`settledMost` on it is a wait like any other. A play taken up from a report
+after the server lost it (`Start.Midway`) has no such start. Which machine made a stream (`plays.machine`) is told to
+admins only.
+
+**Devices.** The list of devices and a device's page (`devices.go`) are an
+admin's, and show only devices with a viewing still in the history, a
+person's browsers of one name and kind on one line. A device's row goes when
+no play points at it and it has not been seen for 90 days (`tidyDevices`,
+run with the history's trim); nothing else deletes one.
+
+**Addresses.** Who played from an address (`Address`, an admin's) and
+History narrowed to one (`Filter.IP`) go by the same rule: a viewing is at
+every address a sitting of it came from, so one begun somewhere else and
+finished at home is found at both. They read `plays_ip_idx`, which holds
+every play. `q` finds addresses by how they start, among each viewing's
+newest sitting only. Neither says where in the world an address is.
 
 **Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
 function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know

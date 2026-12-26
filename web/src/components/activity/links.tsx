@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { personName } from '../../lib/activityWords'
 import { episodeLink, itemLink, itemWords, type Linked, type Titled } from '../../lib/titles'
+import { useActivityAdmin } from '../../pages/activity/shared'
 import { Avatar } from './Avatar'
 
 /**
@@ -24,6 +25,19 @@ export function PersonLink({ person, plain = false, linked = true, className = '
     </Link>
   ) : (
     <span className={box}>{body}</span>
+  )
+}
+
+/** A device by its name, linked to its page for an admin while the server knows it: only they may open it. */
+export function DeviceLink({ device, className = '' }: { device?: { id?: number; name: string }; className?: string }) {
+  const admin = useActivityAdmin()
+  const name = device?.name || 'An unknown device'
+  return admin && device?.id ? (
+    <Link to="/activity/devices/$deviceId" params={{ deviceId: String(device.id) }} className={`${className} hover:text-accent`}>
+      {name}
+    </Link>
+  ) : (
+    <span className={className}>{name}</span>
   )
 }
 

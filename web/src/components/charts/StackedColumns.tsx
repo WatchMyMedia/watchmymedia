@@ -19,7 +19,7 @@ function niceStep(max: number, parts: boolean): number {
  * band under the pointer (or the arrow keys, once focused) shows every
  * series' value in a tooltip, and the tallest column is named above it. A
  * finger has no hover, so its tap shows the tooltip, which then holds the way
- * to what the column opens.
+ * to what the column opens. Where there is no column there is nothing to open.
  */
 export function StackedColumns({
   buckets,
@@ -96,6 +96,8 @@ export function StackedColumns({
   const single = series.length === 1
   const peak = max > 0 ? totals.indexOf(max) : -1
 
+  const open = (i: number) => (opens && totals[i] > 0 ? { says: opens.says, go: () => opens.go(buckets[i]) } : undefined)
+
   const move = (d: number) => read(Math.min(n - 1, Math.max(0, (active ?? n - 1) + d)))
 
   return (
@@ -114,7 +116,7 @@ export function StackedColumns({
         if (d) {
           e.preventDefault()
           move(d)
-        } else if (e.key === 'Enter' && active !== null && e.target === e.currentTarget) opens?.go(buckets[active])
+        } else if (e.key === 'Enter' && active !== null && e.target === e.currentTarget) open(active)?.go()
       }}
       onPointerDown={(e) => {
         finger.current = e.pointerType === 'touch'
@@ -180,7 +182,7 @@ export function StackedColumns({
                   {tick(b)}
                 </text>
               )}
-              <rect x={m.l + i * band} y={m.t} width={band} height={plotH + m.b} fill="transparent" onPointerMove={(e) => e.pointerType !== 'touch' && read(i)} onClick={() => (finger.current ? read(i, true) : opens?.go(b))} className={opens ? 'cursor-pointer' : ''} />
+              <rect x={m.l + i * band} y={m.t} width={band} height={plotH + m.b} fill="transparent" onPointerMove={(e) => e.pointerType !== 'touch' && read(i)} onClick={() => (finger.current ? read(i, true) : open(i)?.go())} className={open(i) ? 'cursor-pointer' : ''} />
             </g>
           )
         })}
@@ -192,7 +194,7 @@ export function StackedColumns({
           title={title(buckets[active])}
           rows={series.map((s) => ({ color: s.color, label: s.label, value: format(s.values[active] ?? 0) }))}
           total={single ? undefined : format(totals[active])}
-          open={tapped && opens ? { says: opens.says, go: () => opens.go(buckets[active]) } : undefined}
+          open={tapped ? open(active) : undefined}
         />
       )}
     </div>

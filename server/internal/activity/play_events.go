@@ -24,6 +24,9 @@ const (
 	// chose, with the wait for the new stream.
 	PlaySwitched = "switch"
 	PlayStopped  = "stop"
+	// PlaySettled is, on the bus, a stutter as the play began, which is the
+	// start's and no wait.
+	PlaySettled = "settle"
 )
 
 const (
@@ -41,6 +44,15 @@ const (
 	// minWait is the shortest wait anyone would call one: players say they
 	// are buffering for a moment at every joint and jump.
 	minWait = 500 * time.Millisecond
+	// settling is how long after the first picture, and how near where the
+	// play began, a wait is still the start settling: players stutter once
+	// as they begin, and three of those would make a viewing one that had
+	// trouble.
+	settling = 10 * time.Second
+	// settledMost is how long a play may stutter as it begins, in all, and
+	// have that be its start. From there on it waited, as anywhere else: a
+	// stall that long is no stutter.
+	settledMost = 5 * time.Second
 	// MaxPlayEvents bounds what one play tells, so a broken player can't
 	// fill the database. Its waits are counted past it. The next event is
 	// kept too, but only as the sign that there were more.
@@ -86,6 +98,9 @@ type PlayEvent struct {
 	WaitedMs    int64     `json:"waitedMs,omitempty" required:"false" doc:"How long a wait lasted; for a switch, the wait for the new stream, absent when the player told of none."`
 	AfterJumpMs *int64    `json:"afterJumpMs,omitempty" required:"false" doc:"For a wait straight after a jump, where that landed; absent for any other."`
 	Counted     bool      `json:"counted,omitempty" required:"false" doc:"The wait is one of the viewing's waits and waitedMs. A short one straight after a jump isn't."`
+	Cause       string    `json:"cause,omitempty" required:"false" enum:"server,connection" doc:"What a wait was down to, as far as the server could tell: server, when the stream it was making was not ahead of the viewer, or connection, when the link was slower than the stream needs. Absent when not known, as for every wait from before this was kept."`
+	LinkBps     *int64    `json:"linkBps,omitempty" required:"false" doc:"For a wait, the link's speed then, in bits per second, by the player's own estimate. Absent when not known."`
+	NeedsBps    *int64    `json:"needsBps,omitempty" required:"false" doc:"For a wait, what the stream needed then, in bits per second. Absent when not known."`
 	// Trouble is set on a wait with which the running play has had trouble,
 	// for the play's log on this server; clients aren't sent it.
 	Trouble bool `json:"-"`
@@ -99,13 +114,26 @@ type Waited struct {
 	WaitedMs  *int64 `json:"waitedMs,omitempty" required:"false" doc:"How long those waits lasted together."`
 	StartupMs *int64 `json:"startupMs,omitempty" required:"false" doc:"From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them."`
 	Trouble   bool   `json:"trouble,omitempty" required:"false" doc:"It waited long or often enough to say so."`
+	Cause     string `json:"cause,omitempty" required:"false" enum:"server,connection" doc:"What most of that waiting was down to, as far as the server could tell: server or connection. Absent when it didn't wait, and when most of it has no known cause."`
 }
 
 // along follows a running play from report to report.
 type along struct {
 	// opened is set once the first picture has shown: the wait for it is
-	// the start's.
-	opened bool
+	// the start's. openedAt is when it showed and openedPos where, and
+	// settledMs how long the play stuttered straight after, which is the
+	// start's too.
+	opened    bool
+	openedAt  time.Time
+	openedPos int64
+	settledMs int64
+	// midway is set for a play taken up from a report, after the server had
+	// lost it: its player was showing the picture already, so no wait is its
+	// start settling.
+	midway bool
+	// now is what the server holds of the play at its newest report, and
+	// seen what the wait under way has, from when it began.
+	now, seen conditions
 	// waitFrom is when the wait under way began, zero without one, and
 	// waitPos where.
 	waitFrom time.Time
@@ -116,10 +144,13 @@ type along struct {
 	// switched is the last switch, until the wait for it is over or none
 	// has come.
 	switched *PlayEvent
-	// The waits that count, and how many events are kept.
-	waits    int64
-	waitedMs int64
-	kept     int
+	// The waits that count, how much of them each cause had, and how many
+	// events are kept.
+	waits        int64
+	waitedMs     int64
+	serverMs     int64
+	connectionMs int64
+	kept         int
 	// The events not yet in the database, and those not yet on the bus.
 	unsaved []PlayEvent
 	untold  []PlayEvent
@@ -156,9 +187,15 @@ func (p *live) follow(now time.Time, r Report) {
 	switch {
 	case stop:
 	case r.State != StateBuffering:
+		// The first picture shows where the player says it is. That is where
+		// the play began: it was asked for from the top of a file whatever
+		// place it resumes at, and a stream may start some seconds early.
+		if !a.opened {
+			a.waitPos = pos
+		}
 		a.endWait(now)
 	case a.waitFrom.IsZero():
-		a.waitFrom, a.waitPos = now, pos
+		a.wait(now, pos)
 	}
 	if s := a.switched; s != nil && now.Sub(s.At) > soonAfter && (a.waitFrom.IsZero() || !a.waitFor(s.At)) {
 		a.settle()
@@ -190,9 +227,23 @@ func (a *along) interrupt(now time.Time, pos int64) time.Time {
 		at, a.waitPos = a.waitFrom, pos
 	default:
 		a.endWait(now)
-		a.waitFrom, a.waitPos = now, pos
+		a.wait(now, pos)
 	}
 	return at
+}
+
+// wait begins a wait at pos, under the conditions the play is in.
+func (a *along) wait(now time.Time, pos int64) {
+	a.waitFrom, a.waitPos, a.seen = now, pos, a.now
+}
+
+// note takes what the server holds of the play at a report, before the
+// report is followed.
+func (a *along) note(c conditions) {
+	a.now = c
+	if !a.waitFrom.IsZero() {
+		a.seen = a.seen.during(c)
+	}
 }
 
 // waitFor says whether the wait under way is that for a jump or a switch.
@@ -217,12 +268,18 @@ func (a *along) endWait(now time.Time) {
 	e := PlayEvent{Kind: PlayWaited, At: a.waitFrom, PositionMs: a.waitPos, WaitedMs: now.Sub(a.waitFrom).Milliseconds()}
 	defer func() { a.waitFrom = time.Time{} }()
 	if !a.opened {
-		a.opened = true
+		a.opened, a.openedAt, a.openedPos = true, now, a.waitPos
 		e.Kind = PlayStarted
 		a.untold = append(a.untold, e)
 		return
 	}
 	if e.WaitedMs < minWait.Milliseconds() {
+		return
+	}
+	if a.settles(e) {
+		a.settledMs += e.WaitedMs
+		e.Kind = PlaySettled
+		a.untold = append(a.untold, e)
 		return
 	}
 	if a.switched != nil && a.waitFor(a.switched.At) {
@@ -233,13 +290,33 @@ func (a *along) endWait(now time.Time) {
 	if a.waitFor(a.jumpedAt) {
 		e.AfterJumpMs = new(a.landed)
 	}
+	e.Cause = a.seen.cause()
+	if a.seen.measured() {
+		e.LinkBps, e.NeedsBps = new(a.seen.linkBps), new(a.seen.needsBps)
+	}
 	e.Counted = e.counts()
 	if e.Counted {
 		a.waits++
 		a.waitedMs += e.WaitedMs
+		switch e.Cause {
+		case CauseServer:
+			a.serverMs += e.WaitedMs
+		case CauseConnection:
+			a.connectionMs += e.WaitedMs
+		}
 		e.Trouble = a.inTrouble()
 	}
 	a.keep(e)
+}
+
+// settles says a wait is the start settling: it began soon after the first
+// picture and near where the play began, with no jump since the picture came
+// and no switch of the viewer's waiting for its stream, and with it the
+// start has stuttered for less than settledMost in all.
+func (a *along) settles(e PlayEvent) bool {
+	near := e.PositionMs - a.openedPos
+	return !a.midway && !a.jumpedAt.After(a.openedAt) && a.switched == nil && e.At.Sub(a.openedAt) < settling &&
+		near > -settling.Milliseconds() && near < settling.Milliseconds() && a.settledMs+e.WaitedMs < settledMost.Milliseconds()
 }
 
 // end is the play ending: one left while it waited has waited.
@@ -281,10 +358,10 @@ func (a *along) saved(events []PlayEvent) {
 func saveEvents(ctx context.Context, x execer, row int64, events []PlayEvent) error {
 	for _, e := range events {
 		if _, err := x.ExecContext(ctx, `
-			INSERT INTO play_events (play_id, n, kind, at, position_ms, to_ms, waited_ms, after_jump_ms)
-			SELECT id, ?, ?, ?, ?, ?, ?, ? FROM plays WHERE id = ?
+			INSERT INTO play_events (play_id, n, kind, at, position_ms, to_ms, waited_ms, after_jump_ms, cause, link_bps, needs_bps)
+			SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM plays WHERE id = ?
 			ON CONFLICT DO NOTHING`,
-			e.n, e.Kind, db.FormatTime(e.At), e.PositionMs, e.ToMs, e.WaitedMs, e.AfterJumpMs, row); err != nil {
+			e.n, e.Kind, db.FormatTime(e.At), e.PositionMs, e.ToMs, e.WaitedMs, e.AfterJumpMs, e.Cause, e.LinkBps, e.NeedsBps, row); err != nil {
 			return err
 		}
 	}
@@ -302,13 +379,13 @@ func (t *Tracker) Events(ctx context.Context, sittings []HistoryRow) (out []Play
 	}
 	kept, err := readAll(ctx, t.db, func(rows *sql.Rows, e *PlayEvent) error {
 		var at string
-		if err := rows.Scan(&e.PlayID, &e.n, &e.Kind, &at, &e.PositionMs, &e.ToMs, &e.WaitedMs, &e.AfterJumpMs); err != nil {
+		if err := rows.Scan(&e.PlayID, &e.n, &e.Kind, &at, &e.PositionMs, &e.ToMs, &e.WaitedMs, &e.AfterJumpMs, &e.Cause, &e.LinkBps, &e.NeedsBps); err != nil {
 			return err
 		}
 		e.At, e.Counted = db.ParseTime(at), e.counts()
 		return nil
 	}, `
-		SELECT e.play_id, e.n, e.kind, e.at, e.position_ms, e.to_ms, e.waited_ms, e.after_jump_ms
+		SELECT e.play_id, e.n, e.kind, e.at, e.position_ms, e.to_ms, e.waited_ms, e.after_jump_ms, e.cause, e.link_bps, e.needs_bps
 		FROM json_each(?) j CROSS JOIN play_events e ON e.play_id = j.value
 		ORDER BY j.key, e.n`, jsonText(ids))
 	if err != nil {

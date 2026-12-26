@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -413,6 +414,7 @@ type HistoryInput struct {
 	Q         string `query:"q" maxLength:"200" doc:"Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address."`
 	User      int64  `query:"user" doc:"Admins only; others always see their own."`
 	Device    int64  `query:"device"`
+	IP        string `query:"ip" maxLength:"64" required:"false" doc:"Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start."`
 	Type      string `query:"type" enum:",movie,episode,file"`
 	Library   int64  `query:"library"`
 	Mode      string `query:"mode" enum:",direct,remux,audio,transcode"`
@@ -422,6 +424,7 @@ type HistoryInput struct {
 	Show      int64  `query:"show"`
 	Episode   int64  `query:"episode"`
 	Trouble   bool   `query:"trouble" doc:"Only what has trouble set."`
+	Cause     string `query:"cause" enum:",server,connection" doc:"Only what waited, and mostly for this cause (cause)."`
 	Reason    string `query:"reason" enum:",video-format,resolution,bitrate,smaller,audio-format,audio-channels,audio-track,container,subtitles,sound-settings,other" doc:"Only what had its sound or picture converted for this reason, as the statistics' conversions count it."`
 	DayTotals bool   `query:"dayTotals" doc:"Also total each day this page has rows of (days)."`
 	Grouped   bool   `query:"grouped" default:"true" doc:"One row per group of resumed plays."`
@@ -431,11 +434,17 @@ type HistoryInput struct {
 
 func (in *HistoryInput) filter(ctx context.Context, v activity.Viewer, vis *activity.Visible) activity.Filter {
 	f := activity.Filter{Q: in.Q, UserID: in.User, DeviceID: in.Device, Type: in.Type, LibraryID: in.Library, Mode: in.Mode, Network: in.Network,
-		From: in.From, To: in.To, Days: in.Days, Trouble: in.Trouble, Reason: in.Reason, DayTotals: in.DayTotals, MovieID: in.Movie, ShowID: in.Show, EpisodeID: in.Episode, Ungrouped: !in.Grouped, Cursor: in.Cursor, Limit: in.Limit,
+		From: in.From, To: in.To, Days: in.Days, Trouble: in.Trouble, Cause: in.Cause, Reason: in.Reason, DayTotals: in.DayTotals, MovieID: in.Movie, ShowID: in.Show, EpisodeID: in.Episode, Ungrouped: !in.Grouped, Cursor: in.Cursor, Limit: in.Limit,
 		Visible: vis}
 	if in.Completed != "" {
 		c := in.Completed == "true"
 		f.Completed = &c
+	}
+	// An address as plays keep it. One that isn't an address finds nothing.
+	if f.IP = in.IP; f.IP != "" {
+		if ip, err := netip.ParseAddr(f.IP); err == nil {
+			f.IP = ip.Unmap().String()
+		}
 	}
 	f.UserID = scopeUser(ctx, v, f.UserID)
 	return f
@@ -484,7 +493,36 @@ type StatsCardsInput struct {
 	StatsInput
 	Conversions bool `query:"conversions" required:"false" doc:"Also count why the period's plays were converted (conversions). From API level 34."`
 	Compare     bool `query:"compare" required:"false" doc:"Also total the same number of days straight before the period (previous)."`
+	Peak        bool `query:"peak" required:"false" default:"true" doc:"Find the most streams at once (peak). A page that doesn't show it passes false and spares the server the work; the playback statistics have it too."`
+	Recent      bool `query:"recent" required:"false" default:"true" doc:"List the newest viewings (recent). A page that doesn't show them passes false."`
 }
+
+// StatsPlaybackInput picks the period and scope of the playback statistics.
+type StatsPlaybackInput struct {
+	Days    int   `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"Today and the days before it, so many in all, in the server's time zone; 0 is all time."`
+	User    int64 `query:"user" doc:"Admins only; others always see their own."`
+	Library int64 `query:"library"`
+}
+
+type StatsPlaybackOutput struct{ Body activity.PlaybackStats }
+
+type ActivityDevicesOutput struct {
+	Body struct {
+		Items []activity.DeviceEntry `json:"items" nullable:"false" doc:"Every device with a viewing in the history, the one used last first."`
+	}
+}
+
+type DeviceIDInput struct {
+	ID int64 `path:"id"`
+}
+
+type ActivityDeviceOutput struct{ Body activity.DeviceDetail }
+
+type AddressInput struct {
+	Address string `path:"address" maxLength:"64" doc:"An IPv4 or IPv6 address, as a play has it."`
+}
+
+type ActivityAddressOutput struct{ Body activity.AddressDetail }
 
 type SeriesInput struct {
 	Days   int    `query:"days" minimum:"0" maximum:"36500" default:"30" doc:"Today and the days before it, so many in all, in the server's time zone; 0 is all time."`
@@ -492,6 +530,9 @@ type SeriesInput struct {
 	Split  string `query:"split" enum:"type,mode,user,network" default:"type"`
 	Bucket string `query:"bucket" enum:"day,month" default:"day"`
 	User   int64  `query:"user" doc:"Admins only; others always see their own."`
+	// A library's series is counted from the plays, so it goes back only as
+	// far as they are kept.
+	Library int64 `query:"library" required:"false" doc:"Only one library's plays. Such a series covers only the days whose plays are still kept."`
 }
 
 type SeriesOutput struct{ Body activity.Series }
@@ -500,6 +541,8 @@ type HeatmapInput struct {
 	Days int    `query:"days" minimum:"0" maximum:"36500" default:"90" doc:"Today and the days before it, so many in all, in the server's time zone; 0 is all time."`
 	By   string `query:"by" enum:"plays,time" default:"plays"`
 	User int64  `query:"user" doc:"Admins only; others always see their own."`
+	// Library is one library's plays.
+	Library int64 `query:"library" required:"false" doc:"Only one library's plays."`
 }
 
 type HeatmapOutput struct{ Body activity.Heatmap }
@@ -649,6 +692,14 @@ func registerActivity(h huma.API, deps Deps) {
 		if len(items) == 0 || !historyRowSeen(ctx, deps, items[0]) {
 			return nil, huma.Error404NotFound("no such history row")
 		}
+		// Which machine made a stream is the server's business: an admin's.
+		if !v.Admin {
+			for i := range items {
+				if items[i].Detail != nil {
+					items[i].Detail.Machine = ""
+				}
+			}
+		}
 		out.Body.Items, out.Body.Waited = items, items[len(items)-1].Viewing
 		out.Body.Events, out.Body.EventsCut, err = deps.Activity.Events(ctx, items)
 		return out, err
@@ -744,8 +795,32 @@ func registerActivity(h huma.API, deps Deps) {
 			return nil, err
 		}
 		c, err := deps.Activity.Cards(ctx, activity.StatsQuery{Days: in.Days, ByTime: in.By == "time", UserID: scopeUser(ctx, v, in.User), LibraryID: in.Library,
-			Compare: in.Compare, Conversions: in.Conversions, Visible: vis})
+			Compare: in.Compare, Conversions: in.Conversions, NoPeak: !in.Peak, NoRecent: !in.Recent, Visible: vis})
 		return &CardsOutput{Body: c}, err
+	})
+
+	huma.Register(h, huma.Operation{
+		OperationID: "getStatsPlayback",
+		Method:      http.MethodGet,
+		Path:        Prefix + "/stats/playback",
+		Summary:     "How plays went: how soon they started, which had trouble and where",
+		Description: "The period's figures with those of the period before, trouble day by day, and the same figures by device, by network and by how it was sent. An admin reading everyone's plays also gets how busy the server was (server): the most streams at once, what it sent and which machines converted. Other users get the figures for their own plays.",
+		Tags:        []string{"activity"},
+	}, func(ctx context.Context, in *StatsPlaybackInput) (*StatsPlaybackOutput, error) {
+		v, err := viewer(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if deps.Activity == nil {
+			return nil, noActivity()
+		}
+		vis, err := activityVisible(ctx, deps)
+		if err != nil {
+			return nil, err
+		}
+		user := scopeUser(ctx, v, in.User)
+		p, err := deps.Activity.Playback(ctx, activity.PlaybackQuery{Days: in.Days, UserID: user, LibraryID: in.Library, Server: v.Admin && user == 0, Visible: vis})
+		return &StatsPlaybackOutput{Body: p}, err
 	})
 
 	huma.Register(h, huma.Operation{
@@ -771,7 +846,7 @@ func registerActivity(h huma.API, deps Deps) {
 			return nil, err
 		}
 		s, err := deps.Activity.Series(ctx, activity.SeriesQuery{Days: in.Days, ByTime: in.By == "time", Split: split, Bucket: in.Bucket, UserID: scopeUser(ctx, v, in.User),
-			Visible: vis})
+			LibraryID: in.Library, Visible: vis})
 		return &SeriesOutput{Body: s}, err
 	})
 
@@ -793,7 +868,7 @@ func registerActivity(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		hm, err := deps.Activity.HeatmapFor(ctx, in.Days, in.By == "time", scopeUser(ctx, v, in.User), vis)
+		hm, err := deps.Activity.Heatmap(ctx, activity.HeatmapQuery{Days: in.Days, ByTime: in.By == "time", UserID: scopeUser(ctx, v, in.User), LibraryID: in.Library, Visible: vis})
 		return &HeatmapOutput{Body: hm}, err
 	})
 
@@ -855,6 +930,81 @@ func registerActivity(h huma.API, deps Deps) {
 			return nil, err
 		}
 		return &ActivityUserOutput{Body: d}, nil
+	})
+}
+
+// registerActivityDevices adds the list of devices and a device's page, which
+// are an admin's: they name every person's devices and where each played from.
+func registerActivityDevices(h huma.API, deps Deps) {
+	admin := func(ctx context.Context) error {
+		v, err := viewer(ctx)
+		switch {
+		case err != nil:
+			return err
+		case !v.Admin:
+			return huma.Error403Forbidden("admin only")
+		case deps.Activity == nil:
+			return noActivity()
+		}
+		return nil
+	}
+	huma.Register(h, huma.Operation{
+		OperationID: "listActivityDevices",
+		Method:      http.MethodGet,
+		Path:        Prefix + "/activity/devices",
+		Summary:     "Every device with a viewing in the history, and how its plays went (admin)",
+		Description: "One entry for each device that still has a viewing in the history, with how its plays of the last 30 days went. A person's browsers of one name and kind stand on one line (browsers). A device left with nothing in the history is not listed, and is forgotten once it has not been seen for 90 days.",
+		Tags:        []string{"activity"},
+	}, func(ctx context.Context, _ *struct{}) (*ActivityDevicesOutput, error) {
+		if err := admin(ctx); err != nil {
+			return nil, err
+		}
+		items, err := deps.Activity.Devices(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := &ActivityDevicesOutput{}
+		out.Body.Items = items
+		return out, nil
+	})
+
+	huma.Register(h, huma.Operation{
+		OperationID: "getActivityDevice",
+		Method:      http.MethodGet,
+		Path:        Prefix + "/activity/devices/{id}",
+		Summary:     "A device: how its plays went, why it converts and where it played from (admin)",
+		Tags:        []string{"activity"},
+	}, func(ctx context.Context, in *DeviceIDInput) (*ActivityDeviceOutput, error) {
+		if err := admin(ctx); err != nil {
+			return nil, err
+		}
+		d, err := deps.Activity.Device(ctx, in.ID)
+		if err != nil {
+			return nil, notFound(err, "device not found")
+		}
+		return &ActivityDeviceOutput{Body: d}, nil
+	})
+
+	huma.Register(h, huma.Operation{
+		OperationID: "getActivityAddress",
+		Method:      http.MethodGet,
+		Path:        Prefix + "/activity/addresses/{address}",
+		Summary:     "An address plays came from: its kind of network and who played from it (admin)",
+		Description: "The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on, and nothing of where in the world it is.",
+		Tags:        []string{"activity"},
+	}, func(ctx context.Context, in *AddressInput) (*ActivityAddressOutput, error) {
+		if err := admin(ctx); err != nil {
+			return nil, err
+		}
+		ip, err := netip.ParseAddr(in.Address)
+		if err != nil {
+			return nil, huma.Error422UnprocessableEntity("not an address")
+		}
+		a, err := deps.Activity.Address(ctx, ip)
+		if err != nil {
+			return nil, notFound(err, "nothing in the history came from this address")
+		}
+		return &ActivityAddressOutput{Body: a}, nil
 	})
 }
 

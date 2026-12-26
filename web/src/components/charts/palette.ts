@@ -22,6 +22,9 @@ export const SERIES_COLOR: Record<string, string> = {
   video: GOLD[4],
 }
 
+/** Viewings that had trouble: the app's orange for warnings, never the red of Recording and Live. */
+export const TROUBLE = 'var(--color-warn)'
+
 /** Text on a series' colour: dark on the light steps, white on the darkest. */
 export const ON_SERIES: Record<string, string> = { original: '#0f0f10', sound: '#0f0f10', video: '#ffffff' }
 

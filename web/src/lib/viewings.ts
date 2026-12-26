@@ -1,5 +1,5 @@
 import type { components } from '../api/schema'
-import { periodLength, periodWords, personName, reachedWords, viewingsWords, waitWords, watchedWords } from './activityWords'
+import { periodLength, periodWords, personName, playKind, reachedWords, sentShort, viewingsWords, waitWords, watchedWords } from './activityWords'
 import { dateName, dayHeading, dayKey, dayName, midSentence, noonOn, onDay } from './days'
 import { count, plural } from './format'
 import { episodeRange } from './newEpisodes'
@@ -44,9 +44,12 @@ export function outcomeOf(v: Viewing): Outcome {
   return { ...resultWords(v), percent: reachedPercent(v), trouble: troubleWords(v) }
 }
 
+/** What follows the device something was watched on: that it was away, and nothing at home. */
+export const awayMark = (network: string): string => (network === 'local' ? '' : ' · Away')
+
 /** Where it was watched: "Kitchen iPad · Away"; at home the device alone. */
 export function whereWords(v: Pick<Row, 'device' | 'network'>): string {
-  return `${v.device?.name || 'An unknown device'}${v.network === 'local' ? '' : ' · Away'}`
+  return `${v.device?.name || 'An unknown device'}${awayMark(v.network)}`
 }
 
 /** "Sam’s", "your": whose viewing a button opens. A person whose account is gone is said to be. */
@@ -171,6 +174,18 @@ export function runResult(rows: readonly Pick<Row, 'completed' | 'playedMs'>[]):
 export function runWhere(rows: readonly Pick<Row, 'device' | 'network'>[]): string {
   const places = [...new Set(rows.map(whereWords))]
   return places.length === 1 ? places[0] : `${places.length} places`
+}
+
+/** Whether a run was watched on one device in one place, which two devices of one name aren't. */
+export function onePlace(rows: readonly Pick<Row, 'device' | 'network'>[]): boolean {
+  return rows.every((r) => r.device?.id === rows[0].device?.id && whereWords(r) === whereWords(rows[0]))
+}
+
+/** How a viewing was sent, or a run: "Sound converted", or "2 of 3 converted" where its episodes weren't all sent alike. */
+export function runSent(rows: readonly Pick<Row, 'mode' | 'detail'>[]): string {
+  const ways = [...new Set(rows.map((r) => sentShort({ mode: r.mode, step: r.detail?.stream.step })))]
+  if (ways.length === 1) return ways[0]
+  return `${rows.filter((r) => playKind(r.mode) === 'sound' || playKind(r.mode) === 'video').length} of ${rows.length} converted`
 }
 
 /** The marks of a run's episodes as one: the waits and the time of those that had trouble. */

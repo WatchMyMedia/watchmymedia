@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { historyQuery, useStopPlay, type LiveActivity, type LivePlay } from '../../api/activity'
 import { liveTVRecordingsQuery } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { useAuth } from '../../authContext'
+import { Address, AddressesHeld } from '../../components/activity/Address'
 import { Disclosure, Facts, Failed, Heading, Meter, type Fact } from '../../components/activity/Parts'
 import { StopDialog } from '../../components/activity/StopDialog'
 import { StreamColumns } from '../../components/activity/StreamDetail'
@@ -50,51 +51,55 @@ export function NowPlaying() {
   const manage = useActivityManage()
   const auth = useAuth()
   const { live, plays, sessions, recordings, tuners, records } = useLiveNow()
+  const top = useRef<HTMLDivElement>(null)
   if (live.isPending) return <p className="mt-6 text-neutral-400">Loading…</p>
   if (live.isError) return <Failed of={live} />
   const count = plays.length + sessions.length
   const sentence = nowSentence({ plays, live: sessions, transcoder: admin ? live.data.transcoder : undefined, you: admin ? undefined : auth.user?.id })
   return (
-    <div className="pt-[22px]">
-      <Lead sentence={sentence} bandwidth={bandwidthLine(live.data.summary.bandwidth)} quiet={count === 0} warnings={admin ? ranOut(live.data, tuners) : []} />
+    // A play that ends takes its row, and the address read from it stays open; closed, with its button gone, focus is the list's.
+    <AddressesHeld back={() => top.current?.focus({ preventScroll: true })}>
+      <div ref={top} tabIndex={-1} className="pt-[22px] outline-none">
+        <Lead sentence={sentence} bandwidth={bandwidthLine(live.data.summary.bandwidth)} quiet={count === 0} warnings={admin ? ranOut(live.data, tuners) : []} />
 
-      <div className="mt-6 flex flex-wrap items-start gap-x-8 gap-y-7">
-        <div className="flex min-w-0 flex-[999_1_620px] flex-col gap-[30px] max-md:flex-[1_1_100%]">
-          {count > 0 && (
-            <section aria-labelledby="h-plays">
-              <Heading id="h-plays" title="Watching now" note={[plays.length ? `${plays.length} from the library` : '', sessions.length ? `${sessions.length} on Live TV` : ''].filter(Boolean).join(' · ')} />
-              <div className="mt-3.5 grid gap-3">
-                {plays.map((p) => (
-                  <PlayRow key={p.id} play={p} admin={admin} manage={manage} asOf={live.dataUpdatedAt} />
-                ))}
-                {sessions.map((s) => (
-                  <LiveSessionRow key={s.id} session={s} canStop={manage} people={admin} />
-                ))}
-              </div>
-              {sessions.length > 0 && <p className="mt-3 text-[13px] text-neutral-400">Live TV isn’t kept in History or Stats.</p>}
-            </section>
-          )}
-          {recordings.length > 0 && (
-            <section aria-labelledby="h-rec">
-              <Heading id="h-rec" title="Recording now" note={recordings.length === 1 ? '1 recording' : `${recordings.length} recordings`}>
-                <Link to="/live-tv/recordings" className="more">
-                  Recordings
-                  <PageChevron />
-                </Link>
-              </Heading>
-              <div className="mt-3.5 grid gap-3">
-                {recordings.map((r) => (
-                  <RecordingNowRow key={r.id} recording={r} />
-                ))}
-              </div>
-            </section>
-          )}
-          {count === 0 && !recordings.length && records && <NextRecording />}
-          <EarlierToday admin={admin} />
+        <div className="mt-6 flex flex-wrap items-start gap-x-8 gap-y-7">
+          <div className="flex min-w-0 flex-[999_1_620px] flex-col gap-[30px] max-md:flex-[1_1_100%]">
+            {count > 0 && (
+              <section aria-labelledby="h-plays">
+                <Heading id="h-plays" title="Watching now" note={[plays.length ? `${plays.length} from the library` : '', sessions.length ? `${sessions.length} on Live TV` : ''].filter(Boolean).join(' · ')} />
+                <div className="mt-3.5 grid gap-3">
+                  {plays.map((p) => (
+                    <PlayRow key={p.id} play={p} admin={admin} manage={manage} asOf={live.dataUpdatedAt} />
+                  ))}
+                  {sessions.map((s) => (
+                    <LiveSessionRow key={s.id} session={s} canStop={manage} people={admin} />
+                  ))}
+                </div>
+                {sessions.length > 0 && <p className="mt-3 text-[13px] text-neutral-400">Live TV isn’t kept in History or Stats.</p>}
+              </section>
+            )}
+            {recordings.length > 0 && (
+              <section aria-labelledby="h-rec">
+                <Heading id="h-rec" title="Recording now" note={recordings.length === 1 ? '1 recording' : `${recordings.length} recordings`}>
+                  <Link to="/live-tv/recordings" className="more">
+                    Recordings
+                    <PageChevron />
+                  </Link>
+                </Heading>
+                <div className="mt-3.5 grid gap-3">
+                  {recordings.map((r) => (
+                    <RecordingNowRow key={r.id} recording={r} />
+                  ))}
+                </div>
+              </section>
+            )}
+            {count === 0 && !recordings.length && records && <NextRecording />}
+            <EarlierToday admin={admin} />
+          </div>
+          {admin && <Server data={live.data} tuners={tuners} />}
         </div>
-        {admin && <Server data={live.data} tuners={tuners} />}
       </div>
-    </div>
+    </AddressesHeld>
   )
 }
 
@@ -148,7 +153,7 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
     ['Encoder', encoderWords(p.stream.mode, p.stream.encoder)],
     ...(reads ? [['Reads the file', reads] as const] : []),
     ['Sent', `${formatBytes(p.bytesSent)} since ${timeWords(p.startedAt)}`],
-    ...(p.ip ? [['Address', p.ip, 'font-mono text-xs'] as const] : []),
+    ...(p.ip ? [['Address', <Address ip={p.ip} network={p.network} />, 'font-mono text-xs'] as const] : []),
   ]
   return (
     <>

@@ -79,6 +79,14 @@ export function summary(user: { id: number; name: string }, over: Partial<Schema
   return { user, isAdmin: false, recordHistory: true, devices: 1, playing: 0, plays: 0, playedMs: 0, ...over }
 }
 
+/** How a device's plays of the last 30 days went: so many, all as the file is and none kept waiting unless said otherwise. */
+export const played = (viewings: number, over: Partial<Schemas['ActivityPlayed']> = {}): Schemas['ActivityPlayed'] => ({ viewings, playedMs: viewings * 40 * MIN, original: viewings, known: viewings, troubled: 0, waitedMs: 0, starts: viewings, ...(viewings ? { startMs: 1_600, slowStartMs: 3_100 } : {}), ...over }) as Schemas['ActivityPlayed']
+
+/** A device as the list of them has it, used an hour ago at home. */
+export function deviceEntry(id: number, name: string, user: { id: number; name: string }, last30Days: Schemas['ActivityPlayed'], over: Partial<Schemas['ActivityDeviceEntry']> = {}): Schemas['ActivityDeviceEntry'] {
+  return { device: { id, name, product: 'WatchMyMedia for Android TV', platform: 'Android TV 14', version: '3.5.1' }, user, firstSeenAt: ago(60 * 24 * 54), lastPlayedAt: ago(60), lastIp: '192.0.2.7', network: 'local', viewings: last30Days.viewings + 4, last30Days, ...over }
+}
+
 export const historyPage = (items: Row[], over: Partial<Schemas['ActivityPage']> = {}): Schemas['ActivityPage'] => ({ items, total: items.length, totalCapped: false, playedMs: items.reduce((n, r) => n + r.playedMs, 0), ...over })
 
 /** Answers a page's reads from these, each by its path; what isn't here answers 404, so a page asking for more than it should is seen. */

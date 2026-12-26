@@ -46,10 +46,13 @@ type Options struct {
 // server stops, so only a crash loses anything, and at most that much. Plays
 // left open are closed at startup, at their last report.
 type Tracker struct {
-	db           *sql.DB
-	bus          *events.Bus
-	log          *slog.Logger
-	sessions     Sessions
+	db       *sql.DB
+	bus      *events.Bus
+	log      *slog.Logger
+	sessions Sessions
+	// madeBy finds the session that makes a stream, for what a wait was
+	// down to; nil without sessions.
+	madeBy       func(sessionID string) (maker, bool)
 	loc          *time.Location
 	now          func() time.Time
 	onEnd        func(playID string)
@@ -94,11 +97,21 @@ func New(conn *sql.DB, bus *events.Bus, log *slog.Logger, opts Options) *Tracker
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Tracker{
+	t := &Tracker{
 		db: conn, bus: bus, log: log, sessions: opts.Sessions, loc: opts.Location, now: opts.Now, onEnd: opts.OnEnd, upgradeReady: opts.UpgradeReady,
 		cfg: opts.Config, plays: map[string]*live{}, terminated: map[string]termination{}, links: map[string]deviceLink{},
 		failed: make(chan struct{}, 1), pause: finishPause,
 	}
+	if s := opts.Sessions; s != nil {
+		t.madeBy = func(id string) (maker, bool) {
+			session, ok := s.Get(id)
+			if !ok {
+				return nil, false
+			}
+			return session, true
+		}
+	}
+	return t
 }
 
 // Config returns the settings in force.
@@ -150,6 +163,9 @@ type live struct {
 	rate           rate
 	auto           autoPlay
 	along          along
+	// machine is the worker that last made the play's stream, "" while this
+	// server has made all of it.
+	machine string
 
 	lastWrite   time.Time
 	lastPublish time.Time
@@ -234,6 +250,10 @@ type Start struct {
 	// restarted) whose player is still going; when Stream is empty the new
 	// play takes that one's stream details.
 	Continues string
+	// Midway is set when the play is taken up from a report of a player
+	// that is showing the picture already, and not from a request for a
+	// stream: nothing that follows is its start.
+	Midway bool
 }
 
 // Begin starts a play and returns its ID.
@@ -264,7 +284,7 @@ func (t *Tracker) Begin(ctx context.Context, s Start) (string, error) {
 		network: netguard.Classify(s.IP), fileID: s.FileID, item: s.Item, stream: s.Stream,
 		state: StateBuffering, startedAt: now, lastSeen: now, stateAt: now,
 		startPos: s.PositionMs, pos: s.PositionMs, maxPos: s.PositionMs, durationMs: s.DurationMs, watchedAtMs: s.WatchedAtMs,
-		along: along{waitFrom: now, waitPos: s.PositionMs}, lastWrite: now, lastPublish: now,
+		along: along{waitFrom: now, waitPos: s.PositionMs, midway: s.Midway}, lastWrite: now, lastPublish: now,
 	}
 	t.mu.Lock()
 	link := t.link(p.device.Key, p.ip, now)
@@ -329,7 +349,8 @@ func (t *Tracker) ContinueWithSwitch(ctx context.Context, playID string, userID,
 // directive, if any, tells the player to stop or, at Automatic quality, to
 // drop to a lower step.
 func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID int64, r Report) (*Directive, error) {
-	speed := t.transcodeSpeed(playID)
+	made := t.making(playID, r.State == StateBuffering)
+	speed := made.speed
 	t.mu.Lock()
 	if term, ok := t.terminated[playID]; ok {
 		t.mu.Unlock()
@@ -341,6 +362,10 @@ func (t *Tracker) Heartbeat(ctx context.Context, playID string, userID, fileID i
 		return nil, ErrUnknownPlay
 	}
 	now := t.now()
+	if made.machine != "" {
+		p.machine = made.machine
+	}
+	p.along.note(p.conditions(now, r, made))
 	changed := p.apply(now, r)
 	if r.State == StateStopped || r.State == StateClosed {
 		delete(t.plays, playID)
@@ -689,6 +714,12 @@ func (t *Tracker) trimLogged(ctx context.Context) {
 		t.log.Error("could not trim old plays", "err", err)
 	} else if n > 0 {
 		t.log.Info("trimmed old plays", "plays", n)
+	}
+	// After the plays, so a device whose last ones just went is seen to have none.
+	if n, err := t.tidyDevices(ctx); err != nil {
+		t.log.Error("could not remove devices with nothing in the history", "err", err)
+	} else if n > 0 {
+		t.log.Info("removed devices with nothing in the history", "devices", n)
 	}
 }
 

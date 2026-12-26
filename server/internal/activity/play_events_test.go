@@ -79,7 +79,7 @@ func TestWhatHappensAlongAPlay(t *testing.T) {
 		},
 		"nor is a player that starts somewhere else": {
 			from: 40 * m, beats: []beat{{2 * s, 20 * m, StatePlaying}, {10 * s, 20*m + 10*s, StatePlaying}},
-			want: []string{"start 2000ms at 40m0s"},
+			want: []string{"start 2000ms at 20m0s"}, // where its picture came, which is where it began
 		},
 		"a skip button is a jump": {
 			beats: []beat{{s, 0, StatePlaying}, {10 * s, 10 * s, StatePlaying}, {5 * s, 25 * s, StatePlaying}, {5 * s, 20 * s, StatePlaying}},

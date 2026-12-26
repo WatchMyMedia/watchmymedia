@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, unwrap } from './client'
+import { api, ApiError, unwrap } from './client'
 import type { components, operations } from './schema'
 
 export type LivePlay = components['schemas']['ActivityLivePlay']
@@ -8,6 +8,8 @@ export type HistoryRow = components['schemas']['ActivityHistoryRow']
 export type MediaSide = components['schemas']['ActivityMediaInfo']
 export type UserSummary = components['schemas']['ActivityUserSummary']
 export type PlayAuto = components['schemas']['ActivityPlayAuto']
+/** A device in the list of them, or a line that stands for a person's browsers of one kind. */
+export type DeviceEntry = components['schemas']['ActivityDeviceEntry']
 
 /** Everything under ['activity'] refetches when a play ends. */
 export const liveActivityQuery = queryOptions({
@@ -28,6 +30,8 @@ export type HistoryFilters = {
   q?: string
   user?: number
   device?: number
+  /** One address, whole: the viewings any part of which came from it, as who connected from an address counts them. */
+  ip?: string
   type?: 'movie' | 'episode' | 'file'
   mode?: 'direct' | 'remux' | 'audio' | 'transcode'
   network?: 'local' | 'tailnet' | 'remote'
@@ -42,6 +46,7 @@ export type HistoryFilters = {
   movie?: number
   show?: number
   episode?: number
+  library?: number
   /** Has each day a page touches say all it holds. */
   dayTotals?: true
 }
@@ -87,6 +92,33 @@ export const activityUserQuery = (id: number) =>
   queryOptions({
     queryKey: ['activity', 'users', id],
     queryFn: async () => unwrap(await api.GET('/api/activity/users/{id}', { params: { path: { id } } })),
+  })
+
+/** Every device with a viewing in the history, newest first (admins). */
+export const activityDevicesQuery = queryOptions({
+  queryKey: ['activity', 'devices'],
+  queryFn: async () => unwrap(await api.GET('/api/activity/devices')),
+})
+
+export const activityDeviceQuery = (id: number) =>
+  queryOptions({
+    queryKey: ['activity', 'devices', id],
+    queryFn: async () => unwrap(await api.GET('/api/activity/devices/{id}', { params: { path: { id } } })),
+  })
+
+/** Who played from an address (admins); 404 when nothing in the history came from it. */
+export const activityAddressQuery = (address: string) =>
+  queryOptions({
+    queryKey: ['activity', 'addresses', address],
+    // Null for an address nothing in the history came from: an answer, and not a failure to ask about again.
+    queryFn: async () => {
+      try {
+        return unwrap(await api.GET('/api/activity/addresses/{address}', { params: { path: { address } } }))
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return null
+        throw e
+      }
+    },
   })
 
 export function useStopPlay() {

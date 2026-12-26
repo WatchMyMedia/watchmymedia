@@ -11,6 +11,7 @@
 package playlog
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -350,11 +351,17 @@ func (k *Keeper) activity(ev events.Event) {
 		if a.AfterJumpMs != nil {
 			line += ", after a jump to " + logline.Position(*a.AfterJumpMs)
 		}
-		// Activity says which waits count, and when they are trouble.
-		code, startupMs := "", int64(0)
+		// Activity says which waits count, and when they are trouble. The
+		// wait for the first picture is how every play starts, and a stutter
+		// straight after it is the start settling: neither is a warning.
+		code, startupMs, level := "", int64(0), slog.LevelWarn
 		switch {
 		case a.Kind == activity.PlayStarted:
-			code, startupMs = logline.CodeFirstPicture, e.StartupMs
+			code, startupMs, level = logline.CodeFirstPicture, e.StartupMs, slog.LevelInfo
+			line = fmt.Sprintf("first picture after %s, at %s", seconds(cmp.Or(startupMs, a.WaitedMs)), logline.Position(a.PositionMs))
+		case a.Kind == activity.PlaySettled:
+			level = slog.LevelInfo
+			line = fmt.Sprintf("stuttered for %s as it began, at %s", seconds(a.WaitedMs), logline.Position(a.PositionMs))
 		case a.Trouble:
 			code = logline.CodeTrouble
 		case a.Counted:
@@ -365,7 +372,7 @@ func (k *Keeper) activity(ev events.Event) {
 			// StartupMs is how long the player says the start took.
 			StartupMs int64 `json:"startupMs,omitempty"`
 		}{wait{PositionMs: a.PositionMs, WaitedMs: a.WaitedMs, AfterSeekMs: a.AfterJumpMs}, startupMs})
-		add(over, slog.LevelWarn, AreaPlay, code, line, string(data))
+		add(over, level, AreaPlay, code, line, string(data))
 	}
 	if ev.Type == "activity.stopped" {
 		line := "play stopped at " + logline.Position(e.PositionMs)

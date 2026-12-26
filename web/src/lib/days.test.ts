@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayFrom, dayHeading, dayKey, dayName, midSentence, noonOn, onDay, spanWords, whenShort, whenWords } from './days'
+import { dayFrom, dayHeading, dayKey, dayName, midSentence, monthName, noonOn, onDay, spanWords, whenShort, whenWords } from './days'
 
 const now = new Date(2026, 11, 23, 18, 0)
 const at = (month: number, day: number, hour = 12, minute = 0, year = 2026) => new Date(year, month - 1, day, hour, minute).toISOString()
@@ -18,6 +18,10 @@ describe('days in words', () => {
   it('says when, with the time only while it still helps', () => {
     expect([at(12, 23, 17, 10), at(12, 21, 18, 20), at(10, 30, 9)].map((iso) => whenWords(iso, now, 'en-US'))).toEqual(['Today, 5:10 PM', 'Monday, 6:20 PM', 'October 30'])
     expect([at(12, 21, 21, 30), at(12, 2, 21, 30)].map((iso) => whenShort(iso, now, 'en-US'))).toEqual(['Mon, 9:30 PM', 'Dec 2, 9:30 PM'])
+  })
+
+  it('names a month, with its year when that isn’t this one', () => {
+    expect([monthName(at(8, 2), now, 'en-US'), monthName(at(8, 2, 12, 0, 2025), now, 'en-US')]).toEqual(['August', 'August 2025'])
   })
 
   it('counts calendar days from today, whatever the clocks do', () => {

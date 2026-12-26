@@ -28,6 +28,9 @@ type StatsQuery struct {
 	// Conversions also counts why the plays were converted, which reads
 	// another index: only the pages that show it ask.
 	Conversions bool
+	// NoPeak and NoRecent leave out the most streams at once and the newest
+	// viewings, for a page that draws neither.
+	NoPeak, NoRecent bool
 	// Visible counts only plays of what a person with limits can see.
 	Visible *Visible
 }
@@ -90,6 +93,7 @@ type Cards struct {
 	Recent        []HistoryRow `json:"recent" nullable:"false"`
 	// Conversions is from API level 34.
 	Conversions *Conversions `json:"conversions,omitempty" required:"false" doc:"With conversions=true: why the period's plays had their sound or picture converted (API level 34)."`
+	KeptFrom    string       `json:"keptFrom,omitempty" required:"false" doc:"Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, the lists and totals here cover. The daily series outlives the plays, and covers the whole period."`
 }
 
 // Conversions counts the reasons a period's plays were converted.
@@ -104,6 +108,20 @@ type ConversionReason struct {
 	// in an older app.
 	Reason string `json:"reason" doc:"video-format (a codec, profile, bit depth or HDR the device can't play), resolution, bitrate, smaller (a quality below the original, chosen or Automatic's, such as away from home), audio-format, audio-channels, audio-track (the chosen track needed a remux), container, subtitles (burned in), sound-settings (only for the person's Boost dialogue or Reduce loud sounds) or other. Apps show kinds they don't know as other."`
 	Plays  int64  `json:"plays"`
+	// by counts the reason's plays by person and by device, until sources
+	// has read them.
+	by *[2]map[int64]int64
+	// Mostly is what an admin would act on: one TV, or one person's setting.
+	Mostly *ReasonSource `json:"mostly,omitempty" required:"false" doc:"What more than half of those plays came from, when one thing did: a person, for a reason that is a person's own choice (sound-settings and smaller), and a device for any other. Absent for one person's or one device's own."`
+}
+
+// ReasonSource is the device or the person most of a reason's plays came from.
+type ReasonSource struct {
+	// Kind is a plain string so one added later can't break decoding.
+	Kind   string   `json:"kind" doc:"device or user."`
+	Device *Device  `json:"device,omitempty" required:"false"`
+	User   *UserRef `json:"user,omitempty" required:"false" doc:"The person; for a device, whose it is."`
+	Plays  int64    `json:"plays" doc:"How many of the reason's plays."`
 }
 
 const topN = 5
@@ -226,10 +244,11 @@ func (t *Tracker) cards(ctx context.Context, q StatsQuery) (Cards, error) {
 	}
 	since := t.since(q.Days)
 	where, args := scope(q, since, "")
-	shows, movies, users, devices, err := t.scan(ctx, where, args, &c)
+	shows, movies, users, devices, err := t.scan(ctx, where, args, &c, !q.NoPeak)
 	if err != nil {
 		return c, err
 	}
+	c.KeptFrom = t.keptFrom(q.Days)
 	if c.TopShows, err = t.describe(ctx, "show", top(shows, q.ByTime, false)); err != nil {
 		return c, err
 	}
@@ -266,15 +285,26 @@ func (t *Tracker) cards(ctx context.Context, q StatsQuery) (Cards, error) {
 			c.Previous = &prev
 		}
 	}
-	recent, err := t.History(ctx, Filter{UserID: q.UserID, LibraryID: q.LibraryID, Limit: 8, Visible: q.Visible, noTotal: true})
-	if err != nil {
-		return c, err
+	if !q.NoRecent {
+		recent, err := t.History(ctx, Filter{UserID: q.UserID, LibraryID: q.LibraryID, Limit: 8, Visible: q.Visible, noTotal: true})
+		if err != nil {
+			return c, err
+		}
+		c.Recent = recent.Items
 	}
-	c.Recent = recent.Items
 	if q.Conversions {
 		conv, err := t.conversions(ctx, where, args)
 		if err != nil {
 			return c, err
+		}
+		// Whose and on what, for everyone's: one person's are their own.
+		if q.UserID == 0 {
+			if err := t.sources(ctx, &conv); err != nil {
+				return c, err
+			}
+		}
+		for i := range conv.Reasons {
+			conv.Reasons[i].by = nil
 		}
 		c.Conversions = &conv
 	}
@@ -301,17 +331,19 @@ func (t *Tracker) conversions(ctx context.Context, where string, args []any) (Co
 	out := Conversions{Reasons: []ConversionReason{}}
 	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
 	rows, err := t.db.QueryContext(ctx, `
-		SELECT p.reasons, p.quality, p.auto
+		SELECT p.reasons, p.quality, p.auto, p.user_id, p.device_id
 		FROM plays p INDEXED BY plays_conversions_idx WHERE `+where+` AND p.group_latest = 1 AND `+converted, args...)
 	if err != nil {
 		return out, err
 	}
 	defer func() { _ = rows.Close() }()
 	counts := map[string]int64{}
+	from := map[string]*[2]map[int64]int64{}
 	seen := map[[3]string]map[string]bool{}
 	for rows.Next() {
 		var reasons, quality, auto string
-		if err := rows.Scan(&reasons, &quality, &auto); err != nil {
+		var user, device sql.NullInt64
+		if err := rows.Scan(&reasons, &quality, &auto, &user, &device); err != nil {
 			return out, err
 		}
 		out.Plays++
@@ -323,6 +355,17 @@ func (t *Tracker) conversions(ctx context.Context, where string, args []any) (Co
 		}
 		for k := range kinds {
 			counts[k]++
+			by := from[k]
+			if by == nil {
+				by = &[2]map[int64]int64{{}, {}}
+				from[k] = by
+			}
+			if user.Valid {
+				by[0][user.Int64]++
+			}
+			if device.Valid {
+				by[1][device.Int64]++
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -330,7 +373,7 @@ func (t *Tracker) conversions(ctx context.Context, where string, args []any) (Co
 	}
 	for _, k := range playback.ReasonKinds {
 		if n := counts[k]; n > 0 {
-			out.Reasons = append(out.Reasons, ConversionReason{Reason: k, Plays: n})
+			out.Reasons = append(out.Reasons, ConversionReason{Reason: k, Plays: n, by: from[k]})
 		}
 	}
 	sort.SliceStable(out.Reasons, func(i, j int) bool { return out.Reasons[i].Plays > out.Reasons[j].Plays })
@@ -345,9 +388,82 @@ type agg struct {
 	last     string
 }
 
+// sources says what each reason's plays mostly came from: the person, for a
+// reason that is a person's own choice, and the device for any other, when
+// one of them had more than half.
+func (t *Tracker) sources(ctx context.Context, c *Conversions) error {
+	var users, devices []int64
+	for i := range c.Reasons {
+		r := &c.Reasons[i]
+		if r.by == nil {
+			continue
+		}
+		kind, by := "device", r.by[1]
+		if r.Reason == playback.ReasonSoundSettings || r.Reason == playback.ReasonSmaller {
+			kind, by = "user", r.by[0]
+		}
+		for id, n := range by {
+			if 2*n > r.Plays {
+				r.Mostly = &ReasonSource{Kind: kind, Plays: n}
+				if kind == "user" {
+					r.Mostly.User = &UserRef{ID: id}
+					users = append(users, id)
+				} else {
+					r.Mostly.Device = &Device{ID: id}
+					devices = append(devices, id)
+				}
+			}
+		}
+	}
+	type name struct {
+		id   int64
+		name string
+	}
+	people, err := readAll(ctx, t.db, func(rows *sql.Rows, n *name) error { return rows.Scan(&n.id, &n.name) },
+		`SELECT u.id, u.name FROM json_each(?) j CROSS JOIN users u ON u.id = j.value`, jsonText(users))
+	if err != nil {
+		return err
+	}
+	parts, err := t.deviceParts(ctx, func() map[int64]*tally {
+		m := map[int64]*tally{}
+		for _, id := range devices {
+			m[id] = &tally{}
+		}
+		return m
+	}())
+	if err != nil {
+		return err
+	}
+	for i := range c.Reasons {
+		m := c.Reasons[i].Mostly
+		switch {
+		case m == nil:
+		case m.Kind == "user":
+			m.User.Name = "Deleted user"
+			for _, p := range people {
+				if p.id == m.User.ID {
+					m.User.Name = p.name
+				}
+			}
+		default:
+			found := false
+			for _, p := range parts {
+				if p.Device.ID == m.Device.ID {
+					m.Device, m.User, found = p.Device, p.User, true
+				}
+			}
+			if !found { // a device that is gone can't be named
+				c.Reasons[i].Mostly = nil
+			}
+		}
+	}
+	return nil
+}
+
 // scan reads the period's plays from the covering index once, totalling
-// them per show, movie, user and device and finding the peak concurrency.
-func (t *Tracker) scan(ctx context.Context, where string, args []any, c *Cards) (shows, movies, users, devices []agg, err error) {
+// them per show, movie, user and device and, when asked, finding the peak
+// concurrency.
+func (t *Tracker) scan(ctx context.Context, where string, args []any, c *Cards, peak bool) (shows, movies, users, devices []agg, err error) {
 	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
 	rows, err := t.db.QueryContext(ctx, `
 		SELECT p.user_id, p.history_item_id, p.show_id, p.device_id, p.item_type = 'movie',
@@ -402,14 +518,16 @@ func (t *Tracker) scan(ctx context.Context, where string, args []any, c *Cards) 
 		if device.Valid {
 			count(bys[3], device, user.Int64, plays, played, at)
 		}
-		if stopped.Valid && stopped.String > at {
+		if peak && stopped.Valid && stopped.String > at {
 			edges = append(edges, edge{at, 1, how}, edge{stopped.String, -1, how})
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, nil, nil, nil, err
 	}
-	c.Peak = peaks(edges)
+	if peak {
+		c.Peak = peaks(edges)
+	}
 	var out [4][]agg
 	for i, m := range bys {
 		for _, a := range m {
@@ -601,10 +719,12 @@ type SeriesQuery struct {
 	// Bucket is day or month.
 	Bucket string
 	UserID int64
-	// Visible counts only plays of what a person with limits can see. The
-	// daily totals don't say what was played, so such a series is counted
-	// from the plays themselves, and doesn't outlive trimmed history.
-	Visible *Visible
+	// LibraryID keeps one library's plays, and Visible only plays of what a
+	// person with limits can see. The daily totals don't say what was
+	// played, so such a series is counted from the plays themselves, and
+	// doesn't outlive trimmed history.
+	LibraryID int64
+	Visible   *Visible
 }
 
 // Series is a time series per split value, over continuous buckets.
@@ -673,7 +793,7 @@ func (t *Tracker) series(ctx context.Context, q SeriesQuery) (Series, error) {
 		value = "SUM(played_ms)"
 	}
 	query := `SELECT ` + bucket + `, CAST(` + col + ` AS TEXT), ` + value + ` FROM ` + table + ` WHERE ` + where + ` GROUP BY 1, 2`
-	if q.Visible != nil {
+	if q.Visible != nil || q.LibraryID != 0 {
 		// The plays the totals are made of, as rebuildDays counts them.
 		bucket := "p.local_day"
 		if month {
@@ -686,13 +806,33 @@ func (t *Tracker) series(ctx context.Context, q SeriesQuery) (Series, error) {
 		if q.ByTime {
 			value = "SUM(p.played_ms)"
 		}
-		cond, vargs := q.Visible.cond()
-		where, args = "p.local_day >= ? AND "+finished+" AND "+cond, append([]any{from}, vargs...)
+		where, args = "p.local_day >= ? AND "+finished, []any{from}
+		if q.Visible != nil {
+			cond, vargs := q.Visible.cond()
+			where, args = where+" AND "+cond, append(args, vargs...)
+		}
+		if q.LibraryID != 0 {
+			where += " AND p.library_id = ?"
+			args = append(args, q.LibraryID)
+		}
 		if q.UserID != 0 {
 			where += " AND p.user_id = ?"
 			args = append(args, q.UserID)
 		}
-		query = `SELECT ` + bucket + `, CAST(` + col + ` AS TEXT), ` + value + ` FROM plays p WHERE ` + where + ` GROUP BY 1, 2`
+		if col == "item_type" || col == "mode" || col == "network" {
+			col = "p." + col
+		}
+		table := "plays p"
+		if q.Visible == nil {
+			// A library's are all in one index, read from a day before the
+			// first: a play is on the day the server's clock said then.
+			table += " INDEXED BY plays_playback_idx"
+			if bound, ok := t.dayStart(from, -1); ok {
+				where += " AND p.started_at >= ?"
+				args = append(args, bound)
+			}
+		}
+		query = `SELECT ` + bucket + `, CAST(` + col + ` AS TEXT), ` + value + ` FROM ` + table + ` WHERE ` + where + ` GROUP BY 1, 2`
 	}
 	rows, err := t.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -775,24 +915,27 @@ type Heatmap struct {
 	Max    int64     `json:"max"`
 }
 
-// Heatmap counts viewings by the weekday and hour they began, or time by
-// those of the sittings it was watched in.
-func (t *Tracker) Heatmap(ctx context.Context, days int, byTime bool, userID int64) (Heatmap, error) {
-	return cached(t, fmt.Sprintf("heat:%d:%v:%d", days, byTime, userID), func() (Heatmap, error) {
-		return t.heatmap(ctx, days, byTime, userID, nil)
-	})
+// HeatmapQuery picks the period and scope of the grid of hours.
+type HeatmapQuery struct {
+	Days      int // 0 is all time
+	ByTime    bool
+	UserID    int64
+	LibraryID int64
+	// Visible counts only plays of what a person with limits can see, afresh
+	// each time as their cards are.
+	Visible *Visible
 }
 
-// HeatmapFor is Heatmap counting only plays of what vis lets a person with
-// limits see, counted afresh each time as their cards are.
-func (t *Tracker) HeatmapFor(ctx context.Context, days int, byTime bool, userID int64, vis *Visible) (Heatmap, error) {
-	if vis == nil {
-		return t.Heatmap(ctx, days, byTime, userID)
+// Heatmap counts viewings by the weekday and hour they began, or time by the
+// hours it was watched in.
+func (t *Tracker) Heatmap(ctx context.Context, q HeatmapQuery) (Heatmap, error) {
+	if q.Visible != nil {
+		return t.heatmap(ctx, q)
 	}
-	return t.heatmap(ctx, days, byTime, userID, vis)
+	return cached(t, fmt.Sprintf("heat:%+v", q), func() (Heatmap, error) { return t.heatmap(ctx, q) })
 }
 
-func (t *Tracker) heatmap(ctx context.Context, days int, byTime bool, userID int64, vis *Visible) (Heatmap, error) {
+func (t *Tracker) heatmap(ctx context.Context, q HeatmapQuery) (Heatmap, error) {
 	h := Heatmap{Values: make([][]int64, 7)}
 	for i := range h.Values {
 		h.Values[i] = make([]int64, 24)
@@ -800,26 +943,18 @@ func (t *Tracker) heatmap(ctx context.Context, days int, byTime bool, userID int
 	if t.db == nil {
 		return h, nil
 	}
-	// Time is on the hour of the sitting it was watched in. A viewing is
-	// counted once, as the cards count it, on the hour it began: that of its
-	// first sitting, whose ID the group has.
-	when, value, from, which := "p.local_weekday, p.local_hour", "SUM(p.played_ms)", "plays p", finished
-	if !byTime {
-		when, value, which = "COALESCE(g.local_weekday, p.local_weekday), COALESCE(g.local_hour, p.local_hour)", "COUNT(*)", "p.group_latest = 1"
-		from += " LEFT JOIN plays g ON g.id = NULLIF(p.group_id, p.id)" // none for a viewing of one sitting
+	where, args := scope(StatsQuery{UserID: q.UserID, LibraryID: q.LibraryID, Visible: q.Visible}, t.since(q.Days), "")
+	if q.ByTime {
+		return h, t.hoursWatched(ctx, where, args, &h)
 	}
-	where := "p.started_at >= ? AND " + which
-	args := []any{t.since(days)}
-	if userID != 0 {
-		where += " AND p.user_id = ?"
-		args = append(args, userID)
-	}
-	if vis != nil {
-		c, a := vis.cond()
-		where += " AND " + c
-		args = append(args, a...)
-	}
-	rows, err := t.db.QueryContext(ctx, `SELECT `+when+`, `+value+` FROM `+from+` WHERE `+where+` GROUP BY 1, 2`, args...)
+	// A viewing is counted once, as the cards count it, on the hour it began:
+	// that of its first sitting, whose ID the group has; none for a viewing
+	// of one sitting.
+	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
+	rows, err := t.db.QueryContext(ctx, `
+		SELECT COALESCE(g.local_weekday, p.local_weekday), COALESCE(g.local_hour, p.local_hour), COUNT(*)
+		FROM plays p LEFT JOIN plays g ON g.id = NULLIF(p.group_id, p.id)
+		WHERE `+where+` AND p.group_latest = 1 GROUP BY 1, 2`, args...)
 	if err != nil {
 		return h, err
 	}
@@ -836,4 +971,58 @@ func (t *Tracker) heatmap(ctx context.Context, days int, byTime bool, userID int
 		}
 	}
 	return h, rows.Err()
+}
+
+// hoursWatched puts each sitting's time on the hours it ran through, in the
+// server's time zone: a three-hour movie begun at nine in the evening is
+// watched at nine, ten and eleven, not all at nine. Where in a sitting its
+// pauses were is not kept, so its time is spread evenly from its start to
+// its stop. One that stood far longer than it played, paused or left open,
+// counts from its start on instead.
+func (t *Tracker) hoursWatched(ctx context.Context, where string, args []any, h *Heatmap) error {
+	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
+	rows, err := t.db.QueryContext(ctx, `
+		SELECT p.started_at, p.stopped_at, p.played_ms
+		FROM plays p INDEXED BY plays_stats_idx WHERE `+where+` AND `+finished+` AND p.played_ms > 0`, args...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	var cells [7][24]float64
+	for rows.Next() {
+		var started, stopped string
+		var ms int64
+		if err := rows.Scan(&started, &stopped, &ms); err != nil {
+			return err
+		}
+		spread(&cells, db.ParseTime(started).In(t.loc), db.ParseTime(stopped).In(t.loc), time.Duration(ms)*time.Millisecond)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for wd := range cells {
+		for hr, v := range cells[wd] {
+			h.Values[wd][hr] = int64(v + 0.5)
+			h.Max = max(h.Max, h.Values[wd][hr])
+		}
+	}
+	return nil
+}
+
+// spread adds the time played between from and to, in milliseconds, to the
+// hours of the week between them, each by how much of the stretch is in it.
+func spread(cells *[7][24]float64, from, to time.Time, played time.Duration) {
+	span := to.Sub(from)
+	if span < played || span > 2*played+time.Hour {
+		span, to = played, from.Add(played)
+	}
+	for at := from; at.Before(to); {
+		// The next hour on the clock, which is what the cell is.
+		next := at.Add(time.Hour - time.Duration(at.Minute())*time.Minute - time.Duration(at.Second())*time.Second - time.Duration(at.Nanosecond()))
+		if next.After(to) {
+			next = to
+		}
+		cells[at.Weekday()][at.Hour()] += float64(played.Milliseconds()) * float64(next.Sub(at)) / float64(span)
+		at = next
+	}
 }

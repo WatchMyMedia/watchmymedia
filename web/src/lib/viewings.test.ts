@@ -9,12 +9,14 @@ import {
   dayOf,
   dayTotals,
   entryLink,
+  onePlace,
   openLabel,
   outcomeOf,
   plexSum,
   reachedPercent,
   resultWords,
   runResult,
+  runSent,
   runTrouble,
   runWhere,
   runWords,
@@ -136,6 +138,10 @@ describe('days and runs', () => {
     expect(runResult([three[0], viewing({ completed: false })]).text).toBe('Finished 1 of 2')
     expect(runResult([viewing({ completed: false }), viewing({ completed: false })])).toMatchObject({ done: false, text: 'Finished none of them' })
     expect([runWhere(three), runWhere([three[0], stopped])]).toEqual(['Living Room TV', '2 places'])
+    // Two devices of one name are one place to read of, and two to open.
+    const on = (id: number, network: 'local' | 'remote' = 'local') => ({ device: { id, name: 'Phone' }, network })
+    expect([onePlace(three), onePlace([on(1), on(1)]), onePlace([on(1), on(2)]), onePlace([on(1), on(1, 'remote')])]).toEqual([true, true, false, false])
+    expect([runSent([{ mode: 'audio' }]), runSent([{ mode: 'direct' }, { mode: 'remux' }]), runSent([{ mode: 'direct' }, { mode: 'audio' }, { mode: 'transcode' }])]).toEqual(['Sound converted', 'Original quality', '2 of 3 converted'])
     expect([openLabel(dayEntries(run, true)[1], false), openLabel(dayEntries(run, true)[0], true, true)]).toEqual(['Open Sam’s episodes of Harbour Lights', 'Close your viewing of Harbour Lights'])
     expect(runTrouble(three)).toBeUndefined()
     // What an episode without trouble waited isn't part of the run's.

@@ -128,8 +128,8 @@ the UI.
 sortable grid, and for a movie library its collections), `/search`, `/shows/:id` with season
 pages, `/movies/:id`, `/people/:personId` (a cast member's movies and shows in the library),
 and `/play/:fileId` for the player. `/activity` is Now playing, with History, Stats, People,
-Downloads and Log beside it, a page for every viewing (`/activity/history/:id`) and one for each person
-(`/activity/users/:id`); see Activity below. `/settings` is Settings, a tab per page: Playback and Account & devices for
+Devices, Downloads and Log beside it, a page for every viewing (`/activity/history/:id`), one for each person
+(`/activity/users/:id`) and one for each device (`/activity/devices/:id`); see Activity below. `/settings` is Settings, a tab per page: Playback and Account & devices for
 everyone, then General, Libraries, Users, Watch history, Transcoding, Security and
 Backups for admins (`/admin` redirects there), and
 `/libraries/:id/files` is the diagnostics view with scan/match controls and the fix-match
@@ -230,15 +230,33 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   the same person's other viewings of it. A viewing from before the server kept those says so.
   Admins also see the server's own lines for it. An old link to a play's log opens its viewing at
   those lines.
-- **Stats**: for 7, 30 or 90 days, 12 months or all time, by time watched or by viewings: the
-  figures beside those of the period before, each day by movies and episodes, how things played
-  and why some were converted, a weekday-by-hour heatmap, the devices used most, and the shows,
-  movies and people watched most. A reason opens the viewings it counts in History. Each chart can
-  be read as a table.
+- **Stats**: for 7, 30 or 90 days, 12 months or all time, and for admins one person or one
+  library, seen two ways. **Watching**, by time watched or by viewings, has the figures beside
+  those of the period before, each day by movies and episodes, how things played and why some were
+  converted, with the device or the person's setting a reason mostly came from, a weekday-by-hour
+  heatmap, the devices used most, and the shows, movies and people watched most, the titles by
+  time or by how many people watched them. **Playback** has how soon plays started, how many
+  viewings had trouble and how long they waited beside the period before; the trouble each day, on
+  what, from where and by how it was sent; how long plays take to start on each device; and for
+  admins the most streams at once each day, what the server sent, how much of it away from home,
+  and which machines converted. A reason, a day's trouble or a line of where it was opens those
+  viewings in History. Each chart can be read as a table. Where history is kept for less long than
+  the period, a line says from which day.
 - **People**: a table of who watched last, what, and how much, which titles and mostly on what in
   the last 30 days, with whoever hasn't watched, and whoever's history is off, folded into a line
   under it. A person's page has how much they watch, what they watched lately and watch most, their
   devices and what those hold as downloads.
+- **Devices**, for admins: every device that played something History kept, whose it is, when and
+  where it was used last, and how its last 30 days went: how much was watched, the share played as
+  the file is, how soon a play starts, and how many viewings had trouble. A person's browsers of one
+  kind share a line that opens to each of them, as a browser that forgets its storage comes back as
+  a new one, and devices not used in the last 30 days are folded into a line under the table. A
+  device's page adds why it converts, with a way to those viewings, what it played lately, and the
+  addresses it played from.
+- **An address**, wherever an admin sees one, opens a panel of who connected from it: whether it is
+  on your home network, over your tailnet or away from home, when it was first and last seen, and
+  each person and device with how many viewings, and a way to those in History. A viewing counts at
+  every address a sitting of it came from, so one begun away and finished at home is at both.
 - **Downloads**: what each phone and tablet holds to watch without a connection, whose it is,
   how much space it takes and what is on its way, for everyone or one person, with Revoke for
   one title or for everything on a device (see [Offline downloads](apps.md#offline-downloads)).
@@ -258,8 +276,13 @@ as long as Activity keeps the play; with AI on, an admin can ask why it played a
 where it waited for the server, how often and how long, and how long it took to start are kept
 with it too. A viewing counts as having had trouble once it waited five seconds in all, or three
 times; the start doesn't count, nor does waiting for other sound, subtitles or another quality you
-picked, nor a wait of under five seconds straight after a jump. A wait after a change the app made by
+picked, nor a wait of under five seconds straight after a jump. A stutter in the first ten seconds
+after the picture came is part of the start, while such stutters come to under five seconds: it
+adds to how long the play took to start, and is no wait. A wait after a change the app made by
 itself does count. A play cut off by a crash or a power cut isn't known to have waited or not.
+With each wait the server keeps what it could tell of the cause: this server, when it was still
+making the stream and the player had caught up with it; the connection, when the player had just
+measured its link as slower than the stream needs; or not known.
 
 A period counts whole days in the server's time zone: the last 30 days are today and the 29
 before it, and a play counts once it has ended. A resumed play is one viewing: History has it
