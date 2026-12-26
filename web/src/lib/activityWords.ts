@@ -7,7 +7,7 @@ import { timeOfDay } from './timeOfDay'
 // how it is sent, and the lengths, counts and names every one of its pages
 // uses. The stream's codecs and rates stay one step away, in Stream details.
 // What only some pages say is in a module of its own: viewings, statsWords,
-// peopleWords, offline.
+// peopleWords, deviceWords, offline.
 
 type LivePlay = components['schemas']['ActivityLivePlay']
 type LiveSession = components['schemas']['LiveTVSessionView']
@@ -301,10 +301,10 @@ export const ENDED_WORDS: Record<string, string> = {
   terminated: 'Stopped by an admin',
 }
 
-/** "Android TV 14 · app 2.1.0", from what a device says of itself. */
+/** The app a device runs, from what it says of itself: "WatchMyMedia for Android TV · 3.5.1", or "Android TV 14 · app 2.1.0" where it doesn't name the app. */
 export function deviceWords(d?: Pick<Device, 'platform' | 'product' | 'version'>): string {
   if (!d) return ''
-  return [d.product || d.platform, d.version ? `app ${d.version}` : ''].filter(Boolean).join(' · ')
+  return [d.product || d.platform, d.version && (d.product ? d.version : `app ${d.version}`)].filter(Boolean).join(' · ')
 }
 
 /** "At home" or "Away from home", for a sentence or a title's line. */

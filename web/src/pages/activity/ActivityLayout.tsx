@@ -12,14 +12,15 @@ const TABS: readonly { to: ActivityTab['to']; label: string; under?: readonly st
   { to: '/activity/history', label: 'History', under: ['/activity/history', '/activity/plex-history'] },
   { to: '/activity/stats', label: 'Stats', under: ['/activity/stats'] },
   { to: '/activity/users', label: 'People', under: ['/activity/users'], admins: true },
+  { to: '/activity/devices', label: 'Devices', under: ['/activity/devices'], admins: true },
   { to: '/activity/downloads', label: 'Downloads', under: ['/activity/downloads'], admins: true },
   { to: '/activity/log', label: 'Log', under: ['/activity/log'], manage: true },
 ]
 
-/** One viewing and one person are pages inside a tab, with a trail of their own in place of the tabs; a person's is only an admin's to open. */
-const inside = (path: string, admin: boolean) => (admin ? /^\/activity\/(history|users)\/[^/]/ : /^\/activity\/history\/[^/]/).test(path)
+/** One viewing, one person and one device are pages inside a tab, with a trail of their own in place of the tabs; the last two are only an admin's to open. */
+const inside = (path: string, admin: boolean) => (admin ? /^\/activity\/(history|users|devices)\/[^/]/ : /^\/activity\/history\/[^/]/).test(path)
 
-/** Activity: Now playing, History, Stats, and for admins People, Downloads and the server's Log, each its own route under one head. */
+/** Activity: Now playing, History, Stats, and for admins People, Devices, Downloads and the server's Log, each its own route under one head. */
 export function ActivityLayout() {
   const path = useRouterState({ select: (s) => s.location.pathname })
   const admin = useActivityAdmin()

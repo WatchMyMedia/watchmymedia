@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { features, playLog, status } from '../../lib/ai/standIns'
 import { ago, answer, coast, converted, historyPage, holdClock, kites, MIN, sam, streamed, viewing } from '../../testing/household'
-import { choose, dialog, draw, fakeServer, menuItems, openPanel, panel, person, plainHttp, press } from '../../testing/press'
+import { choose, dialog, draw, fakeServer, key, menuItems, openPanel, panel, person, plainHttp, press } from '../../testing/press'
 import * as words from '../../lib/oneViewing'
 import { Viewing } from './Viewing'
 
@@ -180,6 +180,26 @@ describe('A viewing', () => {
     // The other sitting has lines of its own.
     await press(document.querySelector('[role="group"][aria-label="Sitting"] button')!)
     expect(p.words()).toContain('start of 8')
+  })
+
+  it('opens an admin its device and its address, and shows a member both as words', async () => {
+    const p = await draw(<Viewing groupId={9} />)
+    expect(document.querySelector('header a[href^="/activity/devices/"]')?.getAttribute('href')).toBe('/activity/devices/22')
+    expect(p.words()).toContain('SSamSam’s iPhone · Away from home · Today, 12:30 to 3:34 PM')
+    // Its other viewing was on another device.
+    expect(document.querySelector('aside a[href="/activity/devices/21"]')?.textContent).toBe('Living Room TV')
+    await openPanel(/^Stream details/)
+    await press(p.button('192.0.2.7'))
+    expect(server.to('GET', '/api/activity/addresses/192.0.2.7')).toHaveLength(1)
+    // The sentence tells of the sitting that was converted, which was at home.
+    expect(dialog()?.textContent).toContain('On your home network')
+    await key(document.activeElement!, 'Escape')
+    expect(document.activeElement).toBe(p.button('192.0.2.7'))
+    const member = await draw(<Viewing groupId={9} />, { auth: person(false) })
+    await openPanel(/^Stream details/)
+    expect(member.words()).toContain('Address192.0.2.7')
+    expect(member.maybeButton('192.0.2.7')).toBeUndefined()
+    expect(document.querySelector('a[href^="/activity/devices/"]')).toBeNull()
   })
 
   it('has a jump in the server’s lines by the word it has for one above them', async () => {

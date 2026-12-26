@@ -146,7 +146,8 @@ describe('History in words', () => {
   })
 
   it('says what a device is', () => {
-    expect(deviceWords({ platform: 'android', product: 'Android TV 14', version: '2.1.0' })).toBe('Android TV 14 · app 2.1.0')
+    expect(deviceWords({ platform: 'Android TV 14', product: 'WatchMyMedia for Android TV', version: '2.1.0' })).toBe('WatchMyMedia for Android TV · 2.1.0')
+    expect(deviceWords({ platform: 'Android TV 14', version: '2.1.0' })).toBe('Android TV 14 · app 2.1.0')
     expect(deviceWords({ platform: 'web', product: '', version: '' })).toBe('web')
     expect(deviceWords(undefined)).toBe('')
     expect([placeWords('local'), placeWords('tailnet'), placeWords('remote')]).toEqual(['At home', 'Away from home', 'Away from home'])

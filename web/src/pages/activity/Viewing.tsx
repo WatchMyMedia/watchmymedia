@@ -5,13 +5,14 @@ import { historyGroupQuery, historyQuery } from '../../api/activity'
 import { explainPlay, playLogQuery, type PlayExplained } from '../../api/ai'
 import { useAuth } from '../../authContext'
 import { Trail } from '../../components/activity/ActivityHead'
+import { Address } from '../../components/activity/Address'
 import { DeleteViewings } from '../../components/activity/DeleteViewings'
 import { Choice, Disclosure, Failed, Figures, Heading, Nothing, PlainTable, type Column, type Fact } from '../../components/activity/Parts'
 import { StreamColumns, StreamHint } from '../../components/activity/StreamDetail'
 import { OtherViewing } from '../../components/activity/ViewingRow'
 import { WatchedTrack } from '../../components/activity/WatchedTrack'
 import { takesFocus } from '../../components/activity/focus'
-import { PersonLink, SubtitleLink, TitleLink } from '../../components/activity/links'
+import { DeviceLink, PersonLink, SubtitleLink, TitleLink } from '../../components/activity/links'
 import { quietLink, rowsPanel, smallButton } from '../../components/activity/styles'
 import { AISpark, MadeByAI } from '../../components/ai/MadeBy'
 import { Waiting } from '../../components/ai/Waiting'
@@ -101,7 +102,14 @@ function Loaded({ groupId, told, playId }: { groupId: number; told: Told; playId
           </p>
           <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]">
             {admin && <PersonLink person={user} className="font-semibold" />}
-            <span className="text-neutral-400">{[newest.device?.name, placeWords(newest.network), spanWords(first.startedAt, newest.stoppedAt, now)].filter(Boolean).join(' · ')}</span>
+            <span className="text-neutral-400">
+              {newest.device?.name && (
+                <>
+                  <DeviceLink device={newest.device} /> ·{' '}
+                </>
+              )}
+              {placeWords(newest.network)} · {spanWords(first.startedAt, newest.stoppedAt, now)}
+            </span>
           </p>
         </div>
         <Actions groupId={groupId} viewing={newest} admin={admin} />
@@ -266,7 +274,7 @@ function Streamed({ sitting: s, detail, which, admin }: { sitting: Sitting; deta
     ...(s.waits === undefined && waited(s) ? [['Waiting for the picture', waitWords(detail.bufferingMs)] as const] : []),
     ...(deviceWords(s.device) ? [['App', deviceWords(s.device)] as const] : []),
     ['Network', NETWORK_WORDS[s.network] ?? s.network],
-    ...(admin || s.ip ? [['Address', s.ip, 'font-mono text-xs'] as const] : []),
+    ...(admin || s.ip ? [['Address', s.ip && <Address ip={s.ip} network={s.network} />, 'font-mono text-xs'] as const] : []),
   ]
   return (
     <Disclosure name="Stream details" hint={<StreamHint source={stream.source} stream={stream.stream} sitting={which} />} className="tech mt-7">

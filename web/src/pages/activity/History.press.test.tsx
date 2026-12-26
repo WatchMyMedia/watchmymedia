@@ -198,6 +198,22 @@ describe('History', () => {
     }
   })
 
+  it('opens an admin the device of a row, or of a run all watched on one, and a member none', async () => {
+    const devices = () => [...document.querySelectorAll('a[href^="/activity/devices/"]')].map((a) => [a.textContent, a.getAttribute('href')])
+    const p = await at({})
+    expect(devices()).toEqual([['Living Room TV', '/activity/devices/21'], ['Kitchen iPad', '/activity/devices/30']])
+    // Two devices have no one page between them.
+    answer(server, { '/api/history': historyPage([{ ...run[0], device: { id: 22, name: 'Living Room TV' } }, run[1], run[2]]) })
+    const two = await at({})
+    expect(two.words()).toContain('Living Room TV')
+    expect(devices()).toEqual([])
+    answer(server, { '/api/history': historyPage(rows) })
+    const member = await at({}, false)
+    expect(member.words()).toContain('Kitchen iPad · Away')
+    expect(devices()).toEqual([])
+    expect(p.path()).toBe('/activity/history')
+  })
+
   it('shows each episode by itself when asked to', async () => {
     const p = await at({ fold: false })
     expect(p.words()).not.toContain('3 episodes')

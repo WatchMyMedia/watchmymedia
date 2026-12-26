@@ -29,6 +29,12 @@ export function dateName(iso: string, now: Date, locale?: string, style: 'long' 
   return dateFormat({ month: style, day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }, locale).format(at)
 }
 
+/** "March", or "March 2024" when that isn't this year. */
+export function monthName(iso: string, now: Date, locale?: string): string {
+  const at = new Date(iso)
+  return dateFormat({ month: 'long', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }, locale).format(at)
+}
+
 /** "Today", "Yesterday", "Sunday" within the week, and its date before that. */
 export function dayName(iso: string, now: Date, locale?: string, style: 'long' | 'short' = 'long'): string {
   const at = new Date(iso)

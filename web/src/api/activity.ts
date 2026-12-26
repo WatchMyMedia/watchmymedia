@@ -8,6 +8,8 @@ export type HistoryRow = components['schemas']['ActivityHistoryRow']
 export type MediaSide = components['schemas']['ActivityMediaInfo']
 export type UserSummary = components['schemas']['ActivityUserSummary']
 export type PlayAuto = components['schemas']['ActivityPlayAuto']
+/** A device in the list of them, or a line that stands for a person's browsers of one kind. */
+export type DeviceEntry = components['schemas']['ActivityDeviceEntry']
 
 /** Everything under ['activity'] refetches when a play ends. */
 export const liveActivityQuery = queryOptions({
@@ -88,6 +90,25 @@ export const activityUserQuery = (id: number) =>
   queryOptions({
     queryKey: ['activity', 'users', id],
     queryFn: async () => unwrap(await api.GET('/api/activity/users/{id}', { params: { path: { id } } })),
+  })
+
+/** Every device with a viewing in the history, newest first (admins). */
+export const activityDevicesQuery = queryOptions({
+  queryKey: ['activity', 'devices'],
+  queryFn: async () => unwrap(await api.GET('/api/activity/devices')),
+})
+
+export const activityDeviceQuery = (id: number) =>
+  queryOptions({
+    queryKey: ['activity', 'devices', id],
+    queryFn: async () => unwrap(await api.GET('/api/activity/devices/{id}', { params: { path: { id } } })),
+  })
+
+/** Who played from an address (admins); 404 when nothing in the history came from it. */
+export const activityAddressQuery = (address: string) =>
+  queryOptions({
+    queryKey: ['activity', 'addresses', address],
+    queryFn: async () => unwrap(await api.GET('/api/activity/addresses/{address}', { params: { path: { address } } })),
   })
 
 export function useStopPlay() {

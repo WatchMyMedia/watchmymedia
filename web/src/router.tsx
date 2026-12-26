@@ -61,6 +61,8 @@ const History = lazyRouteComponent(() => import('./pages/activity/History'), 'Hi
 const Stats = lazyRouteComponent(() => import('./pages/activity/Stats'), 'Stats')
 const People = lazyRouteComponent(() => import('./pages/activity/People'), 'People')
 const Person = lazyRouteComponent(() => import('./pages/activity/Person'), 'Person')
+const Devices = lazyRouteComponent(() => import('./pages/activity/Devices'), 'Devices')
+const Device = lazyRouteComponent(() => import('./pages/activity/Device'), 'Device')
 const Downloads = lazyRouteComponent(() => import('./pages/activity/Downloads'), 'Downloads')
 const Viewing = lazyRouteComponent(() => import('./pages/activity/Viewing'), 'Viewing')
 const Log = lazyRouteComponent(() => import('./pages/activity/Log'), 'Log')
@@ -412,6 +414,7 @@ const statsRoute = createRoute({
   }, Stats),
 })
 const activityUsersRoute = createRoute({ getParentRoute: () => activityRoute, path: '/users', component: People })
+const activityDevicesRoute = createRoute({ getParentRoute: () => activityRoute, path: '/devices', component: Devices })
 const activityDownloadsRoute = createRoute({
   getParentRoute: () => activityRoute,
   path: '/downloads',
@@ -452,6 +455,14 @@ const activityUserRoute = createRoute({
     const { userId } = activityUserRoute.useParams()
     return <Person key={userId} userId={positive(userId)} />
   }, Person),
+})
+const activityDeviceRoute = createRoute({
+  getParentRoute: () => activityRoute,
+  path: '/devices/$deviceId',
+  component: rendering(function ActivityDeviceRoute() {
+    const { deviceId } = activityDeviceRoute.useParams()
+    return <Device key={deviceId} deviceId={positive(deviceId)} />
+  }, Device),
 })
 
 const routeTree = rootRoute.addChildren([
@@ -518,7 +529,7 @@ const routeTree = rootRoute.addChildren([
   recordingPlayerRoute,
   linkRoute,
   connectRoute,
-  activityRoute.addChildren([nowPlayingRoute, historyRoute, viewingRoute, viewingLogRoute, plexHistoryRoute, statsRoute, activityUsersRoute, activityUserRoute, activityDownloadsRoute, activityLogRoute]),
+  activityRoute.addChildren([nowPlayingRoute, historyRoute, viewingRoute, viewingLogRoute, plexHistoryRoute, statsRoute, activityUsersRoute, activityUserRoute, activityDevicesRoute, activityDeviceRoute, activityDownloadsRoute, activityLogRoute]),
 ])
 
 // The query cache decides what is fresh, so the router runs loaders on

@@ -5,6 +5,7 @@ import { historyQuery, useStopPlay, type LiveActivity, type LivePlay } from '../
 import { liveTVRecordingsQuery } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { useAuth } from '../../authContext'
+import { Address } from '../../components/activity/Address'
 import { Disclosure, Facts, Failed, Heading, Meter, type Fact } from '../../components/activity/Parts'
 import { StopDialog } from '../../components/activity/StopDialog'
 import { StreamColumns } from '../../components/activity/StreamDetail'
@@ -148,7 +149,7 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
     ['Encoder', encoderWords(p.stream.mode, p.stream.encoder)],
     ...(reads ? [['Reads the file', reads] as const] : []),
     ['Sent', `${formatBytes(p.bytesSent)} since ${timeWords(p.startedAt)}`],
-    ...(p.ip ? [['Address', p.ip, 'font-mono text-xs'] as const] : []),
+    ...(p.ip ? [['Address', <Address ip={p.ip} network={p.network} />, 'font-mono text-xs'] as const] : []),
   ]
   return (
     <>

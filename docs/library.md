@@ -128,8 +128,8 @@ the UI.
 sortable grid, and for a movie library its collections), `/search`, `/shows/:id` with season
 pages, `/movies/:id`, `/people/:personId` (a cast member's movies and shows in the library),
 and `/play/:fileId` for the player. `/activity` is Now playing, with History, Stats, People,
-Downloads and Log beside it, a page for every viewing (`/activity/history/:id`) and one for each person
-(`/activity/users/:id`); see Activity below. `/settings` is Settings, a tab per page: Playback and Account & devices for
+Devices, Downloads and Log beside it, a page for every viewing (`/activity/history/:id`), one for each person
+(`/activity/users/:id`) and one for each device (`/activity/devices/:id`); see Activity below. `/settings` is Settings, a tab per page: Playback and Account & devices for
 everyone, then General, Libraries, Users, Watch history, Transcoding, Security and
 Backups for admins (`/admin` redirects there), and
 `/libraries/:id/files` is the diagnostics view with scan/match controls and the fix-match
@@ -246,6 +246,16 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   the last 30 days, with whoever hasn't watched, and whoever's history is off, folded into a line
   under it. A person's page has how much they watch, what they watched lately and watch most, their
   devices and what those hold as downloads.
+- **Devices**, for admins: every device that played something History kept, whose it is, when and
+  where it was used last, and how its last 30 days went: how much was watched, the share played as
+  the file is, how soon a play starts, and how many viewings had trouble. A person's browsers of one
+  kind share a line that opens to each of them, as a browser that forgets its storage comes back as
+  a new one, and devices not used in the last 30 days are folded into a line under the table. A
+  device's page adds why it converts, with a way to those viewings, what it played lately, and the
+  addresses it played from.
+- **An address**, wherever an admin sees one, opens a panel of who connected from it: whether it is
+  on your home network, over your tailnet or away from home, when it was first and last seen, and
+  each person and device with how many viewings, and a way to those in History.
 - **Downloads**: what each phone and tablet holds to watch without a connection, whose it is,
   how much space it takes and what is on its way, for everyone or one person, with Revoke for
   one title or for everything on a device (see [Offline downloads](apps.md#offline-downloads)).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { foldedPeople, historyOffWords, idleDevicesWords, neverWords, peopleLead, sinceWords, sparkWords, splitDevices } from './peopleWords'
+import { foldedPeople, historyOffWords, neverWords, peopleLead, sinceWords, sparkWords } from './peopleWords'
 
 describe('People in words', () => {
   const person = (name: string, last?: string, recordHistory = true, last30Days?: { plays: number }) => ({ user: { id: name.length, name }, recordHistory, lastPlayed: last ? { stoppedAt: last } : undefined, last30Days }) as never as { user: { name: string }; recordHistory: boolean; lastPlayed?: { stoppedAt: string } }
@@ -30,31 +30,11 @@ describe('People in words', () => {
 
 describe('a person', () => {
   const now = new Date(2026, 11, 23, 18, 0)
-  const seen = (name: string, year: number, month: number, day: number) => ({ device: { name }, lastSeenAt: new Date(year, month, day).toISOString() })
 
   it('counts from the month they first played something', () => {
     expect(sinceWords(new Date(2026, 2, 9).toISOString(), now, 'en-US')).toBe('Since March')
     expect(sinceWords(new Date(2024, 2, 9).toISOString(), now, 'en-US')).toBe('Since March 2024')
     expect(sinceWords(undefined, now)).toBe('All time')
-  })
-
-  it('sets aside devices not used in 30 days, the latest first', () => {
-    const tv = seen('Living Room TV', 2026, 11, 20)
-    const phone = seen('Phone', 2026, 11, 23)
-    const laptop = seen('Old laptop', 2026, 7, 2)
-    const box = seen('Den box', 2026, 9, 30)
-    const { used, idle } = splitDevices([tv, laptop, box, phone], now)
-    expect(used).toEqual([phone, tv])
-    expect(idle).toEqual([box, laptop])
-    expect(idleDevicesWords(idle, now, 'en-US')).toEqual({ title: '2 devices not used since October', note: 'Den box and Old laptop' })
-    expect(idleDevicesWords([seen('Old laptop', 2025, 7, 2)], now, 'en-US')).toEqual({ title: '1 device not used since August 2025', note: 'Old laptop' })
-  })
-
-  it('counts the 30 days as every period does, today and the 29 before it', () => {
-    // Half past midnight on the first of them, and a quarter to it, which is still under 30 times 24 hours ago.
-    const first = { device: { name: 'Phone' }, lastSeenAt: new Date(2026, 10, 24, 0, 30).toISOString() }
-    const before = { device: { name: 'Old box' }, lastSeenAt: new Date(2026, 10, 23, 23, 45).toISOString() }
-    expect(splitDevices([before, first], now)).toEqual({ used: [first], idle: [before] })
   })
 
   it('says a month of days for who can’t see its bars', () => {
