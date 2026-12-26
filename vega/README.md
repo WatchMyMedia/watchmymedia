@@ -46,6 +46,18 @@ nothing built first. The packages land in `build/vega/`:
 There is no key of ours to sign with: the SDK puts its own test signature on
 each package.
 
+`package.json`'s `overrides` do two things. They hold React and React Native
+at the versions Vega's packages are built for. And they give Amazon's build
+tools, `@amazon-devices/kepler-cli-platform` and the manifest builder it
+brings, patched releases of `lodash`, `semver` and `toml`: the tools ask for
+releases with security advisories against them (0.22.14 asks for exactly
+`lodash` 4.17.21 and `semver` 7.7.1, and its manifest builder for `toml` 3),
+and Amazon has published nothing newer. Each of these overrides names the
+version it replaces, so it applies to nothing else in the tree (Babel keeps
+its `semver` 6) and stops applying once a release of the tools asks for
+another: take it out then. After changing one, `npm audit` should find
+nothing, and the packages should build and run as below.
+
 The version is the TV app's, `TV_APP_VERSION` in
 `web/tv/session/device.ts`, which Samsung's and LG's packages carry too.
 Neither `manifest.toml` nor `package.json` has one, so nothing here is raised
