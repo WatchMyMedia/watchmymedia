@@ -1,0 +1,142 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/netip"
+	"slices"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"watchmymedia/server/internal/geoip"
+	"watchmymedia/server/internal/netguard"
+)
+
+// Roughly where the addresses in Activity are, looked up on this server's own
+// disk (internal/geoip). A place is an admin's to see, it is looked up as it
+// is read and never kept, and it is a town at the finest.
+
+func init() {
+	// The settings take other services' keys: a refusal quotes no value back,
+	// as the AI keys' don't (withoutKeyValues).
+	aiKeyOperations["updateSettings"] = true
+}
+
+// PlacesSettings is the lookup as Settings shows it.
+type PlacesSettings struct {
+	Enabled          bool       `json:"enabled" doc:"The server looks up where addresses are (off until an admin turns it on)."`
+	Source           string     `json:"source" enum:"dbip,maxmind" doc:"Where the databases are fetched from: maxmind while a MaxMind key is kept, else dbip."`
+	State            string     `json:"state" enum:"off,fetching,ready,failed" doc:"off; fetching, with no database yet and one on its way; ready, with a database in place, whatever became of the newest check; or failed, with none in place because it couldn't be fetched."`
+	DatabaseDate     *time.Time `json:"databaseDate,omitempty" required:"false" doc:"When the town database in use was built, by its own account."`
+	CheckedAt        *time.Time `json:"checkedAt,omitempty" required:"false" doc:"When the server last asked for a newer database."`
+	SizeBytes        int64      `json:"sizeBytes,omitempty" required:"false" doc:"What the databases take on disk."`
+	Error            string     `json:"error,omitempty" required:"false" doc:"Why the last check or fetch failed, in plain words; absent when it didn't. The last good database stays in place."`
+	Available        bool       `json:"available" doc:"False on a server told never to reach the internet (updates.enabled or places.url in its configuration), where the lookup can't be turned on."`
+	MaxMindAccountID string     `json:"maxmindAccountId,omitempty" required:"false" doc:"The MaxMind Account ID kept with a license key."`
+	MaxMindKeySet    bool       `json:"maxmindKeySet" doc:"A MaxMind license key is kept. The key itself is in no reply."`
+}
+
+// PlacesMaxMindUpdate is a MaxMind sign-in, or with both empty the end of it.
+type PlacesMaxMindUpdate struct {
+	AccountID  string `json:"accountId" maxLength:"20" doc:"The MaxMind Account ID, a number."`
+	LicenseKey string `json:"licenseKey" maxLength:"200" doc:"A license key of that account. Write-only."`
+}
+
+type PlacesSettingsOutput struct{ Body PlacesSettings }
+
+// ActivityAddressPlace is roughly where an address is.
+type ActivityAddressPlace struct {
+	IP      string `json:"ip"`
+	Network string `json:"network" enum:"local,tailnet,remote" doc:"local (at home), tailnet or remote, as getActivityAddress says."`
+	// Own tells an admin that a proxy hides the viewers.
+	Own    bool         `json:"own,omitempty" required:"false" doc:"The address is this server's own: loopback or one of its interfaces. Plays from elsewhere that have it came through a proxy that isn't passing viewers' addresses on."`
+	Lookup string       `json:"lookup" enum:"off,fetching,ready,failed" doc:"Whether addresses can be looked up now, as Settings' places.state says."`
+	Source string       `json:"source,omitempty" required:"false" enum:"dbip,maxmind" doc:"The database in use, when ready, whose credit goes with the place."`
+	Place  *geoip.Place `json:"place,omitempty" required:"false" doc:"Roughly where the address is, a town at the finest. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know."`
+}
+
+type ActivityAddressPlaceOutput struct{ Body ActivityAddressPlace }
+
+func registerPlaces(h huma.API, deps Deps) {
+	huma.Register(h, huma.Operation{
+		OperationID: "getActivityAddressPlace",
+		Method:      http.MethodGet,
+		Path:        Prefix + "/activity/addresses/{address}/place",
+		Summary:     "Roughly where an address is, and whose network it is on (admin)",
+		Description: "Looked up in a database on the server's own disk: the address is sent nowhere. Any address is answered, whether or not anything played from it.",
+		Tags:        []string{"activity"},
+	}, func(ctx context.Context, in *AddressInput) (*ActivityAddressPlaceOutput, error) {
+		if err := readsAsAdmin(ctx); err != nil {
+			return nil, err
+		}
+		ip, err := in.addr()
+		if err != nil {
+			return nil, err
+		}
+		ip = ip.Unmap()
+		out := &ActivityAddressPlaceOutput{Body: ActivityAddressPlace{IP: ip.String(), Network: netguard.Classify(ip), Own: ownAddress(ip)}}
+		if out.Body.Network != netguard.NetRemote || out.Body.Own {
+			out.Body.Lookup = string(deps.Places.Status().State)
+			return out, nil
+		}
+		found := deps.Places.Find(ip)
+		out.Body.Lookup, out.Body.Source, out.Body.Place = string(found.State), found.Source, found.Place
+		return out, nil
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID: "fetchPlaces",
+		Method:      http.MethodPost,
+		Path:        Prefix + "/settings/places/fetch",
+		Summary:     "Ask for a newer database of where addresses are, now (admin)",
+		Description: "The check runs in the background, and a database is fetched only when there is a newer one; read the settings again for how it went. 409 while the lookup is off.",
+		Tags:        []string{"settings"},
+	}), func(context.Context, *struct{}) (*PlacesSettingsOutput, error) {
+		if err := placesError(deps.Places.FetchNow()); err != nil {
+			return nil, err
+		}
+		return &PlacesSettingsOutput{Body: *placesSettings(deps.Places.Status())}, nil
+	})
+}
+
+// ownAddress reports whether a is this machine's own.
+func ownAddress(a netip.Addr) bool {
+	return a.IsLoopback() || slices.Contains(interfaceAddrs(), a.WithZone(""))
+}
+
+func placesSettings(s geoip.Status) *PlacesSettings {
+	when := func(t time.Time) *time.Time {
+		if t.IsZero() {
+			return nil
+		}
+		return new(t.UTC())
+	}
+	return &PlacesSettings{Enabled: s.Enabled, Source: s.Source, State: string(s.State), DatabaseDate: when(s.DatabaseDate), CheckedAt: when(s.CheckedAt),
+		SizeBytes: s.SizeBytes, Error: s.Error, Available: s.Available, MaxMindAccountID: s.AccountID, MaxMindKeySet: s.KeySet}
+}
+
+// savePlacesMaxMind keeps a MaxMind sign-in MaxMind has taken, or forgets the
+// one there is.
+func savePlacesMaxMind(ctx context.Context, deps Deps, in PlacesMaxMindUpdate) error {
+	err := placesError(deps.Places.SetMaxMind(ctx, in.AccountID, in.LicenseKey))
+	if _, ok := errors.AsType[huma.StatusError](err); err != nil && !ok {
+		// Not the key's fault: nothing is saved, and trying again may work.
+		deps.Log.WarnContext(ctx, "could not check a MaxMind license key", "err", err)
+		return otherService("MaxMind", huma.Error503ServiceUnavailable("couldn't check the key with MaxMind, so it isn't saved: "+err.Error()))
+	}
+	return err
+}
+
+// placesError is what a change the lookup refuses is answered with; any
+// other error stays as it is.
+func placesError(err error) error {
+	switch {
+	case errors.Is(err, geoip.ErrUnavailable), errors.Is(err, geoip.ErrOff):
+		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, geoip.ErrSignIn), errors.Is(err, geoip.ErrRefused):
+		return huma.Error422UnprocessableEntity(err.Error())
+	}
+	return err
+}

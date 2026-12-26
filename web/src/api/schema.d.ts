@@ -33,9 +33,29 @@ export interface paths {
         };
         /**
          * An address plays came from: its kind of network and who played from it (admin)
-         * @description The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on, and nothing of where in the world it is.
+         * @description The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on; getActivityAddressPlace says roughly where it is.
          */
         get: operations["getActivityAddress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity/addresses/{address}/place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Roughly where an address is, and whose network it is on (admin)
+         * @description Looked up in a database on the server's own disk: the address is sent nowhere. Any address is answered, whether or not anything played from it.
+         */
+        get: operations["getActivityAddressPlace"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4813,6 +4833,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/places/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a newer database of where addresses are, now (admin)
+         * @description The check runs in the background, and a database is fetched only when there is a newer one; read the settings again for how it went. 409 while the lookup is off.
+         */
+        post: operations["fetchPlaces"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/share-sign-ins": {
         parameters: {
             query?: never;
@@ -6445,6 +6485,28 @@ export interface components {
              */
             viewings: number;
         };
+        ActivityAddressPlace: {
+            ip: string;
+            /**
+             * @description Whether addresses can be looked up now, as Settings' places.state says.
+             * @enum {string}
+             */
+            lookup: "off" | "fetching" | "ready" | "failed";
+            /**
+             * @description local (at home), tailnet or remote, as getActivityAddress says.
+             * @enum {string}
+             */
+            network: "local" | "tailnet" | "remote";
+            /** @description The address is this server's own: loopback or one of its interfaces. Plays from elsewhere that have it came through a proxy that isn't passing viewers' addresses on. */
+            own?: boolean;
+            /** @description Roughly where the address is, a town at the finest. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know. */
+            place?: components["schemas"]["AddressPlace"];
+            /**
+             * @description The database in use, when ready, whose credit goes with the place.
+             * @enum {string}
+             */
+            source?: "dbip" | "maxmind";
+        };
         ActivityAddressSeen: {
             /** @description Absent when the device is gone. */
             device?: components["schemas"]["ActivityDevice"];
@@ -6570,6 +6632,8 @@ export interface components {
              * @description When the newest did.
              */
             lastAt: string;
+            /** @description Roughly where the address is, the town as a rule, when it is away and the server looks addresses up. */
+            near?: string;
             /** @description local (at home), tailnet or remote. */
             network?: string;
             /** Format: int64 */
@@ -6593,6 +6657,8 @@ export interface components {
              * @description When its newest viewing in the history started.
              */
             lastPlayedAt: string;
+            /** @description Roughly where lastIp is, the town as a rule, when it is away and the server looks addresses up. */
+            near?: string;
             /** @description The network lastIp is on: local (at home), tailnet or remote. Absent without an address. */
             network?: string;
             /** @description Whose it is. */
@@ -6617,6 +6683,8 @@ export interface components {
              * @description When its newest viewing in the history started.
              */
             lastPlayedAt: string;
+            /** @description Roughly where lastIp is, the town as a rule, when it is away and the server looks addresses up. */
+            near?: string;
             /** @description The network lastIp is on: local (at home), tailnet or remote. Absent without an address. */
             network?: string;
             /** @description Whose it is. */
@@ -6720,6 +6788,8 @@ export interface components {
             item: components["schemas"]["ActivityItem"];
             /** @enum {string} */
             mode: "direct" | "remux" | "audio" | "transcode";
+            /** @description Admins: roughly where an away address is, the town as a rule, while the server looks addresses up. */
+            near?: string;
             /** @enum {string} */
             network: "local" | "tailnet" | "remote";
             /** Format: int64 */
@@ -6824,6 +6894,8 @@ export interface components {
             item: components["schemas"]["ActivityItem"];
             /** Format: date-time */
             lastSeenAt: string;
+            /** @description Admins: roughly where an away address is, the town as a rule, while the server looks addresses up. */
+            near?: string;
             /** @enum {string} */
             network: "local" | "tailnet" | "remote";
             /** Format: int64 */
@@ -7519,6 +7591,29 @@ export interface components {
              * @description The season they were all added to, when it was one.
              */
             seasonNumber?: number;
+        };
+        AddressPlace: {
+            country?: string;
+            /**
+             * @description The country's two letters (ISO 3166-1).
+             * @example GB
+             */
+            countryCode?: string;
+            /** @description Who the address's network is registered to, as a rule the internet provider. */
+            provider?: string;
+            /** @description The state, county or province, as the database has it. */
+            region?: string;
+            /**
+             * @description The time zone there, by its IANA name. MaxMind's database only.
+             * @example Europe/London
+             */
+            timeZone?: string;
+            town?: string;
+            /**
+             * Format: int64
+             * @description How far from the town the address may be, in kilometers. MaxMind's database only.
+             */
+            withinKm?: number;
         };
         ApplyMatchInputBody: {
             /** @description Episode numbers; default to what the file name says. */
@@ -12490,6 +12585,49 @@ export interface components {
         Ping: {
             time: string;
         };
+        PlacesMaxMindUpdate: {
+            /** @description The MaxMind Account ID, a number. */
+            accountId: string;
+            /** @description A license key of that account. Write-only. */
+            licenseKey: string;
+        };
+        PlacesSettings: {
+            /** @description False on a server told never to reach the internet (updates.enabled or places.url in its configuration), where the lookup can't be turned on. */
+            available: boolean;
+            /**
+             * Format: date-time
+             * @description When the server last asked for a newer database.
+             */
+            checkedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the town database in use was built, by its own account.
+             */
+            databaseDate?: string;
+            /** @description The server looks up where addresses are (off until an admin turns it on). */
+            enabled: boolean;
+            /** @description Why the last check or fetch failed, in plain words; absent when it didn't. The last good database stays in place. */
+            error?: string;
+            /** @description The MaxMind Account ID kept with a license key. */
+            maxmindAccountId?: string;
+            /** @description A MaxMind license key is kept. The key itself is in no reply. */
+            maxmindKeySet: boolean;
+            /**
+             * Format: int64
+             * @description What the databases take on disk.
+             */
+            sizeBytes?: number;
+            /**
+             * @description Where the databases are fetched from: maxmind while a MaxMind key is kept, else dbip.
+             * @enum {string}
+             */
+            source: "dbip" | "maxmind";
+            /**
+             * @description off; fetching, with no database yet and one on its way; ready, with a database in place, whatever became of the newest check; or failed, with none in place because it couldn't be fetched.
+             * @enum {string}
+             */
+            state: "off" | "fetching" | "ready" | "failed";
+        };
         PlanInputBody: {
             /** @description The files to plan, such as a movie's versions. */
             fileIds: number[] | null;
@@ -14779,6 +14917,8 @@ export interface components {
             listsMdblistKeyRefused?: boolean;
             /** @description The address that reaches this server from anywhere, as an admin typed it and the server reads it: an origin such as https://tv.example.net. The links people are sent to sign in with use it. The server doesn't check that it works. Absent when none is kept, and on servers before API level 49. */
             outsideAddress?: string;
+            /** @description Looking up roughly where an address in Activity is, on the server itself. Absent on older servers. */
+            places?: components["schemas"]["PlacesSettings"];
             /** @description Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43. */
             ratingsEnabled?: boolean;
             /** @description The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43. */
@@ -15799,6 +15939,10 @@ export interface components {
             listsMdblistKey?: string;
             /** @description The address that reaches this server from anywhere, for the links people are sent. Typed as in an app: a path, a query and a trailing dot are dropped; a name with dots and no https:// means https; an IP address, a .local name or a name without dots means http at port 27587; a typed port or scheme is kept. What names no server is refused with 422. Empty string forgets it. Changing it away from home asks for the password again (API level 49). */
             outsideAddress?: string;
+            /** @description Look up where addresses are. On fetches the databases; off deletes them. */
+            placesEnabled?: boolean;
+            /** @description Fetch the databases of where addresses are from MaxMind with this sign-in, which is checked with MaxMind before it is kept. Both fields empty forgets it, deletes MaxMind's databases and goes back to DB-IP's. */
+            placesMaxMind?: components["schemas"]["PlacesMaxMindUpdate"];
             /** @description Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43). */
             ratingsEnabled?: boolean;
             /** @description The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43). */
@@ -16636,6 +16780,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityAddressDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getActivityAddressPlace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An IPv4 or IPv6 address, as a play has it. */
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityAddressPlace"];
                 };
             };
             /** @description Error */
@@ -26914,6 +27090,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OfflineSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    fetchPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacesSettings"];
                 };
             };
             /** @description Error */

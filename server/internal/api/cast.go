@@ -196,6 +196,14 @@ func lanAddrs(host string) []netip.Addr {
 			return nil
 		}
 	}
+	return slices.DeleteFunc(interfaceAddrs(), func(a netip.Addr) bool {
+		return !a.Is4() || !a.IsPrivate() || netguard.Classify(a) != netguard.NetLocal
+	})
+}
+
+// interfaceAddrs is every address this machine has on a network that is up,
+// loopback left out.
+func interfaceAddrs() []netip.Addr {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil
@@ -207,12 +215,8 @@ func lanAddrs(host string) []netip.Addr {
 		}
 		addrs, _ := ifc.Addrs()
 		for _, ad := range addrs {
-			pfx, err := netip.ParsePrefix(ad.String())
-			if err != nil {
-				continue
-			}
-			if a := pfx.Addr().Unmap(); a.Is4() && a.IsPrivate() && netguard.Classify(a) == netguard.NetLocal {
-				out = append(out, a)
+			if pfx, err := netip.ParsePrefix(ad.String()); err == nil {
+				out = append(out, pfx.Addr().Unmap())
 			}
 		}
 	}
