@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"cmp"
 	"net/netip"
 	"time"
 
@@ -325,24 +326,76 @@ func (t *Tracker) pruneLinks(now time.Time) {
 	}
 }
 
-// transcodeSpeed is ffmpeg's speed for a play's session; 0 without one.
-func (t *Tracker) transcodeSpeed(playID string) float64 {
-	if t.sessions == nil {
-		return 0
+// making is what a play's session says of the stream it makes: nothing
+// without one.
+type making struct {
+	// on is set while the session has not made all of the stream.
+	on bool
+	// speed is ffmpeg's, as a multiple of real time; 0 before it reports.
+	speed float64
+	// lead is how much is made past what the player has asked for, and
+	// madeTo where in the title that reaches; nil when not asked or known.
+	lead, madeTo *int64
+	// machine is the worker the session's work goes to, "" for this server.
+	machine string
+}
+
+// maker is what making reads of the session that makes a play's stream.
+type maker interface {
+	Finished() bool
+	Machine() string
+	Progress() (speed float64, positionMs int64)
+	Preparation() playback.Preparation
+}
+
+// making reads a play's session. How far ahead its stream is made costs a
+// look at its playlist, so that is asked only of a play that waits: one
+// whose report says so, or that was waiting already.
+func (t *Tracker) making(playID string, waiting bool) making {
+	var m making
+	if t.madeBy == nil {
+		return m
 	}
 	t.mu.Lock()
 	sid := ""
 	if p, ok := t.plays[playID]; ok {
 		sid = p.stream.SessionID
+		waiting = waiting || p.state == StateBuffering || !p.along.waitFrom.IsZero()
 	}
 	t.mu.Unlock()
 	if sid == "" {
-		return 0
+		return m
 	}
-	s, ok := t.sessions.Get(sid)
+	s, ok := t.madeBy(sid)
 	if !ok {
-		return 0
+		return m
 	}
-	speed, _ := s.Progress()
-	return speed
+	m.on, m.machine = !s.Finished(), s.Machine()
+	m.speed, _ = s.Progress()
+	if waiting && m.on {
+		if prep := s.Preparation(); prep.LeadMs != nil && prep.RequestedEndMs != nil {
+			m.lead, m.madeTo = prep.LeadMs, new(*prep.RequestedEndMs+*prep.LeadMs)
+		}
+	}
+	return m
+}
+
+// conditions are what the server holds of the play at a report, for the
+// cause of a wait: whether its stream is still being made and how far
+// ahead, and the link against what the stream needs. The link is the
+// estimate this report brings, if it is fresh. What the server sent is no
+// measure of it: that is as low when the server's disk held a file back, or
+// while the player had asked for nothing. Nor is an estimate made while the
+// server's own upload limit held the play back, which measures the limit.
+func (p *live) conditions(now time.Time, r Report, m making) conditions {
+	c := conditions{making: m.on, speed: m.speed, lead: m.lead}
+	// A stream made to the end of the title has nothing more to be late with.
+	if m.madeTo != nil && p.durationMs > 0 && *m.madeTo >= p.durationMs-behindLead.Milliseconds() {
+		c.making = false
+	}
+	c.needsBps = cmp.Or(p.auto.state.StreamBps, p.stream.Stream.Bitrate, p.stream.OriginalBps)
+	if fresh := r.ThroughputAgeMs == nil || *r.ThroughputAgeMs <= linkFresh.Milliseconds(); r.ThroughputBps > 0 && fresh && !now.Before(p.pacedUntil) {
+		c.linkBps = min(r.ThroughputBps, linkMost)
+	}
+	return c
 }

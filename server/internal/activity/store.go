@@ -32,6 +32,10 @@ type values struct {
 	waits       int64
 	waitedMs    int64
 	startupMs   int64
+	// What of the waiting each cause had, and the worker that made the stream.
+	serverMs     int64
+	connectionMs int64
+	machine      string
 	// happened are the events along the play not saved yet.
 	happened []PlayEvent
 }
@@ -40,9 +44,20 @@ func (p *live) values() values {
 	return values{
 		row: p.row, state: p.state, lastSeen: p.lastSeen, playedMs: p.playedMs, pausedMs: p.pausedMs, bufferingMs: p.bufferingMs,
 		startPos: p.startPos, pos: p.pos, maxPos: p.maxPos, durationMs: p.durationMs, completed: p.completed, stream: p.stream, bytes: p.bytes,
-		auto: autoText(p.auto.record()), waits: p.along.waits, waitedMs: p.along.waitedMs, startupMs: p.auto.startupMs,
+		auto: autoText(p.auto.record()), waits: p.along.waits, waitedMs: p.along.waitedMs, startupMs: p.startupMs(),
+		serverMs: p.along.serverMs, connectionMs: p.along.connectionMs, machine: p.machine,
 		happened: slices.Clone(p.along.unsaved),
 	}
+}
+
+// startupMs is how long the play took to start: what its player measured to
+// the first picture, and how long it stuttered straight after, which is the
+// start settling. 0 while the player hasn't said.
+func (p *live) startupMs() int64 {
+	if p.auto.startupMs == 0 {
+		return 0
+	}
+	return p.auto.startupMs + p.along.settledMs
 }
 
 // autoText is the plays.auto column: empty when there is nothing to keep.
@@ -203,11 +218,11 @@ func updateRow(ctx context.Context, x execer, v values) error {
 	_, err := x.ExecContext(ctx, `
 		UPDATE plays SET state = ?, last_seen_at = ?, played_ms = ?, paused_ms = ?, buffering_ms = ?,
 			start_position_ms = ?, end_position_ms = ?, max_position_ms = ?, duration_ms = ?, completed = ?,
-			mode = ?, reasons = ?, source = ?, stream = ?, encoder = ?, quality = ?, auto = ?, bytes_sent = ?
+			mode = ?, reasons = ?, source = ?, stream = ?, encoder = ?, quality = ?, auto = ?, bytes_sent = ?, machine = ?
 		WHERE id = ? AND stopped_at IS NULL`,
 		v.state, db.FormatTime(v.lastSeen), v.playedMs, v.pausedMs, v.bufferingMs,
 		v.startPos, v.pos, v.maxPos, v.durationMs, db.BoolInt(v.completed),
-		s.Mode, jsonText(s.Reasons), jsonText(s.Source), jsonText(s.Stream), s.Encoder, s.Quality, v.auto, v.bytes, v.row)
+		s.Mode, jsonText(s.Reasons), jsonText(s.Source), jsonText(s.Stream), s.Encoder, s.Quality, v.auto, v.bytes, v.machine, v.row)
 	if err != nil {
 		return err
 	}
@@ -222,8 +237,10 @@ func updateLast(ctx context.Context, x execer, v values) error {
 	if err := updateRow(ctx, x, v); err != nil {
 		return err
 	}
-	_, err := x.ExecContext(ctx, `UPDATE plays SET waits = ?, waited_ms = ?, startup_ms = NULLIF(?, 0) WHERE id = ? AND stopped_at IS NULL`,
-		v.waits, v.waitedMs, v.startupMs, v.row)
+	_, err := x.ExecContext(ctx, `
+		UPDATE plays SET waits = ?, waited_ms = ?, startup_ms = NULLIF(?, 0), waited_server_ms = ?, waited_connection_ms = ?, cause = ?
+		WHERE id = ? AND stopped_at IS NULL`,
+		v.waits, v.waitedMs, v.startupMs, v.serverMs, v.connectionMs, mostly(v.serverMs, v.connectionMs, v.waitedMs), v.row)
 	return err
 }
 
@@ -349,15 +366,17 @@ func group(ctx context.Context, tx *sql.Tx, row int64, enabled bool) ([]string, 
 // totalGroup puts a group's totals on its newest play. How it waited is
 // NULL, for not known, when a play of it from before that was kept doesn't
 // say, unless what the others waited is trouble by itself; so is how long
-// it took to start when one doesn't say.
+// it took to start when one doesn't say. Its cause is the one most of the
+// waiting had, across its plays, and none where how it waited is not known.
 func totalGroup(ctx context.Context, tx *sql.Tx, groupID, latest int64) error {
 	//nolint:gosec // G202: the rule joined in is fixed text; every value is a bound argument.
 	_, err := tx.ExecContext(ctx, `
-		UPDATE plays SET (group_played_ms, group_count, group_waits, group_waited_ms, group_startup_ms) = (
-			SELECT ms, n, IIF(told, waits, NULL), IIF(told, waited, NULL), IIF(starts = n, startup, NULL) FROM (
+		UPDATE plays SET (group_played_ms, group_count, group_waits, group_waited_ms, group_startup_ms, group_cause) = (
+			SELECT ms, n, IIF(told, waits, NULL), IIF(told, waited, NULL), IIF(starts = n, startup, NULL), IIF(told, `+mostlySQL("server", "connection", "waited")+`, '') FROM (
 				SELECT *, known = n OR `+troubled("waits", "waited")+` AS told FROM (
 					SELECT SUM(played_ms) AS ms, COUNT(*) AS n, COUNT(waits) AS known, SUM(waits) AS waits, SUM(waited_ms) AS waited,
-						COUNT(startup_ms) AS starts, SUM(startup_ms) AS startup
+						COUNT(startup_ms) AS starts, SUM(startup_ms) AS startup,
+						SUM(waited_server_ms) AS server, SUM(waited_connection_ms) AS connection
 					FROM plays WHERE group_id = ? AND stopped_at IS NOT NULL)))
 		WHERE id = ?`, groupID, latest)
 	return err

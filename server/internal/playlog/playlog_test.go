@@ -201,6 +201,45 @@ func TestPlayLogFromActivity(t *testing.T) {
 	}
 }
 
+// How a play began is no warning: neither the wait for its first picture nor
+// a stutter straight after it. A wait later on is one.
+func TestThePlayLogsStartIsNoWarning(t *testing.T) {
+	t.Parallel()
+	tk := newTestKeeper(t)
+	ctx := t.Context()
+	id := testPlay(t, tk.conn, "play-5")
+	when := func(s int) time.Time { return time.Date(2026, 12, 1, 20, 0, s, 0, time.UTC) }
+	at := func(s int, typ string, data any) {
+		tk.now = when(s)
+		tk.activity(events.Event{Type: typ, Data: data})
+	}
+	at(0, "activity.started", activity.Started{PlayID: "play-5", State: activity.StateBuffering})
+	at(2, "activity.updated", activity.Updated{PlayID: "play-5", State: activity.StatePlaying, StartupMs: 1800,
+		Along: []activity.PlayEvent{{Kind: activity.PlayStarted, At: when(0), WaitedMs: 2000}}})
+	at(5, "activity.updated", activity.Updated{PlayID: "play-5", State: activity.StatePlaying, PositionMs: 2000,
+		Along: []activity.PlayEvent{{Kind: activity.PlaySettled, At: when(4), PositionMs: 2000, WaitedMs: 700}}})
+	at(70, "activity.updated", activity.Updated{PlayID: "play-5", State: activity.StatePlaying, PositionMs: 60_000,
+		Along: []activity.PlayEvent{{Kind: activity.PlayWaited, At: when(66), PositionMs: 60_000, WaitedMs: 4000, Counted: true}}})
+	tk.Flush(ctx)
+
+	l, err := tk.Lines(ctx, id, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, line := range l.Lines {
+		texts = append(texts, levelWord(line.level)+line.Text)
+	}
+	want := []string{"play started at 0:00", "first picture after 1.8 s, at 0:00", "stuttered for 0.7 s as it began, at 0:02", "WARN waited 4.0 s at 1:00"}
+	if strings.Join(texts, "|") != strings.Join(want, "|") {
+		t.Errorf("lines = %q, want %q", texts, want)
+	}
+	// What explains a play still reads how long each took.
+	if len(l.Waits) != 3 || l.Waits[1].WaitedMs != 700 || l.Waits[2].WaitedMs != 4000 {
+		t.Errorf("waits = %+v", l.Waits)
+	}
+}
+
 // Explain this play sends the play cleaned, keeps the answer with the play
 // so it is made once, and points only at lines the play has.
 func TestExplain(t *testing.T) {

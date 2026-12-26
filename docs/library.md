@@ -258,8 +258,13 @@ as long as Activity keeps the play; with AI on, an admin can ask why it played a
 where it waited for the server, how often and how long, and how long it took to start are kept
 with it too. A viewing counts as having had trouble once it waited five seconds in all, or three
 times; the start doesn't count, nor does waiting for other sound, subtitles or another quality you
-picked, nor a wait of under five seconds straight after a jump. A wait after a change the app made by
+picked, nor a wait of under five seconds straight after a jump. A stutter in the first ten seconds
+after the picture came is part of the start, while such stutters come to under five seconds: it
+adds to how long the play took to start, and is no wait. A wait after a change the app made by
 itself does count. A play cut off by a crash or a power cut isn't known to have waited or not.
+With each wait the server keeps what it could tell of the cause: this server, when it was still
+making the stream and the player had caught up with it; the connection, when the player had just
+measured its link as slower than the stream needs; or not known.
 
 A period counts whole days in the server's time zone: the last 30 days are today and the 29
 before it, and a play counts once it has ended. A resumed play is one viewing: History has it

@@ -843,6 +843,10 @@
             "$ref": "#/components/schemas/ActivityConversions",
             "description": "With conversions=true: why the period's plays had their sound or picture converted (API level 34)."
           },
+          "keptFrom": {
+            "description": "Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, the lists and totals here cover. The daily series outlives the plays, and covers the whole period.",
+            "type": "string"
+          },
           "originalMs": {
             "description": "Of playedMs, the time those played.",
             "format": "int64",
@@ -938,6 +942,10 @@
       "ActivityConversionReason": {
         "additionalProperties": false,
         "properties": {
+          "mostly": {
+            "$ref": "#/components/schemas/ActivityReasonSource",
+            "description": "What more than half of those plays came from, when one thing did: a person, for a reason that is a person's own choice (sound-settings and smaller), and a device for any other. Absent for one person's or one device's own."
+          },
           "plays": {
             "format": "int64",
             "type": "integer"
@@ -1024,6 +1032,160 @@
         ],
         "type": "object"
       },
+      "ActivityDeviceAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "firstAt": {
+            "description": "When the first viewing from it started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "lastAt": {
+            "description": "When the newest did.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "network": {
+            "description": "local (at home), tailnet or remote.",
+            "type": "string"
+          },
+          "viewings": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ip",
+          "viewings",
+          "firstAt",
+          "lastAt"
+        ],
+        "type": "object"
+      },
+      "ActivityDeviceDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "The addresses its viewings in the history came from, newest first, the 50 newest.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDeviceAddress"
+            },
+            "type": "array"
+          },
+          "browsers": {
+            "description": "Set on a line that stands for a person's browsers of one name and kind, which each count as a device: those browsers, newest first. The line's own figures are theirs together, and its device is the newest of them.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDeviceEntry"
+            },
+            "type": "array"
+          },
+          "conversions": {
+            "$ref": "#/components/schemas/ActivityConversions",
+            "description": "Why this device's plays of the last 30 days had their sound or picture converted."
+          },
+          "device": {
+            "$ref": "#/components/schemas/ActivityDevice"
+          },
+          "firstSeenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last30Days": {
+            "$ref": "#/components/schemas/ActivityPlayed",
+            "description": "How its plays of the last 30 days went."
+          },
+          "lastIp": {
+            "type": "string"
+          },
+          "lastPlayedAt": {
+            "description": "When its newest viewing in the history started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "network": {
+            "description": "The network lastIp is on: local (at home), tailnet or remote. Absent without an address.",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/ActivityUserRef",
+            "description": "Whose it is."
+          },
+          "viewings": {
+            "description": "Its viewings in the history, all of them.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversions",
+          "addresses",
+          "device",
+          "user",
+          "firstSeenAt",
+          "lastPlayedAt",
+          "lastIp",
+          "viewings",
+          "last30Days"
+        ],
+        "type": "object"
+      },
+      "ActivityDeviceEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "browsers": {
+            "description": "Set on a line that stands for a person's browsers of one name and kind, which each count as a device: those browsers, newest first. The line's own figures are theirs together, and its device is the newest of them.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDeviceEntry"
+            },
+            "type": "array"
+          },
+          "device": {
+            "$ref": "#/components/schemas/ActivityDevice"
+          },
+          "firstSeenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last30Days": {
+            "$ref": "#/components/schemas/ActivityPlayed",
+            "description": "How its plays of the last 30 days went."
+          },
+          "lastIp": {
+            "type": "string"
+          },
+          "lastPlayedAt": {
+            "description": "When its newest viewing in the history started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "network": {
+            "description": "The network lastIp is on: local (at home), tailnet or remote. Absent without an address.",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/ActivityUserRef",
+            "description": "Whose it is."
+          },
+          "viewings": {
+            "description": "Its viewings in the history, all of them.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "device",
+          "user",
+          "firstSeenAt",
+          "lastPlayedAt",
+          "lastIp",
+          "viewings",
+          "last30Days"
+        ],
+        "type": "object"
+      },
       "ActivityDeviceSummary": {
         "additionalProperties": false,
         "properties": {
@@ -1056,6 +1218,22 @@
           "firstSeenAt",
           "lastSeenAt",
           "plays"
+        ],
+        "type": "object"
+      },
+      "ActivityDevicesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Every device with a viewing in the history, the one used last first.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDeviceEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -1160,6 +1338,14 @@
       "ActivityHistoryRow": {
         "additionalProperties": false,
         "properties": {
+          "cause": {
+            "description": "What most of that waiting was down to, as far as the server could tell: server or connection. Absent when it didn't wait, and when most of it has no known cause.",
+            "enum": [
+              "server",
+              "connection"
+            ],
+            "type": "string"
+          },
           "completed": {
             "type": "boolean"
           },
@@ -1537,6 +1723,25 @@
         ],
         "type": "object"
       },
+      "ActivityMachinePlays": {
+        "additionalProperties": false,
+        "properties": {
+          "machine": {
+            "description": "A transcoding worker's name; empty for this server.",
+            "type": "string"
+          },
+          "plays": {
+            "description": "Sittings whose sound or picture it converted.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "machine",
+          "plays"
+        ],
+        "type": "object"
+      },
       "ActivityMediaInfo": {
         "additionalProperties": false,
         "properties": {
@@ -1739,6 +1944,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "cause": {
+            "description": "What a wait was down to, as far as the server could tell: server, when the stream it was making was not ahead of the viewer, or connection, when the link was slower than the stream needs. Absent when not known, as for every wait from before this was kept.",
+            "enum": [
+              "server",
+              "connection"
+            ],
+            "type": "string"
+          },
           "counted": {
             "description": "The wait is one of the viewing's waits and waitedMs. A short one straight after a jump isn't.",
             "type": "boolean"
@@ -1746,6 +1959,16 @@
           "kind": {
             "description": "start, jump, wait, switch (the viewer changed the sound, the subtitles or the quality) or stop.",
             "type": "string"
+          },
+          "linkBps": {
+            "description": "For a wait, the link's speed then, in bits per second, by the player's own estimate. Absent when not known.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "needsBps": {
+            "description": "For a wait, what the stream needed then, in bits per second. Absent when not known.",
+            "format": "int64",
+            "type": "integer"
           },
           "playId": {
             "description": "The sitting it belongs to: an item's id.",
@@ -1791,6 +2014,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "machine": {
+            "description": "Admins: the transcoding worker that made the play's stream, by name; absent when this server made it, and for a play from before this was kept.",
+            "type": "string"
+          },
           "startPositionMs": {
             "format": "int64",
             "type": "integer"
@@ -1804,6 +2031,309 @@
           "bytesSent",
           "bufferingMs",
           "startPositionMs"
+        ],
+        "type": "object"
+      },
+      "ActivityPlaybackDay": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "Of troubled, those that waited mostly for a link slower than the stream needs.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "day": {
+            "description": "YYYY-MM-DD in the server's time zone.",
+            "type": "string"
+          },
+          "peak": {
+            "description": "Admins reading everyone's plays: the most streams running at once among those that started that day.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "server": {
+            "description": "Of troubled, those that waited mostly for a stream this server was making.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "troubled": {
+            "description": "Viewings that had trouble: the next two, and those with no known cause.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewings": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "viewings",
+          "troubled",
+          "server",
+          "connection"
+        ],
+        "type": "object"
+      },
+      "ActivityPlaybackPart": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/ActivityDevice"
+          },
+          "key": {
+            "description": "The device's id, the network (local, tailnet or remote), or how it was sent: original (as the file is), audio (its sound converted) or video (its picture converted).",
+            "type": "string"
+          },
+          "known": {
+            "description": "Of viewings, those whose waits are known: troubled is out of these.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "original": {
+            "description": "Of viewings, those sent as the file is: played directly, or only repackaged.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "playedMs": {
+            "description": "Time played, over every sitting.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "slowStartMs": {
+            "description": "What nine sittings in ten started within.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "startMs": {
+            "description": "The typical time to the first picture: half the sittings started within it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "starts": {
+            "description": "Sittings whose player timed the start: the two times below are of these.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "troubled": {
+            "description": "Of those, the viewings that waited long or often enough to have had trouble.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "user": {
+            "$ref": "#/components/schemas/ActivityUserRef",
+            "description": "Whose device it is."
+          },
+          "viewings": {
+            "description": "Viewings, each counted once however many sittings it took.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "waitedMs": {
+            "description": "How long the viewings waited in all, in the waits that count.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "viewings",
+          "playedMs",
+          "original",
+          "known",
+          "troubled",
+          "waitedMs",
+          "starts"
+        ],
+        "type": "object"
+      },
+      "ActivityPlaybackStats": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "Every day of the period, oldest first; for all time, from the first day there is history of.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityPlaybackDay"
+            },
+            "type": "array"
+          },
+          "devices": {
+            "description": "By device, most viewings first, the 50 with the most.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityPlaybackPart"
+            },
+            "type": "array"
+          },
+          "keptFrom": {
+            "description": "Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, these figures cover.",
+            "type": "string"
+          },
+          "known": {
+            "description": "Of viewings, those whose waits are known: troubled is out of these.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "networks": {
+            "description": "By the network the player was on.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityPlaybackPart"
+            },
+            "type": "array"
+          },
+          "original": {
+            "description": "Of viewings, those sent as the file is: played directly, or only repackaged.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "playedMs": {
+            "description": "Time played, over every sitting.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ActivityPlayed",
+            "description": "The same figures for the same number of days, ending where the period starts. Absent for all time, when plays that old aren't kept, and when the server's history starts later than that period does."
+          },
+          "sent": {
+            "description": "By how it was sent: original, audio or video.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityPlaybackPart"
+            },
+            "type": "array"
+          },
+          "server": {
+            "$ref": "#/components/schemas/ActivityServerPlayback",
+            "description": "Admins reading everyone's plays: how busy the server was."
+          },
+          "slowStartMs": {
+            "description": "What nine sittings in ten started within.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "startMs": {
+            "description": "The typical time to the first picture: half the sittings started within it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "starts": {
+            "description": "Sittings whose player timed the start: the two times below are of these.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "troubled": {
+            "description": "Of those, the viewings that waited long or often enough to have had trouble.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewings": {
+            "description": "Viewings, each counted once however many sittings it took.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "waitedMs": {
+            "description": "How long the viewings waited in all, in the waits that count.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "devices",
+          "networks",
+          "sent",
+          "viewings",
+          "playedMs",
+          "original",
+          "known",
+          "troubled",
+          "waitedMs",
+          "starts"
+        ],
+        "type": "object"
+      },
+      "ActivityPlayed": {
+        "additionalProperties": false,
+        "properties": {
+          "known": {
+            "description": "Of viewings, those whose waits are known: troubled is out of these.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "original": {
+            "description": "Of viewings, those sent as the file is: played directly, or only repackaged.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "playedMs": {
+            "description": "Time played, over every sitting.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "slowStartMs": {
+            "description": "What nine sittings in ten started within.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "startMs": {
+            "description": "The typical time to the first picture: half the sittings started within it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "starts": {
+            "description": "Sittings whose player timed the start: the two times below are of these.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "troubled": {
+            "description": "Of those, the viewings that waited long or often enough to have had trouble.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewings": {
+            "description": "Viewings, each counted once however many sittings it took.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "waitedMs": {
+            "description": "How long the viewings waited in all, in the waits that count.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "viewings",
+          "playedMs",
+          "original",
+          "known",
+          "troubled",
+          "waitedMs",
+          "starts"
+        ],
+        "type": "object"
+      },
+      "ActivityReasonSource": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/ActivityDevice"
+          },
+          "kind": {
+            "description": "device or user.",
+            "type": "string"
+          },
+          "plays": {
+            "description": "How many of the reason's plays.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "user": {
+            "$ref": "#/components/schemas/ActivityUserRef",
+            "description": "The person; for a device, whose it is."
+          }
+        },
+        "required": [
+          "kind",
+          "plays"
         ],
         "type": "object"
       },
@@ -1852,6 +2382,32 @@
           "key",
           "label",
           "values"
+        ],
+        "type": "object"
+      },
+      "ActivityServerPlayback": {
+        "additionalProperties": false,
+        "properties": {
+          "bytesSent": {
+            "$ref": "#/components/schemas/ActivityBandwidths",
+            "description": "Bytes sent to players, by the network they were on. Not downloads."
+          },
+          "machines": {
+            "description": "Which machine converted how many sittings, most first; only this server's line without workers.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityMachinePlays"
+            },
+            "type": "array"
+          },
+          "peak": {
+            "$ref": "#/components/schemas/ActivityPeak",
+            "description": "The most streams running at once, when, and how many of them were not played directly."
+          }
+        },
+        "required": [
+          "peak",
+          "bytesSent",
+          "machines"
         ],
         "type": "object"
       },
@@ -5695,6 +6251,14 @@
       "GroupOutputBody": {
         "additionalProperties": false,
         "properties": {
+          "cause": {
+            "description": "What most of that waiting was down to, as far as the server could tell: server or connection. Absent when it didn't wait, and when most of it has no known cause.",
+            "enum": [
+              "server",
+              "connection"
+            ],
+            "type": "string"
+          },
           "events": {
             "description": "What happened along the viewing, oldest first: each item from its start to its stop, with its jumps, waits and changes in between. A play from before these were kept has only its start and stop.",
             "items": {
@@ -24431,6 +24995,80 @@
         "x-asked-often": true
       }
     },
+    "/api/activity/devices": {
+      "get": {
+        "description": "One entry for each device that still has a viewing in the history, with how its plays of the last 30 days went. A person's browsers of one name and kind stand on one line (browsers). A device left with nothing in the history is not listed, and is forgotten once it has not been seen for 90 days.",
+        "operationId": "listActivityDevices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDevicesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Every device with a viewing in the history, and how its plays went (admin)",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/activity/devices/{id}": {
+      "get": {
+        "operationId": "getActivityDevice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDeviceDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A device: how its plays went, why it converts and where it played from (admin)",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
     "/api/activity/users": {
       "get": {
         "operationId": "listActivityUsers",
@@ -28339,6 +28977,21 @@
             }
           },
           {
+            "description": "Only what waited, and mostly for this cause (cause).",
+            "explode": false,
+            "in": "query",
+            "name": "cause",
+            "schema": {
+              "description": "Only what waited, and mostly for this cause (cause).",
+              "enum": [
+                "",
+                "server",
+                "connection"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Only what had its sound or picture converted for this reason, as the statistics' conversions count it.",
             "explode": false,
             "in": "query",
@@ -28601,6 +29254,21 @@
             "schema": {
               "description": "Only what has trouble set.",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Only what waited, and mostly for this cause (cause).",
+            "explode": false,
+            "in": "query",
+            "name": "cause",
+            "schema": {
+              "description": "Only what waited, and mostly for this cause (cause).",
+              "enum": [
+                "",
+                "server",
+                "connection"
+              ],
+              "type": "string"
             }
           },
           {
@@ -42181,6 +42849,28 @@
               "description": "Also total the same number of days straight before the period (previous).",
               "type": "boolean"
             }
+          },
+          {
+            "description": "Find the most streams at once (peak). A page that doesn't show it passes false and spares the server the work; the playback statistics have it too.",
+            "explode": false,
+            "in": "query",
+            "name": "peak",
+            "schema": {
+              "default": true,
+              "description": "Find the most streams at once (peak). A page that doesn't show it passes false and spares the server the work; the playback statistics have it too.",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "List the newest viewings (recent). A page that doesn't show them passes false.",
+            "explode": false,
+            "in": "query",
+            "name": "recent",
+            "schema": {
+              "default": true,
+              "description": "List the newest viewings (recent). A page that doesn't show them passes false.",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -42252,6 +42942,17 @@
               "format": "int64",
               "type": "integer"
             }
+          },
+          {
+            "description": "Only one library's plays.",
+            "explode": false,
+            "in": "query",
+            "name": "library",
+            "schema": {
+              "description": "Only one library's plays.",
+              "format": "int64",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -42277,6 +42978,74 @@
           }
         },
         "summary": "Plays or time by weekday and hour",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/stats/playback": {
+      "get": {
+        "description": "The period's figures with those of the period before, trouble day by day, and the same figures by device, by network and by how it was sent. An admin reading everyone's plays also gets how busy the server was (server): the most streams at once, what it sent and which machines converted. Other users get the figures for their own plays.",
+        "operationId": "getStatsPlayback",
+        "parameters": [
+          {
+            "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "default": 30,
+              "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
+              "format": "int64",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Admins only; others always see their own.",
+            "explode": false,
+            "in": "query",
+            "name": "user",
+            "schema": {
+              "description": "Admins only; others always see their own.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "library",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPlaybackStats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "How plays went: how soon they started, which had trouble and where",
         "tags": [
           "activity"
         ]
@@ -42348,6 +43117,17 @@
             "name": "user",
             "schema": {
               "description": "Admins only; others always see their own.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only one library's plays. Such a series covers only the days whose plays are still kept.",
+            "explode": false,
+            "in": "query",
+            "name": "library",
+            "schema": {
+              "description": "Only one library's plays. Such a series covers only the days whose plays are still kept.",
               "format": "int64",
               "type": "integer"
             }

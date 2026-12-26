@@ -561,6 +561,30 @@ goes into `Choice` with what tells their pick from the player's, and when in
 doubt it is no pick. How often a play waited is written once, with its end
 (`updateLast`): `NULL` says nobody knows, never that it played well.
 
+**What a wait is down to, and when a play has started.** A wait's cause has
+one definition too, `conditions.cause` (`internal/activity/cause.go`): this
+server when the stream was still being made and the player had asked for all
+of it, the connection when the player's own fresh estimate of its link is
+under what the stream needs, and otherwise not known, which is an answer and
+not a gap to fill with a guess. What the server sent is no measure of the
+link (a slow disk, or a player that asked for nothing, sends as little), and
+nor is an estimate made under the server's own upload limit. `mostly` (and `mostlySQL`, for a viewing's sittings together) says
+which a sitting's or a viewing's waiting mostly was. The cause is kept with
+each wait and each play, and the history can be kept to one; it is not in
+the words of a play's log. A wait that begins within `settling` of the first
+picture, near where the picture came, is the start's (`along.settles`) while
+the start has stuttered for under `settledMost` in all: it adds to how long
+the play took to start, counts as no wait and is no warning in the log. From
+`settledMost` on it is a wait like any other. A play taken up from a report
+after the server lost it (`Start.Midway`) has no such start. Which machine made a stream (`plays.machine`) is told to
+admins only.
+
+**Devices.** The list of devices and a device's page (`devices.go`) are an
+admin's, and show only devices with a viewing still in the history, a
+person's browsers of one name and kind on one line. A device's row goes when
+no play points at it and it has not been seen for 90 days (`tidyDevices`,
+run with the history's trim); nothing else deletes one.
+
 **Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
 function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know
 no capitals but the English alphabet's. The same goes for it as for

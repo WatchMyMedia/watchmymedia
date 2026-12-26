@@ -517,6 +517,7 @@ func TestAViewingSaysWhenEventsAreLeftOut(t *testing.T) {
 		id, at := int64(i+1), time.Duration(0)
 		for _, waits := range tc.waits {
 			p := e.start(1, filmItem(id, "Heat"), at, activity.Stream{})
+			p.watch(10 * time.Second) // a wait sooner than that is the start's
 			for range waits {
 				p.watch(5 * time.Second).wait(time.Second)
 			}

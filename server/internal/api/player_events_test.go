@@ -552,8 +552,8 @@ func TestEventsAreNotCountedTwice(t *testing.T) {
 	if quietly != telling {
 		t.Errorf("an app that tells is counted %+v, and one that doesn't %+v", telling, quietly)
 	}
-	// Its own log has a line of how the play began too.
-	if telling.waits != 1 || telling.waited != 2 || telling.jumps != 1 || telling.found != 1 || !telling.trouble || telling.stalls != 1 || telling.stallMs != 6000 {
+	// How the play began has a line of its own in its log, which is no wait.
+	if telling.waits != 1 || telling.waited != 1 || telling.jumps != 1 || telling.found != 1 || !telling.trouble || telling.stalls != 1 || telling.stallMs != 6000 {
 		t.Errorf("counted %+v", telling)
 	}
 }

@@ -525,7 +525,7 @@ func heartbeat(ctx context.Context, deps Deps, user auth.User, f db.MediaFile, i
 		return dir, ""
 	}
 	start := playStart(ctx, deps, requestFrom(ctx), user, f, nil)
-	start.Continues, start.PositionMs = in.Body.PlayID, in.Body.PositionMs
+	start.Continues, start.Midway, start.PositionMs = in.Body.PlayID, true, in.Body.PositionMs
 	if start.DurationMs > 0 {
 		start.WatchedAtMs = playback.WatchedAt(storedSegments(ctx, deps, f.ID, start.DurationMs), start.DurationMs)
 	}
