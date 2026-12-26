@@ -76,6 +76,10 @@ Amazon's Fire TVs run one of two systems, and each has its own WatchMyMedia app.
   back with the words it had before, as if nothing had been answered. It now says WatchMyMedia
   can't look on your Wi-Fi, with Continue, which asks again, and Enter an address both still
   there.
+- While a play is cast to a TV, Skip Intro covered the end of the seek bar and the time left
+  on a tablet. Skip Intro, Skip Recap and Skip Credits, the next-episode card and the notes
+  under the top bar now keep clear of the system's bars there, as the player's controls do. A
+  play on the phone or tablet itself looks as it did.
 
 **Fire TV on Vega OS**
 
@@ -137,11 +141,14 @@ Amazon's Fire TVs run one of two systems, and each has its own WatchMyMedia app.
   signed in after the app was stopped. That device stops the picture of H.264 video with
   B-frames, which most files have, so every play there used video without them. The phone's
   sheet after a refusal was run on a phone emulator with Android 17, at a phone's and a tablet's
-  size. The US English words were held by each app's tests and not read on a screen. The LG
+  size. Skip Intro while casting was run on a tablet and a phone emulator, with a made-up TV to
+  cast to; the next-episode card and the notes were not brought on screen there. The US English
+  words were held by each app's tests and not read on a screen. The LG
   app's package was built and checked with LG's tools. Each app's test suite and the server's
   passed. Not tried yet: a real Fire TV on either system; a server found by looking on a Fire
   TV's network; ordinary video, HEVC, HDR, Dolby and 5.1 sound, Live TV and YouTube trailers in
-  the Fire TV app for Vega OS; a trailer opened in a Fire TV's YouTube app; Amazon's review of
+  the Fire TV app for Vega OS; a trailer opened in a Fire TV's YouTube app; a play cast to a
+  real TV; Amazon's review of
   either app; the LG app on a webOS 26 TV; a real phone, tablet, TV or Apple TV; the Windows app
   on Windows; and a screen reader.
 
