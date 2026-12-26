@@ -93,7 +93,7 @@ export function RunDetails({ connection, run, anotherActive = false }: { connect
       {run.reason && <p className="text-sm text-warn">{plexReason(run.reason)}</p>}
       {(active || retryable) && (
         <div className="flex flex-wrap gap-2">
-          {active && <Button small busy={cancel.isPending} busyLabel="Cancelling…" onClick={() => cancel.mutate(run.id)}>Cancel import</Button>}
+          {active && <Button small busy={cancel.isPending} busyLabel="Canceling…" onClick={() => cancel.mutate(run.id)}>Cancel import</Button>}
           {retryable && <Button small busy={retry.isPending} busyLabel="Retrying…" disabled={anotherActive} onClick={() => retry.mutate(run.id)}>Retry import</Button>}
         </div>
       )}

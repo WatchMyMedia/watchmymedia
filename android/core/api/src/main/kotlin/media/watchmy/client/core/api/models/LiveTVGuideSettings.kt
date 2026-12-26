@@ -40,7 +40,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param email An HDHomeRun DVR account's email, sent with the tuners' device IDs when their firmware gives no DeviceAuth.
  * @param enabled Fetch listings from SiliconDust about once a day.
  * @param status
- * @param tmdb Use TMDB pictures and descriptions matched to the same programme, when TMDB is configured.
+ * @param tmdb Use TMDB pictures and descriptions matched to the same program, when TMDB is configured.
  */
 @Serializable
 
@@ -60,7 +60,7 @@ data class LiveTVGuideSettings (
     @SerialName(value = "status")
     val status: LiveTVGuideStatus,
 
-    /* Use TMDB pictures and descriptions matched to the same programme, when TMDB is configured. */
+    /* Use TMDB pictures and descriptions matched to the same program, when TMDB is configured. */
     @SerialName(value = "tmdb")
     val tmdb: kotlin.Boolean
 

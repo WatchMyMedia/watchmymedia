@@ -271,7 +271,7 @@ struct LiveRemindersList: View {
                         ErrorState(title: "Couldn't load reminders", message: error, retry: { await extras.refresh() })
                     } else {
                         EmptyState(systemImage: "bell", title: liveNoReminders,
-                                   message: "Choose Remind me on a programme in the guide to have one here.")
+                                   message: "Choose Remind me on a program in the guide to have one here.")
                             .padding(.vertical, 24)
                     }
                 }

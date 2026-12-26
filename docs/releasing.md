@@ -70,7 +70,7 @@ release's files once it is built.
 ## Releasing the Mac app
 
 The `macos` job in `.github/workflows/release.yml` builds a universal DMG on every `v*`
-tag. It signs, notarises and staples the app and the DMG when these `release` environment
+tag. It signs, notarizes and staples the app and the DMG when these `release` environment
 secrets exist, and otherwise uploads an ad-hoc-signed DMG:
 
 - `MACOS_CERTIFICATE_P12` and `MACOS_CERTIFICATE_PASSWORD`: a **Developer ID Application**
@@ -90,7 +90,7 @@ secrets exist, and otherwise uploads an ad-hoc-signed DMG:
   ID has no such installer, and its worker says so (`no_installer`).
 
 Locally, `make macos-dmg` does the same: it signs with the first Developer ID in your
-keychain (or `CODESIGN_IDENTITY`), and notarises when `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`
+keychain (or `CODESIGN_IDENTITY`), and notarizes when `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`
 and `NOTARY_KEY_PATH` are set, or `NOTARY_KEYCHAIN_PROFILE` names a profile saved with
 `xcrun notarytool store-credentials`.
 
@@ -293,7 +293,7 @@ Once, by hand, in the Eldwick Software account (team `6R8GZD78G3`):
    with access to Certificates, Identifiers & Profiles), so `xcodebuild
    -allowProvisioningUpdates` can sign in the cloud. Set the `release` environment's secrets
    `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` and
-   `APP_STORE_CONNECT_KEY_P8` (the `.p8` file as base64). The notarisation key
+   `APP_STORE_CONNECT_KEY_P8` (the `.p8` file as base64). The notarization key
    from the Mac release works if its role allows this.
 
 Without the secrets the job builds the app for the simulator and warns. Locally,

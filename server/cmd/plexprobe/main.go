@@ -51,7 +51,7 @@ GET), WMM_PLEX_PROBE_MARK_TWICE=1 to mark each item a second time,
 WMM_PLEX_PROBE_MARK_WATCHED=1 to mark an item the person has already watched or
 started, which is otherwise skipped, and WMM_PLEX_PROBE_MARK_UNDO=1 to mark each
 item unplayed again after reading it, with the same person's credential.
-Without it, mark the items unplayed in Plex afterwards.
+Without it, mark the items unplayed in Plex afterward.
 
 The probe reads one selected library. Output contains counts and reason codes,
 not tokens, addresses, account IDs, titles or paths. The caller must establish

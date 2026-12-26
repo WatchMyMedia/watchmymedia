@@ -36,7 +36,7 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param items Those that haven't ended, soonest first.
- * @param leadMinutes How long before a programme starts to remind the viewer: their liveTVReminderMinutes preference.
+ * @param leadMinutes How long before a program starts to remind the viewer: their liveTVReminderMinutes preference.
  */
 @Serializable
 
@@ -46,7 +46,7 @@ data class LiveTVRemindersOutputBody (
     @SerialName(value = "items")
     val items: kotlin.collections.List<LiveTVReminder>,
 
-    /* How long before a programme starts to remind the viewer: their liveTVReminderMinutes preference. */
+    /* How long before a program starts to remind the viewer: their liveTVReminderMinutes preference. */
     @SerialName(value = "leadMinutes")
     val leadMinutes: kotlin.Long
 

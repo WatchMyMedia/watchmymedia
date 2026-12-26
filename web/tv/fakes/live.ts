@@ -281,7 +281,7 @@ export function registerLive(server: FakeServer, mode: string) {
   server.route('PUT', '/api/live-tv/reminders', ({ body }) => {
     const id = (body as { programmeId?: string })?.programmeId ?? ''
     const found = store.programme(id)
-    if (!found) return problem(404, 'no such programme')
+    if (!found) return problem(404, 'no such program')
     const existing = store.reminders.find((r) => r.programmeId === id)
     if (existing) return existing
     const r: Reminder = { id: store.id('rem'), programmeId: id, channelId: found.channel.id, number: found.channel.number, channelName: found.channel.name, title: found.programme.title, episodeTitle: found.programme.episodeTitle, season: found.programme.season, episode: found.programme.episode, start: found.programme.start, end: found.programme.end, state: 'set' }
@@ -366,7 +366,7 @@ export function registerLive(server: FakeServer, mode: string) {
   server.route('POST', '/api/live-tv/recordings', ({ body }) => {
     const b = body as { programmeId: string; scope: 'once' | 'series'; newOnly?: boolean; anyChannel?: boolean; keep?: number; padBefore?: number; padAfter?: number }
     const found = store.programme(b.programmeId)
-    if (!found) return problem(404, 'no such programme')
+    if (!found) return problem(404, 'no such program')
     const start = Date.parse(found.programme.start), end = Date.parse(found.programme.end)
     const holders = store.recordings.filter((r) => ['scheduled', 'recording'].includes(r.state) && Date.parse(r.start) < end && start < Date.parse(r.end))
     let ruleId: string | undefined

@@ -64,7 +64,7 @@ describe('what the dialog says', () => {
   it('counts the files', () => {
     expect(filesLine([app()])).toBe('12 files · 48 GB')
     expect(filesLine([app({ files: 1, size: 8.1 * 1024 ** 3 }), app({ files: 1, size: 48.2 * 1024 ** 3 })])).toBe('2 files · 56 GB')
-    expect(filesLine([])).toBe('Nothing ticked')
+    expect(filesLine([])).toBe('Nothing checked')
   })
 
   it('names the folders', () => {

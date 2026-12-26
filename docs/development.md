@@ -49,7 +49,7 @@ demos instead of real media.
 `make streaming-check` creates its own temporary fictional file/Live TV server
 on an unused loopback port, characterizes simultaneous viewers and changing
 bandwidth, and writes `build/streaming/report.json`. It cleans up its server and
-media afterwards. [The harness guide](../deploy/fixture/streaming.md) explains
+media afterward. [The harness guide](../deploy/fixture/streaming.md) explains
 individual scenarios, the simulated player buffer and the measurements this
 baseline can and cannot establish.
 

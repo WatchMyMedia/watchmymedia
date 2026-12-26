@@ -587,7 +587,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
 
     /**
      * GET /api/activity/users/{id}
-     * A user&#39;s watch time, devices and favourites
+     * A user&#39;s watch time, devices and favorites
      * Admins can read anyone&#39;s; other users their own.
      * @param id 
      * @return ActivityUserDetail
@@ -619,7 +619,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
 
     /**
      * GET /api/activity/users/{id}
-     * A user&#39;s watch time, devices and favourites
+     * A user&#39;s watch time, devices and favorites
      * Admins can read anyone&#39;s; other users their own.
      * @param id 
      * @return ApiResponse<ActivityUserDetail?>

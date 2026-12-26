@@ -142,7 +142,7 @@ public final class FakeRequestsRepository: RequestsRepository {
     public func cancel(requestID: Int) async throws {
         await FakeLatency.wait()
         guard let gone = myRequests.first(where: { $0.id == requestID }), gone.status == .pending else {
-            throw APIError(status: 409, message: "Only a request that is waiting can be cancelled.")
+            throw APIError(status: 409, message: "Only a request that is waiting can be canceled.")
         }
         myRequests.removeAll { $0.id == requestID }
         if let showID = gone.showID {

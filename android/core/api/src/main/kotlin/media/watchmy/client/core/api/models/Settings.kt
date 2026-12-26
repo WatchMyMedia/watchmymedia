@@ -72,7 +72,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param ratingsEnabled Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43.
  * @param ratingsSources The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43.
  * @param remoteAdmin
- * @param restoreKeys The Android app may enrol a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46.
+ * @param restoreKeys The Android app may enroll a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46.
  * @param sortSkipArticles Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39.
  * @param storage
  * @param tmdbKeyFromConfig config.yaml or the environment (tmdb.api_key, WATCHMYMEDIA_TMDB_API_KEY) has a TMDB key too. A saved key overrides it; after the saved key is removed, the server uses that one again from its next restart.
@@ -173,7 +173,7 @@ data class Settings (
     @SerialName(value = "remoteAdmin")
     val remoteAdmin: RemoteAdminSettings? = null,
 
-    /* The Android app may enrol a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46. */
+    /* The Android app may enroll a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46. */
     @SerialName(value = "restoreKeys")
     val restoreKeys: kotlin.Boolean? = null,
 

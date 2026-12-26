@@ -13,7 +13,7 @@ make windows-app VERSION=development
 ```
 
 `build/windows-app/` contains `WatchMyMedia.exe`, `watchmymedia-server.exe`,
-FFmpeg, FFprobe and its version/licence files. The desktop app requires **Windows 11
+FFmpeg, FFprobe and its version/license files. The desktop app requires **Windows 11
 25H2 or later on a native x64 PC** (build 26200+, Intel/AMD). Windows 10, older Windows 11,
 Windows Server and ARM64 emulation are outside the desktop policy. The portable server
 keeps its separate platform support. Copy that folder to a supported PC and open
@@ -54,7 +54,7 @@ The supervisor tests also exercise crash/restart, a stuck child, port conflicts,
 setup opening once, invalid local replies and log rotation.
 
 Windows launched without a real PC to test on, so these are still to be checked on a
-real Windows 11 PC: menu, keyboard, DPI, theme and sign-in behaviour, installing,
+real Windows 11 PC: menu, keyboard, DPI, theme and sign-in behavior, installing,
 updating between two signed releases and uninstalling, different-account UAC, network
 shares, and NVIDIA, Intel, AMD and hybrid GPUs. Until a GPU vendor passes, nothing
 claims hardware acceleration on Windows.

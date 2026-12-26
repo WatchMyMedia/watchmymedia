@@ -41,7 +41,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param listings The provider lists this channel; false shows No listings, and the channel still plays.
  * @param name
  * @param number
- * @param programmes Programmes overlapping the window, in start order. Gaps stay gaps.
+ * @param programmes Programs overlapping the window, in start order. Gaps stay gaps.
  * @param sourceId
  * @param favourite The viewer starred this channel (API level 15).
  * @param logoUrl The channel's logo from the listings provider: a path on this server.
@@ -72,7 +72,7 @@ data class LiveTVGuideChannel (
     @SerialName(value = "number")
     val number: kotlin.String,
 
-    /* Programmes overlapping the window, in start order. Gaps stay gaps. */
+    /* Programs overlapping the window, in start order. Gaps stay gaps. */
     @SerialName(value = "programmes")
     val programmes: kotlin.collections.List<LiveTVProgramme>,
 

@@ -109,7 +109,7 @@ private struct LiveTVContent: View {
             }
             Label("Channels", systemImage: "antenna.radiowaves.left.and.right")
                 .font(.headline).foregroundStyle(Palette.gold)
-            Text(model.listings ? "Choose a channel to watch live." : "Choose a channel to watch live. Programme listings aren't available yet.")
+            Text(model.listings ? "Choose a channel to watch live." : "Choose a channel to watch live. Program listings aren't available yet.")
                 .font(.subheadline).foregroundStyle(Palette.muted)
             TextField(liveChannelNumberOrName, text: $model.query, prompt: Text(liveChannelNumberOrName).foregroundStyle(Palette.muted))
                 .textInputAutocapitalization(.never).autocorrectionDisabled()

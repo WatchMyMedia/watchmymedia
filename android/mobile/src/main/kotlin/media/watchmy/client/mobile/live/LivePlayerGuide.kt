@@ -304,7 +304,7 @@ private fun GuideTools(
         if (LiveGuideFilter.Favourites in state.filters) {
             val on = state.shownFilter == LiveGuideFilter.Favourites
             FilterChip(
-                selected = on, onClick = onFavourites, label = { Text("Favourites", fontSize = 13.sp) }, colors = chip,
+                selected = on, onClick = onFavourites, label = { Text("Favorites", fontSize = 13.sp) }, colors = chip,
                 leadingIcon = { Icon(if (on) WmmIcons.FavouriteOn else WmmIcons.Favourite, contentDescription = null, modifier = Modifier.size(16.dp)) },
             )
         }

@@ -8359,7 +8359,7 @@ public enum Operations {
             }
         }
     }
-    /// Find programmes on now and later by title
+    /// Find programs on now and later by title
     ///
     /// - Remark: HTTP `GET /api/live-tv/guide/search`.
     /// - Remark: Generated from `#/paths//api/live-tv/guide/search/get(searchLiveTVGuide)`.
@@ -8368,7 +8368,7 @@ public enum Operations {
         public struct Input: Sendable, Hashable {
             /// - Remark: Generated from `#/paths/api/live-tv/guide/search/GET/query`.
             public struct Query: Sendable, Hashable {
-                /// Words to find in programmes' titles and episode titles.
+                /// Words to find in programs' titles and episode titles.
                 ///
                 /// - Remark: Generated from `#/paths/api/live-tv/guide/search/GET/query/q`.
                 public var q: Swift.String?
@@ -8377,7 +8377,7 @@ public enum Operations {
                 /// Creates a new `Query`.
                 ///
                 /// - Parameters:
-                ///   - q: Words to find in programmes' titles and episode titles.
+                ///   - q: Words to find in programs' titles and episode titles.
                 ///   - limit:
                 public init(
                     q: Swift.String? = nil,
@@ -9275,7 +9275,7 @@ public enum Operations {
             }
         }
     }
-    /// Record a programme or its series
+    /// Record a program or its series
     ///
     /// - Remark: HTTP `POST /api/live-tv/recordings`.
     /// - Remark: Generated from `#/paths//api/live-tv/recordings/post(createLiveTVRecording)`.
@@ -10690,7 +10690,7 @@ public enum Operations {
             }
         }
     }
-    /// Remind the signed-in viewer before a programme starts
+    /// Remind the signed-in viewer before a program starts
     ///
     /// - Remark: HTTP `PUT /api/live-tv/reminders`.
     /// - Remark: Generated from `#/paths//api/live-tv/reminders/put(setLiveTVReminder)`.

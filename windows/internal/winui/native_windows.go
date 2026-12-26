@@ -345,7 +345,7 @@ func (a *app) run(work func(ctx context.Context)) error {
 	defer notifyIcon.Call(2, uintptr(unsafe.Pointer(&a.icon)))
 	a.updater, e = newUpdater(a.version, func() { postMessage.Call(h, closeMessage, 0, 0) })
 	if e != nil {
-		return fmt.Errorf("initialise Windows updates: %w", e)
+		return fmt.Errorf("initialize Windows updates: %w", e)
 	}
 	defer a.updater.close()
 	// A server's tray reads its status every second; a worker's is told.

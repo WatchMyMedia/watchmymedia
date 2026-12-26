@@ -73,7 +73,7 @@ describe('a title’s file in words', () => {
     expect(playSentence(file(), plan({ mode: 'audio', audio: { copy: false, index: 1, codec: 'eac3', channels: 6 } })))
       .toBe('The picture plays on this TV as it is, in 4K with Dolby Vision. The sound is converted to surround this TV can play, because it can’t play Dolby TrueHD.')
     expect(playSentence(file(), plan({ mode: 'transcode', video: { copy: false, toneMap: true, width: 1920, height: 1080 }, audio: { copy: false, index: 1, codec: 'aac', channels: 2 } })))
-      .toBe('The picture is converted to 1080p for this TV, in standard colour. The sound is converted to stereo this TV can play, because it can’t play Dolby TrueHD.')
+      .toBe('The picture is converted to 1080p for this TV, in standard color. The sound is converted to stereo this TV can play, because it can’t play Dolby TrueHD.')
     expect(playSentence(file(), plan({ mode: 'audio', audio: { copy: false, index: 1 } })))
       .toBe('The picture plays on this TV as it is, in 4K with Dolby Vision. The sound is converted so this TV can play it, because it can’t play Dolby TrueHD.')
     expect(playSentence(file(), plan({ mode: 'remux' }))).toBe('The picture plays on this TV as it is, in 4K with Dolby Vision. The sound plays as it is too.')

@@ -112,7 +112,7 @@ marked played for a person: which request it takes, whether the view count rises
 each time, whether a position is cleared, whether Play History gains an entry,
 and whether marking for one person leaves the owner's own state alone. Run it
 only on items the server's owner chose for the test, for people they named, and
-mark the items unplayed afterwards, in Plex or with `WMM_PLEX_PROBE_MARK_UNDO=1`.
+mark the items unplayed afterward, in Plex or with `WMM_PLEX_PROBE_MARK_UNDO=1`.
 
 Set the origin, machine and owner variables as for the fresh sign-in, leave out
 the section, and name up to five marks, comma separated:
@@ -127,7 +127,7 @@ the section, and name up to five marks, comma separated:
 open. A credential that turns out to be the owner's is refused for anyone else,
 and an item the person can't read is never marked. Nor is one they have already
 watched or started, unless `WMM_PLEX_PROBE_MARK_WATCHED=1`: marking it unplayed
-afterwards would lose their count or their place.
+afterward would lose their count or their place.
 
 ```sh
 WMM_PLEX_PROBE_MARKS='owner=KEY,home:PLEXUSERID=KEY' go run ./cmd/plexprobe -live -auth -mark
@@ -213,7 +213,7 @@ the item altogether: an item nobody has viewed has no count, rather than a count
 of zero.
 
 The rest was checked on the same server later on 2026-12-07, one mark per
-person and item, each marked unplayed again afterwards. A mark on a movie the
+person and item, each marked unplayed again afterward. A mark on a movie the
 owner had started, with a position of about a minute, cleared the position.
 Before it, Plex gave no view count, the position, and a last viewed time from
 when that play began; after it, a count of one, no position, and the time of

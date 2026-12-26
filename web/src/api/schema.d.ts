@@ -49,7 +49,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A user's watch time, devices and favourites
+         * A user's watch time, devices and favorites
          * @description Admins can read anyone's; other users their own.
          */
         get: operations["getActivityUser"];
@@ -502,7 +502,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a restore key
-         * @description Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn't asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enrol it again), 401 restore-key-refused for a reply that doesn't check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection's check is for passwords only. API level 46.
+         * @description Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn't asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enroll it again), 401 restore-key-refused for a reply that doesn't check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection's check is for passwords only. API level 46.
          */
         post: operations["restoreKeySignIn"];
         delete?: never;
@@ -541,7 +541,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Enrol the app's restore key
+         * Enroll the app's restore key
          * @description Keeps the restore key for the signed-in person, tied to this device sign-in: a new phone that gets the key from this phone's backup can then sign in with it (restoreKeySignIn). Signing this device out, revoking it, a password reset or deleting the account deletes the key, as does removeRestoreKey. Enrolling the same key again is harmless; enrolling a new one from this sign-in replaces the one it had. 422 restore-key-invalid when the key or its reply doesn't check out, 409 restore-key-taken when another account here has the key, 409 restore-key-ceremony-gone when the options ran out or were used. API level 46.
          */
         post: operations["enrolRestoreKey"];
@@ -623,7 +623,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a device's restore key
-         * @description Your own devices, or anyone's for admins, from the list of devices (listSessions' restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrols one again. 204 whether or not it held one. API level 46.
+         * @description Your own devices, or anyone's for admins, from the list of devices (listSessions' restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrolls one again. 204 whether or not it held one. API level 46.
          */
         delete: operations["removeRestoreKey"];
         options?: never;
@@ -2315,7 +2315,7 @@ export interface paths {
         put?: never;
         /**
          * Find the seasons TMDB numbers differently from the files, and a line-up for each
-         * @description Saves nothing. A suggestion comes from one of TMDB's other episode orders, from numbers that run on into the next season, from the episode names in the files, from a later show TMDB lists the season as, or from a neighbouring season already lined up.
+         * @description Saves nothing. A suggestion comes from one of TMDB's other episode orders, from numbers that run on into the next season, from the episode names in the files, from a later show TMDB lists the season as, or from a neighboring season already lined up.
          */
         post: operations["suggestSeasonLineUps"];
         delete?: never;
@@ -2585,7 +2585,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Find programmes on now and later by title */
+        /** Find programs on now and later by title */
         get: operations["searchLiveTVGuide"];
         put?: never;
         post?: never;
@@ -2624,7 +2624,7 @@ export interface paths {
         /** A page of household recordings or recording rules */
         get: operations["listLiveTVRecordings"];
         put?: never;
-        /** Record a programme or its series */
+        /** Record a program or its series */
         post: operations["createLiveTVRecording"];
         delete?: never;
         options?: never;
@@ -2728,7 +2728,7 @@ export interface paths {
         };
         /** The signed-in viewer's reminders that haven't ended */
         get: operations["listLiveTVReminders"];
-        /** Remind the signed-in viewer before a programme starts */
+        /** Remind the signed-in viewer before a program starts */
         put: operations["setLiveTVReminder"];
         post?: never;
         delete?: never;
@@ -5053,7 +5053,7 @@ export interface paths {
         post: operations["grantWorkerRequest"];
         /**
          * Take back a machine's grant to finish its own approval (admin)
-         * @description For the page that made the grant, when the admin leaves it without the machine having redeemed it (Not now, Close, Exit): the grant then redeems to the answer every refusal gets, and the request goes on waiting as it was. No password, as it only takes something away. 204 once no grant is out, whether one was cancelled or there was none; 404 once the request has gone (answered, redeemed, withdrawn or lapsed), when getWorkers says how it ended.
+         * @description For the page that made the grant, when the admin leaves it without the machine having redeemed it (Not now, Close, Exit): the grant then redeems to the answer every refusal gets, and the request goes on waiting as it was. No password, as it only takes something away. 204 once no grant is out, whether one was canceled or there was none; 404 once the request has gone (answered, redeemed, withdrawn or lapsed), when getWorkers says how it ended.
          */
         delete: operations["cancelWorkerGrant"];
         options?: never;
@@ -7129,7 +7129,7 @@ export interface components {
             /** @description The ID of the request the sign-in was made to approve. */
             request: string;
             /**
-             * @description approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was cancelled as the page was left, or it was signed out), so the page may sign in for it again.
+             * @description approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was canceled as the page was left, or it was signed out), so the page may sign in for it again.
              * @enum {string}
              */
             state: "approved" | "turned-away" | "gone" | "waiting";
@@ -7379,7 +7379,7 @@ export interface components {
             passkeysHere?: number;
             /** @description Passkeys are on on this server (config's auth.passkeys.disabled is not set), so Settings offers them. Absent on older servers and while they are off. */
             passkeysOn?: boolean;
-            /** @description The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46. */
+            /** @description The Android app may enroll its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46. */
             restoreKeys?: boolean;
             /** @description True until the first admin account is created. */
             setupRequired: boolean;
@@ -7545,7 +7545,7 @@ export interface components {
              * @description Selected adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent uses the backend default.
              */
             device?: number;
-            /** @description Dolby Vision profile 5 is converted to SDR through its RPU, so its colours come out right; without it, its transcodes play with the wrong colours. From apiLevel 8. */
+            /** @description Dolby Vision profile 5 is converted to SDR through its RPU, so its colors come out right; without it, its transcodes play with the wrong colors. From apiLevel 8. */
             doviToneMap?: boolean;
             /** @example h264_videotoolbox */
             encoder: string;
@@ -7603,7 +7603,7 @@ export interface components {
         ChallengeSettings: {
             /**
              * Format: int64
-             * @description Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organisation share Google's free limit.
+             * @description Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organization share Google's free limit.
              */
             checksThisMonth?: number;
             /** @description auth.turnstile.disabled or auth.recaptcha.disabled (or their WATCHMYMEDIA_AUTH_*_DISABLED variables) turns sign-in protection off, whichever check is on. */
@@ -7804,7 +7804,7 @@ export interface components {
             challengeToken?: string;
             /** @description Native apps: sign in as this device and receive a bearer token instead of a cookie. */
             client?: components["schemas"]["Client"];
-            /** @description Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in. */
+            /** @description Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant canceled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in. */
             forApproval?: string;
             name: string;
             password: string;
@@ -8058,7 +8058,7 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
-            /** @description The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enrol it with the next server. */
+            /** @description The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enroll it with the next server. */
             publicKey: string;
             /**
              * Format: int64
@@ -9105,7 +9105,7 @@ export interface components {
             undecided?: boolean;
         };
         LimitProblem: {
-            /** @description noFolders (folders chosen, none ticked), folderGone (a ticked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know. */
+            /** @description noFolders (folders chosen, none checked), folderGone (a checked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know. */
             code: string;
             message: string;
         };
@@ -9302,7 +9302,7 @@ export interface components {
             cast?: boolean;
             /** @description At least one tuner is configured and enabled. */
             enabled: boolean;
-            /** @description Programme listings are on and at least one channel has them (API level 13). */
+            /** @description Program listings are on and at least one channel has them (API level 13). */
             guide: boolean;
             /** Format: int64 */
             pauseSeconds?: number;
@@ -9393,7 +9393,7 @@ export interface components {
             /** @description What is on now, when the channel has listings. */
             now?: components["schemas"]["LiveTVProgramme"];
             number: string;
-            /** @description Programmes overlapping the window, in start order. Gaps stay gaps. */
+            /** @description Programs overlapping the window, in start order. Gaps stay gaps. */
             programmes: components["schemas"]["LiveTVProgramme"][];
             reason?: string;
             sourceId: string;
@@ -9422,7 +9422,7 @@ export interface components {
             /** @description Fetch listings from SiliconDust about once a day. */
             enabled: boolean;
             status: components["schemas"]["LiveTVGuideStatus"];
-            /** @description Use TMDB pictures and descriptions matched to the same programme, when TMDB is configured. */
+            /** @description Use TMDB pictures and descriptions matched to the same program, when TMDB is configured. */
             tmdb: boolean;
         };
         LiveTVGuideSettingsInputBody: {
@@ -9450,7 +9450,7 @@ export interface components {
         LiveTVGuideStatus: {
             /**
              * Format: int64
-             * @description Programmes in the last fetch left out as invalid.
+             * @description Programs in the last fetch left out as invalid.
              */
             dropped: number;
             /**
@@ -9486,7 +9486,7 @@ export interface components {
             nextAt?: string;
             /**
              * Format: int64
-             * @description Programmes in the last fetch moved to start when the one before ended.
+             * @description Programs in the last fetch moved to start when the one before ended.
              */
             overlaps: number;
             /** Format: int64 */
@@ -9586,7 +9586,7 @@ export interface components {
             hd?: boolean;
             /** @description Stable for this channel and start time. */
             id: string;
-            /** @description episode, show (a programme without episodes, such as news) or movie. Other values may follow. */
+            /** @description episode, show (a program without episodes, such as news) or movie. Other values may follow. */
             kind?: string;
             live?: boolean;
             new?: boolean;
@@ -9600,7 +9600,7 @@ export interface components {
             rating?: string;
             /** @description Household recording state, only for people who may record (API level 19). */
             recording?: components["schemas"]["LiveTVRecordingMark"];
-            /** @description The viewer has a reminder for this programme (API level 15), in the guide and search replies. */
+            /** @description The viewer has a reminder for this program (API level 15), in the guide and search replies. */
             reminder?: boolean;
             repeat?: boolean;
             /**
@@ -9612,7 +9612,7 @@ export interface components {
             seriesKey?: string;
             /** Format: date-time */
             start: string;
-            /** @description A TMDB episode still or movie backdrop matched to this programme: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl. */
+            /** @description A TMDB episode still or movie backdrop matched to this program: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl. */
             stillUrl?: string;
             title: string;
         };
@@ -9647,7 +9647,7 @@ export interface components {
             episodeTitle?: string;
             gaps: components["schemas"]["LiveTVGap"][];
             id: string;
-            /** @description What was recorded, from its listing: episode, show (a programme without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34). */
+            /** @description What was recorded, from its listing: episode, show (a program without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34). */
             kind?: string;
             /** Format: int64 */
             mediaFileId?: number;
@@ -9718,7 +9718,7 @@ export interface components {
         LiveTVRecordingMark: {
             canCancel?: boolean;
             id: string;
-            /** @description Why the programme won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19). */
+            /** @description Why the program won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19). */
             reason?: string;
             series: boolean;
             state: string;
@@ -9816,7 +9816,7 @@ export interface components {
             tuners?: number;
         };
         LiveTVRemindInputBody: {
-            /** @description A programme from the guide or search that hasn't started. */
+            /** @description A program from the guide or search that hasn't started. */
             programmeId: string;
         };
         LiveTVReminder: {
@@ -9836,7 +9836,7 @@ export interface components {
             season?: number;
             /** Format: date-time */
             start: string;
-            /** @description set; moved, when a refresh moved the programme to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow. */
+            /** @description set; moved, when a refresh moved the program to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow. */
             state: string;
             title: string;
         };
@@ -9845,7 +9845,7 @@ export interface components {
             items: components["schemas"]["LiveTVReminder"][];
             /**
              * Format: int64
-             * @description How long before a programme starts to remind the viewer: their liveTVReminderMinutes preference.
+             * @description How long before a program starts to remind the viewer: their liveTVReminderMinutes preference.
              */
             leadMinutes: number;
         };
@@ -12479,7 +12479,7 @@ export interface components {
              * @enum {string}
              */
             status: "ready" | "needs_profile_authorization" | "needs_pin" | "unavailable";
-            /** @description Plex's display name, to recognise the person by. Never used to match anyone. */
+            /** @description Plex's display name, to recognize the person by. Never used to match anyone. */
             title: string;
         };
         PlexPreview: {
@@ -12954,7 +12954,7 @@ export interface components {
             hideSpoilers?: boolean;
             /**
              * Format: int64
-             * @description Minutes before a programme starts that a Live TV reminder comes: 0, 1, 5, 10 or 15 (API level 15).
+             * @description Minutes before a program starts that a Live TV reminder comes: 0, 1, 5, 10 or 15 (API level 15).
              */
             liveTVReminderMinutes?: number;
             /** @description Per segment kind: none (no button), ask (a Skip button), auto (skip at once) or auto-delay (skip after 3 s). */
@@ -13801,7 +13801,7 @@ export interface components {
             character?: string;
             /**
              * @description What picks them out in the shot, in a few words, as plain text: to tell which person is meant, and second to story. Made by AI from the frame.
-             * @example In the grey coat, at the window
+             * @example In the gray coat, at the window
              */
             description: string;
             /**
@@ -14351,7 +14351,7 @@ export interface components {
             /** @description The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43. */
             ratingsSources?: string[];
             remoteAdmin?: components["schemas"]["RemoteAdminSettings"];
-            /** @description The Android app may enrol a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46. */
+            /** @description The Android app may enroll a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46. */
             restoreKeys?: boolean;
             /**
              * Format: int64
@@ -15498,7 +15498,7 @@ export interface components {
             allFolders: boolean;
             /** @description Offer files above maxQuality, converted down as they play. Absent: they are left out, and a title only above it is hidden. */
             convertAbove?: boolean;
-            /** @description The folders ticked (library folder ids), when allFolders is false. */
+            /** @description The folders checked (library folder ids), when allFolders is false. */
             folderIds?: number[];
             /** @description Hide titles with no US rating, unmatched files and recordings. Absent: they are shown. */
             hideUnrated?: boolean;
@@ -15522,7 +15522,7 @@ export interface components {
             showRatings?: string[] | null;
             /** @description Titles allowed or hidden by name; they win over the rating, never over the folders or quality. */
             titles: components["schemas"]["LimitTitle"][];
-            /** @description When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked. */
+            /** @description When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unchecked. */
             undecidedFolderIds?: number[];
             /**
              * Format: int64
@@ -21693,7 +21693,7 @@ export interface operations {
     searchLiveTVGuide: {
         parameters: {
             query?: {
-                /** @description Words to find in programmes' titles and episode titles. */
+                /** @description Words to find in programs' titles and episode titles. */
                 q?: string;
                 limit?: number;
             };

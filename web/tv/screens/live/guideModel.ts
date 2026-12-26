@@ -339,7 +339,7 @@ export function programmePanel(channel: LiveChannel, p: LiveProgramme, ctx: Hero
   if (ctx.canRecord && end > now) {
     if (marked) rows.push({ id: 'recordOptions', label: 'Recording options', detail: recordingMarkWords(p.recording), mark: 'record', next: true })
     else {
-      rows.push({ id: 'recordOnce', label: airing ? 'Record the rest' : series ? 'Record this episode' : 'Record this programme', mark: 'dot' })
+      rows.push({ id: 'recordOnce', label: airing ? 'Record the rest' : series ? 'Record this episode' : 'Record this program', mark: 'dot' })
       if (series) rows.push({ id: 'recordSeries', label: 'Record every new episode', mark: 'ring' })
       rows.push({ id: 'recordMore', label: 'More ways to record', detail: series ? 'Every episode, any channel, start and end' : 'Start and end', mark: 'record', next: true })
     }
@@ -347,7 +347,7 @@ export function programmePanel(channel: LiveChannel, p: LiveProgramme, ctx: Hero
   if (state === 'remind') rows.push({ id: 'remind', label: `Remind me ${leadText(ctx.lead)}`, mark: 'bell' })
   else if (state === 'set' || state === 'moved') rows.push({ id: 'forget', label: 'Remove reminder', detail: state === 'moved' ? `${movedTo(start, now, locale)} · Reminder ${leadText(ctx.lead)}` : `Reminder set · ${leadText(ctx.lead)}`, mark: 'bell-on' })
   rows.push({ id: 'watch', label: airing ? `Watch ${channel.number}` : `Watch ${channel.number} now`, detail: !channel.available ? 'Not available right now' : !airing && ctx.onNow ? `${ctx.onNow} is on` : undefined, mark: 'play', disabled: !channel.available })
-  rows.push(ctx.favourite ? { id: 'unfavourite', label: 'Remove from favourites', detail: channelLabel(channel), mark: 'star-on' } : { id: 'favourite', label: 'Add to favourites', detail: channelLabel(channel), mark: 'star' })
+  rows.push(ctx.favourite ? { id: 'unfavourite', label: 'Remove from favorites', detail: channelLabel(channel), mark: 'star-on' } : { id: 'favourite', label: 'Add to favorites', detail: channelLabel(channel), mark: 'star' })
   const s = stripFor(channel, p, ctx)
   return {
     title: p.title, when: airing ? s.when : laterWords(start, end, now, locale), where: s.where,

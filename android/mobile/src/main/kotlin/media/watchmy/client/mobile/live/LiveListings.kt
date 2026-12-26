@@ -156,7 +156,7 @@ internal fun ProgrammeSummary(
 ) {
     val (channel, programme) = selection
     val airing = programme.airingAt(now)
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(WmmColors.Surface).border(1.dp, WmmColors.Line, RoundedCornerShape(12.dp)).padding(12.dp).semantics { contentDescription = "Selected programme" }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(WmmColors.Surface).border(1.dp, WmmColors.Line, RoundedCornerShape(12.dp)).padding(12.dp).semantics { contentDescription = "Selected program" }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ProgrammePicture(programme, channel, Modifier.width(128.dp).clip(RoundedCornerShape(8.dp)))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -438,7 +438,7 @@ internal fun GuideRow(
         }
         Box(
             Modifier.width(channelWidth).fillMaxHeight().background(WmmColors.Surface).clickable(enabled = channel.available, role = Role.Button) { onWatch(channel) }
-                .semantics { contentDescription = (if (watching) "Watching " else "Watch ") + "${channel.number} ${channel.name}" + (row.programmes.firstOrNull { it.airingAt(now) }?.let { ", ${it.title}" } ?: if (!row.listings) ", no listings" else "") + if (favourite) ", favourite" else "" }
+                .semantics { contentDescription = (if (watching) "Watching " else "Watch ") + "${channel.number} ${channel.name}" + (row.programmes.firstOrNull { it.airingAt(now) }?.let { ", ${it.title}" } ?: if (!row.listings) ", no listings" else "") + if (favourite) ", favorite" else "" }
                 .padding(horizontal = 8.dp),
         ) {
             ChannelCell(channel, Modifier.fillMaxSize())

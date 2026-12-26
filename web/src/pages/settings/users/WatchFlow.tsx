@@ -150,13 +150,13 @@ function SetupStep({ person, state, setup, step, crumbs }: { person: Person; sta
     const none = problems.some((p) => p.code === 'noFolders')
     return (
       <FlowFrame {...common} title={`Which folders can ${name} watch from?`}
-        lede={`A title shows for ${name} when at least one of its files is in a folder you leave ticked. Nothing is saved until the review.`}
+        lede={`A title shows for ${name} when at least one of its files is in a folder you leave checked. Nothing is saved until the review.`}
         help={<FoldersHelp name={name} />}
-        next={{ label: 'Continue to quality', onClick: advance, disabled: none || (!draft.allFolders && draft.folderIds.length === 0), reason: 'Tick at least one folder.' }}>
+        next={{ label: 'Continue to quality', onClick: advance, disabled: none || (!draft.allFolders && draft.folderIds.length === 0), reason: 'Check at least one folder.' }}>
         {leave}
         <FoldersBody name={name} draft={draft} set={set} state={state} check={check.data} />
         <Tally live label="From these folders" counts={check.data?.afterFolders} library={check.data?.library ?? state.library} note="Before quality, the rating and any titles by name, which come next." />
-        <CheckFailed check={check} title="Couldn’t count what’s in these folders" kept="Your ticks are kept, and nothing is saved until the review." />
+        <CheckFailed check={check} title="Couldn’t count what’s in these folders" kept="What you checked is kept, and nothing is saved until the review." />
       </FlowFrame>
     )
   }
@@ -315,7 +315,7 @@ function SavedStep({ person, setup, common }: { person: Person; setup: NonNullab
   const next = [
     'New titles follow these limits as they arrive. There is nothing to redo.',
     stops?.downloads ? `${countOf(stops.downloads, 'download')} leave ${possessive(name)} devices the next time the app is opened.` : '',
-    !draft.allFolders && `A folder you add to the server later starts unticked for ${name}, and ${possessive(name)} page will say so.`,
+    !draft.allFolders && `A folder you add to the server later starts unchecked for ${name}, and ${possessive(name)} page will say so.`,
     c && (c.unrated.movies || c.unrated.shows) ? `${moviesAndShows(c.unrated)} with no rating ${draft.hideUnrated ? 'are hidden' : 'are shown'}.` : '',
   ].filter(Boolean) as string[]
   return (
@@ -385,7 +385,7 @@ function PartScreen({ person, state, part, crumbs }: { person: Person; state: Li
   const tally = part === 'folders' ? 'With these folders' : part === 'quality' ? `At ${draft.maxQuality || 'every quality'}` : `On ${draft.band === 'custom' ? 'the ratings you chose' : BANDS.find((b) => b.id === draft.band)?.name}`
   const titles: Record<typeof part, string> = { folders: `${possessive(name)} folders`, quality: `${possessive(name)} quality`, rating: `${possessive(name)} rating` }
   const ledes: Record<typeof part, string> = {
-    folders: `Tick the folders ${name} can watch from, and see what it changes before you save.`,
+    folders: `Check the folders ${name} can watch from, and see what it changes before you save.`,
     quality: `${name} is on ${qualityLine(saved.maxQuality, saved.convertAbove, undefined).lead.replace(/\.$/, '').toLowerCase().replace(/^up/, 'up')}. Pick another and see what it changes before you save.`,
     rating: `${name} is on ${saved.band === 'custom' ? 'ratings you chose' : BANDS.find((b) => b.id === saved.band)?.name}. Pick another band and see what it changes before you save. Folders, quality and titles by name each have a screen like this one.`,
   }
@@ -393,7 +393,7 @@ function PartScreen({ person, state, part, crumbs }: { person: Person; state: Li
     <FlowFrame tab="users" wide crumbs={crumbs} title={titles[part]} lede={ledes[part]}
       help={part === 'folders' ? <FoldersHelp name={name} /> : part === 'quality' ? <QualityHelp /> : <RatingPartHelp />}
       back={{ label: 'Cancel', href: settingsHref('users', person.id) }}
-      next={{ label: `Save ${possessive(name)} ${PART_NAMES[part]}`, guarded: true, busy: save.isPending, busyLabel: 'Saving…', disabled: (!changed && !deciding) || !c || !!blocking, reason: blocking ? 'Tick at least one folder.' : undefined, onClick: () => { setRefusal(null); save.mutate() } }}>
+      next={{ label: `Save ${possessive(name)} ${PART_NAMES[part]}`, guarded: true, busy: save.isPending, busyLabel: 'Saving…', disabled: (!changed && !deciding) || !c || !!blocking, reason: blocking ? 'Check at least one folder.' : undefined, onClick: () => { setRefusal(null); save.mutate() } }}>
       <LeaveCheck when={changed && !save.isPending && !save.isSuccess} what={`Your changes to ${possessive(name)} ${PART_NAMES[part]} aren’t saved. Nothing changes for ${name}.`} />
       {part === 'folders' && <FoldersBody name={name} draft={draft} set={set} state={state} check={c} />}
       {part === 'quality' && <QualityBody name={name} draft={draft} set={set} check={c} saved={saved.maxQuality} />}
@@ -431,7 +431,7 @@ function PartScreen({ person, state, part, crumbs }: { person: Person; state: Li
 function newFoldersLine(name: string, fresh: readonly { id: number; path: string }[], ticked: readonly number[]) {
   const on = fresh.filter((f) => ticked.includes(f.id)).length
   const off = fresh.length - on
-  return [on && `${on === 1 ? 'The new folder is' : `${on} new folders are`} ${possessive(name)} from now on.`, off && `${off === 1 ? 'The new folder stays' : `${off} new folders stay`} unticked, and ${possessive(name)} page stops asking.`].filter(Boolean).join(' ')
+  return [on && `${on === 1 ? 'The new folder is' : `${on} new folders are`} ${possessive(name)} from now on.`, off && `${off === 1 ? 'The new folder stays' : `${off} new folders stay`} unchecked, and ${possessive(name)} page stops asking.`].filter(Boolean).join(' ')
 }
 
 /** "Up from 414 movies and 121 shows." */
@@ -475,7 +475,7 @@ function savedWords(name: string, part: Part, d: LimitsDraft, before: LimitCount
   const lead = part === 'rating'
     ? d.band === 'none' ? 'No rating limit now.' : d.band === 'custom' ? `${ratingLine(d).upTo.join(', ')} now.` : `Up to ${ratingLine(d).upTo.join(' and ')} now.`
     : part === 'quality' ? d.maxQuality ? `Up to ${d.maxQuality} now.` : 'Every quality now.'
-    : d.allFolders ? 'Every folder now.' : 'The folders you ticked now.'
+    : d.allFolders ? 'Every folder now.' : 'The folders you checked now.'
   const diff = { movies: after.movies - before.movies, shows: after.shows - before.shows }
   const gain = { movies: Math.max(0, diff.movies), shows: Math.max(0, diff.shows) }
   const loss = { movies: Math.max(0, -diff.movies), shows: Math.max(0, -diff.shows) }
@@ -539,8 +539,8 @@ function FoldersBody({ name, draft, set, state, check }: { name: string; draft: 
         </Choice>
         <Choice name="folders-mode" value="ticked" checked={!draft.allFolders}
           onChange={(on) => on && set({ allFolders: false, folderIds: draft.folderIds.length ? draft.folderIds : folders.filter((f) => f.allowed || draft.allFolders).map((f) => f.id) })}
-          title="Only the folders I tick">
-          A folder you add later starts unticked, and {possessive(name)} page tells you so.
+          title="Only the folders I check">
+          A folder you add later starts unchecked, and {possessive(name)} page tells you so.
         </Choice>
       </fieldset>
       {!draft.allFolders && groups.map((g) => (
@@ -551,13 +551,13 @@ function FoldersBody({ name, draft, set, state, check }: { name: string; draft: 
               onChange={(on) => set({ folderIds: on ? [...draft.folderIds, f.id] : draft.folderIds.filter((x) => x !== f.id) })}
               title={<Path>{f.path}</Path>}
               aside={f.libraryType === 'tv' ? (f.shows ? countOf(f.shows, 'show') : countOf(f.files, 'file')) : f.movies ? countOf(f.movies, 'movie') : countOf(f.files, 'file')}>
-              {isNew(f.id) ? `New since ${possessive(name)} folders were chosen. ${ticked(f.id) ? `${name} can watch from it once you save.` : 'Saving leaves it unticked unless you tick it.'}` : !ticked(f.id) ? `Hidden from ${name}.` : undefined}
+              {isNew(f.id) ? `New since ${possessive(name)} folders were chosen. ${ticked(f.id) ? `${name} can watch from it once you save.` : 'Saving leaves it unchecked unless you check it.'}` : !ticked(f.id) ? `Hidden from ${name}.` : undefined}
             </Choice>
           ))}
         </fieldset>
       ))}
       {!draft.allFolders && folders.length === 0 && <Message className="mt-4">There are no folders on this server yet.</Message>}
-      {none && <Message tone="warn" className="mt-4" title="Tick at least one folder">With none ticked, {name} would have nothing to watch. Continue is off until one is ticked.</Message>}
+      {none && <Message tone="warn" className="mt-4" title="Check at least one folder">With none checked, {name} would have nothing to watch. Continue is off until one is checked.</Message>}
     </>
   )
 }
@@ -793,7 +793,7 @@ function TitlesBody({ name, draft, check, onRule, busy, toQuality }: {
       {stuck.map((t) => (
         <Message key={`${t.type}-${t.tmdbId}`} tone="warn" className="mt-4 max-w-3xl" title={`${t.title ?? 'A title'} has no file within ${possessive(name)} folders and quality`}
           actions={<HrefLink href={toQuality} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-line-2 px-3 text-sm"><Icon name="arrow-left" size={16} />Quality</HrefLink>}>
-          Allowing it by name won’t show it: a name wins over the rating, not over folders or quality. Let titles only above {possessive(name)} quality play converted, tick its folder, or leave it hidden.
+          Allowing it by name won’t show it: a name wins over the rating, not over folders or quality. Let titles only above {possessive(name)} quality play converted, check its folder, or leave it hidden.
         </Message>
       ))}
     </>
@@ -815,7 +815,7 @@ function FoldersHelp({ name }: { name: string }) {
     <h4>Why folders</h4>
     <p>Movies and TV Shows each list every folder together. A folder is the part of the server you can keep back: home videos, a drive of recordings, a shelf for the kids.</p>
     <h4>A film in two folders</h4>
-    <p>It shows if either folder is ticked, and {name} is offered only the versions in ticked folders.</p>
+    <p>It shows if either folder is checked, and {name} is offered only the versions in checked folders.</p>
     <h4>4K in a folder of its own</h4>
     <p>To keep 4K back, leave its folder ticked: quality decides that.</p>
     <h4>Recordings</h4>

@@ -370,7 +370,7 @@ func registerWorkers(h huma.API, deps Deps) {
 
 	huma.Register(h, func() huma.Operation {
 		o := op("cancelWorkerGrant", http.MethodDelete, "/settings/workers/requests/{id}/grant", "Take back a machine's grant to finish its own approval",
-			"For the page that made the grant, when the admin leaves it without the machine having redeemed it (Not now, Close, Exit): the grant then redeems to the answer every refusal gets, and the request goes on waiting as it was. No password, as it only takes something away. 204 once no grant is out, whether one was cancelled or there was none; 404 once the request has gone (answered, redeemed, withdrawn or lapsed), when getWorkers says how it ended.")
+			"For the page that made the grant, when the admin leaves it without the machine having redeemed it (Not now, Close, Exit): the grant then redeems to the answer every refusal gets, and the request goes on waiting as it was. No password, as it only takes something away. 204 once no grant is out, whether one was canceled or there was none; 404 once the request has gone (answered, redeemed, withdrawn or lapsed), when getWorkers says how it ended.")
 		o.DefaultStatus = http.StatusNoContent
 		return o
 	}(), func(ctx context.Context, in *WorkerRequestIDInput) (*struct{}, error) {

@@ -164,7 +164,7 @@ export function LiveRemote({ channelId, controller, onLocal }: Props) {
         </div>
         {list ? <ChannelList panel={listPanel} channels={items ?? []} current={view.channelId} listings={listings} now={now} device={device} onPick={pick} onClose={() => { setList(false); listButton.current?.focus() }} />
           : listings ? <ChannelBanner channel={channel} now={now}>{null}</ChannelBanner>
-            : <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-white/15 bg-ground/85 px-4 py-3"><strong className="text-2xl tabular-nums text-accent">{channel.number}</strong><div className="min-w-0 flex-1"><p className="truncate font-semibold">{channel.name}</p><p className="mt-0.5 text-xs text-neutral-400">Live broadcast · No programme listings</p></div></div>}
+            : <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-white/15 bg-ground/85 px-4 py-3"><strong className="text-2xl tabular-nums text-accent">{channel.number}</strong><div className="min-w-0 flex-1"><p className="truncate font-semibold">{channel.name}</p><p className="mt-0.5 text-xs text-neutral-400">Live broadcast · No program listings</p></div></div>}
       </main>}
 
     {remote && <div className="relative z-20 shrink-0 bg-gradient-to-t from-black to-black/60 px-3 pt-2 pb-6 sm:p-4">

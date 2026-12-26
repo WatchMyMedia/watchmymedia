@@ -158,7 +158,7 @@ internal fun LicencesDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WmmColors.Surface2,
-        title = { Text("Open-source licences") },
+        title = { Text("Open-source licenses") },
         text = {
             // Scrolls where the dialog is shorter than the list (a phone held sideways, large text).
             Column(Modifier.fadingScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

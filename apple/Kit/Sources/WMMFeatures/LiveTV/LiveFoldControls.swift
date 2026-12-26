@@ -53,7 +53,7 @@ public enum LiveFoldList: Hashable, Sendable, CaseIterable {
     public var title: String {
         switch self {
         case .onNow: "On now"
-        case .favourites: "Favourites"
+        case .favourites: "Favorites"
         }
     }
 

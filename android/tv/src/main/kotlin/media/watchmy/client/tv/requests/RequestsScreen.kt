@@ -253,7 +253,7 @@ private fun MyRequestRow(r: MediaRequest, busy: Boolean, onCancel: () -> Unit, o
                 line.progress?.let { TvDownloadBar(it, 320.dp) }
             }
             Box(Modifier.width(236.dp), contentAlignment = Alignment.CenterEnd) {
-                if (cancel) TvButton(if (busy) "Cancelling…" else "Cancel request", onCancel, modifier, size = TvButtonSize.Settings, enabled = !busy)
+                if (cancel) TvButton(if (busy) "Canceling…" else "Cancel request", onCancel, modifier, size = TvButtonSize.Settings, enabled = !busy)
             }
         }
     }

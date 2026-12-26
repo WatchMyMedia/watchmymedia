@@ -139,7 +139,7 @@ export function SavePanel({ target, title, onClose }: { target: WatchlistTarget;
         {/* Not while they load, so the first watchlist takes focus as it comes. */}
         {(items || picker.query.isError) && <div className="wl-panel__done"><Button id="watchlist/done" onPress={onClose}>Done</Button></div>}
         <span className="dt-grow"/>
-        <p className="wl-panel__note">Each one is saved as you tick it. {BACK} closes this panel.</p>
+        <p className="wl-panel__note">Each one is saved as you check it. {BACK} closes this panel.</p>
       </>}
   </PanelFrame>
 }

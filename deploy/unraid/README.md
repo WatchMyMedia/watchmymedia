@@ -20,7 +20,7 @@ The public repository is `WatchMyMedia/unraid-templates`: `templates/watchmymedi
 `LICENSE` (MIT, the templates only) and `README.md` (from
 `templates-README.md`). Community Applications reads templates from a public
 repository separate from the one the image is built from, with an OSI
-licence and a profile.
+license and a profile.
 
 The listing's **Readme** panel shows the template's `ReadMe` when it is a
 Markdown file on GitHub, so `ReadMe` points at the templates repository's
@@ -136,6 +136,6 @@ steps, kept for a resubmission or another templates repository:
    shows it with "'s Repository" after it; ours is "WatchMyMedia"), run
    Validate and Scan, fix what they flag, submit. Approved apps appear at the
    next catalog build.
-7. Afterwards: link the listing from the site's download page, and change
+7. Afterward: link the listing from the site's download page, and change
    the guide's "install by hand" step to "search Community Applications".
    Both were done on 2026-11-20.

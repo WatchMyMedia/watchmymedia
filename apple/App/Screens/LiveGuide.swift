@@ -740,7 +740,7 @@ struct LiveSelectedCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Shows the programme's details")
+            .accessibilityHint("Shows the program's details")
             .accessibilityIdentifier("live-selected-card")
             HStack(spacing: 10) {
                 // What it offers is decided once, for every menu (LiveProgrammeActions).

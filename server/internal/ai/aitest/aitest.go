@@ -169,7 +169,7 @@ func (g *Gateway) Ask(ctx context.Context, p ai.Person, f ai.Feature, r ai.Reque
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return ai.Reply{}, &ai.Error{Reason: ai.ReasonProvider, Key: &key, Detail: "The request was cancelled.", Err: err}
+		return ai.Reply{}, &ai.Error{Reason: ai.ReasonProvider, Key: &key, Detail: "The request was canceled.", Err: err}
 	}
 	reply.Key = key
 	if reply.Stop == "" {

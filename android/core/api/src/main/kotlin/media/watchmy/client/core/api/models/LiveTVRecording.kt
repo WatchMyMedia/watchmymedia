@@ -60,7 +60,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param endedAt
  * @param episode
  * @param episodeTitle
- * @param kind What was recorded, from its listing: episode, show (a programme without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34).
+ * @param kind What was recorded, from its listing: episode, show (a program without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34).
  * @param mediaFileId
  * @param new The listing called it new. From API level 34; absent for a recording scheduled before, whose listing was gone.
  * @param nextAiring
@@ -149,7 +149,7 @@ data class LiveTVRecording (
     @SerialName(value = "episodeTitle")
     val episodeTitle: kotlin.String? = null,
 
-    /* What was recorded, from its listing: episode, show (a programme without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34). */
+    /* What was recorded, from its listing: episode, show (a program without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34). */
     @SerialName(value = "kind")
     val kind: kotlin.String? = null,
 

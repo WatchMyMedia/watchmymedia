@@ -429,7 +429,7 @@ going stay where they are:
 any workers key none of it applies, and the server converts every play itself.
 
 Among the workers that may take a play, the one that gives the device more of what it asked
-for comes first: subtitles burned in as asked, then the taller picture, HDR kept, colours
+for comes first: subtitles burned in as asked, then the taller picture, HDR kept, colors
 mapped right, and HEVC. Between equals, the one with the most of its limit free takes it. A
 worker is passed over while it is paused, testing, on another version, without a GPU and not
 allowed to convert without one, stopping, or full.

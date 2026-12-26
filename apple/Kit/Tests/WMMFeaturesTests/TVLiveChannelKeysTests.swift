@@ -146,7 +146,7 @@ struct TVLiveChannelKeysTests {
         let record = try #require(model.transportBarActions.first)
         #expect(record.kind == .record)
         #expect(record.subtitle == channel.programme(at: .now)?.title)
-        #expect(record.accessibilityLabel == "Record this programme")
+        #expect(record.accessibilityLabel == "Record this program")
         model.perform(.record)
         #expect(await eventually { model.transportBarActions.first?.kind == .stopRecording })
         #expect(repository.recordingItems.contains { $0.programmeID == channel.programme(at: .now)?.id && $0.state == .recording })

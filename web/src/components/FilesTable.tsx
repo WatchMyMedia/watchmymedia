@@ -72,7 +72,7 @@ function FileRow({ file, type, onFix, onSegments }: { file: MediaFile; type: 'mo
           {title}
           {subtitle && <span className="font-normal text-neutral-400"> — {subtitle}</span>}
           {!matched && g.kind === 'unknown' && (
-            <span className="ml-2 rounded bg-amber-900/50 px-1.5 py-0.5 text-xs text-amber-300">unrecognised name</span>
+            <span className="ml-2 rounded bg-amber-900/50 px-1.5 py-0.5 text-xs text-amber-300">unrecognized name</span>
           )}
         </div>
         <div className="truncate text-xs text-neutral-500">{file.relativePath}</div>

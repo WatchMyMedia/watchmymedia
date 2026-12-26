@@ -134,7 +134,7 @@ function MineList({ first }: { first: boolean }) {
         <span className="req__text"><span className="req__title">{r.title}</span><span className="req__sub">{requestSub(r)}</span><Note note={notes[r.id]}/></span>
         <Status r={r}/>
         <span className="req__actions req__actions--cancel">
-          {cancellable && <Button id={mineFocus(r, true)} autoFocus={first && i === 0} busy={busy} onPress={() => doCancel(r, i)}>{busy ? 'Cancelling…' : 'Cancel request'}</Button>}
+          {cancellable && <Button id={mineFocus(r, true)} autoFocus={first && i === 0} busy={busy} onPress={() => doCancel(r, i)}>{busy ? 'Canceling…' : 'Cancel request'}</Button>}
         </span>
       </>
       if (cancellable) return <div key={r.id} className="req" data-vitem data-hint="Cancel this request">{body}</div>

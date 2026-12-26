@@ -223,8 +223,8 @@ describe('Your requests', () => {
     expect(cancelLine('arr')).toContain('admins’ Inbox')
   })
   it('words a failed cancel for 404, 422 and 502', () => {
-    expect(cancelError(refused(404), 'arr')).toEqual({ gone: true, text: 'This request is already gone: it was cancelled or removed elsewhere. It’s left the list.' })
-    expect(cancelError(refused(422), 'seerr', 'approved').text).toBe('It can’t be cancelled any more: it was approved a moment ago. It’s shown as Approved now.')
+    expect(cancelError(refused(404), 'arr')).toEqual({ gone: true, text: 'This request is already gone: it was canceled or removed elsewhere. It’s left the list.' })
+    expect(cancelError(refused(422), 'seerr', 'approved').text).toBe('It can’t be canceled any more: it was approved a moment ago. It’s shown as Approved now.')
     expect(cancelError(refused(502), 'seerr').text).toBe('Couldn’t reach Seerr, so the request is still there. Try again in a minute.')
     expect(cancelError(refused(502), 'arr').text).toContain('Radarr or Sonarr')
     expect(cancelError(offline, 'arr').gone).toBe(false)

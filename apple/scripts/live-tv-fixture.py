@@ -126,7 +126,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=28281)
     parser.add_argument("--smoke", action="store_true", help="Verify setup, then stop and clean up.")
-    parser.add_argument("--listings", action="store_true", help="Turn on programme listings from the fixture's fake SiliconDust.")
+    parser.add_argument("--listings", action="store_true", help="Turn on program listings from the fixture's fake SiliconDust.")
     parser.add_argument("--share-sources", action="store_true", help="Enable API-level-25 Live TV Automatic on this fictional tuner.")
     args = parser.parse_args()
     available_port(args.port)

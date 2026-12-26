@@ -68,7 +68,7 @@ type SceneBox struct {
 // ScenePerson is someone in the picture.
 type ScenePerson struct {
 	Number      int          `json:"number" doc:"1, 2, 3 from the left: the number to draw on the frame and beside their lines."`
-	Description string       `json:"description" example:"In the grey coat, at the window" doc:"What picks them out in the shot, in a few words, as plain text: to tell which person is meant, and second to story. Made by AI from the frame."`
+	Description string       `json:"description" example:"In the gray coat, at the window" doc:"What picks them out in the shot, in a few words, as plain text: to tell which person is meant, and second to story. Made by AI from the frame."`
 	Character   string       `json:"character,omitempty" required:"false" doc:"The character, as the model worked it out from the picture, the dialogue, the story and the cast list. Absent: it can't tell which of the cast this is."`
 	Actor       string       `json:"actor,omitempty" required:"false" doc:"Who plays them, from the title's cast list once the character is known."`
 	PersonID    int64        `json:"personId,omitempty" required:"false" doc:"TMDB's person ID for the actor, as getPerson takes."`
@@ -544,7 +544,7 @@ A name given as probable helps. A wrong name given as certain misleads. "I can't
 The form, in the order to fill it:
 - context: two or three sentences for yourself, shown to nobody: what is going on at this point of the story, and which characters the dialogue and the description put in this scene.
 - people: for a question about who is there, everyone clearly in the picture, eight at most. For any other question, leave people empty. For each person, in this order:
-  - appearance: only enough to pick them out in the frame, in a few words ("in the grey coat, at the window").
+  - appearance: only enough to pick them out in the frame, in a few words ("in the gray coat, at the window").
   - box: where they are on the frame: x, y, width and height as fractions of the frame from its top left.
   - clues: one short sentence on what tells you who this is.
   - name: the character as the cast list gives it, or empty.

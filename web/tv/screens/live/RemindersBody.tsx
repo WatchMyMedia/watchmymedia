@@ -45,7 +45,7 @@ export function RemindersBody({ tabs }: { tabs: TabsProps }) {
     : reminders.error ? <ProblemScreen title="Couldn’t load reminders" actions={[{ id: 'reminders/retry', label: 'Try again', onPress: () => void reminders.refetch() }]}>{problemWords(reminders.error).body}</ProblemScreen>
       : !items.length ? <section className="live-empty">
         <h1 className="tv-title">No reminders</h1>
-        <p className="tv-lede">Press OK on a later programme in the guide and choose Remind me. Reminders show on this TV while WatchMyMedia is open.</p>
+        <p className="tv-lede">Press OK on a later program in the guide and choose Remind me. Reminders show on this TV while WatchMyMedia is open.</p>
         <div className="tv-actions live-empty__actions"><Button id="reminders/guide" variant="primary" autoFocus onPress={() => tabs.onTab('guide')}>Open the guide</Button></div>
       </section>
         : <div className="live-reminders">

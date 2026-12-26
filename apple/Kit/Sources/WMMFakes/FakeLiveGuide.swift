@@ -252,7 +252,7 @@ public struct FakeLiveGuide: Sendable {
             row(30, "Quiz Parlor", "S12 E88", "Series · Game show", "", "Three returning champions face the lightning round, and the winner plays for the parlor’s jackpot."),
             row(30, "Dollar Dash", "S3 E14 · Double or Nothing", "Series · Game show", "N", "Two families race through the aisles with a shopping list, one cart and ninety seconds on the clock."),
             row(60, "Coastline Rescue", "S2 E9 · Breakwater", "Series · Reality", "NH", "A trawler loses power off the point in a gale, and the night crew has one chance to reach it before the tide turns."),
-            row(60, "Harbor News at 10", "", "News", "L", "The late news from the Harbor newsroom, with sport and the overnight forecast."),
+            row(60, "Harbor News at 10", "", "News", "L", "The late news from the Harbor newsroom, with sports and the overnight forecast."),
         ]),
         Entry(number: "2.2", name: "Harbor Weather", logo: ("HWX", 0xF2C14E, "disc"), rows: [
             row(60, "Weather Now", "", "Weather", "", "Radar, the hour-by-hour forecast and conditions on the water, updated through the evening."),
@@ -266,7 +266,7 @@ public struct FakeLiveGuide: Sendable {
             row(90, "Night of the Lanterns", "Movie · 1961", "Movie · Mystery", "", "On the last night of a seaside festival, a lantern-maker’s apprentice sees something she was never meant to see. (2.5/4.0)"),
         ]),
         Entry(number: "4.1", name: "NFLD-HD", logo: ("NFLD", 0x7FD18B, "dia"), rows: [
-            row(60, "Northfield News at 6", "", "News", "L", "Local news, sport and weather for Northfield and the valley towns."),
+            row(60, "Northfield News at 6", "", "News", "L", "Local news, sports and weather for Northfield and the valley towns."),
             row(60, "Market Minute", "", "News · Business", "", "Closing prices, the day’s biggest movers and what the freight numbers say about the week ahead."),
             row(60, "The Sleuth Files", "S2 E4 · The Low Tide", "Series · Mystery · Drama", "NH", "A body on the mudflats at low tide leads Detective Ana Ruiz to a boatyard that closed ten years ago, and to a witness who swears she saw a boat go out that night. Ruiz has until the next tide to find it, and the boatyard’s owner has already called a lawyer."),
             row(90, "Conference Football", "Ridgeway at Lakeport", "Sports · Football", "LH", "The Ridgeway Rams travel to Lakeport for the last game of the regular season, with first place in the conference on the line."),
@@ -285,11 +285,11 @@ public struct FakeLiveGuide: Sendable {
             row(120, "Midnight Mysteries", "", "Series · Mystery", "", "Back-to-back episodes of the old radio-play mysteries, restored and set to new pictures."),
         ]),
         Entry(number: "7.1", name: "LKSD-HD", logo: ("LKSD", 0x5FD4C4, "disc"), rows: [
-            row(60, "Lakeside News at 6", "", "News", "L", "Local news, sport and weather from the Lakeside newsroom."),
+            row(60, "Lakeside News at 6", "", "News", "L", "Local news, sports and weather from the Lakeside newsroom."),
             row(60, "Lakeside Evening News", "", "News", "", "The evening headlines from the lake towns, with the forecast and the week’s road works."),
             row(60, "Valley Bake-Off", "S6 E10 · Pies", "Series · Cooking", "NH", "The last five bakers have three hours to make a lattice-top fruit pie, and the judges will be checking the bottom crust."),
             row(60, "Station 9", "S4 E12 · The Harbor Fire", "Series · Drama", "NH", "A warehouse fire on the waterfront traps two of the crew, and Captain Reyes has to decide who goes back in."),
-            row(60, "Lakeside News at 10", "", "News", "L", "The late news from Lakeside, with sport and the overnight forecast."),
+            row(60, "Lakeside News at 10", "", "News", "L", "The late news from Lakeside, with sports and the overnight forecast."),
         ]),
         Entry(number: "7.2", name: "Driftwood", logo: ("drift", 0xD9B38C, "bar"), rows: [
             row(60, "Wild Rivers", "S1 E3 · Snowmelt", "Series · Nature", "", "Spring comes late to the high valleys, and the river that feeds three towns runs at twice its usual height."),
@@ -298,7 +298,7 @@ public struct FakeLiveGuide: Sendable {
             row(120, "The Long Shore", "Movie · 1974", "Movie · Drama", "", "Two sisters drive the length of the coast road to scatter their father’s ashes, and argue about every mile of it. (3.5/4.0)"),
         ]),
         Entry(number: "7.3", name: "Kids Corner", logo: ("KC", 0xF28DB2, "sq"), rows: [
-            row(60, "Puzzle Pals", "S1 E8", "Children", "", "The pals sort the toy box by shape, then by colour, then give up and build a castle."),
+            row(60, "Puzzle Pals", "S1 E8", "Children", "", "The pals sort the toy box by shape, then by color, then give up and build a castle."),
             row(60, "Robo Rangers", "S2 E11 · The Big Recharge", "Children · Animation", "", "The Rangers’ base loses power on the night of the meteor shower, and Bolt has to fix it without his tools."),
             row(30, "Sprout & Pip", "Rainy Day", "Children", "", "Pip wants to splash in every puddle and Sprout wants to stay dry. They find a way to do both."),
             row(30, "Puzzle Pals", "S1 E9", "Children", "", "The pals build a bridge out of shapes so the duck family can cross the stream."),
@@ -306,7 +306,7 @@ public struct FakeLiveGuide: Sendable {
         ]),
         Entry(number: "9.1", name: "PNVL-HD", logo: ("PNVL", 0xF2A65A, "dia"), rows: [
             row(60, "Penvale Tonight", "", "News", "L", "The evening news from Penvale and the river towns."),
-            row(60, "Trivia Town", "2026 E88", "Series · Game show", "", "Players from three neighbouring towns answer for a share of the pot and a trophy shaped like a water tower."),
+            row(60, "Trivia Town", "2026 E88", "Series · Game show", "", "Players from three neighboring towns answer for a share of the pot and a trophy shaped like a water tower."),
             row(120, "Pro Hockey", "Ridgeway Hawks vs. Port Ellis", "Sports · Hockey", "LH", "The Hawks open a three-game homestand against Port Ellis, two points back in the division with a game in hand."),
             row(60, "Postgame", "", "Sports", "L", "Highlights, interviews and the night’s other scores."),
         ]),

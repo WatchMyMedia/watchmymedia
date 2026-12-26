@@ -268,7 +268,7 @@ struct LiveExtrasModelTests {
         // One that has started is refused, and said plainly.
         let (sleuthChannel, sleuth) = try programme(model, "4.1", "The Sleuth Files")
         #expect(await store.remind(sleuth, on: sleuthChannel) == false)
-        #expect(store.message == "That programme has already started.")
+        #expect(store.message == "That program has already started.")
     }
 
     @Test func aRefusedRemoveComesBack() async throws {

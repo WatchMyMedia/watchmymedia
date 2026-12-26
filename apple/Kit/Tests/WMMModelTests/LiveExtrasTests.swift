@@ -23,11 +23,11 @@ import WMMModel
     }
 
     @Test func starsAndChips() {
-        #expect(liveFavouriteLabel(nfld, favourite: false) == "Add 4.1 to Favourites")
-        #expect(liveFavouriteLabel(nfld, favourite: true) == "Remove 4.1 from Favourites")
-        #expect(liveFavouriteAction(favourite: false) == "Add to Favourites")
-        #expect(liveFavouriteAction(favourite: true) == "Remove from Favourites")
-        #expect(liveFavouritesTitle == "Favourites")
+        #expect(liveFavouriteLabel(nfld, favourite: false) == "Add 4.1 to Favorites")
+        #expect(liveFavouriteLabel(nfld, favourite: true) == "Remove 4.1 from Favorites")
+        #expect(liveFavouriteAction(favourite: false) == "Add to Favorites")
+        #expect(liveFavouriteAction(favourite: true) == "Remove from Favorites")
+        #expect(liveFavouritesTitle == "Favorites")
     }
 
     @Test func reminderStatesInTheDetails() {
@@ -124,7 +124,7 @@ import WMMModel
         #expect(liveSearchBellNote(leadMinutes: 5) == "The bell reminds you 5 min before it starts.")
         #expect(plain(liveSearchNothing("meridian", listedThrough: end, clock: us)) == "Nothing in the listings is called “meridian” between now and Wed 7 PM.")
         #expect(plain(liveSearchNothingDetail("meridian", listedThrough: end, clock: us))
-            == "No programme between now and Wed 7 PM is called “meridian”. Search looks at titles and episode titles, not descriptions.")
+            == "No program between now and Wed 7 PM is called “meridian”. Search looks at titles and episode titles, not descriptions.")
         #expect(liveSearchNothing(" meridian ", listedThrough: nil, clock: us) == "Nothing in the listings is called “meridian”.")
     }
 

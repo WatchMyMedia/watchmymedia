@@ -40,14 +40,14 @@ export function AboutPane({ first }: PaneProps) {
 
     <PaneHeading>Legal</PaneHeading>
     <SettingRow id={id('privacy')} label="Privacy policy" detail="watchmy.media/privacy" chevron autoFocus={first && !errors.length} onPress={() => setPanel('privacy')}/>
-    <SettingRow id={id('licences')} label="Open-source licences" chevron onPress={() => setPanel('licences')}/>
+    <SettingRow id={id('licences')} label="Open-source licenses" chevron onPress={() => setPanel('licences')}/>
     <p className="settings-note settings-note--faint">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
 
     {panel === 'privacy' && <InfoPanel title="Privacy policy" onClose={() => setPanel(null)}>
       <p className="settings-panel__body">Scan the code with your phone, or open this address on any device.</p>
       <PanelQr url={PRIVACY_URL} label="QR code for the privacy policy"/>
     </InfoPanel>}
-    {panel === 'licences' && <InfoPanel title="Open-source licences" onClose={() => setPanel(null)}>
+    {panel === 'licences' && <InfoPanel title="Open-source licenses" onClose={() => setPanel(null)}>
       <p className="settings-panel__body">WatchMyMedia is built with these. Thank you to their authors.</p>
       {LICENCES.map((l) => <div key={l.name} className="settings-licence"><b>{l.name}</b><span>{l.licence}</span></div>)}
     </InfoPanel>}

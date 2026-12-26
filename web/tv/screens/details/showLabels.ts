@@ -303,7 +303,7 @@ const ended = (status: string) => /ended|cancel/i.test(status)
 export function showStatus(show: Pick<ShowDetail, 'status' | 'nextAirDate'>, today: Date): { text: string; active: boolean } | undefined {
   const status = show.status
   if (!status) return undefined
-  if (ended(status)) return { text: /cancel/i.test(status) ? 'Cancelled' : 'Ended', active: false }
+  if (ended(status)) return { text: /cancel/i.test(status) ? 'Canceled' : 'Ended', active: false }
   return { text: show.nextAirDate ? `Continuing${SEP}next episode ${dayWords(show.nextAirDate, today)}` : 'Continuing', active: true }
 }
 

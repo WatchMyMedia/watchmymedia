@@ -170,7 +170,7 @@ export function EditRows({ screen, screenName, adding, onAdding, onMakeList, onC
           <p className="mt-1 text-sm leading-normal text-neutral-400">
             <span className="hidden sm:inline">Drag a row by its handle, or move it with the arrows.</span>
             <span className="sm:hidden">Hold a row’s handle and drag, or move it with the arrows.</span> Rows of titles can be posters or wide cards. Hidden rows
-            stay here, greyed, until you show them.
+            stay here, grayed, until you show them.
             <span className="hidden sm:inline"> Your rows follow you to every device.</span>
           </p>
           {admin && (

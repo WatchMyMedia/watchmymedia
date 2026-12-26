@@ -60,9 +60,9 @@ final class LiveExtrasFixtureTests: XCTestCase {
         let channel = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'live-channel-' AND hasFocus == true")).firstMatch
         XCTAssertTrue(channel.waitForExistence(timeout: 5), "Left from the first programme reaches its channel")
         let number = String(channel.identifier.dropFirst("live-channel-".count))
-        let wasFavourite = channel.label.contains("favourite")
+        let wasFavourite = channel.label.contains("favorite")
         remote.press(.select, forDuration: 1.5)
-        let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", wasFavourite ? "Remove from Favourites" : "Add to Favourites")).firstMatch
+        let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", wasFavourite ? "Remove from Favorites" : "Add to Favorites")).firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 5))
         remote.press(.select)
         try await eventually("the server keeps the star") { (try await api.channels().first { $0.number == number }?.favourite ?? false) == !wasFavourite }

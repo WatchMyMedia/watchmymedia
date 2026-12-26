@@ -669,7 +669,7 @@ private struct SettingsView: View {
             FactRow(label: SettingsWords.thisDevice(family), value: "\(model.facts.model) · \(model.facts.system)")
         }
         SettingsGroup("Privacy") {
-            navRow(.about, "privacy", title: "Privacy policy and licences", detail: "A code to read the policy on your phone") { task = .privacy }
+            navRow(.about, "privacy", title: "Privacy policy and licenses", detail: "A code to read the policy on your phone") { task = .privacy }
         }
         SettingsGroup("Help") {
             DiagnosticsRow(focus: $focus, id: .row(.about, "diagnostics"))
@@ -910,7 +910,7 @@ private struct SettingsView: View {
             return SettingsHelp(title: SettingsWords.serverSettings, paragraphs: [model.serverSettingsRow?.note ?? SettingsWords.serverSettingsDetail],
                                 hint: PanelWords.hintCodeLarger)
         case "privacy":
-            return SettingsHelp(title: "Privacy policy and licences", paragraphs: PanelWords.privacyAbout, hint: opens)
+            return SettingsHelp(title: "Privacy policy and licenses", paragraphs: PanelWords.privacyAbout, hint: opens)
         case "diagnostics":
             return SettingsHelp(title: "Diagnostics", paragraphs: PanelWords.diagnosticsAbout(device: family), hint: opens)
         default:

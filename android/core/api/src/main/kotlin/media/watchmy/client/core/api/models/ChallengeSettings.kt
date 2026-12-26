@@ -37,7 +37,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param disabled auth.turnstile.disabled or auth.recaptcha.disabled (or their WATCHMYMEDIA_AUTH_*_DISABLED variables) turns sign-in protection off, whichever check is on.
  * @param enabled Password sign-in and setup need the check now.
  * @param fromConfig The keys come from config.yaml or the environment (auth.turnstile or auth.recaptcha), so they can't be changed here, nor the check switched.
- * @param checksThisMonth Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organisation share Google's free limit.
+ * @param checksThisMonth Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organization share Google's free limit.
  * @param freeChecks Google reCAPTCHA: the checks a month Google gives free. Absent for a check without a monthly limit.
  * @param overQuota Google's last answer said this month's free checks are used up, so password sign-in is refused until a check passes (billing linked, the month turning, or the check switched).
  * @param provider The check whose keys are saved or set in config: Cloudflare Turnstile or Google reCAPTCHA. Absent while there are none.
@@ -60,7 +60,7 @@ data class ChallengeSettings (
     @SerialName(value = "fromConfig")
     val fromConfig: kotlin.Boolean,
 
-    /* Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organisation share Google's free limit. */
+    /* Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organization share Google's free limit. */
     @SerialName(value = "checksThisMonth")
     val checksThisMonth: kotlin.Long? = null,
 

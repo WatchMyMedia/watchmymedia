@@ -209,7 +209,7 @@ export function RecordingsBody({ tabs }: { tabs: TabsProps }) {
       return <ProblemScreen title="Couldn’t load recordings" actions={[{ id: 'recordings/retry', label: 'Try again', onPress: () => Object.values(sections).forEach((q) => void q.refetch()) }]}>{problemWords(error).body}</ProblemScreen>
     }
     if (sub === 'ready') {
-      if (!nowItems.length && !shows.length) return <Empty title="Nothing recorded yet" body="Find a programme in the guide, press OK on it and choose Record. What you record shows up here, ready to watch." onGuide={toGuide}/>
+      if (!nowItems.length && !shows.length) return <Empty title="Nothing recorded yet" body="Find a program in the guide, press OK on it and choose Record. What you record shows up here, ready to watch." onGuide={toGuide}/>
       return <div className="live-rec__rows">
         {nowItems.length > 0 && <Row id="rec-now" title="Recording now" variant="wide" items={nowItems} itemKey={(r) => r.id}
           renderItem={(r, focusId, i) => <Start on={i === 0}><Card id={focusId} variant="wide" title={r.title} subtitle={recordingNowWords(r, now)} image={media.mediaUrl(r.pictureUrl)}
@@ -222,7 +222,7 @@ export function RecordingsBody({ tabs }: { tabs: TabsProps }) {
       </div>
     }
     if (sub === 'scheduled') {
-      if (!days.length) return <Empty title="Nothing scheduled" body="Programmes you choose to record in the guide wait here until they start." onGuide={toGuide}/>
+      if (!days.length) return <Empty title="Nothing scheduled" body="Programs you choose to record in the guide wait here until they start." onGuide={toGuide}/>
       const alert = firstClash && clashAlert(firstClash, now)
       return <div className="live-sched">
         {alert && <div className="tv-notice tv-notice--warn live-clash" role="alert">
@@ -245,7 +245,7 @@ export function RecordingsBody({ tabs }: { tabs: TabsProps }) {
         </VScroll></div>
       </div>
     }
-    if (!rules.length) return <Empty title="No series recording" body="Choose Record every new episode on a programme in the guide, and its series shows up here." onGuide={toGuide}/>
+    if (!rules.length) return <Empty title="No series recording" body="Choose Record every new episode on a program in the guide, and its series shows up here." onGuide={toGuide}/>
     return <div className="live-sched__list live-sched__list--series"><VScroll pad={24}>
       {rules.map((rule, i) => <Start key={rule.id} on={i === 0}><div data-row>
         <button type="button" className="tv-option live-srow" data-focus={`series/${rule.id}`} onClick={() => setPicked({ kind: 'rule', section: 'series', item: rule })}>

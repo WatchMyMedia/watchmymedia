@@ -194,7 +194,7 @@ private struct LiveNowLines: View {
                         Text(liveNextLine(next)).font(.system(size: 13)).foregroundStyle(Palette.muted).lineLimit(1)
                     }
                 } else if !model.listings {
-                    Text("No programme listings").font(.caption).foregroundStyle(Palette.muted)
+                    Text("No program listings").font(.caption).foregroundStyle(Palette.muted)
                 }
             }
             .accessibilityElement(children: .combine)

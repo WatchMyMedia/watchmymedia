@@ -34,14 +34,14 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param code noFolders (folders chosen, none ticked), folderGone (a ticked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know.
+ * @param code noFolders (folders chosen, none checked), folderGone (a checked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know.
  * @param message
  */
 @Serializable
 
 data class LimitProblem (
 
-    /* noFolders (folders chosen, none ticked), folderGone (a ticked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know. */
+    /* noFolders (folders chosen, none checked), folderGone (a checked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know. */
     @SerialName(value = "code")
     val code: kotlin.String,
 

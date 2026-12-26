@@ -127,7 +127,7 @@ struct TVLiveRemindersScreen: View {
                         if extras.loading && !extras.loaded {
                             ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                         } else {
-                            TVEmptyState(systemImage: Symbol.remindMe.name, title: liveNoReminders, message: "Choose a programme in the guide, then Remind me.")
+                            TVEmptyState(systemImage: Symbol.remindMe.name, title: liveNoReminders, message: "Choose a program in the guide, then Remind me.")
                                 .frame(minHeight: 300)
                         }
                     } else {

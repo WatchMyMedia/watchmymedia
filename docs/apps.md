@@ -147,7 +147,7 @@ The native apps all use the same server:
   app's Search setting in the iPhone's or iPad's Settings, under Apps.
 - **A recording's Live Activity on iPhone.** A recording you set from the iPhone shows on the
   Lock Screen and in the Dynamic Island, with the time left counting down; one set for later
-  appears when it starts (iOS 26 and later). Past the programme's end it says it should have
+  appears when it starts (iOS 26 and later). Past the program's end it says it should have
   finished, and the next time you open the app it says whether it recorded, what is missing if
   only part of it did, and, if none did, why.
   A tap opens Recordings. Nothing is pushed to the phone: it is all from when you set it.

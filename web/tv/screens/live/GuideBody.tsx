@@ -68,7 +68,7 @@ const PICTURE_ROWS = 5
 
 /** The focused programme beside the picture: the channel, a kicker, the title, when, and what OK and Return do. */
 function PictureStrip({ hero, channel, back }: { hero: PictureHero; channel: { number: string; name: string }; back: string }) {
-  return <section className="live-hero" role="status" aria-label="The focused programme">
+  return <section className="live-hero" role="status" aria-label="The focused program">
     <span className="live-hero__chan">
       <span className="live-chan">{channel.number}</span><span className="live-hero__name">{channel.name}</span>
       {hero.kicker && <span className={`live-hero__kicker${hero.watching ? ' live-hero__kicker--gold' : ''}`}>{hero.kicker}</span>}
@@ -168,7 +168,7 @@ export function Guide({ tabs, over, playing, canRecord, channelId, at }: { tabs?
   const days = useMemo(() => guideDays(now, listedThrough), [now, listedThrough])
   const day = dayIndex(days, start)
   const filters = [
-    ...(showFavouritesChip(channels, filter) ? [{ id: FAVOURITES, label: 'Favourites' }] : []),
+    ...(showFavouritesChip(channels, filter) ? [{ id: FAVOURITES, label: 'Favorites' }] : []),
     { id: 'all', label: 'All channels' },
     ...availableFilters(channels).map((f) => ({ id: f.id, label: f.label })),
   ]
@@ -275,7 +275,7 @@ export function Guide({ tabs, over, playing, canRecord, channelId, at }: { tabs?
       case 'watch': close(); return watch(c.id)
       case 'favourite': case 'unfavourite':
         close()
-        return favourite.mutate({ channelId: c.id, favourite: id === 'favourite' }, { onSuccess: () => showNote(id === 'favourite' ? `${c.number} ${c.name} is a favourite` : `${c.number} ${c.name} is no longer a favourite`, 'check') })
+        return favourite.mutate({ channelId: c.id, favourite: id === 'favourite' }, { onSuccess: () => showNote(id === 'favourite' ? `${c.number} ${c.name} is a favorite` : `${c.number} ${c.name} is no longer a favorite`, 'check') })
       case 'remind': close(); return remind.mutate({ programmeId: p.id }, { onSuccess: () => showNote(`Reminder set for ${p.title}`, 'bell') })
       case 'forget': { close(); const r = reminderFor(p.id); if (r) remind.mutate({ reminderId: r.id }, { onSuccess: () => showNote('Reminder removed', 'check') }); return }
       case 'recordMore': case 'recordOptions': return setPanel({ kind: 'record', channelId: c.id, programmeId: p.id })
@@ -339,7 +339,7 @@ export function Guide({ tabs, over, playing, canRecord, channelId, at }: { tabs?
         {shown.map((r, i) => <GuideRow key={r.id} row={r} index={i} start={start} now={now} favourite={!!r.favourite} canRecord={canRecord} autofocus={initial?.channelId === r.id ? autofocus : undefined} watching={r.id === playingId}/>)}
         {frac !== undefined && shown.length > 0 && <span className="live-nowline" aria-hidden="true" style={{ left: `calc(var(--live-chc-w) + var(--live-track-w) * ${frac.toFixed(4)})` }}/>}
         {!rows.length && <div className="live-guide__empty">
-          <p className="tv-lede">{filter === FAVOURITES ? 'No favourite channels yet. Press OK on a later programme and choose Add to favourites.' : 'No channel shows this now.'}</p>
+          <p className="tv-lede">{filter === FAVOURITES ? 'No favorite channels yet. Press OK on a later program and choose Add to favorites.' : 'No channel shows this now.'}</p>
           <Button id="guide/all" variant="primary" autoFocus onPress={() => { setFilter('all'); setTarget(undefined) }}>Show all channels</Button>
         </div>}
       </div>

@@ -36,7 +36,7 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param ceremony
  * @param credential The key's reply to startRestoreKeyEnrolment's options, as Credential Manager gives it: an assertion in WebAuthn's JSON form. It proves the app holds the key.
- * @param publicKey The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enrol it with the next server.
+ * @param publicKey The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enroll it with the next server.
  * @param publicKeyAlgorithm Its COSE algorithm (response.publicKeyAlgorithm): -7 (ES256), -8 (EdDSA) or -257 (RS256).
  */
 @Serializable
@@ -50,7 +50,7 @@ data class EnrolRestoreKeyInputBody (
     @Contextual @SerialName(value = "credential")
     val credential: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonElement>,
 
-    /* The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enrol it with the next server. */
+    /* The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enroll it with the next server. */
     @SerialName(value = "publicKey")
     val publicKey: kotlin.String,
 

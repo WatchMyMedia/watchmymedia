@@ -25,7 +25,7 @@ public enum LiveRecordingState: String, CaseIterable, Hashable, Sendable {
         case .done: "Recorded"
         case .partial: "Partly recorded"
         case .failed: "Didn’t record"
-        case .cancelled: "Cancelled"
+        case .cancelled: "Canceled"
         case .gone: "No longer in the listings"
         case .deleted: "Deleted"
         case .unknown: "Recording status unavailable"

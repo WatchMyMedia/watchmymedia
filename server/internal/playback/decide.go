@@ -766,7 +766,7 @@ func Decide(info *probe.MediaInfo, ext string, req Request, sidecars []Sidecar, 
 		}
 		d.Video.ToneMap = kind != "" && !keepHDR
 		if kind == "dolbyvision" && !caps.DoviToneMap {
-			d.Reasons = append(d.Reasons, fmt.Sprintf("the server cannot convert Dolby Vision %d's colours, so they will be off", v.DVProfile))
+			d.Reasons = append(d.Reasons, fmt.Sprintf("the server cannot convert Dolby Vision %d's colors, so they will be off", v.DVProfile))
 		}
 		d.Video.Width, d.Video.Height = transcodeSize(d.Video.Width, d.Video.Height, p, caps.MaxHeight)
 		// Interlaced video is deinterlaced when it is transcoded anyway,

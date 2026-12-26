@@ -173,7 +173,7 @@ class FakeRequestRepository(
     override suspend fun cancel(requestId: Long) {
         latency()
         val r = activeRequests.firstOrNull { it.id == requestId } ?: throw ApiException(404, "Request not found.")
-        if (r.status != RequestStatus.Pending && (backend == RequestBackend.Seerr || r.status != RequestStatus.Failed)) throw ApiException(422, "Only a request that is waiting can be cancelled.")
+        if (r.status != RequestStatus.Pending && (backend == RequestBackend.Seerr || r.status != RequestStatus.Failed)) throw ApiException(422, "Only a request that is waiting can be canceled.")
         activeRequests.remove(r)
         arr.changes.tryEmit(Unit)
     }

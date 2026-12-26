@@ -111,7 +111,7 @@ public final class CastService {
         let previousLoadID = pending?.loadID
         finishPending(false)
         if let previousLoadID { transport.cancelLoad(previousLoadID) }
-        guard connected else { message = "The previous transfer was cancelled. Choose the TV again to start this item."; return false }
+        guard connected else { message = "The previous transfer was canceled. Choose the TV again to start this item."; return false }
         loadGeneration += 1
         let generation = loadGeneration
         guard let identity = gateway.identity else { message = "Sign in before casting."; return false }

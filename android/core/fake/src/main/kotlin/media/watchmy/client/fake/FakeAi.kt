@@ -474,7 +474,7 @@ class FakeAiRepository(
             picks = picks,
             requestable = listOf(
                 TonightAsk(
-                    "An old favourite of the crew behind Harbor Lights.",
+                    "An old favorite of the crew behind Harbor Lights.",
                     Requestable(MediaType.Movie, 990_002, "The Lamplighter", 1987, "A lamplighter keeps one street lit through a strike.", null, RequestableState.Requestable),
                 ),
             ),

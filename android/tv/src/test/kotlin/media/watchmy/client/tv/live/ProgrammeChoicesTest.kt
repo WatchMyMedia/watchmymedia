@@ -31,7 +31,7 @@ class ProgrammeChoicesTest {
         assertEquals("Record every new episode", c[2].label)
         assertEquals("Watch 4.1 now", c[3].label)
         assertEquals("Valley Bake-Off is on, 18 min left", c[3].description)
-        assertEquals("Remove 4.1 from favourites", c[4].label)
+        assertEquals("Remove 4.1 from favorites", c[4].label)
         assertEquals("Remind me, record, or watch 4.1 now", guideOkHint(c, airing = false, number = "4.1"))
     }
 

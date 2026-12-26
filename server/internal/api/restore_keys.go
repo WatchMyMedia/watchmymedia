@@ -36,7 +36,7 @@ type RestoreKeyOptionsOutput struct{ Body RestoreKeyOptions }
 type EnrolRestoreKeyInput struct {
 	Body struct {
 		Ceremony           string         `json:"ceremony" maxLength:"128"`
-		PublicKey          string         `json:"publicKey" minLength:"1" maxLength:"1024" doc:"The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enrol it with the next server."`
+		PublicKey          string         `json:"publicKey" minLength:"1" maxLength:"1024" doc:"The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enroll it with the next server."`
 		PublicKeyAlgorithm int            `json:"publicKeyAlgorithm" doc:"Its COSE algorithm (response.publicKeyAlgorithm): -7 (ES256), -8 (EdDSA) or -257 (RS256)."`
 		Credential         map[string]any `json:"credential" doc:"The key's reply to startRestoreKeyEnrolment's options, as Credential Manager gives it: an assertion in WebAuthn's JSON form. It proves the app holds the key."`
 	}
@@ -142,7 +142,7 @@ func registerRestoreKeys(h huma.API, deps Deps) {
 
 	huma.Register(h, passkeyOp(h, deps, huma.Operation{
 		OperationID: "enrolRestoreKey", Method: http.MethodPost, Path: Prefix + "/auth/restore-keys",
-		Summary: "Enrol the app's restore key",
+		Summary: "Enroll the app's restore key",
 		Description: "Keeps the restore key for the signed-in person, tied to this device sign-in: a new phone that gets the key from this phone's backup can then sign in with it (restoreKeySignIn). " +
 			"Signing this device out, revoking it, a password reset or deleting the account deletes the key, as does removeRestoreKey. Enrolling the same key again is harmless; enrolling a new one from this sign-in replaces the one it had. " +
 			"422 restore-key-invalid when the key or its reply doesn't check out, 409 restore-key-taken when another account here has the key, 409 restore-key-ceremony-gone when the options ran out or were used. API level 46.",
@@ -197,7 +197,7 @@ func registerRestoreKeys(h huma.API, deps Deps) {
 		OperationID: "restoreKeySignIn", Method: http.MethodPost, Path: restoreKeySignInPath,
 		Summary: "Sign in with a restore key",
 		Description: "Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn't asked anything. " +
-			"401 restore-key-unknown when no one here enrolled the key (sign in another way, and enrol it again), 401 restore-key-refused for a reply that doesn't check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. " +
+			"401 restore-key-unknown when no one here enrolled the key (sign in another way, and enroll it again), 401 restore-key-refused for a reply that doesn't check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. " +
 			"Sign-in protection's check is for passwords only. API level 46.",
 		Tags: []string{"auth"},
 	}), func(ctx context.Context, in *RestoreKeySignInInput) (*UserOutput, error) {
@@ -226,7 +226,7 @@ func registerRestoreKeys(h huma.API, deps Deps) {
 	huma.Register(h, passkeyOp(h, deps, huma.Operation{
 		OperationID: "removeRestoreKey", Method: http.MethodDelete, Path: Prefix + "/auth/sessions/{id}/restore-key",
 		Summary:     "Remove a device's restore key",
-		Description: "Your own devices, or anyone's for admins, from the list of devices (listSessions' restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrols one again. 204 whether or not it held one. API level 46.",
+		Description: "Your own devices, or anyone's for admins, from the list of devices (listSessions' restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrolls one again. 204 whether or not it held one. API level 46.",
 		Tags:        []string{"auth"}, DefaultStatus: http.StatusNoContent,
 	}), func(ctx context.Context, in *SessionIDPathInput) (*struct{}, error) {
 		u, err := currentUser(ctx)

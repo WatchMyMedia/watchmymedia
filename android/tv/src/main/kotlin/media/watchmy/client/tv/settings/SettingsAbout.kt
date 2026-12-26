@@ -98,7 +98,7 @@ internal fun LicencesDialog(onDismiss: () -> Unit) {
                     .padding(start = 48.dp, end = 48.dp, top = 64.dp, bottom = 44.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Text("Open-source licences", style = inter(30.sp, FontWeight.SemiBold), color = WmmColors.Text)
+                Text("Open-source licenses", style = inter(30.sp, FontWeight.SemiBold), color = WmmColors.Text)
                 val reading = rememberTvReading()
                 TvReadBody(reading, fill = true) {
                     Text("WatchMyMedia is built with these. Thank you to their authors.", style = inter(18.sp, lineHeight = 26.sp), color = WmmColors.TextMuted)

@@ -555,7 +555,7 @@ private struct LivePlayerContent: View {
     private var identity: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(state.channel?.title ?? "Live TV").font(.title3.bold())
-            Text("No programme listings").font(.caption).foregroundStyle(Palette.muted)
+            Text("No program listings").font(.caption).foregroundStyle(Palette.muted)
             if let note = model.subtitles.note { LiveSubtitleNoteLine(note: note) }
             if state.cellular {
                 Text("Live TV is limited to 720p on mobile data.").font(.caption).foregroundStyle(Palette.muted)

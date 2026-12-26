@@ -323,7 +323,7 @@ This mode builds the server from this checkout and renders the media with
 ffmpeg (VideoToolbox where it is there, else libx264 and libx265, which are
 much slower at 4K). It starts the server on a free loopback port with its own
 data folder, accounts and library of hard links, and deletes all of it
-afterwards (`--keep` leaves it, with the server's log). It needs Go, ffmpeg
+afterward (`--keep` leaves it, with the server's log). It needs Go, ffmpeg
 and ffprobe on PATH:
 
 ```bash

@@ -175,7 +175,7 @@ internal fun aboutLine(show: ShowDetail): Pair<String, String?>? {
         else -> null
     }
     val lead = nextEpisodeDay(show.nextAirDate, long = true)?.let { "New episode $it" }
-        ?: (if (show.status.isEnded()) (if (show.status?.contains("cancel", ignoreCase = true) == true) "Cancelled" else "Ended") else null)
+        ?: (if (show.status.isEnded()) (if (show.status?.contains("cancel", ignoreCase = true) == true) "Canceled" else "Ended") else null)
     return when {
         lead != null -> lead to leftWords?.let { " · $it" }
         leftWords != null -> leftWords.replaceFirstChar { it.uppercase() } to null

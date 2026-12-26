@@ -45,7 +45,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param overlay
  * @param toneMap HDR sources can be mapped to SDR (zscale and tonemap filters, or on the GPU).
  * @param device Selected adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent uses the backend default.
- * @param doviToneMap Dolby Vision profile 5 is converted to SDR through its RPU, so its colours come out right; without it, its transcodes play with the wrong colours. From apiLevel 8.
+ * @param doviToneMap Dolby Vision profile 5 is converted to SDR through its RPU, so its colors come out right; without it, its transcodes play with the wrong colors. From apiLevel 8.
  * @param hardwareUnreachable The hardware encoder (such as h264_nvenc) the server used before it ran as a Windows service and can't reach as one: converting uses the processor. Absent otherwise.
  * @param hevcEncoder
  * @param speed4k Frames per second of the 4K HEVC Main 10 HDR-to-SDR decode/filter/encode benchmark; 0 when unavailable or failed.
@@ -93,7 +93,7 @@ data class Capabilities (
     @SerialName(value = "device")
     val device: kotlin.Long? = null,
 
-    /* Dolby Vision profile 5 is converted to SDR through its RPU, so its colours come out right; without it, its transcodes play with the wrong colours. From apiLevel 8. */
+    /* Dolby Vision profile 5 is converted to SDR through its RPU, so its colors come out right; without it, its transcodes play with the wrong colors. From apiLevel 8. */
     @SerialName(value = "doviToneMap")
     val doviToneMap: kotlin.Boolean? = null,
 

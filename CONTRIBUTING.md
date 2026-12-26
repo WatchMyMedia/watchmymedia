@@ -4,7 +4,7 @@ Thanks for looking at WatchMyMedia. This repository holds the server, the web
 app and its Cast receiver, and the Android, Apple, Samsung TV, Mac and Windows
 apps.
 
-## Licence
+## License
 
 WatchMyMedia is licensed under the GNU Affero General Public License,
 version 3 ([LICENSE](LICENSE)). By sending a change you agree that it is

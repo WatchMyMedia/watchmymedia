@@ -111,7 +111,7 @@ export function RequestDialog({ target, onClose }: { target: RequestTarget; onCl
       </div>
     </section>}
     <KeyHints hints={[
-      ...(isShow && !sent ? [{ keys: 'right' as const, label: 'Seasons' }, { keys: 'ok' as const, label: 'Tick or untick a season' }] : []),
+      ...(isShow && !sent ? [{ keys: 'right' as const, label: 'Seasons' }, { keys: 'ok' as const, label: 'Check or uncheck a season' }] : []),
       { keys: 'back', label: sent ? 'Close' : 'Cancel' },
     ]}/>
   </Sheet>

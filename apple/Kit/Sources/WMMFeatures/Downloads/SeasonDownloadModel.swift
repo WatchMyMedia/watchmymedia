@@ -132,7 +132,7 @@ public final class SeasonDownloadModel: Identifiable {
             storage = downloads.availableStorage()
         } catch is CancellationError {
             if mine == generation {
-                state = .failed("This account or server changed, or the download options were cancelled. Open Download season again.")
+                state = .failed("This account or server changed, or the download options were canceled. Open Download season again.")
             }
         } catch {
             if mine == generation { state = .failed("Couldn’t prepare every episode. \(error.displayMessage)") }

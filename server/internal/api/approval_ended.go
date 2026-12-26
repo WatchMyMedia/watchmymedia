@@ -41,7 +41,7 @@ type ApprovalEnded struct {
 // ApprovalOutcome is how a machine's request ended, for the browser whose
 // sign-in was made to approve it.
 type ApprovalOutcome struct {
-	State   string `json:"state" enum:"approved,turned-away,gone,waiting" doc:"approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was cancelled as the page was left, or it was signed out), so the page may sign in for it again."`
+	State   string `json:"state" enum:"approved,turned-away,gone,waiting" doc:"approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was canceled as the page was left, or it was signed out), so the page may sign in for it again."`
 	Request string `json:"request" doc:"The ID of the request the sign-in was made to approve."`
 	Worker  string `json:"worker,omitempty" required:"false" doc:"approved: the worker it made, by name, as getWorker takes it; getWorkers names its request too."`
 	KeyID   int64  `json:"keyId,omitempty" required:"false" doc:"approved: the ID of the worker's own key, its keyId on getWorkers."`

@@ -85,7 +85,7 @@ type Recording struct {
 	Categories []string `json:"categories,omitempty" required:"false" nullable:"false" doc:"The listing's categories, such as Documentary or Sports (API level 34)."`
 
 	// The fields below are worked out for each reply and never stored.
-	ProgrammeKind string          `json:"kind,omitempty" required:"false" doc:"What was recorded, from its listing: episode, show (a programme without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34)."`
+	ProgrammeKind string          `json:"kind,omitempty" required:"false" doc:"What was recorded, from its listing: episode, show (a program without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34)."`
 	Year          int             `json:"year,omitempty" required:"false" doc:"A movie's year, or the year an episode first aired, from the listing (API level 34)."`
 	Progress      *ViewerProgress `json:"progress,omitempty" required:"false" doc:"Where the signed-in person is in it: its own position while it isn't in the library, then the watch state of the movie or episode it became. Absent when they haven't started it (API level 34)."`
 	Watched       bool            `json:"watched,omitempty" required:"false" doc:"The signed-in person finished the movie or episode it became (API level 34)."`

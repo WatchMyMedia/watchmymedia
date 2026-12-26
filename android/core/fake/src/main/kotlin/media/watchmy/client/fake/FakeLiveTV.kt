@@ -238,8 +238,8 @@ class FakeLiveRepository(
         if (!personal()) return null
         if (fakeLatencyMs > 0) delay(fakeLatencyMs)
         if (offline) throw ApiException(null, "Couldn't reach the server. Check the connection and try again.")
-        if (programme.startMs <= clock()) throw ApiException(409, "That programme has started.")
-        val channel = items.firstOrNull { schedule.programmes(it).any { p -> p.id == programme.id } } ?: throw ApiException(404, "That programme isn't in the listings.")
+        if (programme.startMs <= clock()) throw ApiException(409, "That program has started.")
+        val channel = items.firstOrNull { schedule.programmes(it).any { p -> p.id == programme.id } } ?: throw ApiException(404, "That program isn't in the listings.")
         if (stored == null) stored = seeded()
         val existing = stored.orEmpty().firstOrNull { it.programmeId == programme.id && it.state != LiveReminderState.Gone }
         val set = existing ?: programme.reminderOn(channel, "rem-${programme.id}")
@@ -348,7 +348,7 @@ class FakeLiveRepository(
         requireRecording()
         require(options.valid)
         dvrItems.firstOrNull { it.programmeId == programme.id && it.state != "cancelled" }?.let { return it }
-        val channel = items.firstOrNull { schedule.programmes(it).any { p -> p.id == programme.id } } ?: throw ApiException(404, "That programme isn’t in the listings.")
+        val channel = items.firstOrNull { schedule.programmes(it).any { p -> p.id == programme.id } } ?: throw ApiException(404, "That program isn’t in the listings.")
         val rule = if (options.series) LiveRecordingRule("rule-${programme.id}", programme.title, "series", options.newOnly, options.anyChannel, options.keep, options.padBefore, options.padAfter, user()?.name.orEmpty(), channel.id, channel.number, canCancel = true).also { dvrRules += it } else null
         val row = programme.recordingOn(channel, "recording-${programme.id}", if (programme.airingAt(clock())) "recording" else "scheduled", rule?.id).copy(padBefore = options.padBefore, padAfter = options.padAfter).planned()
         dvrItems += row
@@ -487,7 +487,7 @@ class FakeSchedule(nowMs: Long, private val zone: ZoneId) {
         const val BLOCK_MS = 300 * 60_000L
         val NO_PICTURE = setOf("Northfield News", "Postgame")
         val STILLS = setOf("Station 9", "The Iron Coast")
-        val TMDB_DESCRIPTIONS = mapOf("Laugh Lines" to "Gil signs up for the town dance contest to impress his new neighbour, then finds out she is the judge.")
+        val TMDB_DESCRIPTIONS = mapOf("Laugh Lines" to "Gil signs up for the town dance contest to impress his new neighbor, then finds out she is the judge.")
 
         private fun s(minutes: Int, title: String, line: String, categories: String, tags: String) = Slot(minutes, title, line, categories, tags)
 

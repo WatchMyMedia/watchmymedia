@@ -24,7 +24,7 @@ type LiveTVGuideState struct {
 type LiveTVGuideChannel struct {
 	livetv.Channel
 	Listings   bool               `json:"listings" doc:"The provider lists this channel; false shows No listings, and the channel still plays."`
-	Programmes []livetv.Programme `json:"programmes" nullable:"false" doc:"Programmes overlapping the window, in start order. Gaps stay gaps."`
+	Programmes []livetv.Programme `json:"programmes" nullable:"false" doc:"Programs overlapping the window, in start order. Gaps stay gaps."`
 }
 
 type LiveTVGuide struct {

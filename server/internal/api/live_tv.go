@@ -23,7 +23,7 @@ type LiveTVCapabilities struct {
 	Enabled       bool `json:"enabled" doc:"At least one tuner is configured and enabled."`
 	Allowed       bool `json:"allowed" doc:"This account may watch live television."`
 	Playback      bool `json:"playback" doc:"Live HLS playback is available."`
-	Guide         bool `json:"guide" doc:"Programme listings are on and at least one channel has them (API level 13)."`
+	Guide         bool `json:"guide" doc:"Program listings are on and at least one channel has them (API level 13)."`
 	Cast          bool `json:"cast" required:"false" doc:"This account may cast a channel: the server issues cast tokens and a cast token may play Live TV (API level 14)."`
 }
 type LiveTVCapabilitiesOutput struct{ Body LiveTVCapabilities }

@@ -38,7 +38,7 @@ export const GuideRow = memo(function GuideRow({ row, index, start, now, favouri
   const style = { '--row': index } as CSSProperties
   const channel = <div className="live-chc">
     <span className="live-chan">{row.number}</span>
-    <span className="live-chc__text"><b>{row.name}</b>{(favourite || !row.available) && <span>{row.available ? 'Favourite' : 'Not available'}</span>}</span>
+    <span className="live-chc__text"><b>{row.name}</b>{(favourite || !row.available) && <span>{row.available ? 'Favorite' : 'Not available'}</span>}</span>
     {watching && <span className="live-chc__playing" role="img" aria-label="Playing now"><Icon name="playing"/></span>}
   </div>
   if (!row.available) return <div className="live-grow live-grow--off" style={style}>

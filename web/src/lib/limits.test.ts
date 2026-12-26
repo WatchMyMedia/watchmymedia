@@ -164,7 +164,7 @@ describe('the words', () => {
   })
 
   it('say what is wrong by the check’s code, and a code they don’t know by its message', () => {
-    expect(problemWords('noFolders', '', 'Alex')).toMatchObject({ title: 'Tick at least one folder', step: 'folders' })
+    expect(problemWords('noFolders', '', 'Alex')).toMatchObject({ title: 'Check at least one folder', step: 'folders' })
     expect(problemWords('folderGone', '', 'Alex').step).toBe('folders')
     expect(problemWords('somethingNew', 'the server’s words', 'Alex')).toEqual({ title: 'Something here needs a look', text: 'the server’s words' })
   })

@@ -39,7 +39,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param number
  * @param programmeId The listing it is for, as in the guide.
  * @param start
- * @param state set; moved, when a refresh moved the programme to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow.
+ * @param state set; moved, when a refresh moved the program to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow.
  * @param title
  * @param channelId The viewer's channel with this number; absent when no such channel is available now.
  * @param channelName
@@ -67,7 +67,7 @@ data class LiveTVReminder (
     @SerialName(value = "start")
     val start: kotlin.String,
 
-    /* set; moved, when a refresh moved the programme to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow. */
+    /* set; moved, when a refresh moved the program to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow. */
     @SerialName(value = "state")
     val state: kotlin.String,
 

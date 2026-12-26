@@ -33,15 +33,15 @@ class LivePersonalTest {
         // A category needs listings that match, favourite or not.
         assertFalse(LiveGuideFilter.News.keeps(unlisted, favourite = true, now))
         assertFalse(LiveGuideFilter.Movies.keeps(listed, favourite = true, now))
-        assertEquals(listOf("Favourites", "All channels", "Movies", "Sports", "News", "Kids"), LiveGuideFilter.offered(true).map { it.label })
+        assertEquals(listOf("Favorites", "All channels", "Movies", "Sports", "News", "Kids"), LiveGuideFilter.offered(true).map { it.label })
         assertEquals(LiveGuideFilter.All, LiveGuideFilter.offered(false).first())
     }
 
     @Test fun `the stars say what they do`() {
-        assertEquals("Add 2.1 HRBR-HD to favourites", liveFavouriteLabel(hrbr, favourite = false))
-        assertEquals("Remove 2.1 HRBR-HD from favourites", liveFavouriteLabel(hrbr, favourite = true))
-        assertEquals("Remove from favourites", liveFavouriteAction(true))
-        assertEquals("Not a favourite", liveFavouriteState(false))
+        assertEquals("Add 2.1 HRBR-HD to favorites", liveFavouriteLabel(hrbr, favourite = false))
+        assertEquals("Remove 2.1 HRBR-HD from favorites", liveFavouriteLabel(hrbr, favourite = true))
+        assertEquals("Remove from favorites", liveFavouriteAction(true))
+        assertEquals("Not a favorite", liveFavouriteState(false))
     }
 
     @Test fun `remind me shows only for a programme that starts more than the lead time ahead`() {
@@ -115,7 +115,7 @@ class LivePersonalTest {
         val through = at("2026-11-04T19:00")
         assertEquals("Search looks at titles and episode titles in the listings, from now until they end Wed 7 PM. Choose one to see it in the guide.", liveSearchNote(through, format))
         assertEquals("Titles and episode titles, from now until listings end Wed 7 PM. Choose one to see it in the guide.", liveSearchNoteShort(through, format))
-        assertEquals("No programme now or later is called “lighthouse”. Search looks at titles and episode titles until listings end Wed 7 PM, not descriptions.", liveSearchNone("lighthouse", through, format))
+        assertEquals("No program now or later is called “lighthouse”. Search looks at titles and episode titles until listings end Wed 7 PM, not descriptions.", liveSearchNone("lighthouse", through, format))
         assertEquals("Nothing on now or later matches “harbor lights”. The listings run to Wed 7 PM.", liveSearchNoneTv("harbor lights ", through, format))
     }
 
@@ -123,8 +123,8 @@ class LivePersonalTest {
         assertEquals(listOf("At start", "1 min", "5 min", "10 min", "15 min"), LIVE_REMINDER_LEADS.map(::liveLeadShort))
         assertEquals(listOf("When it starts", "1 min before", "5 min before", "10 min before", "15 min before"), LIVE_REMINDER_LEADS.map(::liveLeadBefore))
         assertEquals(listOf(null, null, "The default", null, null), LIVE_REMINDER_LEADS.map(::liveLeadNote))
-        assertEquals("A reminder comes 5 min before the programme starts, the default.", liveLeadSentence(5))
-        assertEquals("A reminder comes as the programme starts.", liveLeadSentence(0))
+        assertEquals("A reminder comes 5 min before the program starts, the default.", liveLeadSentence(5))
+        assertEquals("A reminder comes as the program starts.", liveLeadSentence(0))
         assertEquals(
             "Each reminder comes 5 min before, on this phone, even when the app is closed. Android may deliver one up to 10 minutes late, or later while the phone is idle. Reminders you set on another device arrive here the next time this app opens.",
             liveRemindersNote(5, LiveDevice.Phone),

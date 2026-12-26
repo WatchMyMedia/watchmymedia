@@ -309,9 +309,9 @@ fun LiveRecordingsScreenTv(onNavigate: (Any) -> Unit, onPlay: (PlayRequest) -> U
                         when (tab) {
                             // A Fire TV's Menu key does what holding OK does.
                             RecordingsTab.Ready if fireTv -> "Nothing recorded yet. Record a program from the guide: OK on a later program, or the Menu key on any."
-                            RecordingsTab.Ready -> "Nothing recorded yet. Record a programme from the guide: OK on a later programme, or Hold OK on any."
+                            RecordingsTab.Ready -> "Nothing recorded yet. Record a program from the guide: OK on a later program, or Hold OK on any."
                             RecordingsTab.Scheduled -> "Nothing is set to record. Recordings are set from the guide."
-                            RecordingsTab.Series -> "No series record by themselves yet. Record every new episode from a programme’s choices in the guide."
+                            RecordingsTab.Series -> "No series record by themselves yet. Record every new episode from a program’s choices in the guide."
                         },
                         style = TvType.Body, color = WmmColors.TextSoft, modifier = Modifier.padding(top = 36.dp).widthIn(max = 1100.dp),
                     )

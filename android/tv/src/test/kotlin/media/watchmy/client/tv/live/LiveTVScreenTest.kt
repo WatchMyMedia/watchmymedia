@@ -135,7 +135,7 @@ class LiveTVScreenTest {
         fakeLatencyMs = 0
         try {
             showGuide(personal = true, favourites = true)
-            compose.onNode(hasText("Favourites") and hasClickAction()).assertExists()
+            compose.onNode(hasText("Favorites") and hasClickAction()).assertExists()
             // 2.2, watched last, isn't a favourite: focus is on 2.1's programme, and ▼ goes down the favourites alone.
             assertTrue("\"${focusedSpoken()}\" is a programme", focusedSpoken().isNotBlank())
             repeat(2) { press(Key.DirectionDown) }

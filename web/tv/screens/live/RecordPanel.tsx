@@ -154,7 +154,7 @@ export function RecordPanel({ channel, programme, clash: made, onClose, onNote, 
       </div>
       {optionsPage ? <OptionsPage series={page.rule ? page.rule.kind === 'series' : series} number={channel.number} options={options} onChange={setOptions} busy={busy}
         onBack={() => setPage({ kind: 'choice' })}
-        saveLabel={page.rule ? 'Save options' : series ? (options.newOnly ? 'Record every new episode' : 'Record every episode') : 'Record this programme'}
+        saveLabel={page.rule ? 'Save options' : series ? (options.newOnly ? 'Record every new episode' : 'Record every episode') : 'Record this program'}
         onSave={() => page.rule ? saveRule.mutate(page.rule, { onSuccess: () => { onNote('Series options saved.'); onClose() } }) : record(series ? 'series' : 'once', options.newOnly)}/>
         : <>
           {view.lines && view.lines.length > 0 && <div className="live-panel__lines">{view.lines.map((l) => <span key={l}><span className="live-mark live-mark--dot" aria-hidden="true"/>{l}</span>)}</div>}

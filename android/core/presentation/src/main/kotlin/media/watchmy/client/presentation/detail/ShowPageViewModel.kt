@@ -620,7 +620,7 @@ class ShowPageViewModel(
     }
 
     /** Withdraws the viewer's own request for the season. */
-    override fun cancelRequest(requestId: Long) = act("Request cancelled") { requests.cancel(requestId) }
+    override fun cancelRequest(requestId: Long) = act("Request canceled") { requests.cancel(requestId) }
 
     /** Report a problem with the file, as [kind]; the TV sends it without a note (the phone's sheet sends its own). */
     fun report(kind: ProblemKind, note: String = "") {

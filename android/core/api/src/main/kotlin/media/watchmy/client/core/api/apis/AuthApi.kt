@@ -670,7 +670,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
 
     /**
      * POST /api/auth/restore-keys
-     * Enrol the app&#39;s restore key
+     * Enroll the app&#39;s restore key
      * Keeps the restore key for the signed-in person, tied to this device sign-in: a new phone that gets the key from this phone&#39;s backup can then sign in with it (restoreKeySignIn). Signing this device out, revoking it, a password reset or deleting the account deletes the key, as does removeRestoreKey. Enrolling the same key again is harmless; enrolling a new one from this sign-in replaces the one it had. 422 restore-key-invalid when the key or its reply doesn&#39;t check out, 409 restore-key-taken when another account here has the key, 409 restore-key-ceremony-gone when the options ran out or were used. API level 46.
      * @param enrolRestoreKeyInputBody 
      * @return void
@@ -701,7 +701,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
 
     /**
      * POST /api/auth/restore-keys
-     * Enrol the app&#39;s restore key
+     * Enroll the app&#39;s restore key
      * Keeps the restore key for the signed-in person, tied to this device sign-in: a new phone that gets the key from this phone&#39;s backup can then sign in with it (restoreKeySignIn). Signing this device out, revoking it, a password reset or deleting the account deletes the key, as does removeRestoreKey. Enrolling the same key again is harmless; enrolling a new one from this sign-in replaces the one it had. 422 restore-key-invalid when the key or its reply doesn&#39;t check out, 409 restore-key-taken when another account here has the key, 409 restore-key-ceremony-gone when the options ran out or were used. API level 46.
      * @param enrolRestoreKeyInputBody 
      * @return ApiResponse<Unit?>
@@ -1399,7 +1399,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * DELETE /api/auth/sessions/{id}/restore-key
      * Remove a device&#39;s restore key
-     * Your own devices, or anyone&#39;s for admins, from the list of devices (listSessions&#39; restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrols one again. 204 whether or not it held one. API level 46.
+     * Your own devices, or anyone&#39;s for admins, from the list of devices (listSessions&#39; restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrolls one again. 204 whether or not it held one. API level 46.
      * @param id 
      * @return void
      * @throws IllegalStateException If the request is not correctly configured
@@ -1430,7 +1430,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * DELETE /api/auth/sessions/{id}/restore-key
      * Remove a device&#39;s restore key
-     * Your own devices, or anyone&#39;s for admins, from the list of devices (listSessions&#39; restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrols one again. 204 whether or not it held one. API level 46.
+     * Your own devices, or anyone&#39;s for admins, from the list of devices (listSessions&#39; restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrolls one again. 204 whether or not it held one. API level 46.
      * @param id 
      * @return ApiResponse<Unit?>
      * @throws IllegalStateException If the request is not correctly configured
@@ -1547,7 +1547,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/restore-key/login
      * Sign in with a restore key
-     * Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn&#39;t asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enrol it again), 401 restore-key-refused for a reply that doesn&#39;t check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection&#39;s check is for passwords only. API level 46.
+     * Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn&#39;t asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enroll it again), 401 restore-key-refused for a reply that doesn&#39;t check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection&#39;s check is for passwords only. API level 46.
      * @param restoreKeySignInInputBody 
      * @param userAgent  (optional)
      * @return SignIn
@@ -1580,7 +1580,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/restore-key/login
      * Sign in with a restore key
-     * Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn&#39;t asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enrol it again), 401 restore-key-refused for a reply that doesn&#39;t check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection&#39;s check is for passwords only. API level 46.
+     * Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn&#39;t asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enroll it again), 401 restore-key-refused for a reply that doesn&#39;t check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection&#39;s check is for passwords only. API level 46.
      * @param restoreKeySignInInputBody 
      * @param userAgent  (optional)
      * @return ApiResponse<SignIn?>

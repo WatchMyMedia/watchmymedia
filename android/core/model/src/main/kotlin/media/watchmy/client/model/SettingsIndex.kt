@@ -194,7 +194,7 @@ fun settingsEntries(group: SettingsGroup, shown: SettingsShown, tablet: Boolean,
         SettingsGroup.About -> listOf(
             SearchItem(SettingsAnchor.PRIVACY, "Privacy policy"),
             SearchItem(SettingsAnchor.DIAGNOSTICS, "Copy diagnostics", words = listOf("bug report", "logs")),
-            SearchItem(SettingsAnchor.LICENCES, "Open-source licences", words = listOf("licenses")),
+            SearchItem(SettingsAnchor.LICENCES, "Open-source licenses", words = listOf("licences")),
         )
         // Their rows open screens of their own, or the web app.
         SettingsGroup.HomeRows, SettingsGroup.Requests, SettingsGroup.Inbox, SettingsGroup.ServerSettings -> emptyList()

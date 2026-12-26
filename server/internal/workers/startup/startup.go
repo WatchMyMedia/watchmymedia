@@ -188,7 +188,7 @@ func (v *view) kubernetes() {
 	label := []string{"The nodes you label for workers:", "  kubectl label node <node> watchmy.media/worker=true"}
 	switch {
 	case v.DRI:
-		v.NodeLabel, v.Nodes, v.NodeComment = "watchmy.media/worker", "the nodes labelled for them", append(label,
+		v.NodeLabel, v.Nodes, v.NodeComment = "watchmy.media/worker", "the nodes labeled for them", append(label,
 			"Each has an "+v.GPUName+" GPU, whose /dev/dri the worker opens.")
 	case v.GPU == Intel:
 		v.NodeLabel, v.Nodes = "intel.feature.node.kubernetes.io/gpu", "every node with an Intel GPU"
@@ -206,7 +206,7 @@ func (v *view) kubernetes() {
 		v.Resource = "nvidia.com/gpu"
 		v.ResourceComment = []string{"One GPU for each worker, through NVIDIA's device plugin."}
 	default:
-		v.NodeLabel, v.Nodes, v.NodeComment = "watchmy.media/worker", "the nodes labelled for them", append(label,
+		v.NodeLabel, v.Nodes, v.NodeComment = "watchmy.media/worker", "the nodes labeled for them", append(label,
 			"With no GPU a worker converts on the node's processor, once an admin", "lets it on its page in Settings › Transcoding.")
 	}
 }

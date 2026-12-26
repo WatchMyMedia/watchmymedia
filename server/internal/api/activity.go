@@ -827,7 +827,7 @@ func registerActivity(h huma.API, deps Deps) {
 		OperationID: "getActivityUser",
 		Method:      http.MethodGet,
 		Path:        Prefix + "/activity/users/{id}",
-		Summary:     "A user's watch time, devices and favourites",
+		Summary:     "A user's watch time, devices and favorites",
 		Description: "Admins can read anyone's; other users their own.",
 		Tags:        []string{"activity"},
 	}, func(ctx context.Context, in *UserIDInput) (*ActivityUserOutput, error) {

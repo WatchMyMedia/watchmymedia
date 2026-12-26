@@ -107,7 +107,7 @@ function NotConnected({ banner, onClose }: { banner: Banner | null; onClose: () 
             <li>Where someone stopped stays here. Only finished titles are sent.</li>
             <li>Marks brought across from Plex are never sent back.</li>
             <li>What was sent stays on Plex if sending is turned off.</li>
-            <li>Anything you already marked here, watched or unwatched, is kept, and you can undo an import afterwards.</li>
+            <li>Anything you already marked here, watched or unwatched, is kept, and you can undo an import afterward.</li>
             <li>Earlier viewings from Plex are kept apart, and don’t count as plays here.</li>
           </ul>
         </Card>

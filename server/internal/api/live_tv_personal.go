@@ -20,7 +20,7 @@ type LiveTVFavouriteInput struct {
 }
 
 type LiveTVSearchInput struct {
-	Q     string `query:"q" minLength:"2" maxLength:"100" doc:"Words to find in programmes' titles and episode titles."`
+	Q     string `query:"q" minLength:"2" maxLength:"100" doc:"Words to find in programs' titles and episode titles."`
 	Limit int    `query:"limit" minimum:"1" maximum:"50" default:"50"`
 }
 
@@ -50,7 +50,7 @@ type LiveTVReminder struct {
 	EpisodeTitle string    `json:"episodeTitle,omitempty" required:"false"`
 	Season       *int      `json:"season,omitempty" required:"false"`
 	Episode      *int      `json:"episode,omitempty" required:"false"`
-	State        string    `json:"state" doc:"set; moved, when a refresh moved the programme to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow."`
+	State        string    `json:"state" doc:"set; moved, when a refresh moved the program to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow."`
 }
 
 type LiveTVReminderOutput struct{ Body LiveTVReminder }
@@ -58,13 +58,13 @@ type LiveTVReminderOutput struct{ Body LiveTVReminder }
 type LiveTVRemindersOutput struct {
 	Body struct {
 		Items       []LiveTVReminder `json:"items" nullable:"false" doc:"Those that haven't ended, soonest first."`
-		LeadMinutes int              `json:"leadMinutes" doc:"How long before a programme starts to remind the viewer: their liveTVReminderMinutes preference."`
+		LeadMinutes int              `json:"leadMinutes" doc:"How long before a program starts to remind the viewer: their liveTVReminderMinutes preference."`
 	}
 }
 
 type LiveTVRemindInput struct {
 	Body struct {
-		ProgrammeID string `json:"programmeId" minLength:"1" maxLength:"64" doc:"A programme from the guide or search that hasn't started."`
+		ProgrammeID string `json:"programmeId" minLength:"1" maxLength:"64" doc:"A program from the guide or search that hasn't started."`
 	}
 }
 
@@ -119,7 +119,7 @@ func registerLiveTVPersonal(h huma.API, deps Deps) {
 	huma.Register(h, op("addLiveTVFavourite", http.MethodPut, "/live-tv/channels/{id}/favourite", "Star a channel for the signed-in viewer"), favourite(true))
 	huma.Register(h, op("removeLiveTVFavourite", http.MethodDelete, "/live-tv/channels/{id}/favourite", "Unstar a channel for the signed-in viewer"), favourite(false))
 
-	huma.Register(h, op("searchLiveTVGuide", http.MethodGet, "/live-tv/guide/search", "Find programmes on now and later by title"), func(ctx context.Context, in *LiveTVSearchInput) (*LiveTVSearchOutput, error) {
+	huma.Register(h, op("searchLiveTVGuide", http.MethodGet, "/live-tv/guide/search", "Find programs on now and later by title"), func(ctx context.Context, in *LiveTVSearchInput) (*LiveTVSearchOutput, error) {
 		userID, err := viewer(ctx)
 		if err != nil {
 			return nil, err
@@ -195,7 +195,7 @@ func registerLiveTVPersonal(h huma.API, deps Deps) {
 		}
 		return reminders(ctx, userID)
 	})
-	huma.Register(h, op("setLiveTVReminder", http.MethodPut, "/live-tv/reminders", "Remind the signed-in viewer before a programme starts"), func(ctx context.Context, in *LiveTVRemindInput) (*LiveTVReminderOutput, error) {
+	huma.Register(h, op("setLiveTVReminder", http.MethodPut, "/live-tv/reminders", "Remind the signed-in viewer before a program starts"), func(ctx context.Context, in *LiveTVRemindInput) (*LiveTVReminderOutput, error) {
 		userID, err := viewer(ctx)
 		if err != nil {
 			return nil, err

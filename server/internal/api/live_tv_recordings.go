@@ -138,7 +138,7 @@ func registerLiveTVRecordings(h huma.API, deps Deps) {
 	// Creating checks who may record itself, so it takes access; the reply
 	// (which can be someone else's recording of the same programme) says
 	// what a may do with it.
-	huma.Register(h, op("createLiveTVRecording", "POST", "/live-tv/recordings", "Record a programme or its series", false), func(ctx context.Context, in *LiveTVRecordingCreateInput) (*LiveTVRecordingOutput, error) {
+	huma.Register(h, op("createLiveTVRecording", "POST", "/live-tv/recordings", "Record a program or its series", false), func(ctx context.Context, in *LiveTVRecordingCreateInput) (*LiveTVRecordingOutput, error) {
 		access, a, err := people(ctx)
 		if err != nil {
 			return nil, err

@@ -263,7 +263,7 @@ func (s *Service) Cancel(ctx context.Context, p Person, id int64) error {
 		return err
 	}
 	if r.Status != "pending" && r.Status != "failed" {
-		return invalid("only a request that is waiting can be cancelled")
+		return invalid("only a request that is waiting can be canceled")
 	}
 	if err := s.q.SetRequestStatus(ctx, db.SetRequestStatusParams{Status: "cancelled", ID: id}); err != nil {
 		return err

@@ -534,7 +534,7 @@ func (s *Service) cancelSeerr(ctx context.Context, c *conn, p Person, id int64) 
 	case http.StatusNotFound:
 		return errNotFound
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return invalid("only a request that is waiting can be cancelled")
+		return invalid("only a request that is waiting can be canceled")
 	}
 	return err
 }

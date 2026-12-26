@@ -194,20 +194,20 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
   const remindersPanel = remindersOpen && <section role="dialog" aria-labelledby="reminders-head" className="absolute right-0 top-[calc(100%+8px)] z-30 w-[28rem] max-w-[calc(100vw-2rem)] rounded-xl border border-line-2 bg-surface shadow-2xl">
     <RemindersList items={reminders} lead={lead} now={now} channels={all} onOpen={openReminder} onClose={() => { setRemindersOpen(false); remindersButton.current?.focus() }} />
   </section>
-  const chips = [...(favouritesChip ? [{ id: FAVOURITES, label: 'Favourites', n: favourites }] : []), { id: '', label: 'All channels', n: all.length }, ...filters.map((f) => ({ ...f, n: undefined }))]
+  const chips = [...(favouritesChip ? [{ id: FAVOURITES, label: 'Favorites', n: favourites }] : []), { id: '', label: 'All channels', n: all.length }, ...filters.map((f) => ({ ...f, n: undefined }))]
   const evening = primeTime(dayStart(days[today] ?? days[0], now))
   const nowLeft = (now - start) / (end - start) * 100
   const panel = gone ? <GoneReminder reminder={gone} channel={all.find((c) => c.id === gone.channelId)} onRemoved={() => setGone(null)} />
     : selectedChannel && <ProgrammePanel channel={selectedChannel} programme={selectedProgramme} now={now} playback={playback} loading={placeholder} extras={extras} admin={admin} reminder={selectedProgramme && reminderOf(selectedProgramme)} reminderOf={reminderOf} lead={lead} bare={!!watchingId} />
   // With a channel playing, the side panel leads with its picture; its inner part sticks under the bar and the picture follows it.
   // Under the bar it is never taller than the window: what is said about the programme scrolls, and its actions stay in view.
-  const side = watchingId && link ? <aside ref={aside} aria-label="The picture, and the selected programme" className="min-w-0 flex-[1_1_372px] scroll-mt-20 self-stretch">
+  const side = watchingId && link ? <aside ref={aside} aria-label="The picture, and the selected program" className="min-w-0 flex-[1_1_372px] scroll-mt-20 self-stretch">
     <div className={`panel relative overflow-hidden md:sticky md:top-[76px] md:flex md:flex-col ${SIDE_HEIGHT}`}>
       <div className="shrink-0"><PictureSlot shown={link.docked} /></div>
       {link.docked && <div className="shrink-0"><PlayingCaption link={link} now={now} /></div>}
       {panel}
     </div>
-  </aside> : panel && <aside ref={aside} aria-label="The selected programme" className={`min-w-0 flex-[1_1_340px] scroll-mt-20 md:sticky md:top-[76px] md:flex md:flex-col ${SIDE_HEIGHT}`}>{panel}</aside>
+  </aside> : panel && <aside ref={aside} aria-label="The selected program" className={`min-w-0 flex-[1_1_340px] scroll-mt-20 md:sticky md:top-[76px] md:flex md:flex-col ${SIDE_HEIGHT}`}>{panel}</aside>
 
   return <div className="flex flex-col">
     {!link?.pinned && <LiveTabs active="guide" right={<p className="text-[13.5px] tabular-nums text-neutral-400">{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(now)} · {timeOfDay(now)}</p>} />}
@@ -261,7 +261,7 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
               </div>
               <ul>{shown.map(({ row, cells: track }) => <li key={row.id} className="flex min-h-[72px] border-t border-line">
                 <div className={`sticky left-0 z-20 flex w-19 shrink-0 items-stretch border-r border-line bg-surface md:w-[184px] ${row.available ? '' : 'opacity-60'}`}>
-                  {row.available && playback ? <WatchLink channelId={row.id} aria-label={`${row.id === watchingId ? 'Full picture of' : 'Watch'} ${row.number} ${row.name}${row.id === watchingId ? ', playing now' : ''}${extras && row.favourite ? ', favourite' : ''}`} className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-2 hover:bg-surface-2 md:flex-row md:items-center md:justify-start md:gap-2.5 md:pl-3 md:pr-1"><ChannelName channel={row} star={extras && !wide && !!row.favourite} playing={row.id === watchingId} /></WatchLink>
+                  {row.available && playback ? <WatchLink channelId={row.id} aria-label={`${row.id === watchingId ? 'Full picture of' : 'Watch'} ${row.number} ${row.name}${row.id === watchingId ? ', playing now' : ''}${extras && row.favourite ? ', favorite' : ''}`} className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-2 hover:bg-surface-2 md:flex-row md:items-center md:justify-start md:gap-2.5 md:pl-3 md:pr-1"><ChannelName channel={row} star={extras && !wide && !!row.favourite} playing={row.id === watchingId} /></WatchLink>
                     : <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-2 md:flex-row md:items-center md:justify-start md:gap-2.5 md:px-3"><ChannelName channel={row} /></div>}
                   {extras && wide && row.available && <FavouriteStar channel={row} />}
                 </div>
@@ -287,7 +287,7 @@ export function ListingsGuide({ admin, playback, open }: { admin: boolean; playb
             {filter && <button type="button" onClick={() => chooseFilter('')} className="text-neutral-300 hover:text-accent md:ml-auto">Show all {all.length} channels<PageChevron /></button>}
           </p>
         </> : <OnNowList rows={rows} now={now} playback={playback} selected={selection?.channelId} watching={watchingId} onPick={(channelId, programmeId) => pick({ channelId, programmeId })} />
-          : !guide.isPending && <div className="rounded-xl border border-dashed border-line-2 p-10 text-center"><h2 className="text-lg font-semibold">{filter === FAVOURITES && !query ? 'No favourites yet' : query || filter ? 'No matching channels' : 'No channels yet'}</h2><p className="mt-2 text-sm text-neutral-400">{filter === FAVOURITES && !query ? 'Press the star beside a channel to add it.' : query ? 'Try a channel number or another name.' : filter ? 'Nothing in this category in these hours.' : 'Run a channel scan in the HDHomeRun app, then refresh the lineup in Live TV settings.'}</p>{filter && <button type="button" onClick={() => chooseFilter('')} className={`${secondaryAction} mt-4`}>Show all channels</button>}{admin && !query && !filter && <Link to="/settings/live-tv" className="mt-4 inline-flex min-h-11 items-center underline">Open Live TV settings</Link>}</div>}
+          : !guide.isPending && <div className="rounded-xl border border-dashed border-line-2 p-10 text-center"><h2 className="text-lg font-semibold">{filter === FAVOURITES && !query ? 'No favorites yet' : query || filter ? 'No matching channels' : 'No channels yet'}</h2><p className="mt-2 text-sm text-neutral-400">{filter === FAVOURITES && !query ? 'Press the star beside a channel to add it.' : query ? 'Try a channel number or another name.' : filter ? 'Nothing in this category in these hours.' : 'Run a channel scan in the HDHomeRun app, then refresh the lineup in Live TV settings.'}</p>{filter && <button type="button" onClick={() => chooseFilter('')} className={`${secondaryAction} mt-4`}>Show all channels</button>}{admin && !query && !filter && <Link to="/settings/live-tv" className="mt-4 inline-flex min-h-11 items-center underline">Open Live TV settings</Link>}</div>}
       </section>
       {side}
     </div>}
@@ -495,7 +495,7 @@ function ProgrammePanel({ channel, programme: p, now, playback, loading, extras,
 function FavouriteStar({ channel }: { channel: Pick<LiveGuideChannel, 'id' | 'number' | 'name' | 'favourite'> }) {
   const favourite = useLiveFavourite()
   const on = !!channel.favourite
-  return <IconButton aria-pressed={on} label={on ? `Remove ${channel.number} ${channel.name} from favourites` : `Add ${channel.number} ${channel.name} to favourites`}
+  return <IconButton aria-pressed={on} label={on ? `Remove ${channel.number} ${channel.name} from favorites` : `Add ${channel.number} ${channel.name} to favorites`}
     onClick={() => favourite.mutate({ channelId: channel.id, favourite: !on })} tip="below-start"
     className={`ib ib-ghost ib-sm my-auto mr-1 ${on ? 'text-accent' : 'text-neutral-400'}`} icon={on ? 'star-on' : 'star'} size={16} />
 }
@@ -504,7 +504,7 @@ function FavouriteStar({ channel }: { channel: Pick<LiveGuideChannel, 'id' | 'nu
 function FavouriteButton({ channel }: { channel: Pick<LiveGuideChannel, 'id' | 'number' | 'name' | 'favourite'> }) {
   const favourite = useLiveFavourite()
   const on = !!channel.favourite
-  return <IconButton aria-pressed={on} label={on ? `Remove ${channel.number} ${channel.name} from favourites` : `Add ${channel.number} ${channel.name} to favourites`} onClick={() => favourite.mutate({ channelId: channel.id, favourite: !on })}
+  return <IconButton aria-pressed={on} label={on ? `Remove ${channel.number} ${channel.name} from favorites` : `Add ${channel.number} ${channel.name} to favorites`} onClick={() => favourite.mutate({ channelId: channel.id, favourite: !on })}
     className={`ib ib-ghost ib-sm ${on ? 'text-accent' : ''}`} icon={on ? 'star-on' : 'star'} size={16} tip="below-end" />
 }
 
@@ -543,7 +543,7 @@ function ListingsSearch({ term, wide, now, playback, lead, reminderOf, onOpen, o
   const ends = listedThrough ? `${dayShort(listedThrough, now)} ${timeOfDay(listedThrough)}` : undefined
   return <section aria-labelledby="listings-search" className="space-y-2.5">
     <div className="flex items-center gap-2">
-      <h2 id="listings-search" role="status" className="flex-1 text-lg font-semibold">{!term || results.isPending ? 'Searching…' : hits.length ? `${hits.length} ${hits.length === 1 ? 'programme matches' : 'programmes match'} “${shownTerm}”` : `No programmes match “${shownTerm}”`}</h2>
+      <h2 id="listings-search" role="status" className="flex-1 text-lg font-semibold">{!term || results.isPending ? 'Searching…' : hits.length ? `${hits.length} ${hits.length === 1 ? 'program matches' : 'programs match'} “${shownTerm}”` : `No programs match “${shownTerm}”`}</h2>
       <button type="button" onClick={onBack} className="inline-flex min-h-11 items-center px-2 text-sm text-neutral-300 underline hover:text-accent">Back to the guide</button>
     </div>
     {results.isError && <p role="alert" className="text-sm text-warn">{results.error.message}</p>}

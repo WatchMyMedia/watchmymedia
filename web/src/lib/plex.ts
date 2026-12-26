@@ -164,7 +164,7 @@ const REASONS: Record<string, string> = {
   source_identity_changed:
     'Plex now gives an old link to a different item. Updates are paused to protect your choices. Check Plex, then use Check a restored Plex server only if you restored or rebuilt it.',
   incomplete_snapshot: 'Plex could not return a complete snapshot. Completed changes are kept; retry when the server is reachable.',
-  cancelled: 'Import cancelled. Completed changes are kept.',
+  cancelled: 'Import canceled. Completed changes are kept.',
   needs_reconnect: 'Sign in to Plex again before importing.',
   needs_authorization: 'An admin must reconnect this server before importing.',
   nothing_linked: 'Map at least one person and one library first.',
@@ -210,7 +210,7 @@ export function plexRunActive(status: string): boolean {
 export function plexRunStatus(status: string): string {
   return (
     (
-      { queued: 'Waiting to import', running: 'Importing', complete: 'Complete', partial: 'Incomplete', failed: 'Failed', cancelled: 'Cancelled' } as Record<
+      { queued: 'Waiting to import', running: 'Importing', complete: 'Complete', partial: 'Incomplete', failed: 'Failed', cancelled: 'Canceled' } as Record<
         string,
         string
       >

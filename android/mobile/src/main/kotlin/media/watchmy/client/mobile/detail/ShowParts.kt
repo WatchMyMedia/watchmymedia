@@ -165,7 +165,7 @@ internal fun showFacts(show: ShowDetail): List<String> {
 /** "Continuing · next Nov 4" (gold) or "Ended". */
 internal fun statusLine(show: ShowDetail): Pair<String, Boolean>? {
     val status = show.status ?: return null
-    if (status.isEnded()) return (if (status.contains("cancel", ignoreCase = true)) "Cancelled" else "Ended") to false
+    if (status.isEnded()) return (if (status.contains("cancel", ignoreCase = true)) "Canceled" else "Ended") to false
     val next = monthDay(show.nextAirDate)
     return (if (next != null) "Continuing · next $next" else "Continuing") to true
 }

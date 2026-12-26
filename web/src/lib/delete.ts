@@ -44,7 +44,7 @@ export function chosenApps(p: Preview, c: Choices): App[] {
 
 /** "12 files · 48.3 GB" for what the apps delete. */
 export function filesLine(apps: App[]): string {
-  if (apps.length === 0) return 'Nothing ticked'
+  if (apps.length === 0) return 'Nothing checked'
   const files = apps.reduce((n, a) => n + a.files, 0)
   if (files === 0) return 'No files'
   return `${plural(files, 'file')} · ${formatBytes(apps.reduce((n, a) => n + a.size, 0))}`

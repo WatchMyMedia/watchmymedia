@@ -653,7 +653,7 @@ fun SettingsScreen(
             },
             onDismiss = { overlay = null },
             footer = {
-                Text("How long before a programme starts. $LIVE_REMINDERS_NOTE_TV", style = inter(17.sp, lineHeight = 25.sp), color = WmmColors.TextMuted, modifier = Modifier.padding(horizontal = 18.dp))
+                Text("How long before a program starts. $LIVE_REMINDERS_NOTE_TV", style = inter(17.sp, lineHeight = 25.sp), color = WmmColors.TextMuted, modifier = Modifier.padding(horizontal = 18.dp))
                 Box(Modifier.weight(1f))
                 BackClosesHint(Modifier.padding(horizontal = 24.dp))
             },

@@ -91,7 +91,7 @@ class FakeRowsData(
             ),
         ),
         FakeList(
-            MediaList(FESTIVAL, "This year’s festival favourites", "movie", "mdblist", ListOwner.Me, canEdit = true, screen = RowScreens.HOME, limit = 50, entries = 0, inLibrary = 0,
+            MediaList(FESTIVAL, "This year’s festival favorites", "movie", "mdblist", ListOwner.Me, canEdit = true, screen = RowScreens.HOME, limit = 50, entries = 0, inLibrary = 0,
                 fetchedAtMs = System.currentTimeMillis() - 26 * HOUR, error = "MDBList refused the key", errorAtMs = System.currentTimeMillis() - 2 * HOUR),
             listOf(
                 movie("Dead Reckoning Bay"), Entry(MediaType.Movie, "Harbor Saints", 2020, 70202), movie("The Paper Kite"), Entry(MediaType.Movie, "Harbour Bells", 2022, 70205),

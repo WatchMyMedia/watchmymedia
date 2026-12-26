@@ -38,7 +38,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param series
  * @param state
  * @param canCancel
- * @param reason Why the programme won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19).
+ * @param reason Why the program won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19).
  */
 @Serializable
 
@@ -56,7 +56,7 @@ data class LiveTVRecordingMark (
     @SerialName(value = "canCancel")
     val canCancel: kotlin.Boolean? = null,
 
-    /* Why the programme won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19). */
+    /* Why the program won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19). */
     @SerialName(value = "reason")
     val reason: kotlin.String? = null
 

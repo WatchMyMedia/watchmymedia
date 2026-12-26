@@ -188,7 +188,7 @@ fun liveNextLine(next: LiveProgramme, format: LiveClockFormat): String = "Next: 
  * the guide shows.
  */
 enum class LiveGuideFilter(val label: String) {
-    Favourites("Favourites"), All("All channels"), Movies("Movies"), Sports("Sports"), News("News"), Kids("Kids");
+    Favourites("Favorites"), All("All channels"), Movies("Movies"), Sports("Sports"), News("News"), Kids("Kids");
 
     /**
      * The one rule every client keeps: under

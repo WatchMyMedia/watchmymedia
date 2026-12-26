@@ -34,11 +34,11 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param dropped Programmes in the last fetch left out as invalid.
+ * @param dropped Programs in the last fetch left out as invalid.
  * @param flagged Channels matched by number whose names disagree.
  * @param matched Channels the feed lists.
  * @param missing Channels the feed doesn't list; they still play.
- * @param overlaps Programmes in the last fetch moved to start when the one before ended.
+ * @param overlaps Programs in the last fetch moved to start when the one before ended.
  * @param programmes
  * @param refreshesLeft How many more times Refresh now works today.
  * @param state off, waiting, fetching, ok, stale, firmware (the tuner's firmware gives no DeviceAuth), refused (SiliconDust refused the tuner or account), unavailable (SiliconDust is down or busy), failed or no_tuner. Other values may follow.
@@ -52,7 +52,7 @@ import kotlinx.serialization.encoding.Encoder
 
 data class LiveTVGuideStatus (
 
-    /* Programmes in the last fetch left out as invalid. */
+    /* Programs in the last fetch left out as invalid. */
     @SerialName(value = "dropped")
     val dropped: kotlin.Long,
 
@@ -68,7 +68,7 @@ data class LiveTVGuideStatus (
     @SerialName(value = "missing")
     val missing: kotlin.Long,
 
-    /* Programmes in the last fetch moved to start when the one before ended. */
+    /* Programs in the last fetch moved to start when the one before ended. */
     @SerialName(value = "overlaps")
     val overlaps: kotlin.Long,
 

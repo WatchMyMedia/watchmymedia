@@ -2698,7 +2698,7 @@
             "type": "string"
           },
           "state": {
-            "description": "approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was cancelled as the page was left, or it was signed out), so the page may sign in for it again.",
+            "description": "approved: by anyone; turned-away; gone: withdrawn or replaced by its machine, or run out; waiting: the request still waits and only the sign-in ended (its grant was canceled as the page was left, or it was signed out), so the page may sign in for it again.",
             "enum": [
               "approved",
               "turned-away",
@@ -3240,7 +3240,7 @@
             "type": "boolean"
           },
           "restoreKeys": {
-            "description": "The Android app may enrol its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46.",
+            "description": "The Android app may enroll its restore key here and sign in with it on a new phone (an admin's switch, on by default). Absent while it is off, and on servers below API level 46.",
             "type": "boolean"
           },
           "setupRequired": {
@@ -3616,7 +3616,7 @@
             "type": "integer"
           },
           "doviToneMap": {
-            "description": "Dolby Vision profile 5 is converted to SDR through its RPU, so its colours come out right; without it, its transcodes play with the wrong colours. From apiLevel 8.",
+            "description": "Dolby Vision profile 5 is converted to SDR through its RPU, so its colors come out right; without it, its transcodes play with the wrong colors. From apiLevel 8.",
             "type": "boolean"
           },
           "encoder": {
@@ -3765,7 +3765,7 @@
         "additionalProperties": false,
         "properties": {
           "checksThisMonth": {
-            "description": "Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organisation share Google's free limit.",
+            "description": "Google reCAPTCHA: the checks this server sent Google this calendar month (UTC), about. Other sites in the same Google organization share Google's free limit.",
             "format": "int64",
             "type": "integer"
           },
@@ -4330,7 +4330,7 @@
             "description": "Native apps: sign in as this device and receive a bearer token instead of a cookie."
           },
           "forApproval": {
-            "description": "Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant cancelled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.",
+            "description": "Sign in only to approve this machine's request to join (its id, as an approval link names it): the sign-in is a browser's, with an admin's authority, and ends when the request does (approved by anyone, turned away, its grant canceled, withdrawn or run out), ten minutes at most, however it is used. Its cookie has no Max-Age, so it ends with the browser too. 404 or 409 (approval-ended) when the request isn't waiting, and 403 (approval-needs-admin) for an account that isn't an admin's; either way nobody is signed in.",
             "pattern": "^[0-9a-f]{16}$",
             "type": "string"
           },
@@ -4937,7 +4937,7 @@
             "type": "object"
           },
           "publicKey": {
-            "description": "The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enrol it with the next server.",
+            "description": "The key's public key, as the reply to making it gave it (response.publicKey): SubjectPublicKeyInfo, base64url. Keep it with the key, to enroll it with the next server.",
             "maxLength": 1024,
             "minLength": 1,
             "type": "string"
@@ -7368,7 +7368,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "noFolders (folders chosen, none ticked), folderGone (a ticked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know.",
+            "description": "noFolders (folders chosen, none checked), folderGone (a checked folder no longer exists), titleGone (a title by name is no longer in the library), nothingVisible (the person would see nothing). A plain string: show message for codes you don't know.",
             "type": "string"
           },
           "message": {
@@ -7878,7 +7878,7 @@
             "type": "boolean"
           },
           "guide": {
-            "description": "Programme listings are on and at least one channel has them (API level 13).",
+            "description": "Program listings are on and at least one channel has them (API level 13).",
             "type": "boolean"
           },
           "pauseSeconds": {
@@ -8158,7 +8158,7 @@
             "type": "string"
           },
           "programmes": {
-            "description": "Programmes overlapping the window, in start order. Gaps stay gaps.",
+            "description": "Programs overlapping the window, in start order. Gaps stay gaps.",
             "items": {
               "$ref": "#/components/schemas/LiveTVProgramme"
             },
@@ -8261,7 +8261,7 @@
             "$ref": "#/components/schemas/LiveTVGuideStatus"
           },
           "tmdb": {
-            "description": "Use TMDB pictures and descriptions matched to the same programme, when TMDB is configured.",
+            "description": "Use TMDB pictures and descriptions matched to the same program, when TMDB is configured.",
             "type": "boolean"
           }
         },
@@ -8327,7 +8327,7 @@
         "additionalProperties": false,
         "properties": {
           "dropped": {
-            "description": "Programmes in the last fetch left out as invalid.",
+            "description": "Programs in the last fetch left out as invalid.",
             "format": "int64",
             "type": "integer"
           },
@@ -8369,7 +8369,7 @@
             "type": "string"
           },
           "overlaps": {
-            "description": "Programmes in the last fetch moved to start when the one before ended.",
+            "description": "Programs in the last fetch moved to start when the one before ended.",
             "format": "int64",
             "type": "integer"
           },
@@ -8628,7 +8628,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "episode, show (a programme without episodes, such as news) or movie. Other values may follow.",
+            "description": "episode, show (a program without episodes, such as news) or movie. Other values may follow.",
             "type": "string"
           },
           "live": {
@@ -8658,7 +8658,7 @@
             "description": "Household recording state, only for people who may record (API level 19)."
           },
           "reminder": {
-            "description": "The viewer has a reminder for this programme (API level 15), in the guide and search replies.",
+            "description": "The viewer has a reminder for this program (API level 15), in the guide and search replies.",
             "type": "boolean"
           },
           "repeat": {
@@ -8678,7 +8678,7 @@
             "type": "string"
           },
           "stillUrl": {
-            "description": "A TMDB episode still or movie backdrop matched to this programme: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl.",
+            "description": "A TMDB episode still or movie backdrop matched to this program: a path on this server. The wide details panel and the TVs' hero show it before pictureUrl, credited as from TMDB; everywhere else shows pictureUrl.",
             "type": "string"
           },
           "title": {
@@ -8788,7 +8788,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What was recorded, from its listing: episode, show (a programme without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34).",
+            "description": "What was recorded, from its listing: episode, show (a program without episodes, such as news) or movie; absent for a recording made by time. Other values may follow (API level 34).",
             "type": "string"
           },
           "mediaFileId": {
@@ -9002,7 +9002,7 @@
             "type": "string"
           },
           "reason": {
-            "description": "Why the programme won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19).",
+            "description": "Why the program won't record or didn't, a reason code such as already_recorded, already_scheduled, in_library, not_new, tuners_busy or listing_gone (API level 19).",
             "type": "string"
           },
           "series": {
@@ -9290,7 +9290,7 @@
         "additionalProperties": false,
         "properties": {
           "programmeId": {
-            "description": "A programme from the guide or search that hasn't started.",
+            "description": "A program from the guide or search that hasn't started.",
             "maxLength": 64,
             "minLength": 1,
             "type": "string"
@@ -9341,7 +9341,7 @@
             "type": "string"
           },
           "state": {
-            "description": "set; moved, when a refresh moved the programme to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow.",
+            "description": "set; moved, when a refresh moved the program to start; or gone, when it is no longer in the listings and nothing should notify. Other values may follow.",
             "type": "string"
           },
           "title": {
@@ -9370,7 +9370,7 @@
             "type": "array"
           },
           "leadMinutes": {
-            "description": "How long before a programme starts to remind the viewer: their liveTVReminderMinutes preference.",
+            "description": "How long before a program starts to remind the viewer: their liveTVReminderMinutes preference.",
             "format": "int64",
             "type": "integer"
           }
@@ -15593,7 +15593,7 @@
             "type": "string"
           },
           "title": {
-            "description": "Plex's display name, to recognise the person by. Never used to match anyone.",
+            "description": "Plex's display name, to recognize the person by. Never used to match anyone.",
             "type": "string"
           }
         },
@@ -16785,7 +16785,7 @@
             "type": "boolean"
           },
           "liveTVReminderMinutes": {
-            "description": "Minutes before a programme starts that a Live TV reminder comes: 0, 1, 5, 10 or 15 (API level 15).",
+            "description": "Minutes before a program starts that a Live TV reminder comes: 0, 1, 5, 10 or 15 (API level 15).",
             "format": "int64",
             "type": "integer"
           },
@@ -18825,7 +18825,7 @@
           },
           "description": {
             "description": "What picks them out in the shot, in a few words, as plain text: to tell which person is meant, and second to story. Made by AI from the frame.",
-            "example": "In the grey coat, at the window",
+            "example": "In the gray coat, at the window",
             "type": "string"
           },
           "how": {
@@ -20144,7 +20144,7 @@
             "$ref": "#/components/schemas/RemoteAdminSettings"
           },
           "restoreKeys": {
-            "description": "The Android app may enrol a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46.",
+            "description": "The Android app may enroll a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46.",
             "type": "boolean"
           },
           "scanIntervalMinutes": {
@@ -22898,7 +22898,7 @@
             "type": "boolean"
           },
           "folderIds": {
-            "description": "The folders ticked (library folder ids), when allFolders is false.",
+            "description": "The folders checked (library folder ids), when allFolders is false.",
             "items": {
               "format": "int64",
               "type": "integer"
@@ -22961,7 +22961,7 @@
             "type": "array"
           },
           "undecidedFolderIds": {
-            "description": "When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unticked.",
+            "description": "When allFolders is false. Replies: the folders added since the person's folders were chosen, kept back until an admin decides. Saving: the folders to leave undecided (send back what you read); every other folder not in folderIds is saved as unchecked.",
             "items": {
               "format": "int64",
               "type": "integer"
@@ -24499,7 +24499,7 @@
             "description": "Error"
           }
         },
-        "summary": "A user's watch time, devices and favourites",
+        "summary": "A user's watch time, devices and favorites",
         "tags": [
           "activity"
         ]
@@ -25466,7 +25466,7 @@
     },
     "/api/auth/restore-key/login": {
       "post": {
-        "description": "Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn't asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enrol it again), 401 restore-key-refused for a reply that doesn't check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection's check is for passwords only. API level 46.",
+        "description": "Signs the new phone in as a device, as login does with client: the token is in the reply. The key must be one enrolled here, from the same app (its origin), for this server, and its reply must answer the options just given; the person isn't asked anything. 401 restore-key-unknown when no one here enrolled the key (sign in another way, and enroll it again), 401 restore-key-refused for a reply that doesn't check out, 409 restore-key-ceremony-gone when the options ran out or were used, 429 with Retry-After after repeated failures from an address or with a key. Sign-in protection's check is for passwords only. API level 46.",
         "operationId": "restoreKeySignIn",
         "parameters": [
           {
@@ -25583,7 +25583,7 @@
             "description": "Error"
           }
         },
-        "summary": "Enrol the app's restore key",
+        "summary": "Enroll the app's restore key",
         "tags": [
           "auth"
         ]
@@ -25703,7 +25703,7 @@
     },
     "/api/auth/sessions/{id}/restore-key": {
       "delete": {
-        "description": "Your own devices, or anyone's for admins, from the list of devices (listSessions' restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrols one again. 204 whether or not it held one. API level 46.",
+        "description": "Your own devices, or anyone's for admins, from the list of devices (listSessions' restoreKey). The device stays signed in; no new phone can sign in with its key until the app enrolls one again. 204 whether or not it held one. API level 46.",
         "operationId": "removeRestoreKey",
         "parameters": [
           {
@@ -32659,7 +32659,7 @@
     },
     "/api/libraries/{id}/season-lineups/suggest": {
       "post": {
-        "description": "Saves nothing. A suggestion comes from one of TMDB's other episode orders, from numbers that run on into the next season, from the episode names in the files, from a later show TMDB lists the season as, or from a neighbouring season already lined up.",
+        "description": "Saves nothing. A suggestion comes from one of TMDB's other episode orders, from numbers that run on into the next season, from the episode names in the files, from a later show TMDB lists the season as, or from a neighboring season already lined up.",
         "operationId": "suggestSeasonLineUps",
         "parameters": [
           {
@@ -33506,12 +33506,12 @@
         "operationId": "searchLiveTVGuide",
         "parameters": [
           {
-            "description": "Words to find in programmes' titles and episode titles.",
+            "description": "Words to find in programs' titles and episode titles.",
             "explode": false,
             "in": "query",
             "name": "q",
             "schema": {
-              "description": "Words to find in programmes' titles and episode titles.",
+              "description": "Words to find in programs' titles and episode titles.",
               "maxLength": 100,
               "minLength": 2,
               "type": "string"
@@ -33552,7 +33552,7 @@
             "description": "Error"
           }
         },
-        "summary": "Find programmes on now and later by title",
+        "summary": "Find programs on now and later by title",
         "tags": [
           "live-tv"
         ]
@@ -33774,7 +33774,7 @@
             "description": "Error"
           }
         },
-        "summary": "Record a programme or its series",
+        "summary": "Record a program or its series",
         "tags": [
           "live-tv"
         ]
@@ -34159,7 +34159,7 @@
             "description": "Error"
           }
         },
-        "summary": "Remind the signed-in viewer before a programme starts",
+        "summary": "Remind the signed-in viewer before a program starts",
         "tags": [
           "live-tv"
         ]
@@ -40436,7 +40436,7 @@
     },
     "/api/settings/workers/requests/{id}/grant": {
       "delete": {
-        "description": "For the page that made the grant, when the admin leaves it without the machine having redeemed it (Not now, Close, Exit): the grant then redeems to the answer every refusal gets, and the request goes on waiting as it was. No password, as it only takes something away. 204 once no grant is out, whether one was cancelled or there was none; 404 once the request has gone (answered, redeemed, withdrawn or lapsed), when getWorkers says how it ended.",
+        "description": "For the page that made the grant, when the admin leaves it without the machine having redeemed it (Not now, Close, Exit): the grant then redeems to the answer every refusal gets, and the request goes on waiting as it was. No password, as it only takes something away. 204 once no grant is out, whether one was canceled or there was none; 404 once the request has gone (answered, redeemed, withdrawn or lapsed), when getWorkers says how it ended.",
         "operationId": "cancelWorkerGrant",
         "parameters": [
           {

@@ -62,7 +62,7 @@ export function RecordingsPage() {
   if (!r.enabled) {
     const firstUnmet = ctx.needs.find((n) => !n.met)
     return (
-      <HubPage crumbs={crumbs} title="Recordings" lede="Record programmes into your libraries." pill={{ tone: 'off', label: 'Off' }} banner={banner}>
+      <HubPage crumbs={crumbs} title="Recordings" lede="Record programs into your libraries." pill={{ tone: 'off', label: 'Off' }} banner={banner}>
         {warning && firstUnmet && (
           <Message tone="warn" title={warning.title} actions={<Button small guarded={firstUnmet.key === 'tuner' && !firstTuner} onClick={() => go(needHref(firstUnmet, firstTuner))}>{firstUnmet.action}</Button>}>
             {warning.body}
@@ -92,12 +92,12 @@ export function RecordingsPage() {
       </Card>
       <p className="text-sm text-neutral-400">Scheduled and finished recordings are listed on <HrefLink href="/live-tv/recordings" className="underline">Live TV › Recordings</HrefLink>.</p>
       <RemoveSection title="Turn off">
-        <ItemRow title="Turn recordings off" detail="Any recording in progress is cancelled. Nothing records until they’re on again."
+        <ItemRow title="Turn recordings off" detail="Any recording in progress is canceled. Nothing records until they’re on again."
           control={<Button small variant="danger" onClick={() => { save.reset(); setOff('asking') }}>Turn off…</Button>} />
       </RemoveSection>
       {off === 'asking' && (
         <ConfirmDialog title="Turn recordings off?" confirmLabel="Turn off recordings" busy={save.isPending}
-          stops={[...(recordingNow ? [`${recordingNow} ${recordingNow === 1 ? 'recording' : 'recordings'} in progress, cancelled now.`] : []), 'Scheduled recordings, until recordings are on again.']}
+          stops={[...(recordingNow ? [`${recordingNow} ${recordingNow === 1 ? 'recording' : 'recordings'} in progress, canceled now.`] : []), 'Scheduled recordings, until recordings are on again.']}
           stays={['Finished recordings in your libraries.', 'These settings, for when you turn recordings on again.']}
           error={save.isError ? `${errorText(save.error)} Recordings are still on.` : undefined}
           onClose={() => setOff('idle')}
@@ -225,7 +225,7 @@ function RecordingsSetup({ requested, saved, tv, movies, tuners, liveAccess }: {
         help={<><h4>Keep the server awake</h4><p>The server computer must stay awake for scheduled recordings. While recording, the Mac app keeps it awake.</p><h4>Space</h4><p>HD broadcasts use about 3–7 GB an hour.</p></>}>
         {leave}
         <div className="grid gap-x-6 sm:grid-cols-2 [&>div]:mt-4 [&>div:nth-child(-n+2)]:sm:mt-0">
-          <Select label="Start early" hint="In case a programme starts ahead of time." value={draft.padBefore} options={padding(draft.padBefore).map((n) => [n, minutesWords(n)])} onChange={(padBefore) => patch({ padBefore })} />
+          <Select label="Start early" hint="In case a program starts ahead of time." value={draft.padBefore} options={padding(draft.padBefore).map((n) => [n, minutesWords(n)])} onChange={(padBefore) => patch({ padBefore })} />
           <Select label="End late" hint="In case it runs over." value={draft.padAfter} options={padding(draft.padAfter).map((n) => [n, minutesWords(n)])} onChange={(padAfter) => patch({ padAfter })} />
           <Field label="Keep free on the disk" hint="Recording stops before the disk gets this full. In GB." error={freeError}>
             {(p) => <input {...p} inputMode="decimal" value={keepFree} onChange={(e) => { setKeepFree(e.target.value); if (!keepFreeError(e.target.value)) patch({ minFreeBytes: Math.round(Number(e.target.value) * 1e9) }) }} className={`${fieldInput} sm:max-w-[10rem]`} />}
@@ -262,7 +262,7 @@ function RecordingsSetup({ requested, saved, tv, movies, tuners, liveAccess }: {
   return (
     <FlowFrame {...frame} finished="ok" title="Recordings are on" lede={`${recordAccessLabel(result.access)} can record.`} next={{ label: 'Back to Live TV', href: tvHref() }}>
       <Outcome
-        changed={[`Record appears on programmes in the guide for ${who}.`, `Recorded episodes go to ${result.tvPath} and show in ${lib?.name ?? 'TV Shows'}.`]}
+        changed={[`Record appears on programs in the guide for ${who}.`, `Recorded episodes go to ${result.tvPath} and show in ${lib?.name ?? 'TV Shows'}.`]}
         next={[
           <>Scheduled recordings are listed under <HrefLink href="/live-tv/recordings" className="underline">Live TV › Recordings</HrefLink>.</>,
           'Change any of this from Settings › Live TV › Recordings. Turning recordings off cancels any in progress, and it says so first.',

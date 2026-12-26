@@ -45,7 +45,7 @@ type Capabilities struct {
 	// HardwareUnreachable is the hardware encoder the server converted with
 	// before it ran as a Windows service, which it can't reach as one.
 	HardwareUnreachable string `json:"hardwareUnreachable,omitempty" required:"false" doc:"The hardware encoder (such as h264_nvenc) the server used before it ran as a Windows service and can't reach as one: converting uses the processor. Absent otherwise."`
-	DoviToneMap         bool   `json:"doviToneMap" required:"false" doc:"Dolby Vision profile 5 is converted to SDR through its RPU, so its colours come out right; without it, its transcodes play with the wrong colours. From apiLevel 8."`
+	DoviToneMap         bool   `json:"doviToneMap" required:"false" doc:"Dolby Vision profile 5 is converted to SDR through its RPU, so its colors come out right; without it, its transcodes play with the wrong colors. From apiLevel 8."`
 
 	// zscale means the CPU tone mapping filters are there; gpuToneMap that
 	// the GPU pipeline tone maps too; doviStrip that the dovi_rpu bitstream
