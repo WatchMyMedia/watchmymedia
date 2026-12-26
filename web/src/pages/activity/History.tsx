@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { historyCSV, historyGroupQuery, historyQuery } from '../../api/activity'
+import { librariesQuery } from '../../api/queries'
 import { DeleteViewings } from '../../components/activity/DeleteViewings'
 import { ClearFilters, WhatChip, WhenChip } from '../../components/activity/FilterChips'
 import { DayList, HistoryFoot, HistorySearchBox, HistorySource } from '../../components/activity/HistoryFrame'
@@ -206,6 +207,9 @@ function Filters({ search, set, admin, now, rows }: { search: HistorySearch; set
     return label ? [{ key, name, label }] : []
   })
   if (search.reason) applied.push({ key: 'reason', name: 'Converted', label: REASONS[search.reason] })
+  // Only Stats narrows by library, and its link says which by number.
+  const libraries = useQuery({ ...librariesQuery, enabled: !!search.library, staleTime: 60_000 })
+  if (search.library) applied.push({ key: 'library', name: 'Library', label: libraries.data?.items.find((l) => l.id === search.library)?.name ?? 'One library' })
   const [row] = rows
   if (search.device) applied.push({ key: 'device', name: 'Device', label: row?.device?.name ?? 'One device' })
   if (search.movie || search.show || search.episode) {

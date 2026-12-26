@@ -1,4 +1,5 @@
 import type { HistoryFilters, Reason } from '../../api/activity'
+import type { Which } from '../../api/stats'
 import { PART_NAMES, type LogPart } from '../../lib/logParts'
 import { useAuth } from '../../authContext'
 
@@ -64,6 +65,7 @@ export function validateHistorySearch(s: Record<string, unknown>): HistorySearch
     movie: positive(s.movie),
     show: positive(s.show),
     episode: positive(s.episode),
+    library: positive(s.library),
     fold: s.fold === false || s.fold === 'false' ? false : undefined,
   }
 }
@@ -97,15 +99,29 @@ export function validateLogSearch(s: Record<string, unknown>): LogSearch {
 /** The periods Stats has, in days; 0 is all time. */
 export const PERIODS: readonly number[] = [7, 30, 90, 365, 0]
 
-/** Stats' choices in the address; time watched is the default measure, so by names plays only. */
-export type StatsSearch = { days?: number; by?: 'plays'; user?: number }
+/** The viewings a part of Stats counted, in History: of the same days, person and library, unless `these` say which days. */
+export function inHistory({ days, user, library }: Which, these: HistorySearch): HistorySearch {
+  return { ...(user ? { user } : {}), ...(library ? { library } : {}), ...(days && !these.from ? { days } : {}), ...these }
+}
+
+/** What a chart of a period has a column for: past three months, days are too many to tell apart. */
+export const columnsOf = (days: number): 'day' | 'month' => (days === 0 || days > 90 ? 'month' : 'day')
+
+/**
+ * Stats' choices in the address. Watching, time watched and the most time first are what it shows unless told
+ * otherwise, so each names only the other: how things played, viewings, and the most people first.
+ */
+export type StatsSearch = { view?: 'playback'; days?: number; by?: 'plays'; order?: 'people'; user?: number; library?: number }
 
 export function validateStatsSearch(s: Record<string, unknown>): StatsSearch {
   const days = Number(s.days)
   return {
+    view: oneOf(s.view, ['playback'] as const),
     days: PERIODS.includes(days) && s.days !== undefined && s.days !== '' ? days : undefined,
-    by: s.by === 'plays' ? 'plays' : undefined,
+    by: oneOf(s.by, ['plays'] as const),
+    order: oneOf(s.order, ['people'] as const),
     user: positive(s.user),
+    library: positive(s.library),
   }
 }
 

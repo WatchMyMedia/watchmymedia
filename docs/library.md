@@ -230,11 +230,18 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   the same person's other viewings of it. A viewing from before the server kept those says so.
   Admins also see the server's own lines for it. An old link to a play's log opens its viewing at
   those lines.
-- **Stats**: for 7, 30 or 90 days, 12 months or all time, by time watched or by viewings: the
-  figures beside those of the period before, each day by movies and episodes, how things played
-  and why some were converted, a weekday-by-hour heatmap, the devices used most, and the shows,
-  movies and people watched most. A reason opens the viewings it counts in History. Each chart can
-  be read as a table.
+- **Stats**: for 7, 30 or 90 days, 12 months or all time, and for admins one person or one
+  library, seen two ways. **Watching**, by time watched or by viewings, has the figures beside
+  those of the period before, each day by movies and episodes, how things played and why some were
+  converted, with the device or the person's setting a reason mostly came from, a weekday-by-hour
+  heatmap, the devices used most, and the shows, movies and people watched most, the titles by
+  time or by how many people watched them. **Playback** has how soon plays started, how many
+  viewings had trouble and how long they waited beside the period before; the trouble each day, on
+  what, from where and by how it was sent; how long plays take to start on each device; and for
+  admins the most streams at once each day, what the server sent, how much of it away from home,
+  and which machines converted. A reason, a day's trouble or a line of where it was opens those
+  viewings in History. Each chart can be read as a table. Where history is kept for less long than
+  the period, a line says from which day.
 - **People**: a table of who watched last, what, and how much, which titles and mostly on what in
   the last 30 days, with whoever hasn't watched, and whoever's history is off, folded into a line
   under it. A person's page has how much they watch, what they watched lately and watch most, their

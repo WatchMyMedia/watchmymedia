@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { busiestWords, changeWords, conversionReasons, deviceNote, percentOf, playShares, reasonsNote } from './statsWords'
+import { busiestWords, changeWords, conversionReasons, deviceNote, keptWords, mostlyWords, nothingWords, percentOf, playShares, reasonsNote } from './statsWords'
 
 describe('Stats in words', () => {
   it('splits the period by how it played, in shares that add up to 100', () => {
@@ -69,10 +69,45 @@ describe('why plays were converted', () => {
     ])
   })
 
+  it('says what each mostly came from: a device, or a person, by their setting where it is one', () => {
+    const [bedroom, leo] = [{ id: 22, name: 'Bedroom TV' }, { id: 3, name: 'Leo' }]
+    const said = (reason: string, plays: number, mostly?: object) => {
+      const words = mostlyWords(conversionReasons({ plays, reasons: [{ reason, plays, mostly: mostly as never }] })[0])
+      return words && `${words.before}${'device' in words.from ? words.from.device.name : words.from.says}${words.after}`
+    }
+    expect(said('video-format', 15, { kind: 'device', device: bedroom, plays: 11 })).toBe('Mostly Bedroom TV, 11 of them')
+    expect([3, 2, 1].map((n) => said('audio-format', n, { kind: 'device', device: bedroom, plays: n }))).toEqual(['Bedroom TV, all 3', 'Bedroom TV, both', 'Bedroom TV'])
+    expect(said('sound-settings', 4, { kind: 'user', user: leo, plays: 3 })).toBe('Mostly Leo’s setting, 3 of them')
+    // Choosing a smaller size isn't a setting of theirs.
+    expect(said('smaller', 4, { kind: 'user', user: leo, plays: 3 })).toBe('Mostly Leo, 3 of them')
+    // Nothing did, or it is a kind a newer server has.
+    expect([said('bitrate', 4), said('bitrate', 4, { kind: 'network', plays: 4 })]).toEqual([undefined, undefined])
+  })
+
+  it('says of reasons it doesn’t know, taken together, no one thing they came from', () => {
+    const mostly = { kind: 'device', device: { id: 22, name: 'Bedroom TV' }, plays: 2 }
+    expect(conversionReasons({ plays: 4, reasons: [{ reason: 'teleport', plays: 2, mostly }, { reason: 'other', plays: 1, mostly }] })).toEqual([{ key: 'other', label: 'Another reason', count: 3 }])
+  })
+
   it('is empty with nothing converted', () => {
     expect(conversionReasons({ plays: 0, reasons: [] })).toEqual([])
     expect(conversionReasons(undefined)).toEqual([])
   })
+})
+
+it('says from which day the plays are kept, and which charts go back further', () => {
+  const now = new Date(2026, 11, 23, 18, 0)
+  const kept = 'This server keeps plays from September 25 on, so the figures and lists here cover only those.'
+  expect(keptWords('2026-09-25', now, 'month', 'en-US')).toBe(`${kept} Each month and the shares of How it played cover the whole period.`)
+  expect(keptWords('2026-09-25', now, undefined, 'en-US')).toBe(kept)
+  expect(keptWords('2025-12-24', now, 'kept', 'en-US')).toBe('This server keeps plays from December 24, 2025 on, so everything here covers only those.')
+})
+
+it('says of how long nothing was watched, which is no longer than plays are kept', () => {
+  const now = new Date(2026, 11, 23, 18, 0)
+  expect([nothingWords(7, undefined, now), nothingWords(0, undefined, now), nothingWords(365, '2026-11-24', now, 'en-US')]).toEqual([
+    'Nothing was watched in the last 7 days.', 'Nothing was watched yet.', 'Nothing was watched from November 24 on, which is as far back as this server keeps plays.',
+  ])
 })
 
 it('says whose a device is and what it runs, or only what it runs', () => {

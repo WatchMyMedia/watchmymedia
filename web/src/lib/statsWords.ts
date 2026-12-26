@@ -1,7 +1,8 @@
 import type { Reason } from '../api/activity'
 import type { components } from '../api/schema'
-import { KIND_WORDS, periodLength, watchedWords } from './activityWords'
+import { KIND_WORDS, periodLength, periodWords, watchedWords } from './activityWords'
 import { dateFormat } from './dateFormat'
+import { dateName, noonOn } from './days'
 import { count } from './format'
 import { isReason, REASONS } from './reasons'
 import { hourRange } from './timeOfDay'
@@ -76,24 +77,59 @@ export function busiestWords(values: readonly (readonly number[])[], locale?: st
   return `Busiest on ${listed(days.map((d) => dateFormat({ weekday: 'long' }, locale).format(new Date(2023, 0, 1 + d))))}, ${hours}`
 }
 
-type Conversions = components['schemas']['ActivityConversions']
+type Schemas = components['schemas']
+type Conversions = Schemas['ActivityConversions']
+type Source = Schemas['ActivityReasonSource']
+
+/** One reason of Stats' "Why it was converted": its viewings, and the device or person more than half of them came from, where one did. */
+export type ConversionReason = { key: Reason; label: string; count: number; mostly?: Source }
 
 /**
  * Stats' "Why it was converted": each reason with the viewings it applied to,
  * most first and another reason last whatever its size. A viewing can have
- * several. A reason the server adds later reads as another reason.
+ * several. A reason the server adds later reads as another reason, and those
+ * taken together have no one thing they mostly came from.
  */
-export function conversionReasons(c: Conversions | undefined): { key: Reason; label: string; count: number }[] {
+export function conversionReasons(c: Conversions | undefined): ConversionReason[] {
   if (!c || c.plays <= 0) return []
-  const merged = new Map<Reason, number>()
-  for (const r of c.reasons) {
-    const key = isReason(r.reason) ? r.reason : 'other'
-    merged.set(key, (merged.get(key) ?? 0) + r.plays)
+  const merged = new Map<Reason, ConversionReason>()
+  for (const { reason, plays, mostly } of c.reasons) {
+    if (plays <= 0) continue
+    const key = isReason(reason) ? reason : 'other'
+    const was = merged.get(key)
+    merged.set(key, { key, label: REASONS[key], count: plays + (was?.count ?? 0), ...(mostly && !was ? { mostly } : {}) })
   }
-  return [...merged.entries()]
-    .filter(([, plays]) => plays > 0)
-    .map(([key, plays]) => ({ key, label: REASONS[key], count: plays }))
-    .sort((a, b) => Number(a.key === 'other') - Number(b.key === 'other') || b.count - a.count)
+  return [...merged.values()].sort((a, b) => Number(a.key === 'other') - Number(b.key === 'other') || b.count - a.count)
+}
+
+/** What a reason mostly came from: a device, or a person, said as their setting where the reason is one. */
+type From = { device: Schemas['ActivityDevice'] } | { person: Schemas['ActivityUserRef']; says: string }
+
+/** What a reason mostly came from, with the words either side: "Mostly Bedroom TV, 11 of them", or "Leo’s setting, all 3" where it was everything. */
+export function mostlyWords({ key, count: all, mostly }: ConversionReason): { before: string; from: From; after: string } | undefined {
+  const { kind, device, user } = mostly ?? {}
+  const from = kind === 'device' && device ? { device } : kind === 'user' && user ? { person: user, says: key === 'sound-settings' ? `${user.name}’s setting` : user.name } : undefined
+  if (!mostly || !from) return undefined
+  const every = mostly.plays >= all
+  return { before: every ? '' : 'Mostly ', from, after: !every ? `, ${count(mostly.plays)} of them` : all === 1 ? '' : all === 2 ? ', both' : `, all ${count(all)}` }
+}
+
+/**
+ * What Stats covers where the server keeps plays for less long than the period:
+ * from which day, and how far back its charts go. The daily totals outlive the
+ * plays, so a chart of those is of the whole period (`charts` is what its
+ * columns are), and one counted from the plays is not ('kept'); with neither
+ * said, nothing is said of them.
+ */
+export function keptWords(from: string, now: Date, charts?: 'kept' | 'day' | 'month', locale?: string): string {
+  const covers = charts === 'kept' ? 'everything here covers' : 'the figures and lists here cover'
+  const whole = charts && charts !== 'kept' ? ` Each ${charts} and the shares of How it played cover the whole period.` : ''
+  return `This server keeps plays from ${dateName(noonOn(from), now, locale)} on, so ${covers} only those.${whole}`
+}
+
+/** Said when a period has no viewings: of all of it, or of as much as the server still keeps plays of. */
+export function nothingWords(days: number, keptFrom: string | undefined, now: Date, locale?: string): string {
+  return keptFrom ? `Nothing was watched from ${dateName(noonOn(keptFrom), now, locale)} on, which is as far back as this server keeps plays.` : `Nothing was watched ${periodWords(days) || 'yet'}.`
 }
 
 /** Under the reasons, when they add up to more than the converted viewings they are about: one viewing counts under each of its reasons. */

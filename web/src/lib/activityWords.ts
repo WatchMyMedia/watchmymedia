@@ -282,6 +282,9 @@ export function personName(user: { id: number; name: string }): string {
   return user.id ? user.name : `${user.name} (deleted)`
 }
 
+/** A device by its name, or that it gave none. */
+export const deviceName = (device: Pick<Device, 'name'> | undefined): string => device?.name || 'An unknown device'
+
 /** "14 s", "1 min 20 s", "0.4 s": a wait, or a start. */
 export function waitWords(ms: number): string {
   if (ms < 9_950) return `${(Math.max(0, ms) / 1000).toFixed(1).replace(/\.0$/, '')} s`

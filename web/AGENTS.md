@@ -67,10 +67,13 @@ the user asks in this conversation; see Authority in the root file.
 - **Activity's pages** are made from the shared parts in
   `src/components/activity/`: one row for a viewing (`ViewingRow.tsx`), one
   table, one strip of figures, one closed panel and one filter chip
-  (`Parts.tsx`), whose menu is `MoreMenu`; the chips for when, what and
-  whom are `FilterChips.tsx` and `PersonChip.tsx`. Their words are in
+  (`Parts.tsx`), whose menu is `MoreMenu`; the chips for when, what,
+  whom and which library are `FilterChips.tsx`, `PersonChip.tsx` and
+  `LibraryChip.tsx`. A tab seen more than one way (History by its source,
+  Stats as Watching or Playback) starts with `TopLine.tsx`: a link to each
+  view, with the view in the address, and what the one shown adds up to. Their words are in
   `src/lib/activityWords.ts`, `viewings.ts` (rows), `oneViewing.ts`,
-  `statsWords.ts`, `reasons.ts`, `peopleWords.ts`, `logWords.ts` (with
+  `statsWords.ts`, `playbackWords.ts`, `reasons.ts`, `peopleWords.ts`, `logWords.ts` (with
   `logTail.ts`, the lines the Log keeps, and `logParts.ts`, the names a
   viewing's page and the address need too) and `days.ts`: one module
   for each page or two, so no page loads another's. What the server decides
@@ -79,7 +82,12 @@ the user asks in this conversation; see Authority in the root file.
   takes its day from `useToday`, which moves a page left open on past
   midnight; the Log's is its newest line's, where that is the later. A field that is absent is not known, and nothing is drawn for
   it. An address holds only what the server takes (`shared.ts`), so a page
-  never checks it again. A button that goes with the press hands its focus
+  never checks it again. A number in Stats that opens History opens the
+  viewings it counted, narrowed as Stats is (`inHistory`), and one that
+  History can't be narrowed to opens nothing. Stats' Playback says where
+  plays had trouble and leaves out what a wait was down to, though the server
+  sends its guess (`cause`, and each day's `server` and `connection`);
+  trouble is drawn in orange (`warn`). A button that goes with the press hands its focus
   on (`focus.ts`). A play that ends refetches everything of Activity but a
   list read past its first page, which waits until its reader is back at
   its top (`useReadAtTop`). Their tests draw

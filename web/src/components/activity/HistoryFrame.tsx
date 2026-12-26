@@ -1,32 +1,29 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
 import type { Day } from '../../lib/viewings'
 import { LONGEST_SEARCH } from '../../pages/activity/shared'
 import { Icon } from '../Icon'
 import { Failed, type Asked } from './Parts'
+import { TopLine, type Answering } from './TopLine'
 import { takesFocus } from './focus'
 import { rowsPanel, smallButton } from './styles'
 
 // History is one page over two sources, what was watched here and what Plex
 // brought across: this is what both are drawn with.
 
-/** Which of the two is shown, keeping the person chosen, and what it adds up to: not until it has answered, as the count still here is of what was asked before. */
-export function HistorySource({ plex, user, of, children }: { plex: boolean; user?: number; of: { isPending: boolean; isPlaceholderData: boolean }; children?: ReactNode }) {
+/** Which of the two is shown, keeping the person chosen, and what it adds up to. */
+export function HistorySource({ plex, user, of, children }: { plex: boolean; user?: number; of: Answering; children?: ReactNode }) {
   const search = user ? { user } : {}
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 pt-5">
-      <nav className="seg max-md:[&>*]:min-h-11" aria-label="Which history">
-        <Link to="/activity/history" search={search} aria-current={plex ? undefined : 'page'} className={plex ? '' : 'on'}>
-          Watched here
-        </Link>
-        <Link to="/activity/plex-history" search={search} aria-current={plex ? 'page' : undefined} className={plex ? 'on' : ''}>
-          Brought from Plex
-        </Link>
-      </nav>
-      <p aria-live="polite" className="ml-auto text-[13.5px] text-neutral-400 max-md:ml-0 max-md:basis-full [&_b]:font-semibold [&_b]:text-neutral-100">
-        {of.isPending || of.isPlaceholderData ? 'Loading…' : children}
-      </p>
-    </div>
+    <TopLine
+      label="Which history"
+      views={[
+        { name: 'Watched here', link: { to: '/activity/history', search }, on: !plex },
+        { name: 'Brought from Plex', link: { to: '/activity/plex-history', search }, on: plex },
+      ]}
+      of={of}
+    >
+      {children}
+    </TopLine>
   )
 }
 

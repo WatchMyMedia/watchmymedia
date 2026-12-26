@@ -42,6 +42,7 @@ export type HistoryFilters = {
   movie?: number
   show?: number
   episode?: number
+  library?: number
   /** Has each day a page touches say all it holds. */
   dayTotals?: true
 }

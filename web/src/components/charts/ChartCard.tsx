@@ -6,9 +6,10 @@ import { thumb } from '../thumb'
  * A chart under its heading, with a note or a key beside it, and one press to
  * the same numbers as a table: every value, without hovering. Asking again
  * keeps the last drawing, dimmed, so nothing jumps; a request that failed says
- * so in the chart's place, with Try again.
+ * so in the chart's place, with Try again. `foot` is what stays under it
+ * either way: a word on the chart, or the figures it goes with.
  */
-export function ChartSection({ id, title, note, of, chart, table, className = '' }: { id: string; title: string; note?: ReactNode; of: Asked & { data: unknown; isPlaceholderData: boolean }; chart: ReactNode; table: ReactNode; className?: string }) {
+export function ChartSection({ id, title, note, of, chart, table, foot, className = '' }: { id: string; title: string; note?: ReactNode; of: Asked & { data: unknown; isPlaceholderData: boolean }; chart: ReactNode; table: ReactNode; foot?: ReactNode; className?: string }) {
   const [asTable, setAsTable] = useState(false)
   const drawn = of.data !== undefined
   return (
@@ -22,7 +23,10 @@ export function ChartSection({ id, title, note, of, chart, table, className = ''
         )}
       </Heading>
       {drawn || !of.isError ? (
-        <div className={`panel mt-3.5 p-[18px] transition-opacity ${of.isPlaceholderData ? 'opacity-50' : ''}`}>{drawn && (asTable ? <div className="max-h-80 overflow-auto">{table}</div> : chart)}</div>
+        <div className={`panel mt-3.5 p-[18px] transition-opacity ${of.isPlaceholderData ? 'opacity-50' : ''}`}>
+          {drawn && (asTable ? <div className="max-h-80 overflow-auto">{table}</div> : chart)}
+          {drawn && foot}
+        </div>
       ) : (
         <Failed of={of} />
       )}

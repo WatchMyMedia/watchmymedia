@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PARTS } from '../../lib/logWords'
 import { REASONS } from '../../lib/reasons'
-import { positive, validateHistorySearch, validateLogSearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './shared'
+import { columnsOf, inHistory, positive, validateHistorySearch, validateLogSearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './shared'
 
 describe('Activity’s addresses', () => {
   it('reads an id or a number of days only where there is one', () => {
@@ -22,6 +22,22 @@ describe('Activity’s addresses', () => {
 
   it('keeps all time apart from a period nobody chose', () => {
     expect([validateStatsSearch({ days: '0' }).days, validateStatsSearch({}).days, validateStatsSearch({ days: '5' }).days]).toEqual([0, undefined, undefined])
+  })
+
+  it('names what Stats shows only where it isn’t what it shows unasked', () => {
+    const stats = (s: Record<string, unknown>) => said(validateStatsSearch(s))
+    expect(stats({ view: 'playback', by: 'plays', order: 'people', user: '2', library: '4', days: '90' })).toEqual({ view: 'playback', by: 'plays', order: 'people', user: 2, library: 4, days: 90 })
+    expect(stats({ view: 'watching', by: 'time', order: 'most', user: 'me', library: 'all', days: '' })).toEqual({})
+    expect([0, 7, 90, 365].map(columnsOf)).toEqual(['month', 'day', 'day', 'month'])
+  })
+
+  it('opens in History the viewings Stats counted', () => {
+    const which = { days: 7, user: 2, library: 4 }
+    expect(inHistory(which, { trouble: true })).toEqual({ user: 2, library: 4, days: 7, trouble: true })
+    // A day has its own dates, and all time none.
+    expect(inHistory(which, { from: '2026-12-22', to: '2026-12-22' })).toEqual({ user: 2, library: 4, from: '2026-12-22', to: '2026-12-22' })
+    expect(inHistory({ days: 0 }, {})).toEqual({})
+    expect(set(inHistory(which, { trouble: true }))).toEqual({ user: 2, library: 4, days: 7, trouble: true })
   })
 
   it('keeps to viewings that had trouble, and to every reason there are words for', () => {

@@ -134,6 +134,20 @@ describe('History', () => {
     expect(troubled.router.state.location.search).not.toHaveProperty('trouble')
   })
 
+  it('says which library a link from Stats kept it to, and drops it alone', async () => {
+    answer(server, { '/api/libraries': { items: [{ id: 4, name: 'TV Shows', type: 'tv' }] } })
+    const p = await at({ library: 4, trouble: true })
+    expect(asked()).toMatchObject({ library: '4', trouble: 'true' })
+    expect(p.words()).toContain('Library TV Shows')
+    await press(document.querySelector('[aria-label="Stop showing only TV Shows"]')!)
+    expect(p.router.state.location.search).toMatchObject({ trouble: true })
+    expect(p.router.state.location.search).not.toHaveProperty('library')
+    // Nobody reads the libraries for a history of all of them.
+    server.sent.length = 0
+    await at({})
+    expect(server.to('GET', '/api/libraries')).toEqual([])
+  })
+
   it('tells an opened viewing’s waits as its own page does', async () => {
     const told = [viewing({ ...movie, id: 9, groupCount: 1, waits: 1, waitedMs: 14_000, detail: streamed() })]
     answer(server, { '/api/history/{groupId}': { items: told, waits: 1, waitedMs: 14_000, trouble: true, events: [{ playId: 9, kind: 'jump', at: ago(1500), positionMs: 5 * MIN, toMs: 20 * MIN }, { playId: 9, kind: 'wait', at: ago(1500), positionMs: 20 * MIN, waitedMs: 14_000, afterJumpMs: 300, counted: true }] } })

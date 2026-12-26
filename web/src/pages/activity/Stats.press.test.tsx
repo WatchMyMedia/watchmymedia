@@ -28,6 +28,7 @@ beforeEach(() => {
     '/api/stats/series': (req: { query: { split: string } }) => series(req.query.split),
     '/api/stats/heatmap': { max: 60 * MIN, values: Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d === 5 && (h === 20 || h === 21) ? 60 * MIN : 0))) },
     '/api/activity/users': { items: [summary(robin), summary(sam), summary(leo)] },
+    '/api/libraries': { items: [{ id: 4, name: 'TV Shows', type: 'tv' }, { id: 5, name: 'Movies', type: 'movie' }] },
   })
 })
 afterEach(() => vi.useRealTimers())
@@ -35,6 +36,7 @@ afterEach(() => vi.useRealTimers())
 describe('Stats', () => {
   it('has the period in a strip, each day, how it played and why, when, and what most', async () => {
     const p = await draw(<Stats search={{}} />)
+    expect(p.words()).toContain('100 viewings · 80 h in the last 30 days')
     expect(p.words()).toContain('Watched80 h')
     expect(p.words()).toContain('Viewings100')
     expect(p.words()).toContain('People who watched8 of 15')
@@ -54,7 +56,7 @@ describe('Stats', () => {
   it('sets each figure beside the period before’s, from the one request', async () => {
     answer(server, { '/api/stats/cards': { ...cards, previous } })
     const p = await draw(<Stats search={{}} />)
-    expect(server.to('GET', '/api/stats/cards').map((s) => s.query)).toEqual([{ days: '30', by: 'time', conversions: 'true', compare: 'true' }])
+    expect(server.to('GET', '/api/stats/cards').map((s) => s.query)).toEqual([{ days: '30', by: 'time', conversions: 'true', compare: 'true', peak: 'false', recent: 'false' }])
     const strip = document.querySelector('section[aria-label="The last 30 days in figures"]')!.textContent
     expect(strip).toBe('Watched80 h12 h more than the 30 days beforeViewings1009 fewer than the 30 days beforePeople who watched8 of 15two more than the 30 days beforePlayed as the file is75%63% in the 30 days before')
     expect(p.words()).not.toMatch(/undefined|NaN/)
@@ -97,6 +99,73 @@ describe('Stats', () => {
     expect(p.words()).not.toMatch(/People who watched|undefined/)
     answer(server, { '/api/stats/cards': { ...one, watchers, people: undefined } })
     expect((await draw(<Stats search={{ user: 2 }} />)).words()).not.toMatch(/People who watched|undefined/)
+  })
+
+  it('asks for one library in every part of it, and opens History on the same one', async () => {
+    const p = await draw(<Stats search={{}} />)
+    expect(server.to('GET', '/api/libraries')).toHaveLength(0)
+    await press(p.button(/^Library All/))
+    expect(menuItems()).toEqual(['All', 'TV Shows', 'Movies'])
+    await choose('Movies')
+    expect(p.router.state.location.search).toMatchObject({ library: 5 })
+    server.sent.length = 0
+    const one = await draw(<Stats search={{ library: 5 }} />)
+    expect(one.button(/^Library/).textContent).toContain('Movies')
+    const asked = server.sent.filter((s) => s.path.startsWith('/api/stats/'))
+    expect(asked).toHaveLength(4)
+    expect(asked.map((s) => s.query?.library)).toEqual(['5', '5', '5', '5'])
+    expect(new URL(one.button('Video converted').getAttribute('href')!, 'http://x').search).toBe('?library=5&days=30&mode=transcode')
+    // One that is gone is still narrowed by, and can be dropped.
+    expect((await draw(<Stats search={{ library: 9 }} />)).button(/^Library/).textContent).toContain('One library')
+  })
+
+  it('says what each reason mostly came from, and opens a person’s page', async () => {
+    const mostly = (kind: string, plays: number, of: object) => ({ kind, plays, ...of })
+    const bedroom = { device: { id: 22, name: 'Bedroom TV' }, user: leo }
+    const reasons = [{ reason: 'video-format', plays: 15, mostly: mostly('device', 11, bedroom) }, { reason: 'audio-format', plays: 12 }, { reason: 'sound-settings', plays: 3, mostly: mostly('user', 3, { user: leo }) }]
+    answer(server, { '/api/stats/cards': { ...cards, conversions: { plays: 25, reasons } } })
+    const p = await draw(<Stats search={{}} />)
+    expect(p.words()).toContain('The device can’t play the video’s format15 viewingsMostly Bedroom TV, 11 of them')
+    expect(p.words()).toContain('Boost dialogue or Reduce loud sounds3 viewingsLeo’s setting, all 3')
+    expect(p.button('Leo’s setting').getAttribute('href')).toBe('/activity/users/3')
+    expect(p.words()).not.toMatch(/undefined/)
+  })
+
+  it('orders what was watched most by how many people watched it, for everyone only', async () => {
+    answer(server, { '/api/stats/cards': { ...cards, popularShows: [stat('The Long Weekend', 3, { showId: 62, users: 6 }), stat('Paper Kites', 30, { showId: 61, users: 2 })], popularMovies: [stat('The Glass Coast', 8, { movieId: 51 })] } })
+    const p = await draw(function Page() {
+      return <Stats search={useSearch({ strict: false })} />
+    })
+    const most = () => document.querySelector('section[aria-labelledby="h-most"]')!.textContent
+    expect(most()).not.toContain('The Long Weekend')
+    server.sent.length = 0
+    await press(p.button('By people'))
+    expect(p.router.state.location.search).toEqual({ order: 'people' })
+    expect(most()).toContain('Shows1The Long Weekend6 people2Paper Kites2 people')
+    expect(most()).toContain('Movies1The Glass Coast1 person')
+    // People are still ranked by their own time, and both orders came with the figures.
+    expect(most()).toContain('People1SSam44 h')
+    expect(server.sent).toEqual([])
+    await press(p.button('By time'))
+    expect(p.router.state.location.search).toEqual({})
+    // Counting viewings, the other order is by those.
+    expect((await draw(<Stats search={{ by: 'plays' }} />)).maybeButton('By viewings')).toBeDefined()
+    const one = await draw(<Stats search={{ user: 2, order: 'people' }} />)
+    expect(one.maybeButton('By people')).toBeUndefined()
+    expect(most()).toContain('Paper Kites22 h')
+  })
+
+  it('says from which day its lists are where plays are kept for less long, and what still covers it all', async () => {
+    answer(server, { '/api/stats/cards': { ...cards, keptFrom: '2026-09-25' } })
+    const lists = 'This server keeps plays from September 25 on, so the figures and lists here cover only those.'
+    const p = await draw(<Stats search={{ days: 365 }} />)
+    expect(p.words()).toContain(`${lists} Each month and the shares of How it played cover the whole period. History settings`)
+    expect(p.button('History settings').getAttribute('href')).toBe('/settings/history')
+    // One library's days are counted from the plays themselves.
+    expect((await draw(<Stats search={{ days: 365, library: 4 }} />)).words()).toContain('so everything here covers only those.')
+    const own = await draw(<Stats search={{ days: 365 }} />, { auth: person(false) })
+    expect(own.words()).toContain(lists)
+    expect(own.words()).not.toMatch(/cover the whole period|History settings/)
   })
 
   it('names its periods as History does', async () => {
@@ -239,13 +308,13 @@ describe('Stats', () => {
     const { watchers, people, ...own } = cards
     expect([watchers, people]).toHaveLength(2)
     answer(server, { '/api/stats/cards': { ...own, previous: { plays: 109, playedMs: 68 * 60 * MIN } } })
-    const p = await draw(<Stats search={{ user: 3 }} />, { auth: person(false) })
-    expect(p.maybeButton(/^Person/)).toBeUndefined()
+    const p = await draw(<Stats search={{ user: 3, library: 4, order: 'people' }} />, { auth: person(false) })
+    expect([p.maybeButton(/^Person/), p.maybeButton(/^Library/), p.maybeButton('By people')]).toEqual([undefined, undefined, undefined])
     // Theirs are set beside their own period before.
     expect(p.words()).toContain('12 h more than the 30 days before')
     expect(p.words()).not.toContain('People who watched')
     expect(server.to('GET', '/api/activity/users')).toHaveLength(0)
-    expect(server.sent.filter((s) => s.query?.user)).toEqual([])
+    expect(server.sent.filter((s) => s.query?.user || s.query?.library)).toEqual([])
   })
 
   it('says when nothing was watched', async () => {

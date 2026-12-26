@@ -10,6 +10,10 @@ it('measures each against the most of them, by time or by viewings', () => {
   expect(ranked(items, 'plays').map((r) => [r.amount, r.share])).toEqual([['1 viewing', 0.25], ['4 viewings', 1]])
 })
 
+it('measures by how many people watched, for a list ordered by that', () => {
+  expect(ranked([item({ showId: 61, users: 6 }), item({ title: 'Night Ferry', movieId: 52, users: 1, playedMs: 90_000_000 })], 'people').map((r) => [r.amount, r.share])).toEqual([['6 people', 1], ['1 person', 1 / 6]])
+})
+
 it('draws no bar where none of them has any time yet', () => {
   expect(ranked([item({ showId: 61 }), item({ movieId: 52 })], 'time').map((r) => r.share)).toEqual([0, 0])
 })
