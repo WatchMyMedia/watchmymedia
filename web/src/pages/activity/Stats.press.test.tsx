@@ -129,6 +129,11 @@ describe('Stats', () => {
     expect(p.words()).toContain('Boost dialogue or Reduce loud sounds3 viewingsLeo’s setting, all 3')
     expect(p.button('Leo’s setting').getAttribute('href')).toBe('/activity/users/3')
     expect(p.words()).not.toMatch(/undefined/)
+    // An admin opens the device a reason mostly came from. A member's own device is named, and opens nothing.
+    expect(p.button('Bedroom TV').getAttribute('href')).toBe('/activity/devices/22')
+    const own = await draw(<Stats search={{}} />, { auth: person(false) })
+    expect(own.words()).toContain('Mostly Bedroom TV, 11 of them')
+    expect(own.maybeButton('Bedroom TV')).toBeUndefined()
   })
 
   it('orders what was watched most by how many people watched it, for everyone only', async () => {
@@ -260,6 +265,13 @@ describe('Stats', () => {
     const words = (await draw(<Stats search={{}} />)).words()
     expect(words).toContain('Sam · Android TV')
     expect(words).toContain('Leo · Apple TV')
+    // Each opens its own page, and the tab of them all is one press from the list: for an admin, who alone has them.
+    const p = await draw(<Stats search={{}} />)
+    expect([...document.querySelectorAll('a[href^="/activity/devices/"]')].map((l) => [l.textContent, l.getAttribute('href')])).toEqual([['Living Room TV', '/activity/devices/21'], ['Living Room TV', '/activity/devices/31']])
+    expect(p.button('All devices').getAttribute('href')).toBe('/activity/devices')
+    const own = await draw(<Stats search={{}} />, { auth: person(false) })
+    expect(own.maybeButton('All devices')).toBeUndefined()
+    expect(document.querySelector('a[href^="/activity/devices"]')).toBeNull()
     const one = (await draw(<Stats search={{ user: 2 }} />)).words()
     expect(one).toContain('Android TV')
     expect(one).not.toContain('Sam · Android TV')

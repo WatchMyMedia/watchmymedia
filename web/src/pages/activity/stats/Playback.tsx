@@ -1,7 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { Playback as PlaybackStats, Which } from '../../../api/stats'
-import { DeviceName } from '../../../components/activity/DeviceName'
+import { DeviceLink } from '../../../components/activity/links'
 import { Disclosure, Failed, Figures, Heading, Nothing, Ranked } from '../../../components/activity/Parts'
 import { ChartSection, DataTable } from '../../../components/charts/ChartCard'
 import { StackedColumns } from '../../../components/charts/StackedColumns'
@@ -164,7 +164,7 @@ function StartRows({ lines }: { lines: readonly StartLine[] }) {
           <span className="min-w-0">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
               <span className="min-w-0 break-words">
-                <DeviceName device={s.device} />
+                <DeviceLink device={s.device} />
               </span>
               {s.marked && <span className="pill pill-warn">Slow starts</span>}
             </span>

@@ -1,8 +1,9 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { PageChevron } from '../../../components/Icon'
 import { heatmapQuery, RANKED, seriesQuery, type Cards, type Series, type Which } from '../../../api/stats'
-import { DeviceName } from '../../../components/activity/DeviceName'
 import { Choice, Failed, Figures, Heading, Ranked, type Asked, type RankedItem } from '../../../components/activity/Parts'
+import { DeviceLink } from '../../../components/activity/links'
 import { ranked } from '../../../components/activity/ranked'
 import { quietLink } from '../../../components/activity/styles'
 import { ChartSection, DataTable, Key } from '../../../components/charts/ChartCard'
@@ -60,10 +61,18 @@ export function Watching({ of: cards, which, by, order, onOrder }: Counted & { o
               <WhenPeopleWatch which={which} by={by} who={!admin ? 'you' : user ? 'they' : 'people'} />
               {(c ? c.topDevices.length > 0 : cards.isError) && (
                 <section aria-labelledby="h-what" className={`mt-7 ${fade}`}>
-                  <Heading id="h-what" title="On what" note={c && (c.topDevices.length < RANKED ? `${c.topDevices.length} ${c.topDevices.length === 1 ? 'device' : 'devices'}` : 'the five used most')} />
+                  <Heading id="h-what" title="On what" note={c && (c.topDevices.length < RANKED ? `${c.topDevices.length} ${c.topDevices.length === 1 ? 'device' : 'devices'}` : 'the five used most')}>
+                    {/* Only an admin has the devices' own tab. */}
+                    {admin && (
+                      <Link to="/activity/devices" className="more">
+                        All devices
+                        <PageChevron />
+                      </Link>
+                    )}
+                  </Heading>
                   {c ? (
                     <div className="panel mt-3.5 px-[18px] py-1.5">
-                      <Ranked items={ranked(c.topDevices, by).map((it, i) => ({ ...it, detail: deviceNote(c.topDevices[i].subtitle, everyone) }))} />
+                      <Ranked items={ranked(c.topDevices, by).map((it, i) => ({ ...it, detail: deviceNote(c.topDevices[i].subtitle, everyone), link: deviceLink(admin, c.topDevices[i].deviceId) }))} />
                     </div>
                   ) : (
                     <Failed of={cards} />
@@ -215,6 +224,9 @@ function HowItPlayed({ cards, which }: { cards: Cards | undefined; which: Which 
   )
 }
 
+/** A device's own page, which only an admin may open. */
+const deviceLink = (admin: boolean, id: number | undefined): RankedItem['link'] => (admin && id ? { to: '/activity/devices/$deviceId', params: { deviceId: String(id) } } : undefined)
+
 /** Under a reason, what it mostly came from: a device, or a person, whose page it opens. */
 function mostlyFrom(reason: ConversionReason) {
   const mostly = mostlyWords(reason)
@@ -224,7 +236,7 @@ function mostlyFrom(reason: ConversionReason) {
     <>
       {before}
       {'device' in from ? (
-        <DeviceName device={from.device} />
+        <DeviceLink device={from.device} className={quietLink} />
       ) : (
         <Link to="/activity/users/$userId" params={{ userId: String(from.person.id) }} className={quietLink}>
           {from.says}

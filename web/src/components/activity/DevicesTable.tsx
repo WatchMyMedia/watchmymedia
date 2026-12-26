@@ -64,7 +64,7 @@ export function DevicesTable({ used, idle, people = false }: { used: readonly De
     },
     {
       head: 'Last 30 days',
-      className: 'w-[16%] @max-[720px]:w-[22%]',
+      className: 'w-[16%] @max-[720px]:w-[20%]',
       cell: ({ entry: { last30Days: p } }) =>
         p.viewings ? (
           <span className="block max-w-[160px]">
@@ -85,7 +85,7 @@ export function DevicesTable({ used, idle, people = false }: { used: readonly De
       },
     },
     { head: 'Starts in', wide: true, className: 'w-[8%] text-right tabular-nums', cell: ({ entry: { last30Days: p } }) => p.startMs !== undefined && <span className="whitespace-nowrap">{waitWords(p.startMs)}</span> },
-    { head: 'Trouble', className: 'w-[10%] @max-[720px]:w-[18%]', cell: ({ entry }) => <Trouble entry={entry} /> },
+    { head: 'Trouble', className: 'w-[10%] @max-[720px]:w-[21%]', cell: ({ entry }) => <Trouble entry={entry} /> },
   ]
   return (
     <>

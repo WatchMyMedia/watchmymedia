@@ -109,6 +109,9 @@ describe('Playback', () => {
     expect(lines.map((l) => l.querySelector('.sr-only')!.textContent)).toEqual(['typically 5.8 s, 9 in 10 within 14 s', 'typically 3.1 s, 9 in 10 within 9 s', 'typically 2.2 s, 9 in 10 within 5 s', 'typically 1.6 s, 9 in 10 within 3.4 s'])
     expect(lines.map((l) => l.textContent!.includes('Slow starts'))).toEqual([true, false, false, false])
     expect(section('How long plays take to start')!.textContent).toContain('Slowest first.')
+    // Each device opens its page.
+    expect([...section('How long plays take to start')!.querySelectorAll('li a')].every((a) => /^\/activity\/devices\/\d+$/.test(a.getAttribute('href')!))).toBe(true)
+    expect(section('How long plays take to start')!.querySelectorAll('li a')).toHaveLength(4)
   })
 
   it('folds the devices past the first eight away', async () => {
