@@ -5,6 +5,153 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.5.1
+
+WatchMyMedia now has apps for Amazon's Fire TVs, and every app's words are in US English. A Fire
+TV on Fire OS runs the Android app, which now knows one: it goes by the TV's name, finds servers
+on Fire OS 16, and names the remote's Menu key in its hints. Amazon's newer sticks on Vega OS,
+which run no Android apps, have an app of their own, made from the Samsung and LG TV app.
+Neither is in Amazon's Appstore yet; this release is what goes to Amazon. The words people read
+and hear now say program, favorite, canceled, license and color: on every app, in the messages
+the server sends and in the docs. This release changes the server, with the web app it serves,
+the Mac and Windows apps, and the Android, iPhone and iPad, Apple TV and Samsung and LG apps;
+the Cast receiver has no changes. Nothing in it has run on a real Fire TV, and the Fire TV app
+for Vega OS has not played ordinary video yet; "What was tested", at the end, says what has run
+where.
+
+- This release doesn't change the server's database, so going back to 3.5.0 needs no backup.
+- The server stays at API level 51, and the names the apps and the server exchange are as they
+  were, so 3.5.0 apps work with a 3.5.1 server and 3.5.1 apps with a 3.5.0 one.
+- The Fire TV app for Vega OS needs a server at 3.5.0 or newer.
+- Workers follow their server as before: change the tag to 3.5.1 in a worker's `docker run`,
+  Compose or Kubernetes file when you update the server.
+
+**Fire TV**
+
+Amazon's Fire TVs run one of two systems, and each has its own WatchMyMedia app.
+
+- **Fire OS** is Android underneath, so it runs the Android app: the same file every Android
+  TV runs, `WatchMyMedia-3.5.1.apk` on this release. `docs/apps.md` says how to install it
+  yourself.
+- **Vega OS**, on Amazon's newer sticks such as the Fire TV Stick 4K Select, runs no Android
+  apps. Its app is new in this release. A stick gets its apps from Amazon's Appstore alone, so
+  there is no file of it here.
+- Neither is in Amazon's Appstore yet. Both go to Amazon from this release, as one listing.
+
+**Fire TV on Fire OS**
+
+- The TV goes by the name its settings give it, or by "Fire TV", where it would have shown a
+  model's code such as AFTKRT. A name you set in the app still wins. It signs in as WatchMyMedia
+  for Fire TV.
+- Fire OS 16 asks before an app may find devices on your network. The app asks only when you
+  choose Look on this network, after a line that says the Fire TV is about to ask, and uses the
+  answer only to look for your server. An address you type is tried either way.
+- Its hints draw the remote's Menu key where that key does what holding OK does.
+- Search and the player have no microphone key on a Fire TV, and the app doesn't ask to use the
+  microphone there. Every other TV keeps voice search.
+- Nothing is put on the Fire TV's home screen, which shows no rows from apps.
+- Its words name the Fire TV, and the Fire TV app on a phone, where other TVs name Android and
+  the Google TV app.
+
+**Every Android TV**
+
+- The remote's Menu key (☰), where a remote has one, does at once what holding OK does: it
+  opens a card's menu, or the title's page where an older server gives the card no menu. It does
+  nothing where holding OK plays or changes something.
+- Told no to the system's question about your network, which Android 17 asks as Fire OS 16
+  does, Look on this network came back with no word about it. It now says WatchMyMedia can't
+  look on your Wi-Fi and what is left: enter the address, which takes the focus, or choose
+  Continue to be asked again.
+- Use the TV's keyboard hands a field to the TV's own keyboard. The key that finishes there
+  closed it and did nothing more. It now does what the last key of the app's keyboard does: it
+  connects, signs in, saves a name or asks, and in Search it goes to the results. Opening that
+  keyboard takes one press of OK, where it could take two.
+- Open in YouTube, offered when YouTube won't play a trailer inside the app, shows only where
+  the TV has a YouTube app, and opens it directly. It showed wherever anything took a YouTube
+  link, as a browser does, and then listed those apps to choose from.
+
+**Android phones and tablets**
+
+- Told no to Android 17's question about your network, the Look on this network sheet came
+  back with the words it had before, as if nothing had been answered. It now says WatchMyMedia
+  can't look on your Wi-Fi, with Continue, which asks again, and Enter an address both still
+  there.
+- While a play is cast to a TV, Skip Intro covered the end of the seek bar and the time left
+  on a tablet. Skip Intro, Skip Recap and Skip Credits, the next-episode card and the notes
+  under the top bar now keep clear of the system's bars there, as the player's controls do. A
+  play on the phone or tablet itself looks as it did.
+
+**Fire TV on Vega OS**
+
+- The app is the Samsung and LG TV app in Amazon's shell, with the same screens: Home, Movies,
+  TV, Live TV with the guide and recordings, Search, requests, watchlists, the player and
+  Settings.
+- Signing in is by code only: approve the code the TV shows on a phone or a computer. It has no
+  password form.
+- It needs a server at 3.5.0 or newer. At an older one it says "This app needs WatchMyMedia
+  3.5.0 or newer" and doesn't treat the address as wrong.
+- It plays H.264 itself, and HEVC, 4K and HDR where the stick says it decodes them. What it
+  can't play the server converts, as for every app.
+- It writes a sign-in to the stick's storage at once, since a stick loses power when its TV
+  does.
+- It has no voice search of its own.
+
+**US English**
+
+- The words are spelled the US way wherever a person reads or hears them: on every app's
+  screens and in what screen readers say, in the messages the server sends to be shown, in the
+  API's descriptions, and in the README and `docs/`. Program, favorite, canceled, license,
+  color, center, gray and organization are the common ones, and a box is checked where it was
+  ticked.
+- Names didn't change: routes, events, fields and values such as `/favourite` and `programmes`
+  are as they were, so released apps and scripts read what they did.
+- Settings search on Android still finds Open-source licenses by "licences".
+- The apps' store listings and their screenshots still spell the old way until they are redone.
+
+**Samsung and LG**
+
+- LG: the app declares the access groups for the TV services it calls, which LG's store asks
+  of every app from webOS 27. Earlier webOS doesn't check them. From webOS 26 the TV holds the
+  app to the list: reading the model, the captions setting and whether the TV shows HDR10 are
+  covered. LG documents no group for keeping the screensaver away while a play is
+  paused, so such a TV may refuse that, and a paused play then gets the screensaver.
+- A held Play/Pause is one press, not a run of plays and pauses.
+- Big titles no longer lose the bottom of letters such as g and y.
+
+**Fixes**
+
+- A Mac worker could go on running from an update that had failed its check and been taken
+  back out. A second copy of the worker started while the first was putting the old app back,
+  as the app's worker and the service's can be, ran from files that were gone, beside the
+  program put back. It now stops, and the app put back runs alone.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.5.1. Earlier Mac and Windows apps offer the update under Check for updates.
+- The Android app (phone, tablet, Android TV and Fire TV on Fire OS), the iPhone and iPad app,
+  the Apple TV app and the Samsung and LG TV app are 3.5.1. The Fire TV app for Vega OS is
+  3.5.1 too, its first version. The Cast receiver has no changes.
+- What was tested. The Android app's Fire TV changes were run on an Android TV emulator set to
+  act as a Fire TV, and once on Fire OS, in debug builds, before the changes to the network
+  question, the TV's keyboard, the hints and Open in YouTube, which have run on the emulator
+  only. The Fire TV app for Vega OS was run on Amazon's Vega Virtual Device against a server on
+  a Mac with made-up media: a first start, an address typed on the TV's keyboard, signing in by
+  code, Home, a file played as it is, one remuxed and one converted, Play/Pause, Back, and still
+  signed in after the app was stopped. That device stops the picture of H.264 video with
+  B-frames, which most files have, so every play there used video without them. The phone's
+  sheet after a refusal was run on a phone emulator with Android 17, at a phone's and a tablet's
+  size. Skip Intro while casting was run on a tablet and a phone emulator, with a made-up TV to
+  cast to; the next-episode card and the notes were not brought on screen there. The US English
+  words were held by each app's tests and not read on a screen. The LG
+  app's package was built and checked with LG's tools. Each app's test suite and the server's
+  passed. Not tried yet: a real Fire TV on either system; a server found by looking on a Fire
+  TV's network; ordinary video, HEVC, HDR, Dolby and 5.1 sound, Live TV and YouTube trailers in
+  the Fire TV app for Vega OS; a trailer opened in a Fire TV's YouTube app; a play cast to a
+  real TV; Amazon's review of
+  either app; the LG app on a webOS 26 TV; a real phone, tablet, TV or Apple TV; the Windows app
+  on Windows; and a screen reader.
+
 ## 3.5.0
 
 Activity now says who watched what and how it went, and the server keeps a log an admin can read
