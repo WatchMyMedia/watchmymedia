@@ -7495,7 +7495,7 @@ export interface components {
              * @description Viewings in the history, each counted once however many sittings it took. One still going on is not counted.
              */
             viewings: number;
-            /** @description Everyone who has watched it, who did last first, and last those only a watched mark says did. Someone whose history isn't recorded is not named. */
+            /** @description Everyone who has watched it, who did last first, and last those only a watched mark says did. Someone whose history isn't recorded is named only for viewings the history has from before. */
             watchers: components["schemas"]["ActivityTitleWatcher"][];
             /** Format: int64 */
             year?: number;
@@ -7723,9 +7723,9 @@ export interface components {
              * @description A show: how many of its episodes they have finished, specials not counted.
              */
             episodes?: number;
-            /** @description They have watched it to the end: the movie, or every one of the show's episodes. */
+            /** @description They have watched it to the end: the movie, or every episode of the show the library has a file of, specials not counted. */
             finished: boolean;
-            /** @description A show: the last of its episodes, in order, that they have watched any of. Absent for someone who has watched only specials. */
+            /** @description A show: the last of its episodes, in order, that they have watched any of. Absent for someone who has watched only specials, or only marked episodes that are not listed here. */
             furthest?: components["schemas"]["ActivityFurthestEpisode"];
             /**
              * Format: date-time

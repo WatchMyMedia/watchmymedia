@@ -184,3 +184,45 @@ func TestTitlesExport(t *testing.T) {
 		t.Errorf("a row %q\nwant  %q", rows[0], want)
 	}
 }
+
+// A title's page is there for as long as the server has something of it, and
+// says the same as before once its library is combined with another.
+func TestATitlesOwnPage(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true})
+	films, uhd := newLibrary(t, e.testEnv, "movie", "Films"), newLibrary(t, e.testEnv, "movie", "Films 4K")
+	one, two := e.addMovie(films, 7, "Marigold"), e.addMovie(uhd, 7, "Marigold")
+	for _, m := range []db.Movie{one, two} {
+		e.start(e.memberID, filmItem(m.ID, m.Title), 0, activity.Stream{}).watch(time.Minute).stop()
+		e.after(time.Minute)
+	}
+	page := func(id int64) (d activity.TitleDetail) {
+		t.Helper()
+		e.get(e.client, fmt.Sprint("/stats/titles/movie/", id), &d)
+		return d
+	}
+	if d := page(one.ID); d.Title != "Marigold" || d.Viewings != 1 || len(d.Watchers) != 1 || d.Watchers[0].User.ID != e.memberID || d.Watchers[0].Stopped == nil || len(d.Files) != 1 || d.KnownFrom != "2026-12-20" {
+		t.Errorf("the page: %+v", d)
+	}
+	var list activity.TitleList
+	e.get(e.client, "/stats/titles", &list)
+	if len(list.Items) != 2 {
+		t.Errorf("a film in two libraries: %d lines", len(list.Items))
+	}
+
+	if r := doJSON(t, e.client, http.MethodPost, fmt.Sprintf("%s/api/libraries/%d/folders/move", e.URL, films.ID), fmt.Sprintf(`{"folders":[%d]}`, firstFolder(t, e.testEnv, uhd).ID), nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("combining them: %d %s", r.StatusCode, r.Body)
+	}
+	e.get(e.client, "/stats/titles", &list)
+	if len(list.Items) != 1 || list.Items[0].ID != one.ID || list.Items[0].Viewings != 2 || list.Items[0].FileCount != 2 || list.Items[0].Library != "Films" {
+		t.Errorf("once combined: %+v", list.Items)
+	}
+	if d := page(one.ID); d.Viewings != 2 || len(d.Files) != 2 {
+		t.Errorf("its page then: %+v", d)
+	}
+	for _, path := range []string{"movie/99999", "show/1", fmt.Sprint("movie/", two.ID)} {
+		if r := doJSON(t, e.client, http.MethodGet, e.URL+"/api/stats/titles/"+path, "", nil); r.StatusCode != http.StatusNotFound || !strings.Contains(string(r.Body), "title not found") {
+			t.Errorf("%s: %d %s", path, r.StatusCode, r.Body)
+		}
+	}
+}

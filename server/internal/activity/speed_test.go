@@ -416,6 +416,9 @@ func TestHistorySpeed(t *testing.T) {
 		{"titles, exported", 150 * time.Millisecond, func() error {
 			return tr.EachTitle(ctx, TitlesQuery{Days: 365}, func(TitleLine) error { return nil })
 		}},
+		// A title's page reads its own viewings, a show's 60 episodes' too.
+		{"one show's page", 10 * time.Millisecond, func() error { _, err := tr.Title(ctx, "show", 42); return err }},
+		{"one movie's page", 5 * time.Millisecond, func() error { _, err := tr.Title(ctx, "movie", 42); return err }},
 	}
 	// Outside make bench the median is judged, not the 95th percentile: of 25
 	// runs on a shared runner that is one or two slow ones. On GitHub's

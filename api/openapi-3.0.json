@@ -2954,7 +2954,7 @@
             "type": "integer"
           },
           "watchers": {
-            "description": "Everyone who has watched it, who did last first, and last those only a watched mark says did. Someone whose history isn't recorded is not named.",
+            "description": "Everyone who has watched it, who did last first, and last those only a watched mark says did. Someone whose history isn't recorded is named only for viewings the history has from before.",
             "items": {
               "$ref": "#/components/schemas/ActivityTitleWatcher"
             },
@@ -3367,12 +3367,12 @@
             "type": "integer"
           },
           "finished": {
-            "description": "They have watched it to the end: the movie, or every one of the show's episodes.",
+            "description": "They have watched it to the end: the movie, or every episode of the show the library has a file of, specials not counted.",
             "type": "boolean"
           },
           "furthest": {
             "$ref": "#/components/schemas/ActivityFurthestEpisode",
-            "description": "A show: the last of its episodes, in order, that they have watched any of. Absent for someone who has watched only specials."
+            "description": "A show: the last of its episodes, in order, that they have watched any of. Absent for someone who has watched only specials, or only marked episodes that are not listed here."
           },
           "lastAt": {
             "description": "When they last watched it, as the title's own lastAt says it. Absent when only a watched mark says they did.",
