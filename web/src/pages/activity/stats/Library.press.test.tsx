@@ -3,7 +3,7 @@ import { act } from 'react'
 import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TitleLine } from '../../../api/stats'
-import { ago, answer, holdClock, kitesLine, leo, titleLine } from '../../../testing/household'
+import { ago, answer, holdClock, itsOwn, kitesLine, leo, titleLine } from '../../../testing/household'
 import { choose, draw, fakeServer, menuItems, person, press, settle, type } from '../../../testing/press'
 import { Stats } from '../Stats'
 import { validateStatsSearch } from '../shared'
@@ -93,7 +93,7 @@ describe('The library in Stats', () => {
     expect(glass[0]).toMatch(/^The Glass CoastMovie · 2024/)
     expect(long.slice(5, 7)).toEqual(['1 of 3', 'As the file is'])
     // One request for all of it: neither of the other views' are made, nor the people's, whom this list doesn't choose among.
-    expect(server.sent.map((s) => s.path)).toEqual(['/api/stats/titles'])
+    expect(itsOwn(server).map((s) => s.path)).toEqual(['/api/stats/titles'])
     expect(asked()).toEqual({ days: '30', sort: 'viewings', order: 'desc' })
     expect([p.maybeButton(/^Person/), p.maybeButton('Time watched')]).toEqual([undefined, undefined])
   })

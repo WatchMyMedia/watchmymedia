@@ -5724,6 +5724,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/live-tv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was watched live: each day and each channel, and when no tuner was free (admin)
+         * @description The server keeps one total for each channel and day, with nobody's name and no programs; the history lists nothing watched live. Someone whose history isn't recorded isn't counted. What is being watched now is up to a minute behind.
+         */
+        get: operations["getStatsLiveTV"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stats/playback": {
         parameters: {
             query?: never;
@@ -6968,6 +6988,46 @@ export interface components {
             /** @description Oldest first. For a fixed quality, the first step down Automatic would have taken for each stream. */
             switches: components["schemas"]["ActivityAutoSwitch"][];
         };
+        ActivityLiveChannel: {
+            /** @description The last day of the period, YYYY-MM-DD, it was watched on. Absent for a channel that was only refused. */
+            lastDay?: string;
+            name: string;
+            number: string;
+            /**
+             * Format: int64
+             * @description Time watched in those viewings, without the time they were paused.
+             */
+            playedMs: number;
+            /**
+             * Format: int64
+             * @description Times someone chose a channel and every tuner was in use.
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Times a channel was watched for as long as a play has to last to be kept in the history. Changing the quality, or a player that starts the channel again at once, goes on with the same viewing.
+             */
+            viewings: number;
+        };
+        ActivityLiveDay: {
+            /** @description YYYY-MM-DD, in the server's time zone. */
+            day: string;
+            /**
+             * Format: int64
+             * @description Time watched in those viewings, without the time they were paused.
+             */
+            playedMs: number;
+            /**
+             * Format: int64
+             * @description Times someone chose a channel and every tuner was in use.
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Times a channel was watched for as long as a play has to last to be kept in the history. Changing the quality, or a player that starts the channel again at once, goes on with the same viewing.
+             */
+            viewings: number;
+        };
         ActivityLivePlay: {
             auto?: components["schemas"]["ActivityLiveAuto"];
             /**
@@ -7037,6 +7097,23 @@ export interface components {
              */
             uploadGeneration?: number;
             user: components["schemas"]["ActivityUserRef"];
+        };
+        ActivityLiveTotals: {
+            /**
+             * Format: int64
+             * @description Time watched in those viewings, without the time they were paused.
+             */
+            playedMs: number;
+            /**
+             * Format: int64
+             * @description Times someone chose a channel and every tuner was in use.
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Times a channel was watched for as long as a play has to last to be kept in the history. Changing the quality, or a player that starts the channel again at once, goes on with the same viewing.
+             */
+            viewings: number;
         };
         ActivityMachinePlays: {
             /** @description A transcoding worker's name; empty for this server. */
@@ -10570,6 +10647,35 @@ export interface components {
             segmentFormats?: string[];
             videoCodecs?: string[];
         };
+        LiveTVOutcomes: {
+            /**
+             * Format: int64
+             * @description Of recorded, how many have been deleted. One recorded in part is counted here too once it is deleted.
+             */
+            deleted: number;
+            /**
+             * Format: int64
+             * @description Not recorded.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description What every recording kept now takes on disk, whenever it was made.
+             */
+            keptBytes: number;
+            /**
+             * Format: int64
+             * @description Recorded in part.
+             */
+            partial: number;
+            /** @description Why, for those recorded in part and those not recorded, most first. */
+            reasons: components["schemas"]["LiveTVReasonCount"][];
+            /**
+             * Format: int64
+             * @description Recorded whole, those deleted since included.
+             */
+            recorded: number;
+        };
         LiveTVProgramme: {
             /** @description The original air date as YYYY-MM-DD, or a movie's year as YYYY. */
             airDate?: string;
@@ -10626,6 +10732,12 @@ export interface components {
             ruleId?: string;
             /** Format: date-time */
             startedAt: string;
+        };
+        LiveTVReasonCount: {
+            /** Format: int64 */
+            items: number;
+            /** @description A reason code, as a recording's own; empty when it isn't known. */
+            reason: string;
         };
         LiveTVRecording: {
             /** Format: int64 */
@@ -15757,6 +15869,33 @@ export interface components {
         StartPairingInputBody: {
             /** @description The device to sign in; its name is what the person approving sees. */
             client: components["schemas"]["Client"];
+        };
+        StatsLiveTVOutputBody: {
+            /** @description The channels watched or refused, most time first. Two with the same number and name are one: a channel on two tuners, or of a tuner that was removed and added again. */
+            channels: components["schemas"]["ActivityLiveChannel"][];
+            /** @description Every day of the period, oldest first; for all time, from the first day there is a total of. */
+            days: components["schemas"]["ActivityLiveDay"][];
+            /** @description The first day, YYYY-MM-DD, there is a total of; nothing is known of any before it. Absent when there is none. */
+            knownFrom?: string;
+            /**
+             * Format: int64
+             * @description Time watched in those viewings, without the time they were paused.
+             */
+            playedMs: number;
+            /** @description The same for the same number of days, ending where the period starts. Absent for all time, and when the totals start later than that period does. */
+            previous?: components["schemas"]["ActivityLiveTotals"];
+            /** @description The recordings that started in the period. Absent on a server that can't record. */
+            recordings?: components["schemas"]["LiveTVOutcomes"];
+            /**
+             * Format: int64
+             * @description Times someone chose a channel and every tuner was in use.
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Times a channel was watched for as long as a play has to last to be kept in the history. Changing the quality, or a player that starts the channel again at once, goes on with the same viewing.
+             */
+            viewings: number;
         };
         StopPlayInputBody: {
             /** @description Shown to the viewer. */
@@ -29361,6 +29500,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityHeatmap"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getStatsLiveTV: {
+        parameters: {
+            query?: {
+                /** @description Today and the days before it, so many in all, in the server's time zone; 0 is all time. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatsLiveTVOutputBody"];
                 };
             };
             /** @description Error */

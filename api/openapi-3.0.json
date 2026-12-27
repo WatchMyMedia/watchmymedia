@@ -1772,6 +1772,75 @@
         ],
         "type": "object"
       },
+      "ActivityLiveChannel": {
+        "additionalProperties": false,
+        "properties": {
+          "lastDay": {
+            "description": "The last day of the period, YYYY-MM-DD, it was watched on. Absent for a channel that was only refused.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "playedMs": {
+            "description": "Time watched in those viewings, without the time they were paused.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Times someone chose a channel and every tuner was in use.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewings": {
+            "description": "Times a channel was watched for as long as a play has to last to be kept in the history. Changing the quality, or a player that starts the channel again at once, goes on with the same viewing.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "name",
+          "viewings",
+          "playedMs",
+          "refused"
+        ],
+        "type": "object"
+      },
+      "ActivityLiveDay": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "description": "YYYY-MM-DD, in the server's time zone.",
+            "type": "string"
+          },
+          "playedMs": {
+            "description": "Time watched in those viewings, without the time they were paused.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Times someone chose a channel and every tuner was in use.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewings": {
+            "description": "Times a channel was watched for as long as a play has to last to be kept in the history. Changing the quality, or a player that starts the channel again at once, goes on with the same viewing.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "viewings",
+          "playedMs",
+          "refused"
+        ],
+        "type": "object"
+      },
       "ActivityLivePlay": {
         "additionalProperties": false,
         "properties": {
@@ -1911,6 +1980,32 @@
           "stream",
           "bytesSent",
           "bandwidth"
+        ],
+        "type": "object"
+      },
+      "ActivityLiveTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "playedMs": {
+            "description": "Time watched in those viewings, without the time they were paused.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Times someone chose a channel and every tuner was in use.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewings": {
+            "description": "Times a channel was watched for as long as a play has to last to be kept in the history. Changing the quality, or a player that starts the channel again at once, goes on with the same viewing.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "viewings",
+          "playedMs",
+          "refused"
         ],
         "type": "object"
       },
@@ -10015,6 +10110,52 @@
         },
         "type": "object"
       },
+      "LiveTVOutcomes": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "description": "Of recorded, how many have been deleted. One recorded in part is counted here too once it is deleted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Not recorded.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "keptBytes": {
+            "description": "What every recording kept now takes on disk, whenever it was made.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "partial": {
+            "description": "Recorded in part.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reasons": {
+            "description": "Why, for those recorded in part and those not recorded, most first.",
+            "items": {
+              "$ref": "#/components/schemas/LiveTVReasonCount"
+            },
+            "type": "array"
+          },
+          "recorded": {
+            "description": "Recorded whole, those deleted since included.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recorded",
+          "deleted",
+          "partial",
+          "failed",
+          "reasons",
+          "keptBytes"
+        ],
+        "type": "object"
+      },
       "LiveTVProgramme": {
         "additionalProperties": false,
         "properties": {
@@ -10156,6 +10297,24 @@
           "startedAt",
           "gaps",
           "adBreaks"
+        ],
+        "type": "object"
+      },
+      "LiveTVReasonCount": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "A reason code, as a recording's own; empty when it isn't known.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "items"
         ],
         "type": "object"
       },
@@ -22533,6 +22692,60 @@
         },
         "required": [
           "client"
+        ],
+        "type": "object"
+      },
+      "StatsLiveTVOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "channels": {
+            "description": "The channels watched or refused, most time first. Two with the same number and name are one: a channel on two tuners, or of a tuner that was removed and added again.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityLiveChannel"
+            },
+            "type": "array"
+          },
+          "days": {
+            "description": "Every day of the period, oldest first; for all time, from the first day there is a total of.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityLiveDay"
+            },
+            "type": "array"
+          },
+          "knownFrom": {
+            "description": "The first day, YYYY-MM-DD, there is a total of; nothing is known of any before it. Absent when there is none.",
+            "type": "string"
+          },
+          "playedMs": {
+            "description": "Time watched in those viewings, without the time they were paused.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ActivityLiveTotals",
+            "description": "The same for the same number of days, ending where the period starts. Absent for all time, and when the totals start later than that period does."
+          },
+          "recordings": {
+            "$ref": "#/components/schemas/LiveTVOutcomes",
+            "description": "The recordings that started in the period. Absent on a server that can't record."
+          },
+          "refused": {
+            "description": "Times someone chose a channel and every tuner was in use.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewings": {
+            "description": "Times a channel was watched for as long as a play has to last to be kept in the history. Changing the quality, or a player that starts the channel again at once, goes on with the same viewing.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "channels",
+          "viewings",
+          "playedMs",
+          "refused"
         ],
         "type": "object"
       },
@@ -44118,6 +44331,54 @@
           }
         },
         "summary": "Plays or time by weekday and hour",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/stats/live-tv": {
+      "get": {
+        "description": "The server keeps one total for each channel and day, with nobody's name and no programs; the history lists nothing watched live. Someone whose history isn't recorded isn't counted. What is being watched now is up to a minute behind.",
+        "operationId": "getStatsLiveTV",
+        "parameters": [
+          {
+            "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "default": 30,
+              "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time.",
+              "format": "int64",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsLiveTVOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What was watched live: each day and each channel, and when no tuner was free (admin)",
         "tags": [
           "activity"
         ]

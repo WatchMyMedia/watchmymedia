@@ -133,7 +133,13 @@ receiver also requires its transfer
 measurement capability before it opts in.
 
 A channel someone watches is a row in **Activity › Now playing**, beside the plays
-from the library. Live TV does not create watch history or resume progress. The iPhone, iPad and Apple TV apps are
+from the library. Live TV does not create watch history or resume progress. For admins,
+**Activity › Stats › Live TV** has totals instead: for each channel and day, how many times it
+was watched, for how long, and how often every tuner was in use when someone chose it, along
+with how the recordings came out. The server keeps no names and no programs with them. A
+viewing counts once it has lasted as long as a play must to be kept in History, and nothing
+is counted for people whose history isn't recorded. The totals stay when old history is
+removed, unless **Settings › Watch history › Trim statistics along with history** is on. The iPhone, iPad and Apple TV apps are
 told a channel's sound language and whether it carries closed captions
 ([playback.md](playback.md)), and the iPhone and iPad player's Subtitles button
 and the Apple TV player's Subtitles tab offer them. Broadcast captions on the

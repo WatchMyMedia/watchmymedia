@@ -37,7 +37,7 @@ const REASONS: Record<string, string> = {
   started_late: 'Started late',
 }
 // What already happened: a part lost to busy tuners did record, the rest of it.
-const PAST: Record<string, string> = { tuners_busy: 'The tuners were busy', disk_full: 'Not enough free space' }
+const PAST: Record<string, string> = { tuners_busy: 'The tuners were busy', no_tuners: 'No tuner was free for recordings', disk_full: 'Not enough free space' }
 
 /** The shared words for a reason code; `past` for a failed or part recording, which says what happened. */
 export function reasonWords(reason?: string, past = false): string | undefined {

@@ -2,7 +2,9 @@ package dvr
 
 import (
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -164,4 +166,51 @@ func TestRecordingsCarryTheViewersPlace(t *testing.T) {
 	if err != nil || one.Progress == nil || one.Progress.PositionMs != 60_000 {
 		t.Fatalf("one recording: %+v %v", one, err)
 	}
+}
+
+func TestOutcomesSayHowRecordingsCameOut(t *testing.T) {
+	t.Parallel()
+	f := setup(t, nil)
+	ctx := t.Context()
+	now := unix(f.clock.Load())
+	for i, r := range []record{
+		{State: "done", Bytes: 1000},
+		{State: "done", Bytes: 500},
+		{State: "deleted", Reason: "signal_lost", Bytes: 300},
+		{State: "partial", Reason: "stopped", Bytes: 200},
+		// One that went on after a gap has no reason of its own.
+		{State: "partial", Gaps: []Gap{{Reason: "signal_lost"}, {Reason: "tuners_busy"}}, Bytes: 100},
+		{State: "partial", Reason: "finish_pending", Bytes: 50},
+		{State: "failed", Reason: "tuners_busy"},
+		{State: "failed", Reason: "tuners_busy"},
+		{State: "failed"},
+		{State: "scheduled"}, {State: "cancelled"}, {State: "skipped", Reason: "not_new"}, {State: "recording", Bytes: 70},
+		{State: "failed", Reason: "missed", Start: now.AddDate(0, 0, -40)},
+		{State: "done", Start: now.AddDate(0, 0, -40), Bytes: 10},
+	} {
+		r.ID, r.CreatedAt = strconv.Itoa(i), now.Unix()
+		if r.Start.IsZero() {
+			r.Start = now.Add(-time.Hour)
+		}
+		r.End = r.Start.Add(time.Hour)
+		if r.Gaps == nil {
+			r.Gaps = []Gap{}
+		}
+		if err := put(ctx, f.q, r, now.Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := f.s.Outcomes(ctx, now.AddDate(0, 0, -30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Outcomes{Recorded: 3, Deleted: 1, Partial: 2, Failed: 3, KeptBytes: 1860, Reasons: []ReasonCount{{"tuners_busy", 2}, {"", 1}, {"signal_lost", 1}, {"stopped", 1}}}
+	if !reflect.DeepEqual(*got, want) {
+		t.Errorf("thirty days: %+v\nwant %+v", *got, want)
+	}
+	all, err := f.s.Outcomes(ctx, time.Time{})
+	if err != nil || all.Recorded != 4 || all.Failed != 4 || len(all.Reasons) != 5 || all.KeptBytes != want.KeptBytes {
+		t.Errorf("all time: %+v %v", all, err)
+	}
+	assertPlan(t, f.conn, "live_tv_recording_state", `SELECT state FROM live_tv_recordings INDEXED BY live_tv_recording_state WHERE state IN ('done', 'partial', 'failed', 'deleted') AND start_at >= ?`, 0)
 }

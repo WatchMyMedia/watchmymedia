@@ -351,6 +351,9 @@ export function timeWords(iso: string, locale?: string): string {
 /** How long a period is: "30 days", and "12 months" for a year. */
 export const periodLength = (days: number) => (days === 365 ? '12 months' : `${days} days`)
 
+/** "12 in the 30 days before": a figure's own for the period before. Nothing without one, or for all time. */
+export const beforeWords = (value: string | false | undefined, days: number): string | undefined => (value && days ? `${value} in the ${periodLength(days)} before` : undefined)
+
 /** "in the last 30 days", "in the last 12 months"; empty for all time. */
 export function periodWords(days: number | undefined): string {
   if (!days) return ''

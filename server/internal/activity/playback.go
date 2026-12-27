@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"time"
 
 	"watchmymedia/server/internal/netguard"
 )
@@ -349,25 +348,24 @@ func (t *Tracker) keptFrom(days int) string {
 // everyDay lists a period's days without gaps, oldest first. A day nothing
 // was watched on has no viewings, and for the server's part no streams.
 func (t *Tracker) everyDay(ctx context.Context, period int, days map[string]*PlaybackDay, server bool) ([]PlaybackDay, error) {
-	today, from := t.firstDay(1), t.firstDay(period)
+	from := t.firstDay(period)
 	if from == "" {
 		first, err := t.began(ctx)
 		if err != nil {
 			return nil, err
 		}
-		from = cmp.Or(first, today)
+		from = cmp.Or(first, t.Today())
 		for day := range days {
 			from = min(from, day)
 		}
 	}
-	start, err := time.Parse(time.DateOnly, from)
+	listed, err := t.daysFrom(from)
 	if err != nil {
 		return nil, err
 	}
-	end, _ := time.Parse(time.DateOnly, today)
 	out := []PlaybackDay{}
-	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
-		day := PlaybackDay{Day: d.Format(time.DateOnly)}
+	for _, d := range listed {
+		day := PlaybackDay{Day: d}
 		if had := days[day.Day]; had != nil {
 			day = *had
 		}

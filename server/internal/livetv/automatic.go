@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/upload"
 )
@@ -132,10 +133,7 @@ func (m *Sessions) runAutomatic(s *session) {
 		s.cancel()
 		m.mu.Lock()
 		ids := []string{s.auto.currentID, s.auto.pendingID}
-		if s.view.State != "failed" {
-			s.view.State = "stopped"
-		}
-		s.endedAt = time.Now()
+		m.overLocked(s, time.Now())
 		pendingWarning := len(m.warnings) > 0
 		m.mu.Unlock()
 		for _, id := range ids {
@@ -165,7 +163,12 @@ func (m *Sessions) runAutomatic(s *session) {
 	if inspector, ok := anchor.(interface {
 		Inspect(context.Context, string) (SourceInfo, error)
 	}); ok {
-		if inspected, err := inspector.Inspect(s.ctx, m.opts.FFprobe); err == nil {
+		inspected, err := inspector.Inspect(s.ctx, m.opts.FFprobe)
+		if errors.Is(err, hdhomerun.Busy) {
+			m.fail(s, string(hdhomerun.Busy))
+			return
+		}
+		if err == nil {
 			source = inspected
 		}
 	}
@@ -207,9 +210,8 @@ func (m *Sessions) runAutomatic(s *session) {
 	s.view.URL, s.view.Mode, s.view.ModeReason = child.URL, child.Mode, child.ModeReason
 	s.view.ActualQuality, s.view.OutputGeneration = actual, 1
 	s.view.BufferBytes = child.BufferBytes
-	s.view.State, s.view.ReadyAt = "playing", &now
 	startup.Stop()
-	close(s.ready)
+	m.playingNowLocked(s, now)
 	m.mu.Unlock()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -227,6 +229,8 @@ func (m *Sessions) runAutomatic(s *session) {
 
 func autoStartFailure(err error) string {
 	switch {
+	case errors.Is(err, hdhomerun.Busy):
+		return string(hdhomerun.Busy)
 	case errors.Is(err, upload.ErrLimit), errors.Is(err, playback.ErrTooManySessions):
 		return "server_busy"
 	case errors.Is(err, playback.ErrStorageBudget):
@@ -518,16 +522,7 @@ func (m *Sessions) HeartbeatAutomatic(ctx context.Context, owner Owner, id strin
 		}
 	}
 	if s.endedAt.IsZero() && s.view.State != "stopping" && s.view.State != "failed" {
-		s.view.LastSeenAt = now
-		s.view.Paused = paused
-		if paused && s.pausedAt.IsZero() {
-			s.pausedAt = now
-		} else if !paused {
-			s.pausedAt = time.Time{}
-		}
-		if interacted {
-			s.interactedAt = now
-		}
+		m.heardLocked(s, now, paused, interacted)
 	}
 	currentOutput := m.items[a.currentID]
 	outputFresh := liveOutputFresh(currentOutput)

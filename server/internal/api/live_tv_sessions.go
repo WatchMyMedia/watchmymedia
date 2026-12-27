@@ -156,6 +156,13 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 			return nil, err
 		}
 		owner.Effects = prefs.Audio.Effects()
+		// Whether anything of it is counted is as the person's history is when
+		// they start, as for a play. One that can't be read starts nothing.
+		account, err := deps.Queries.GetUser(ctx, owner.UserID)
+		if err != nil {
+			return nil, err
+		}
+		owner.Unrecorded = account.RecordHistory != 1
 		if in.Body.AutoRecovery && in.Body.Quality != "auto" {
 			return nil, liveError(livetv.ErrQuality)
 		}
@@ -171,8 +178,16 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		}
 		v, err := deps.LiveSessions.StartReplacing(ctx, owner, in.Body.Replaces, in.Body.RequestID, startOne)
 		if errors.Is(err, hdhomerun.Busy) {
-			channel, _ := deps.Queries.GetLiveChannel(ctx, in.Body.ChannelID)
-			deps.Log.WarnContext(ctx, livetv.EveryTunerBusy, logline.CodeKey, logline.CodeRefused, "channel", channel.Name, "user_id", owner.UserID)
+			// Read even for a player that gave up waiting, which was refused too.
+			channel, err := deps.Queries.GetLiveChannel(context.WithoutCancel(ctx), in.Body.ChannelID)
+			if err == nil {
+				deps.LiveSessions.Refused(owner, livetv.Channel{ID: channel.ID, Number: channel.Number, Name: channel.Name})
+			}
+			told := []any{logline.CodeKey, logline.CodeRefused, "channel", channel.Name}
+			if !owner.Unrecorded {
+				told = append(told, "user_id", owner.UserID)
+			}
+			deps.Log.WarnContext(ctx, livetv.EveryTunerBusy, told...)
 		}
 		u, _ := currentUser(ctx)
 		takeoverCanCancel(ctx, deps.Recordings, u, &v)

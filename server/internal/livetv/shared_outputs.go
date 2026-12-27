@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/playback"
 )
 
@@ -162,15 +163,12 @@ func (m *Sessions) runSharedViewer(s *session) {
 			m.opts.OnEnd(s.view.ID)
 		}
 		m.mu.Lock()
-		if s.view.State != "failed" {
-			s.view.State = "stopped"
-		}
+		m.overLocked(s, time.Now())
 		if s.output != nil {
 			output := s.output.producer
 			s.view.Mode, s.view.ModeReason = output.view.Mode, output.view.ModeReason
 			s.view.BufferBytes = output.view.BufferBytes
 		}
-		s.endedAt = time.Now()
 		pending := len(m.warnings) > 0
 		m.mu.Unlock()
 		close(s.done)
@@ -182,6 +180,10 @@ func (m *Sessions) runSharedViewer(s *session) {
 		return
 	}
 	output, err := m.acquireOutput(s)
+	if errors.Is(err, hdhomerun.Busy) {
+		m.fail(s, string(hdhomerun.Busy))
+		return
+	}
 	if err != nil {
 		m.fail(s, "source_unsupported")
 		return
@@ -202,12 +204,10 @@ func (m *Sessions) runSharedViewer(s *session) {
 	if s.ctx.Err() == nil && p.ctx.Err() == nil {
 		// Viewer readiness is distinct from the producer's original evidence.
 		// A late join must never report ReadyAt earlier than its own start.
-		readyAt := time.Now()
-		s.view.State, s.view.ReadyAt = "playing", &readyAt
 		if p.family != nil {
 			s.view.Adaptive = p.family.offer()
 		}
-		close(s.ready)
+		m.playingNowLocked(s, time.Now())
 	}
 	m.mu.Unlock()
 	select {

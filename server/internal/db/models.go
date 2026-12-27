@@ -295,6 +295,16 @@ type LiveTvChannel struct {
 	LastSeenAt  string `json:"last_seen_at"`
 }
 
+type LiveTvDaily struct {
+	LocalDay  string `json:"local_day"`
+	ChannelID string `json:"channel_id"`
+	Number    string `json:"number"`
+	Name      string `json:"name"`
+	Viewings  int64  `json:"viewings"`
+	PlayedMs  int64  `json:"played_ms"`
+	Refused   int64  `json:"refused"`
+}
+
 type LiveTvFavourite struct {
 	UserID    int64  `json:"user_id"`
 	Number    string `json:"number"`

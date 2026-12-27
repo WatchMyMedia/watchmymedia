@@ -232,7 +232,8 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   Admins also see the server's own lines for it. An old link to a play's log opens its viewing at
   those lines.
 - **Stats**: for 7, 30 or 90 days, 12 months or all time, and for admins one person or one
-  library, seen two ways, and by admins a third, Library. **Watching**, by time watched or by viewings, has the figures beside
+  library, seen two ways, and by admins two more: Library and, on a server with Live TV,
+  Live TV, which is of everyone and every channel ([live-tv.md](live-tv.md)). **Watching**, by time watched or by viewings, has the figures beside
   those of the period before, each day by movies and episodes, how things played and why some were
   converted, with the device or the person's setting a reason mostly came from, a weekday-by-hour
   heatmap, the devices used most, and the shows, movies and people watched most, the titles by

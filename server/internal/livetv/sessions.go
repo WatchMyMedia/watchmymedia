@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/logline"
@@ -58,6 +59,9 @@ type Owner struct {
 	// Effects are the person's sound settings, which their sessions apply
 	// to the broadcast's audio.
 	Effects playback.AudioEffects
+	// Unrecorded is set for someone whose history isn't recorded: what they
+	// watch live isn't counted either.
+	Unrecorded bool
 }
 type SessionView struct {
 	Adaptive              *playback.AdaptiveStream `json:"adaptive,omitempty" required:"false"`
@@ -127,6 +131,10 @@ type session struct {
 	replacing  *session
 	read       chan struct{}
 	changeRead bool
+	// viewing is what s adds the time it is watched to, once it has played,
+	// and watching whether it plays now (watched.go).
+	viewing  *viewing
+	watching bool
 }
 type SessionOptions struct {
 	FFmpeg, FFprobe, Dir string
@@ -140,6 +148,11 @@ type SessionOptions struct {
 	OnAdmitDemand func(context.Context, string, int64, bool) error // Automatic child, total bits/s and remote flag
 	OnEnd         func(string)
 	Log           *slog.Logger
+	// Count is told how long a channel is watched and when it is refused
+	// for want of a tuner. A viewing counts once it is MinPlay long. Both
+	// are called with the sessions locked, and may be nil.
+	Count   func(activity.LiveCount)
+	MinPlay func() time.Duration
 }
 
 func (m *Sessions) now() time.Time {
@@ -167,8 +180,9 @@ type Sessions struct {
 	closed     bool
 	startOrder uint64
 	// turns lets one change at a time run for each sign-in.
-	turns map[string]*changeTurn
-	wg    sync.WaitGroup
+	turns    map[string]*changeTurn
+	viewings map[viewingKey]*viewing
+	wg       sync.WaitGroup
 }
 
 func NewSessions(service *Service, manager *playback.Manager, opts SessionOptions) *Sessions {
@@ -176,7 +190,7 @@ func NewSessions(service *Service, manager *playback.Manager, opts SessionOption
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Sessions{service: service, playback: manager, opts: opts, ctx: ctx, cancel: cancel, items: map[string]*session{}, requests: map[string]string{}, outputs: map[string]*sharedLiveOutput{}}
+	m := &Sessions{service: service, playback: manager, opts: opts, ctx: ctx, cancel: cancel, items: map[string]*session{}, requests: map[string]string{}, outputs: map[string]*sharedLiveOutput{}, viewings: map[viewingKey]*viewing{}}
 	service.changed = m.StopMatching
 	service.viewers = m
 	return m
@@ -470,19 +484,26 @@ func (m *Sessions) Heartbeat(ctx context.Context, owner Owner, id string, paused
 	}
 	now := time.Now()
 	if s.endedAt.IsZero() && s.view.State != "stopping" {
-		s.view.LastSeenAt = now
-		s.view.Paused = paused
-		if paused && s.pausedAt.IsZero() {
-			s.pausedAt = now
-		} else if !paused {
-			s.pausedAt = time.Time{}
-		}
-		if interacted {
-			s.interactedAt = now
-		}
+		m.heardLocked(s, now, paused, interacted)
 	}
 	return m.viewLocked(s, now), nil
 }
+
+// heardLocked takes a player's report that it is there. The caller holds m.mu.
+func (m *Sessions) heardLocked(s *session, now time.Time, paused, interacted bool) {
+	s.view.LastSeenAt = now
+	s.view.Paused = paused
+	if paused && s.pausedAt.IsZero() {
+		s.pausedAt = now
+	} else if !paused {
+		s.pausedAt = time.Time{}
+	}
+	if interacted {
+		s.interactedAt = now
+	}
+	m.watchedLocked(s, now, !paused)
+}
+
 func (m *Sessions) Stop(owner Owner, id string) error {
 	s, err := m.find(owner, id)
 	if err != nil {
@@ -762,6 +783,7 @@ func (m *Sessions) Run(ctx context.Context) {
 }
 func (m *Sessions) sweep(now time.Time) {
 	m.mu.Lock()
+	m.forgetLocked(now)
 	var items []*session
 	for id, s := range m.items {
 		if !s.endedAt.IsZero() {
@@ -929,10 +951,7 @@ func (m *Sessions) run(s *session) {
 		}
 		s.cancel()
 		m.mu.Lock()
-		if s.view.State != "failed" {
-			s.view.State = "stopped"
-		}
-		s.endedAt = time.Now()
+		m.overLocked(s, time.Now())
 		if s.producer {
 			// Publish the terminal cause before closing the producer's done channel.
 			// A caller stopping its viewer after storage cleanup must not race the
@@ -1014,7 +1033,12 @@ func (m *Sessions) run(s *session) {
 		if inspector, ok := body.(interface {
 			Inspect(context.Context, string) (SourceInfo, error)
 		}); ok {
-			if source, err := inspector.Inspect(s.ctx, m.opts.FFprobe); err == nil {
+			source, err := inspector.Inspect(s.ctx, m.opts.FFprobe)
+			if errors.Is(err, hdhomerun.Busy) {
+				m.fail(s, string(hdhomerun.Busy)) // a shared source, which opens its tuner after this joined it
+				return
+			}
+			if err == nil {
 				inspected = source
 				plan = chooseLivePlan(s.profile, source, s.view.Quality)
 			}
@@ -1197,10 +1221,8 @@ func (m *Sessions) run(s *session) {
 				}
 				ready := s.view.State == "starting" && (family != nil || liveStartupReady(b))
 				if ready {
-					s.view.State = "playing"
 					startup.Stop()
-					s.view.ReadyAt = &now
-					close(s.ready)
+					m.playingNowLocked(s, now)
 				}
 				m.mu.Unlock()
 				if ready {

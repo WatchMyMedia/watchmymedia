@@ -54,6 +54,14 @@ func New(stream http.HandlerFunc) *Tuner {
 		}, Changed: make(chan struct{})}
 }
 
+// SetError changes what a channel is refused with while the tuner is in use
+// by a test; empty lets it play.
+func (t *Tuner) SetError(reason string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.Error = reason
+}
+
 func (t *Tuner) Counts() (active, peak, opens int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

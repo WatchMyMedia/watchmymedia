@@ -669,6 +669,29 @@ two folders of a library is one. An unmatched file is none.
   the reasons of the lines that were converted every time. Reasons are
   counted by `reasonCount` and named by `sources`, as the cards' are.
 
+**What is watched live** (`internal/livetv/watched.go`,
+`internal/activity/live_tv.go`) is kept as one total for each channel and
+day, `live_tv_daily`: no name, no sign-in, no program and no hour is kept
+with it, and History lists none of it.
+- Every way a channel is watched (a session of its own, an Automatic one, a
+  viewer of a shared output) tells the time heard from its player through
+  `heardLocked`. What feeds them (an Automatic session's outputs, a shared
+  output's producer) is nobody watching: `counts` says which is.
+- A viewing is one sign-in on one channel. It is counted once it is as long
+  as the shortest play History keeps, its time held until then, and a new
+  session of the two within two minutes goes on with it. Two sessions of it
+  at once, as in a change of quality, share one clock and are watched once.
+  A report adds 20 s at most, twice what players report at. Who it was is in
+  memory, for as long as that takes.
+- `Owner.Unrecorded` leaves out someone whose history isn't recorded, from
+  the viewings and from the times no tuner was free, and their id from the
+  log's line for that.
+- A session that never played because every tuner was in use is counted as
+  it ends (`overLocked`), one that never began by the route that starts it.
+- The tracker holds the counts and saves them once a minute, never on a
+  heartbeat, and as the server stops in `Close`, which comes after `Run` and
+  after Live TV has ended its sessions (`runTracker`, `cmd/server`).
+
 **Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
 function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know
 no capitals but the English alphabet's. The same goes for it as for

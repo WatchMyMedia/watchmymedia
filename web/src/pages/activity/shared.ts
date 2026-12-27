@@ -128,7 +128,7 @@ export const columnsOf = (days: number): 'day' | 'month' => (days === 0 || days 
  * another one uses, so going there and back changes nothing.
  */
 export type StatsSearch = {
-  view?: 'playback' | 'library'
+  view?: 'playback' | 'library' | 'live'
   days?: number
   by?: 'plays'
   order?: 'people'
@@ -147,7 +147,7 @@ export const titleKind = (v: unknown): TitleKind | undefined => oneOf(v, ['movie
 export function validateStatsSearch(s: Record<string, unknown>): StatsSearch {
   const days = Number(s.days)
   return {
-    view: oneOf(s.view, ['playback', 'library'] as const),
+    view: oneOf(s.view, ['playback', 'library', 'live'] as const),
     days: PERIODS.includes(days) && s.days !== undefined && s.days !== '' ? days : undefined,
     by: oneOf(s.by, ['plays'] as const),
     order: oneOf(s.order, ['people'] as const),

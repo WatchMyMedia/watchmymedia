@@ -153,7 +153,7 @@ func TestStopWaitsForActivity(t *testing.T) {
 	beat(s, 0, activity.StatePlaying)
 
 	tracker := activity.New(conn, events.NewBus(), quiet, o)
-	last := &lastToClose{plays: running(ctx, tracker.Run), database: conn, told: quiet}
+	last := &lastToClose{plays: runTracker(ctx, tracker), database: conn, told: quiet}
 	// It is up once it has closed the play an earlier server left open.
 	for by := time.Now().Add(20 * s); ; time.Sleep(time.Millisecond) {
 		var open int
@@ -171,8 +171,14 @@ func TestStopWaitsForActivity(t *testing.T) {
 	beat(20*s, 20*s, activity.StateBuffering)
 	beat(2*s, 20*s, activity.StatePlaying)
 	beat(5*s, 600*s, activity.StatePlaying) // a jump, which waits for the next write
+	// Live TV counts what its sessions played as it ends them, just before.
+	tracker.CountLive(activity.LiveCount{ChannelID: "seven", Number: "7.1", Name: "Harbor 7", At: o.Now(), Watched: 5 * time.Minute, Viewing: true})
 	closeWhileBusy(t, last, other)
 
+	var watched int64
+	if err := other.QueryRowContext(ctx, `SELECT played_ms FROM live_tv_daily WHERE channel_id = 'seven' AND viewings = 1`).Scan(&watched); err != nil || watched != 300_000 {
+		t.Errorf("%d ms are kept of five minutes watched live: %v", watched, err)
+	}
 	var waits, waited, startup sql.NullInt64
 	var jumps int
 	if err := other.QueryRowContext(ctx, `SELECT p.waits, p.waited_ms, p.startup_ms,

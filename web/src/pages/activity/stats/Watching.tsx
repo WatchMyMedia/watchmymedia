@@ -7,15 +7,12 @@ import { HowPlayed } from '../../../components/activity/HowPlayed'
 import { ranked } from '../../../components/activity/ranked'
 import { ChartSection, DataTable, Key } from '../../../components/charts/ChartCard'
 import { Heatmap } from '../../../components/charts/Heatmap'
-import { bucketTick, bucketTitle, hourLabel, weekday } from '../../../components/charts/format'
+import { bucketTick, bucketTitle, hourLabel, timeScale, weekday } from '../../../components/charts/format'
 import { SERIES_COLOR } from '../../../components/charts/palette'
 import { StackedColumns, type ColumnSeries } from '../../../components/charts/StackedColumns'
 import { periodWords, viewingsWords, watchedWords } from '../../../lib/activityWords'
 import { busiestWords, changeWords, deviceNote, percentOf, playShares } from '../../../lib/statsWords'
 import { columnsOf, inHistory, useActivityAdmin, type StatsSearch } from '../shared'
-
-const MINUTE = 60_000
-const HOUR = 60 * MINUTE
 
 /** Lines from the server as chart series, in hours when showing time. */
 function toSeries(s: Series, per: number): ColumnSeries[] {
@@ -142,7 +139,7 @@ function EachDay({ of, data, bucket, onOpen }: { of: Parameters<typeof ChartSect
   const buckets = data?.buckets ?? []
   const byTime = data?.by === 'time'
   const most = data ? Math.max(0, ...buckets.map((_, i) => data.lines.reduce((n, l) => n + (l.values[i] ?? 0), 0))) : 0
-  const per = !byTime ? 1 : most > HOUR ? HOUR : MINUTE
+  const { per, unit } = byTime ? timeScale(most) : { per: 1, unit: undefined }
   const series = data ? toSeries(data, per) : []
   const words = (v: number) => (byTime ? watchedWords(v * per) : viewingsWords(Math.round(v)))
   return (
@@ -160,7 +157,7 @@ function EachDay({ of, data, bucket, onOpen }: { of: Parameters<typeof ChartSect
         </span>
       }
       of={of}
-      chart={<StackedColumns label={`${byTime ? 'Time watched' : 'Viewings'} each ${bucket}, episodes and movies stacked`} unit={byTime ? (per === HOUR ? 'h' : 'min') : undefined} buckets={buckets} tick={bucketTick} title={bucketTitle} series={series} format={words} height={210} opens={onOpen && { says: 'See this day in History', go: onOpen }} />}
+      chart={<StackedColumns label={`${byTime ? 'Time watched' : 'Viewings'} each ${bucket}, episodes and movies stacked`} unit={unit} buckets={buckets} tick={bucketTick} title={bucketTitle} series={series} format={words} height={210} opens={onOpen && { says: 'See this day in History', go: onOpen }} />}
       table={<DataTable head={[bucket === 'day' ? 'Day' : 'Month', ...series.map((s) => s.label)]} rows={buckets.map((b, i) => [bucketTitle(b), ...series.map((s) => words(s.values[i]))]).reverse()} />}
     />
   )

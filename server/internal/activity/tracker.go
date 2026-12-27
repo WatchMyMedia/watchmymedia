@@ -75,6 +75,10 @@ type Tracker struct {
 	failed     chan struct{}
 	pause      time.Duration
 
+	// liveTV is what was watched live since it was last saved (live_tv.go).
+	liveMu sync.Mutex
+	liveTV map[liveKey]liveTotal
+
 	// version changes whenever history does, so cached statistics expire.
 	version atomic.Int64
 	cache   statsCache
@@ -120,6 +124,9 @@ func (t *Tracker) Config() Config {
 	defer t.mu.Unlock()
 	return t.cfg
 }
+
+// MinPlay is how long a play has to be to stay in the history.
+func (t *Tracker) MinPlay() time.Duration { return t.Config().MinPlay }
 
 // SetConfig applies changed settings to plays that end from now on.
 func (t *Tracker) SetConfig(c Config) {
@@ -620,8 +627,10 @@ const (
 	// After that the row stays open until the next start.
 	finishTries = 5
 	finishPause = 3 * time.Second
-	// flushWithin is how long the server, stopping, gives those writes.
+	// flushWithin is how long the server, stopping, gives those writes, and
+	// closeWithin how long it then gives what was watched live.
 	flushWithin = 10 * time.Second
+	closeWithin = 2 * time.Second
 )
 
 // finishOr finishes a play, or leaves it to be tried again. One that is gone
@@ -673,6 +682,8 @@ func (t *Tracker) watch(ctx context.Context) {
 	defer tick.Stop()
 	trim := time.NewTicker(6 * time.Hour)
 	defer trim.Stop()
+	live := time.NewTicker(time.Minute)
+	defer live.Stop()
 	var again <-chan time.Time
 	for {
 		select {
@@ -687,13 +698,15 @@ func (t *Tracker) watch(ctx context.Context) {
 			t.reap(ctx)
 		case <-trim.C:
 			t.trimLogged(ctx)
+		case <-live.C:
+			t.saveLiveLogged(ctx)
 		}
 	}
 }
 
 // flush writes what only memory has as the server stops: the plays not
 // finished yet, and what happened in the running ones since their last
-// write, with how they have waited.
+// write, with how they have waited. What was watched live is Close's.
 func (t *Tracker) flush(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, flushWithin)
 	defer cancel()

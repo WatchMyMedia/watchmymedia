@@ -5,13 +5,15 @@ import (
 	"io"
 	"log/slog"
 	"time"
+
+	"watchmymedia/server/internal/activity"
 )
 
 // lastWithin is how long serve gives what it closes last, all of it
-// together: more than what Activity gives its own last writes (ten
-// seconds). A write that is stuck, on a disk that has gone, doesn't hold
-// the server for longer.
-const lastWithin = 12 * time.Second
+// together: more than what Activity gives its own last writes (ten seconds
+// for the plays, then two for what was watched live). A write that is
+// stuck, on a disk that has gone, doesn't hold the server for longer.
+const lastWithin = 14 * time.Second
 
 // lastToClose is what serve closes after everything else, in this order:
 // the workers server, once there is one, which returns only when what it
@@ -35,6 +37,14 @@ func running(ctx context.Context, run func(context.Context)) (stop func()) {
 	done := make(chan struct{})
 	go func() { defer close(done); run(ctx) }()
 	return func() { cancel(); <-done }
+}
+
+// runTracker runs Activity until stop is called, which returns once it has
+// written what its plays have done and what was watched live. Live TV must
+// have ended its sessions by then.
+func runTracker(ctx context.Context, t *activity.Tracker) (stop func()) {
+	stopped := running(ctx, t.Run)
+	return func() { stopped(); t.Close() }
 }
 
 // close closes them in that order, each when the one before it has closed
