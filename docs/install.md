@@ -272,7 +272,9 @@ with `WATCHMYMEDIA_INSTALL` (`macos-app`, `windows-app`, `docker`, `deb`, `rpm`)
 else is a server binary someone runs. A pre-release
 server is offered pre-releases too, and a development build is never offered an update.
 Nothing is checked in the background; `updates.enabled: false`
-(`WATCHMYMEDIA_UPDATES_ENABLED=false`) hides the button. A server with
+(`WATCHMYMEDIA_UPDATES_ENABLED=false`) hides the button, and is how to say that a server should
+never reach the internet: it then can't look up
+[where addresses are](library.md#where-addresses-are) either. A server with
 [transcoding workers](workers.md#updating) needs them on its exact version: update them with
 it.
 

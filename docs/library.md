@@ -257,6 +257,9 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   on your home network, over your tailnet or away from home, when it was first and last seen, and
   each person and device with how many viewings, and a way to those in History. A viewing counts at
   every address a sitting of it came from, so one begun away and finished at home is at both.
+  With [where addresses are](#where-addresses-are) turned on, the panel also says roughly where
+  an address away from home is and which provider it belongs to, and wherever an admin sees Away
+  from home, the town it is near is beside it.
 - **Downloads**: what each phone and tablet holds to watch without a connection, whose it is,
   how much space it takes and what is on its way, for everyone or one person, with Revoke for
   one title or for everything on a device (see [Offline downloads](apps.md#offline-downloads)).
@@ -297,6 +300,45 @@ plays, even when a short ffmpeg run ends before its first progress update.
 These ranges describe media ready on the server, not the viewer's player buffer.
 More numbers, under Now playing's server column, has the encoders by name, how much was sent
 lately and how many downloads are being made smaller.
+
+### Where addresses are
+
+The server can say roughly where an address in Activity is, the town, region and country, and
+which provider its network is registered to. It is off until an admin turns on **Where addresses
+are** in Settings › History, and only admins see it.
+
+**No address leaves your server.** Turning it on has the server fetch two databases, one of towns
+and one of providers, and it looks addresses up in those, on its own disk. A place is looked up
+when it is shown and never kept with a play. Addresses at home, on your tailnet and the server's
+own aren't looked up. The databases are about 65 MB to fetch and 135 MB in `<data_dir>/geoip`,
+outside backups, and are read a little at a time, so they take next to no memory. The server asks
+once a day whether there are newer ones, sending only its version, and fetches those that are new.
+When that fails, it goes on using the ones it has, and Settings says why. Turning it off deletes
+them.
+
+**A town, and not more.** A provider registers its addresses where it likes, so the viewer can be
+a town or more away, and an address on a phone's network can be in another part of the country.
+The databases hold coordinates and postal codes as well; the server doesn't read them, and shows
+nothing finer than a town.
+
+**Where the databases come from.** They are DB-IP's free ones, new each month, which the server
+fetches from downloads.watchmy.media: no account and no key. To use MaxMind's GeoLite2 instead,
+enter the Account ID and a license key of a free MaxMind account in Settings. The server checks
+the key with MaxMind before keeping it, fetches the databases from MaxMind itself, and then also
+says how far from the town an address may be and what time it is there. DB-IP's are used until
+MaxMind's are in place. The key stays on your server: it is in the server's database and its
+backups, and in no reply or log. MaxMind's terms give 30 days to delete a database once a newer
+one is out, so one that MaxMind hasn't confirmed as its newest for 30 days is deleted. Removing the
+key deletes MaxMind's databases and goes back to DB-IP's.
+
+`places.url` in the config file (`WATCHMYMEDIA_PLACES_URL`) is the folder DB-IP's databases are
+fetched from. With it empty, or with `updates.enabled: false`, the server fetches none, MaxMind's
+included, and this can't be turned on.
+
+[IP Geolocation by DB-IP](https://db-ip.com), under the
+[Creative Commons Attribution 4.0 license](https://creativecommons.org/licenses/by/4.0/). With a
+MaxMind key: This product includes GeoLite Data created by MaxMind, available from
+<https://www.maxmind.com>.
 
 Everyone gets "My history" in the account menu; for people who aren't admins it opens their
 own Now playing, History and Stats only.

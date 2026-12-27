@@ -74,7 +74,7 @@ type ListsConfig struct {
 // only.
 type UpdatesConfig struct {
 	// Enabled shows the button; turn it off for a server that should never
-	// reach the internet.
+	// reach the internet, which leaves Places without an address too.
 	Enabled bool   `yaml:"enabled"`
 	URL     string `yaml:"url"`
 	Install string `yaml:"-"`

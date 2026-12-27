@@ -152,5 +152,9 @@ reference in [docs/](docs/README.md) has every setting and detail:
 
 WatchMyMedia is free software under the GNU Affero General Public License, version 3
 ([LICENSE](LICENSE)). The bundled ffmpeg has its own license
-([deploy/macos/FFMPEG-LICENSE.md](deploy/macos/FFMPEG-LICENSE.md)).
+([deploy/macos/FFMPEG-LICENSE.md](deploy/macos/FFMPEG-LICENSE.md)). A server that looks up
+[where addresses are](docs/library.md#where-addresses-are) fetches databases with terms of their
+own: [IP Geolocation by DB-IP](https://db-ip.com), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), or with an admin's MaxMind key GeoLite
+Data created by MaxMind, available from <https://www.maxmind.com>.
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to send changes.
