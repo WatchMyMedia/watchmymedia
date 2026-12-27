@@ -7,6 +7,7 @@ import (
 
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/livetv/hdhomerun"
+	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
 )
 
 // counting keeps sessions without a tuner, and what they count.
@@ -293,9 +294,11 @@ func TestSessionsCountWhatTheyPlay(t *testing.T) {
 	if v, err = m.WaitReady(t.Context(), e.owner, v.ID); err != nil || v.State != "playing" {
 		t.Fatalf("ready=%+v err=%v", v, err)
 	}
+	hdhrtest.Watch()
 	if _, err := m.Heartbeat(t.Context(), e.owner, v.ID, false, false); err != nil {
 		t.Fatal(err)
 	}
+	hdhrtest.Watch()
 	if err := m.Stop(e.owner, v.ID); err != nil {
 		t.Fatal(err)
 	}

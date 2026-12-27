@@ -98,6 +98,7 @@ func TestSharedSessionStartsUseOneSource(t *testing.T) {
 	if active, peak, opens := f.fake.Counts(); active != 1 || peak != 1 || opens != 1 {
 		t.Fatalf("two conversion outputs used %d physical sources (active %d, peak %d)", opens, active, peak)
 	}
+	hdhrtest.Watch()
 	if err := sessions.Stop(owner, first.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -151,6 +152,7 @@ func TestAutomaticLiveKeepsOneLogicalViewerAndTuner(t *testing.T) {
 	if active, peak, opens := f.fake.Counts(); active != 1 || peak != 1 || opens != 1 {
 		t.Fatalf("automatic output retuned: active %d peak %d opens %d", active, peak, opens)
 	}
+	hdhrtest.Watch()
 	if err := sessions.Stop(owner, started.ID); err != nil {
 		t.Fatal(err)
 	}

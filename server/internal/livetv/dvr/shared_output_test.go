@@ -106,6 +106,7 @@ func TestSharedOutputViewerIsolation(t *testing.T) {
 	if _, err := sessions.Media(ctx, owners[1], views[0].ID, "init.mp4"); !errors.Is(err, livetv.ErrOwner) {
 		t.Fatalf("cross-sign-in media: %v", err)
 	}
+	hdhrtest.Watch()
 	revoked.Store(true)
 	if _, err := sessions.Status(ctx, owners[0], views[0].ID); !errors.Is(err, livetv.ErrDisabled) {
 		t.Fatalf("revocation: %v", err)
