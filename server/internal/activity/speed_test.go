@@ -16,6 +16,7 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/netguard"
+	"watchmymedia/server/internal/probe"
 
 	"net/netip"
 )
@@ -212,6 +213,19 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 // opened their rows would read past.
 func seedLibrary(tb testing.TB, conn *sql.DB) {
 	tb.Helper()
+	// A film's own probe: three sound tracks and a dozen subtitles.
+	info := probe.MediaInfo{Container: "mkv", FormatName: "matroska,webm", DurationMs: 7_200_000, Extended: true, Video: []probe.VideoStream{{Codec: "hevc", Profile: "Main 10", Width: 3840, Height: 2160, Detailed: true}}}
+	for i := range 15 {
+		if i < 3 {
+			info.Audio = append(info.Audio, probe.AudioStream{Index: 1 + i, Codec: "dts", Profile: "DTS-HD MA", Channels: 6, ChannelLayout: "5.1(side)", SampleRate: 48000, Language: "eng", Title: "Surround 5.1"})
+		} else {
+			info.Subtitles = append(info.Subtitles, probe.SubtitleStream{Index: 1 + i, Codec: "subrip", Language: "eng", Title: "English"})
+		}
+	}
+	probed, err := probe.Encode(&info)
+	if err != nil {
+		tb.Fatal(err)
+	}
 	for _, q := range []string{
 		`INSERT INTO libraries (id, type, name, path) VALUES (1, 'movie', 'Movies', '/movies'), (2, 'tv', 'TV', '/tv')`,
 		`INSERT INTO movies (id, library_id, tmdb_id, title, year, overview, credits)
@@ -223,9 +237,9 @@ func seedLibrary(tb testing.TB, conn *sql.DB) {
 			SELECT h.item_id, s.id, h.show_id, h.episode_number, h.title, printf('%.200c', 'x')
 			FROM history_items h JOIN seasons s ON s.show_id = h.show_id AND s.number = h.season_number`,
 		`INSERT INTO media_files (id, library_id, path, size, mtime, probe, container, video_codec, audio_codec, width, height, movie_id)
-			SELECT id, 1, '/movies/' || id || '.mkv', 4000000000 + id * 1000003, '', printf('%.3000c', 'x'), 'mkv', 'hevc', 'eac3', 3840, 2160, id FROM movies`,
+			SELECT id, 1, '/movies/' || id || '.mkv', 4000000000 + id * 1000003, '', ?, 'mkv', 'hevc', 'eac3', 3840, 2160, id FROM movies`,
 		`INSERT INTO media_files (id, library_id, path, size, mtime, probe, container, video_codec, audio_codec, width, height)
-			SELECT 10000 + id, 2, '/tv/' || id || '.mkv', 1000000000 + id, '', printf('%.3000c', 'x'), 'mkv', 'h264', 'ac3', 1920, 1080 FROM episodes`,
+			SELECT 10000 + id, 2, '/tv/' || id || '.mkv', 1000000000 + id, '', ?, 'mkv', 'h264', 'ac3', 1920, 1080 FROM episodes`,
 		`INSERT INTO episode_files (episode_id, media_file_id) SELECT id, 10000 + id FROM episodes`,
 		`INSERT INTO watch_state (user_id, item_type, item_id, media_file_id, position_ms, duration_ms, completed, updated_at)
 			SELECT u.id, i.type, i.id, CASE WHEN (i.id + u.id) % 4 THEN i.file END, CASE WHEN (i.id + u.id) % 9 THEN 0 ELSE 600000 END, 1800000, (i.id + u.id) % 9 != 0,
@@ -236,7 +250,11 @@ func seedLibrary(tb testing.TB, conn *sql.DB) {
 			SELECT 'm', 'e', user_id, user_id, user_id || item_type || item_id, 'f', item_type, item_id, 'x', '2020-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
 			FROM watch_state WHERE (item_id + user_id) % 2 = 0`,
 	} {
-		if _, err := conn.ExecContext(context.Background(), q); err != nil {
+		var args []any
+		if strings.Contains(q, "?") {
+			args = []any{string(probed)}
+		}
+		if _, err := conn.ExecContext(context.Background(), q, args...); err != nil {
 			tb.Fatalf("%s: %v", q, err)
 		}
 	}

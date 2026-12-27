@@ -7492,6 +7492,11 @@ export interface components {
             title: string;
             /**
              * Format: int64
+             * @description Of viewings, the ones that had trouble, as the history marks them.
+             */
+            troubled?: number;
+            /**
+             * Format: int64
              * @description Viewings in the history, each counted once however many sittings it took. One still going on is not counted.
              */
             viewings: number;
@@ -7592,8 +7597,15 @@ export interface components {
             watched: number;
         };
         ActivityTitleFile: {
+            /**
+             * Format: int64
+             * @description That track's channels: 6 for 5.1. Absent when not known.
+             */
+            audioChannels?: number;
             /** @description Its first sound track's. */
             audioCodec?: string;
+            /** @description That track's profile, as ffprobe names it (DTS-HD MA, LC); absent when it has none. */
+            audioProfile?: string;
             /** Format: int64 */
             bytes: number;
             container?: string;

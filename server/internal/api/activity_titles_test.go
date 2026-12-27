@@ -179,6 +179,27 @@ func TestTitlesExport(t *testing.T) {
 	if last, err := time.Parse(time.RFC3339, rows[0][7]); err != nil || last.After(e.time()) {
 		t.Errorf("last watched %q: %v", rows[0][7], err)
 	}
+	// The file is the list, read to its end: the same address without its
+	// cursor, a page's size in it or not.
+	for _, query := range []string{"filter=never&days=30&sort=size&order=desc", "filter=never&days=30&sort=last&order=asc", "filter=watched&days=0&sort=viewings&order=desc", "filter=never&days=7&sort=title&order=desc&kind=movie&q=e"} {
+		var lines, saved []string
+		for cursor := ""; ; {
+			var list activity.TitleList
+			e.get(e.client, "/stats/titles?limit=2&"+query+"&cursor="+cursor, &list)
+			for _, l := range list.Items {
+				lines = append(lines, csvCells(titleCells(l))[0])
+			}
+			if cursor = list.NextCursor; cursor == "" {
+				break
+			}
+		}
+		for _, row := range read("?limit=2&" + query) {
+			saved = append(saved, row[0])
+		}
+		if len(lines) == 0 || !slices.Equal(lines, saved) {
+			t.Errorf("%s: the list is %q and the file %q", query, lines, saved)
+		}
+	}
 	rows[0][7] = "then"
 	if want := []string{"Plain", "", "movie", "Films, and more", "3", "1", "180", "then", "true", "0", "0", "3", "0", "audio-format", "Living room TV", "1", "1"}; !slices.Equal(rows[0], want) {
 		t.Errorf("a row %q\nwant  %q", rows[0], want)
@@ -219,6 +240,26 @@ func TestATitlesOwnPage(t *testing.T) {
 	}
 	if d := page(one.ID); d.Viewings != 2 || len(d.Files) != 2 {
 		t.Errorf("its page then: %+v", d)
+	}
+	// A show the library never had, or has no more, answers from the
+	// history, whose filters find the viewings its figures count.
+	lamp := episodeItem(5, 9, "Harbor Lights", "The lamp")
+	e.start(e.memberID, lamp, 0, activity.Stream{}).watch(time.Minute).wait(10 * time.Second).watch(time.Minute).stop()
+	e.after(time.Minute)
+	e.start(1, lamp, 0, activity.Stream{}).watch(time.Minute).stop()
+	var show activity.TitleDetail
+	e.get(e.client, "/stats/titles/show/9", &show)
+	if !show.Gone || show.Title != "Harbor Lights" || show.LibraryID != 0 || len(show.Seasons) != 1 {
+		t.Fatalf("a show that is not in the library: %+v", show)
+	}
+	if ep := show.Seasons[0].Episodes[0]; ep.Viewings != 2 || ep.Troubled != 1 || show.Troubled != 1 {
+		t.Errorf("its episode: %+v", ep)
+	}
+	for query, want := range map[string]int64{"episode=5": 2, "episode=5&trouble=true": 1, "show=9&trouble=true": 1, "episode=6&trouble=true": 0} {
+		var page activity.Page
+		if e.get(e.client, "/history?"+query, &page); page.Total != want {
+			t.Errorf("history of %s: %d viewings, want %d", query, page.Total, want)
+		}
 	}
 	for _, path := range []string{"movie/99999", "show/1", fmt.Sprint("movie/", two.ID)} {
 		if r := doJSON(t, e.client, http.MethodGet, e.URL+"/api/stats/titles/"+path, "", nil); r.StatusCode != http.StatusNotFound || !strings.Contains(string(r.Body), "title not found") {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/probe"
 )
 
 // EpisodeNumber is where an episode stands in its show.
@@ -72,11 +73,14 @@ type TitleFile struct {
 	Container  string `json:"container,omitempty" required:"false"`
 	VideoCodec string `json:"videoCodec,omitempty" required:"false"`
 	AudioCodec string `json:"audioCodec,omitempty" required:"false" doc:"Its first sound track's."`
-	Width      int64  `json:"width,omitempty" required:"false"`
-	Height     int64  `json:"height,omitempty" required:"false"`
-	HDR        string `json:"hdr,omitempty" required:"false" doc:"Its kind of HDR, as the file's own page has it; absent without any."`
-	DurationMs int64  `json:"durationMs,omitempty" required:"false"`
-	Bytes      int64  `json:"bytes"`
+	// The two below tell apart sound of one codec: DTS from DTS-HD.
+	AudioProfile  string `json:"audioProfile,omitempty" required:"false" doc:"That track's profile, as ffprobe names it (DTS-HD MA, LC); absent when it has none."`
+	AudioChannels int    `json:"audioChannels,omitempty" required:"false" doc:"That track's channels: 6 for 5.1. Absent when not known."`
+	Width         int64  `json:"width,omitempty" required:"false"`
+	Height        int64  `json:"height,omitempty" required:"false"`
+	HDR           string `json:"hdr,omitempty" required:"false" doc:"Its kind of HDR, as the file's own page has it; absent without any."`
+	DurationMs    int64  `json:"durationMs,omitempty" required:"false"`
+	Bytes         int64  `json:"bytes"`
 	// Episodes has more than one for a file that holds two episodes.
 	Episodes []EpisodeNumber `json:"episodes,omitempty" required:"false" nullable:"false" doc:"A show's: the episodes it holds, in order."`
 }
@@ -97,6 +101,7 @@ type TitleDevice struct {
 type TitleDetail struct {
 	LibraryTitle
 	TitlePlays
+	Troubled    int64          `json:"troubled" required:"false" doc:"Of viewings, the ones that had trouble, as the history marks them."`
 	Gone        bool           `json:"gone,omitempty" required:"false" doc:"The library has no file of it any more. What is here is from the history."`
 	Watchers    []TitleWatcher `json:"watchers" nullable:"false" doc:"Everyone who has watched it, who did last first, and last those only a watched mark says did. Someone whose history isn't recorded is named only for viewings the history has from before."`
 	Seasons     []TitleSeason  `json:"seasons" nullable:"false" doc:"A show's seasons that have an episode to list, in order, with specials last. Empty for a movie."`
@@ -211,11 +216,15 @@ func (p *titlePage) library(ctx context.Context) error {
 		return err
 	}
 	const file = `f.id, f.path, COALESCE(f.container, ''), COALESCE(f.video_codec, ''), COALESCE(f.audio_codec, ''), COALESCE(f.width, 0), COALESCE(f.height, 0),
-		f.hdr, COALESCE(f.duration_ms, 0), f.size`
+		f.hdr, COALESCE(f.duration_ms, 0), f.size, COALESCE(f.probe, '')`
 	scan := func(rows *sql.Rows, f *TitleFile, more ...any) error {
-		var path string
-		err := rows.Scan(append(more, &f.ID, &path, &f.Container, &f.VideoCodec, &f.AudioCodec, &f.Width, &f.Height, &f.HDR, &f.DurationMs, &f.Bytes)...)
+		var path, probed string
+		err := rows.Scan(append(more, &f.ID, &path, &f.Container, &f.VideoCodec, &f.AudioCodec, &f.Width, &f.Height, &f.HDR, &f.DurationMs, &f.Bytes, &probed)...)
 		f.Name = filepath.Base(path)
+		// The first track's, whose codec the row has too.
+		if info, bad := probe.Parse(probed); bad == nil && len(info.Audio) > 0 {
+			f.AudioProfile, f.AudioChannels = info.Audio[0].Profile, info.Audio[0].Channels
+		}
 		return err
 	}
 	if !p.show {
@@ -273,6 +282,9 @@ func (p *titlePage) history(ctx context.Context) error {
 		}
 		p.d.viewing(v.mode, v.finished)
 		p.d.PlayedMs += v.playedMs
+		if v.hadTrouble {
+			p.d.Troubled++
+		}
 		p.all.viewed = max(p.all.viewed, v.started)
 		w := p.watcher(watcherOf(v.user, v.userName), v.userName)
 		w.Viewings++

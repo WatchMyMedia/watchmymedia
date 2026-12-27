@@ -374,6 +374,41 @@ func TestTitlesSortAndPage(t *testing.T) {
 	}
 }
 
+// Every list takes every sort, the ones that say little of it too: the last
+// time a title was watched, of those that never were. Page by page and all at
+// once it is the same lines in the same order.
+func TestEveryListTakesEverySort(t *testing.T) {
+	t.Parallel()
+	tr, _, conn := titlesTracker(t)
+	mustExec(t, conn, `UPDATE media_files SET size = 400 WHERE movie_id = 1`)
+	mustExec(t, conn, `DELETE FROM watch_state`)
+	for _, filter := range []string{TitlesWatched, TitlesNever, TitlesYear, TitlesLeft, TitlesConverted} {
+		for _, sort := range []string{"title", "viewings", "people", "time", "last", "finished", "played", "size"} {
+			for _, order := range []string{"", "asc", "desc"} {
+				q := TitlesQuery{Filter: filter, Sort: sort, Order: order}
+				_, all := listed(t, tr, q)
+				if len(all) == 0 {
+					t.Fatalf("%s has nothing to sort", filter)
+				}
+				var paged, each []string
+				for q := (TitlesQuery{Filter: filter, Sort: sort, Order: order, Limit: 1}); ; {
+					list, names := listed(t, tr, q)
+					paged = append(paged, names...)
+					if q.Cursor = list.NextCursor; q.Cursor == "" {
+						break
+					}
+				}
+				if err := tr.EachTitle(t.Context(), q, func(l TitleLine) error { each = append(each, nameOf(l.Kind, l.ID)); return nil }); err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Equal(paged, all) || !slices.Equal(each, all) {
+					t.Errorf("%s by %s %s: %v, by pages %v, all at once %v", filter, sort, order, all, paged, each)
+				}
+			}
+		}
+	}
+}
+
 // A page starts after the last line of the one before, whatever has become
 // of that title since.
 func TestAPageOfTitlesAfterOneIsGone(t *testing.T) {

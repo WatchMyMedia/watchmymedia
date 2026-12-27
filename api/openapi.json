@@ -2990,6 +2990,11 @@
           "title": {
             "type": "string"
           },
+          "troubled": {
+            "description": "Of viewings, the ones that had trouble, as the history marks them.",
+            "format": "int64",
+            "type": "integer"
+          },
           "viewings": {
             "description": "Viewings in the history, each counted once however many sittings it took. One still going on is not counted.",
             "format": "int64",
@@ -3171,8 +3176,17 @@
       "ActivityTitleFile": {
         "additionalProperties": false,
         "properties": {
+          "audioChannels": {
+            "description": "That track's channels: 6 for 5.1. Absent when not known.",
+            "format": "int64",
+            "type": "integer"
+          },
           "audioCodec": {
             "description": "Its first sound track's.",
+            "type": "string"
+          },
+          "audioProfile": {
+            "description": "That track's profile, as ffprobe names it (DTS-HD MA, LC); absent when it has none.",
             "type": "string"
           },
           "bytes": {

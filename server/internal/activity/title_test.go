@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/probe"
 )
 
 // A title's page and its line for all time say the same of it.
@@ -156,6 +157,12 @@ func TestAShowsPage(t *testing.T) {
 func TestAMoviesPage(t *testing.T) {
 	t.Parallel()
 	tr, c, conn := titlesTracker(t)
+	probed, err := probe.Encode(&probe.MediaInfo{Audio: []probe.AudioStream{{Codec: "dts", Profile: "DTS-HD MA", Channels: 6}, {Codec: "aac", Channels: 2}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, conn, `UPDATE media_files SET probe = ? WHERE id = 9`, string(probed))
+	mustExec(t, conn, `UPDATE media_files SET probe = 'not a probe' WHERE id = 2`)
 	page, err := tr.Title(t.Context(), "movie", 6)
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +187,7 @@ func TestAMoviesPage(t *testing.T) {
 	if want := []device{{"Tablet", "ann", 2, 0, 2, "video-format", 2}, {"Phone", "bob", 2, 1, 1, "video-format", 1}}; !slices.Equal(devices, want) {
 		t.Errorf("devices %+v, want %+v", devices, want)
 	}
-	if f := page.Files; len(f) != 1 || f[0].Name != "lanterns.mkv" || f[0].Container != "mkv" || f[0].VideoCodec != "hevc" || f[0].AudioCodec != "dts" || f[0].Width != 3840 || f[0].Bytes != 60 || f[0].Episodes != nil {
+	if f := page.Files; len(f) != 1 || f[0].Name != "lanterns.mkv" || f[0].Container != "mkv" || f[0].VideoCodec != "hevc" || f[0].AudioCodec != "dts" || f[0].AudioProfile != "DTS-HD MA" || f[0].AudioChannels != 6 || f[0].Width != 3840 || f[0].Bytes != 60 || f[0].Episodes != nil {
 		t.Errorf("files %s", jsonText(f))
 	}
 	if len(page.Seasons) != 0 || page.Gone {
@@ -217,8 +224,43 @@ func TestAMoviesPage(t *testing.T) {
 	}
 	// Largest first, and never the trailer or the missing file.
 	page, err = tr.Title(t.Context(), "movie", 2)
-	if err != nil || len(page.Files) != 2 || page.Files[0].Name != "clouds 4k.mkv" || page.Bytes != 230 {
+	if err != nil || len(page.Files) != 2 || page.Files[0].Name != "clouds 4k.mkv" || page.Bytes != 230 || page.Files[1].AudioProfile != "" || page.Files[1].AudioChannels != 0 {
 		t.Errorf("two files: %s (%v)", jsonText(page.Files), err)
+	}
+}
+
+// What a page counts, History lists: an episode's trouble opens as that
+// episode's viewings with trouble, and a movie's or a show's as its own.
+func TestATitlesTroubleIsTheHistorys(t *testing.T) {
+	t.Parallel()
+	tr, c, _ := titlesTracker(t)
+	waits := []time.Duration{time.Minute, time.Minute, time.Minute}
+	watch(t, tr, c, sitting{user: 2, item: titleItems.beacon, plays: time.Minute, waits: waits})
+	watch(t, tr, c, sitting{user: 2, item: titleItems.lamp, plays: time.Minute, waits: waits})
+	watch(t, tr, c, sitting{user: 2, item: titleItems.storm, plays: time.Minute, waits: waits})
+	same := func(what string, f Filter, viewings, troubled int64) {
+		t.Helper()
+		for trouble, want := range map[bool]int64{false: viewings, true: troubled} {
+			f.Trouble = trouble
+			if page, err := tr.History(t.Context(), f); err != nil || page.Total != want {
+				t.Errorf("%s, trouble %v: history has %d viewings, the page %d (%v)", what, trouble, page.Total, want, err)
+			}
+		}
+	}
+	movie, err := tr.Title(t.Context(), "movie", 1)
+	if err != nil || movie.Troubled != 1 {
+		t.Errorf("a movie with one of two in trouble: %d (%v)", movie.Troubled, err)
+	}
+	same("the movie", Filter{MovieID: 1}, movie.Viewings, movie.Troubled)
+	show, err := tr.Title(t.Context(), "show", 1)
+	if err != nil || show.Troubled != 3 {
+		t.Errorf("a show with three: %d (%v)", show.Troubled, err)
+	}
+	same("the show", Filter{ShowID: 1}, show.Viewings, show.Troubled)
+	for _, s := range show.Seasons {
+		for _, e := range s.Episodes {
+			same(e.Title, Filter{EpisodeID: e.ID}, e.Viewings, e.Troubled)
+		}
 	}
 }
 
@@ -311,6 +353,11 @@ func TestATitlesWatchers(t *testing.T) {
 	tr.SetConfig(cfg)
 	if _, err := tr.Trim(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	// From when the history knows is said of one nobody watched too.
+	page, err = tr.Title(t.Context(), "movie", 3)
+	if err != nil || page.EverWatched || page.KnownFrom != "2026-07-31" || page.KeptFrom != "2026-07-31" {
+		t.Errorf("one nobody watched: %s (%v)", jsonText(page), err)
 	}
 	page, err = tr.Title(t.Context(), "movie", 1)
 	if err != nil || page.Viewings != 0 || len(page.Watchers) != 1 || page.Watchers[0].User.Name != "ann" || !page.Watchers[0].Finished || page.Watchers[0].LastAt == nil || page.KnownFrom != "2026-07-31" {
