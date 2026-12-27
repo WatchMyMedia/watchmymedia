@@ -74,6 +74,15 @@ func (e *placesEnv) until(state string) PlacesSettings {
 	}
 }
 
+// lookup holds what the pages with near on them are told of the lookup.
+func (e *placesEnv) lookup(state, source string) {
+	e.t.Helper()
+	var p ActivityPlaces
+	if r := e.get(e.client, "/activity/places", &p); p != (ActivityPlaces{Lookup: state, Source: source}) {
+		e.t.Errorf("the lookup is %s, want %q from %q", r.Body, state, source)
+	}
+}
+
 func (e *placesEnv) place(addr string) (p ActivityAddressPlace, r reply) {
 	e.t.Helper()
 	r = e.get(e.client, "/activity/addresses/"+addr+"/place", &p)
@@ -97,7 +106,18 @@ func TestWhereAnAddressIs(t *testing.T) {
 	refused(e.client, "nowhere", http.StatusUnprocessableEntity)
 	refused(e.client, "203.0.113.0%2F24", http.StatusUnprocessableEntity)
 
+	for _, header := range [][]string{nil, {viewAsHeader, fmt.Sprint(e.memberID)}} {
+		c := e.member
+		if header != nil {
+			c = e.client
+		}
+		if r := doJSON(t, c, http.MethodGet, e.URL+"/api/activity/places", "", nil, header...); r.StatusCode != http.StatusForbidden {
+			t.Errorf("the lookup's state for someone who isn't an admin -> %d %s", r.StatusCode, r.Body)
+		}
+	}
+
 	// Off, which it is until an admin turns it on.
+	e.lookup("off", "")
 	if p, _ := e.place(geoiptest.InTown); p != (ActivityAddressPlace{IP: geoiptest.InTown, Network: "remote", Lookup: "off"}) {
 		t.Errorf("while off: %+v", p)
 	}
@@ -117,6 +137,7 @@ func TestWhereAnAddressIs(t *testing.T) {
 		t.Errorf("turned on: %+v", s.Places)
 	}
 	<-reached
+	e.lookup("fetching", "")
 	if p, _ := e.place(geoiptest.InTown); p.Lookup != "fetching" || p.Place != nil || p.Source != "" {
 		t.Errorf("while fetching: %+v", p)
 	}
@@ -127,6 +148,7 @@ func TestWhereAnAddressIs(t *testing.T) {
 	if s := e.until("failed"); s.Error != where+" answered 503 Service Unavailable" || s.CheckedAt == nil || s.DatabaseDate != nil || !s.Enabled {
 		t.Errorf("failed: %+v", s)
 	}
+	e.lookup("failed", "")
 	if p, _ := e.place(geoiptest.InTown); p.Lookup != "failed" || p.Place != nil {
 		t.Errorf("after failing: %+v", p)
 	}
@@ -140,6 +162,7 @@ func TestWhereAnAddressIs(t *testing.T) {
 	if s := e.until("ready"); s.Error != "" || s.SizeBytes == 0 || s.DatabaseDate == nil || !s.DatabaseDate.Equal(time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC)) || s.MaxMindKeySet || s.MaxMindAccountID != "" {
 		t.Errorf("ready: %+v", s)
 	}
+	e.lookup("ready", "dbip")
 	inTown := geoip.Place{Town: geoiptest.Town, Region: geoiptest.Region, Country: geoiptest.Country, CountryCode: geoiptest.CountryCode, Provider: geoiptest.ProviderName}
 	for addr, want := range map[string]geoip.Place{
 		geoiptest.InTown:             inTown,
@@ -182,6 +205,7 @@ func TestWhereAnAddressIs(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(e.dataDir, "geoip", "*")); len(left) != 0 {
 		t.Errorf("left on disk: %v", left)
 	}
+	e.lookup("off", "")
 	if p, _ := e.place(geoiptest.InTown); p.Lookup != "off" || p.Place != nil {
 		t.Errorf("off again: %+v", p)
 	}
@@ -380,6 +404,7 @@ func TestMaxMindKeyInSettings(t *testing.T) {
 		t.Errorf("from MaxMind's: %s", r.Body)
 	}
 	noFiner(t, r.Body)
+	e.lookup("ready", "maxmind")
 	said = append(said, r.Body, e.get(e.client, "/settings", nil).Body)
 	if seen := e.mirror.Seen(); len(seen) != 0 {
 		t.Errorf("with MaxMind's key it asked %v too", seen)

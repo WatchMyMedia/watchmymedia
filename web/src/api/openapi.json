@@ -2087,6 +2087,33 @@
         ],
         "type": "object"
       },
+      "ActivityPlaces": {
+        "additionalProperties": false,
+        "properties": {
+          "lookup": {
+            "description": "Whether addresses can be looked up now, as Settings' places.state says.",
+            "enum": [
+              "off",
+              "fetching",
+              "ready",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "description": "The database in use, when ready, whose credit goes with the place.",
+            "enum": [
+              "dbip",
+              "maxmind"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "lookup"
+        ],
+        "type": "object"
+      },
       "ActivityPlayAuto": {
         "additionalProperties": false,
         "properties": {
@@ -25809,6 +25836,38 @@
           }
         },
         "summary": "A device: how its plays went, why it converts and where it played from (admin)",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/activity/places": {
+      "get": {
+        "description": "For the credit a page with near on it owes the database. No address is looked up.",
+        "operationId": "getActivityPlaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPlaces"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Whether addresses can be looked up now, and from which database (admin)",
         "tags": [
           "activity"
         ]

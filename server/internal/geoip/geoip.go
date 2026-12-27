@@ -288,6 +288,26 @@ func (s *Service) Status() Status {
 	return st
 }
 
+// Lookup is what a lookup would come to now but for the address: whether
+// there is one, and the database that would answer.
+func (s *Service) Lookup() Found {
+	if s == nil {
+		return Found{State: Off}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.lookupLocked()
+}
+
+// lookupLocked is Lookup with mu held.
+func (s *Service) lookupLocked() Found {
+	found := Found{State: s.stateLocked()}
+	if found.State == Ready {
+		found.Source = s.using.town.Source
+	}
+	return found
+}
+
 // Find looks an address up in the databases on disk. It makes no request.
 func (s *Service) Find(a netip.Addr) Found {
 	if s == nil {
@@ -295,9 +315,8 @@ func (s *Service) Find(a netip.Addr) Found {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	found := Found{State: s.stateLocked()}
+	found := s.lookupLocked()
 	if found.State == Ready {
-		found.Source = s.using.town.Source
 		if p := s.findLocked(a); p != (Place{}) {
 			found.Place = &p
 		}

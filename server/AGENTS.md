@@ -608,7 +608,8 @@ looked up as it is read; don't store one with a play or log one. `near` is
 filled in on a copy where the tracker keeps the list (`nearer.devices`),
 costs nothing while the lookup is off, and has a second for a whole reply.
 A new reply that shows an admin an address and its network gets its `near`
-from the same `nearer`.
+from the same `nearer`, and a page that shows one owes the database its
+credit, which `GET /api/activity/places` says whose it is.
 
 **Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
 function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know

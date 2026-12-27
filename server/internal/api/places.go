@@ -48,15 +48,26 @@ type PlacesMaxMindUpdate struct {
 
 type PlacesSettingsOutput struct{ Body PlacesSettings }
 
+// ActivityPlaces is whether addresses can be looked up now, and from what.
+type ActivityPlaces struct {
+	Lookup string `json:"lookup" enum:"off,fetching,ready,failed" doc:"Whether addresses can be looked up now, as Settings' places.state says."`
+	Source string `json:"source,omitempty" required:"false" enum:"dbip,maxmind" doc:"The database in use, when ready, whose credit goes with the place."`
+}
+
+type ActivityPlacesOutput struct{ Body ActivityPlaces }
+
+func activityPlaces(f geoip.Found) ActivityPlaces {
+	return ActivityPlaces{Lookup: string(f.State), Source: f.Source}
+}
+
 // ActivityAddressPlace is roughly where an address is.
 type ActivityAddressPlace struct {
 	IP      string `json:"ip"`
 	Network string `json:"network" enum:"local,tailnet,remote" doc:"local (at home), tailnet or remote, as getActivityAddress says."`
 	// Own tells an admin that a proxy hides the viewers.
-	Own    bool         `json:"own,omitempty" required:"false" doc:"The address is this server's own: loopback or one of its interfaces. Plays from elsewhere that have it came through a proxy that isn't passing viewers' addresses on."`
-	Lookup string       `json:"lookup" enum:"off,fetching,ready,failed" doc:"Whether addresses can be looked up now, as Settings' places.state says."`
-	Source string       `json:"source,omitempty" required:"false" enum:"dbip,maxmind" doc:"The database in use, when ready, whose credit goes with the place."`
-	Place  *geoip.Place `json:"place,omitempty" required:"false" doc:"Roughly where the address is, a town at the finest. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know."`
+	Own bool `json:"own,omitempty" required:"false" doc:"The address is this server's own: loopback or one of its interfaces. Plays from elsewhere that have it came through a proxy that isn't passing viewers' addresses on."`
+	ActivityPlaces
+	Place *geoip.Place `json:"place,omitempty" required:"false" doc:"Roughly where the address is, a town at the finest. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know."`
 }
 
 type ActivityAddressPlaceOutput struct{ Body ActivityAddressPlace }
@@ -80,12 +91,26 @@ func registerPlaces(h huma.API, deps Deps) {
 		ip = ip.Unmap()
 		out := &ActivityAddressPlaceOutput{Body: ActivityAddressPlace{IP: ip.String(), Network: netguard.Classify(ip), Own: ownAddress(ip)}}
 		if out.Body.Network != netguard.NetRemote || out.Body.Own {
-			out.Body.Lookup = string(deps.Places.Status().State)
+			out.Body.Lookup = string(deps.Places.Lookup().State)
 			return out, nil
 		}
 		found := deps.Places.Find(ip)
-		out.Body.Lookup, out.Body.Source, out.Body.Place = string(found.State), found.Source, found.Place
+		out.Body.ActivityPlaces, out.Body.Place = activityPlaces(found), found.Place
 		return out, nil
+	})
+
+	huma.Register(h, huma.Operation{
+		OperationID: "getActivityPlaces",
+		Method:      http.MethodGet,
+		Path:        Prefix + "/activity/places",
+		Summary:     "Whether addresses can be looked up now, and from which database (admin)",
+		Description: "For the credit a page with near on it owes the database. No address is looked up.",
+		Tags:        []string{"activity"},
+	}, func(ctx context.Context, _ *struct{}) (*ActivityPlacesOutput, error) {
+		if err := readsAsAdmin(ctx); err != nil {
+			return nil, err
+		}
+		return &ActivityPlacesOutput{Body: activityPlaces(deps.Places.Lookup())}, nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
@@ -124,7 +149,7 @@ type nearer struct {
 }
 
 func newNearer(deps Deps, admin bool) *nearer {
-	if !admin || deps.Places.Status().State != geoip.Ready {
+	if !admin || deps.Places.Lookup().State != geoip.Ready {
 		return nil
 	}
 	return &nearer{places: deps.Places, own: sync.OnceValue(interfaceAddrs), until: time.Now().Add(nearWithin)}

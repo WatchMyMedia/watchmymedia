@@ -101,6 +101,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/activity/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether addresses can be looked up now, and from which database (admin)
+         * @description For the credit a page with near on it owes the database. No address is looked up.
+         */
+        get: operations["getActivityPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/activity/users": {
         parameters: {
             query?: never;
@@ -7011,6 +7031,18 @@ export interface components {
             remux: components["schemas"]["ActivityPeak"];
             /** @description Audio-only and full transcodes. */
             transcode: components["schemas"]["ActivityPeak"];
+        };
+        ActivityPlaces: {
+            /**
+             * @description Whether addresses can be looked up now, as Settings' places.state says.
+             * @enum {string}
+             */
+            lookup: "off" | "fetching" | "ready" | "failed";
+            /**
+             * @description The database in use, when ready, whose credit goes with the place.
+             * @enum {string}
+             */
+            source?: "dbip" | "maxmind";
         };
         ActivityPlayAuto: {
             /** @description At the lowest step and still stalling. */
@@ -16872,6 +16904,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityDeviceDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getActivityPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityPlaces"];
                 };
             };
             /** @description Error */
