@@ -10,7 +10,7 @@ import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, Field, ItemRow, Message, Pill, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useInstantSave } from '../../../components/settings/hooks'
 import { useNow } from '../../../components/useNow'
-import { databasesWords, isAccountId, MAXMIND_ADDS, MAXMIND_SIGN_UP, MAXMIND_TERMS, maxMindRefusal, maxMindSaved, PLACES_DETAIL, removeMaxMindWords, turnOffWords, UNAVAILABLE, WHAT_IS_FETCHED, type PlacesSetting } from '../../../lib/addressWords'
+import { databasesWords, isAccountId, MAXMIND_ADDS, MAXMIND_SIGN_UP, MAXMIND_TERMS, maxMindRefusal, maxMindRemoved, maxMindSaved, PLACES_DETAIL, removeMaxMindWords, turnOffWords, UNAVAILABLE, WHAT_IS_FETCHED, type PlacesSetting } from '../../../lib/addressWords'
 
 /** How long to watch for what a check for newer databases found, when the server hasn't said. */
 const CHECK_MS = 60_000
@@ -32,20 +32,25 @@ export function PlacesSection() {
   })
   const p = setting.data
   const checking = !!asked && unmoved(asked, p)
+  const now = useNow()
   useEffect(() => {
     if (!checking) return
     const over = window.setTimeout(() => setAsked(undefined), CHECK_MS)
     return () => window.clearTimeout(over)
   }, [checking])
   if (!p) return null
+  const words = databasesWords(p, now)
   return (
     <Section title="Where addresses are" setting="places">
       <Card>
         <LookupRow p={p} />
-        {/* A server that has since been told never to reach the internet keeps, and can forget, what it has. */}
-        {p.enabled && (p.available || p.state === 'ready') && <DatabasesRow p={p} checking={checking} onAsked={setAsked} />}
-        {(p.available || p.maxmindKeySet) && <MaxMindRow p={p} />}
+        {p.enabled && <DatabasesRow p={p} words={words} checking={checking} onAsked={setAsked} />}
+        <MaxMindRow p={p} />
       </Card>
+      {/* Here before the row is, so that turning the lookup on, and all that comes of it, is told to a screen reader. When they were checked is left out: that changes by itself. */}
+      <p role="status" className="sr-only">
+        {p.enabled && (checking && p.state === 'ready' ? 'Asking for newer databases…' : `Databases: ${[words.line, words.trouble].filter(Boolean).join(' ')}`)}
+      </p>
     </Section>
   )
 }
@@ -62,12 +67,12 @@ function LookupRow({ p }: { p: PlacesSetting }) {
     <ItemRow
       title="Say roughly where addresses are"
       detail={PLACES_DETAIL}
-      control={<Switch label="Say roughly where addresses are" checked={p.enabled} disabled={(!p.available && !p.enabled) || note.state.status === 'saving'} onChange={(on) => { note.reset(); if (on) void turn(true); else setStopping(true) }} />}
+      control={<Switch label="Say roughly where addresses are" checked={p.enabled} disabled={!p.available || note.state.status === 'saving'} onChange={(on) => { note.reset(); if (on) void turn(true); else setStopping(true) }} />}
     >
       {p.available
         ? <p className="mt-1.5 text-sm text-neutral-400">{WHAT_IS_FETCHED[p.source]} Turning this off deletes them.</p>
         : <p className="mt-1.5 text-[13px] text-warn">{UNAVAILABLE}</p>}
-      {note.state.status !== 'idle' && !stopping && <p className="mt-2"><SaveNote state={note.state} /></p>}
+      <div aria-live="polite">{note.state.status !== 'idle' && !stopping && <p className="mt-2"><SaveNote state={note.state} /></p>}</div>
       {stopping && (
         <ConfirmDialog
           title="Stop saying where addresses are?"
@@ -84,28 +89,30 @@ function LookupRow({ p }: { p: PlacesSetting }) {
 }
 
 /** The databases in place, or how fetching them goes, and Fetch again. */
-function DatabasesRow({ p, checking, onAsked }: { p: PlacesSetting; checking: boolean; onAsked: (as: PlacesSetting) => void }) {
-  const now = useNow()
+function DatabasesRow({ p, words: { line, checked, trouble }, checking, onAsked }: { p: PlacesSetting; words: ReturnType<typeof databasesWords>; checking: boolean; onAsked: (as: PlacesSetting) => void }) {
   const fetch = useFetchPlaces()
-  const { line, checked, trouble } = databasesWords(p, now)
   const busy = fetch.isPending || checking || p.state === 'fetching'
   return (
     <ItemRow
       title="Databases"
-      detail={<><span role="status">{line}</span>{checked && ` · ${checked}`}</>}
-      control={p.available && (
+      detail={[line, checked].filter(Boolean).join(' · ')}
+      control={
         <Button small busy={busy} busyLabel={p.state === 'ready' ? 'Asking for newer ones…' : 'Fetching…'} onClick={() => fetch.mutate(undefined, { onSuccess: () => onAsked(p) })}>
           {p.state === 'failed' ? 'Try again' : 'Fetch again'}
         </Button>
-      )}
+      }
     >
-      {trouble && <p role="status" className="mt-1 text-sm text-warn">{trouble}</p>}
+      {trouble && <p className="mt-1 text-sm text-warn">{trouble}</p>}
       {fetch.isError && <p role="alert" className="mt-1 text-sm text-red-300">{errorText(fetch.error)}</p>}
     </ItemRow>
   )
 }
 
-/** MaxMind's databases in place of DB-IP's: closed until asked for, as it takes an account there. */
+/**
+ * MaxMind's databases in place of DB-IP's: closed until asked for, as it takes
+ * an account there. A server told never to reach the internet can't use them,
+ * and the row is there only for a key it still keeps, to be removed.
+ */
 function MaxMindRow({ p }: { p: PlacesSetting }) {
   const update = useUpdateSettings()
   const [open, setOpen] = useState<'form' | 'remove'>()
@@ -121,32 +128,32 @@ function MaxMindRow({ p }: { p: PlacesSetting }) {
     setOpen(undefined)
     setDone(words)
   }
+  if (!p.available && !p.maxmindKeySet && !done) return null
   return (
     <ItemRow
       setting="places-maxmind"
       title="Use MaxMind’s database"
       pill={p.maxmindKeySet && <Pill tone="ok">Key saved</Pill>}
-      detail={p.maxmindKeySet ? <>Account ID {p.maxmindAccountId}, with its license key kept on this server. The key isn’t shown again.</> : MAXMIND_ADDS}
+      detail={p.maxmindKeySet ? <>Account ID {p.maxmindAccountId}, with its license key kept on this server. The key isn’t shown again.</> : p.available && MAXMIND_ADDS}
       control={p.maxmindKeySet ? (
         <>
           {p.available && <Button small onClick={() => ask('form')}>Replace key</Button>}
           <Button small variant="danger" onClick={() => ask('remove')}>Remove…</Button>
         </>
-      ) : (
+      ) : p.available && (
         <Button small onClick={() => ask('form')}>Set up…</Button>
       )}
     >
-      {done && <p ref={said} role="status" tabIndex={-1} className="settings-fade mt-1 text-sm text-emerald-300 outline-none"><DoneTick />{done}</p>}
+      <div role="status">{done && <p ref={said} tabIndex={-1} className="settings-fade mt-1 text-sm text-emerald-300 outline-none"><DoneTick />{done}</p>}</div>
       {open === 'form' && <MaxMindDialog accountId={p.maxmindAccountId} onClose={() => setOpen(undefined)} onSaved={() => finish(maxMindSaved(p.enabled))} />}
       {open === 'remove' && (
         <ConfirmDialog
-          title="Go back to DB-IP’s databases?"
           {...removeMaxMindWords(p.enabled)}
           confirmLabel="Remove"
           busy={update.isPending}
           error={update.isError && visibleConfirmationError(update.error) ? errorText(update.error) : undefined}
           onClose={() => setOpen(undefined)}
-          onConfirm={() => update.mutate({ placesMaxMind: { accountId: '', licenseKey: '' } }, { onSuccess: () => finish('Removed. The server uses DB-IP’s databases.') })}
+          onConfirm={() => update.mutate({ placesMaxMind: { accountId: '', licenseKey: '' } }, { onSuccess: () => finish(maxMindRemoved(p.enabled)) })}
         />
       )}
     </ItemRow>
@@ -161,7 +168,7 @@ function MaxMindDialog({ accountId, onClose, onSaved }: { accountId?: string; on
   const placesMaxMind = { accountId: account.trim(), licenseKey: key.trim() }
   const number = !placesMaxMind.accountId || isAccountId(placesMaxMind.accountId)
   const whole = isAccountId(placesMaxMind.accountId) && !!placesMaxMind.licenseKey
-  const refused = update.isError && visibleConfirmationError(update.error) ? maxMindRefusal(update.error, errorText) : ''
+  const refused = update.isError && visibleConfirmationError(update.error) ? maxMindRefusal(update.error, errorText) : undefined
   return (
     <Dialog title={accountId ? 'Replace the MaxMind key' : 'Use MaxMind’s database'} onClose={() => { if (!update.isPending) onClose() }} width="max-w-lg">
       <form className="px-6 pt-2 pb-6" onSubmit={(e) => { e.preventDefault(); if (whole) update.mutate({ placesMaxMind }, { onSuccess: onSaved }) }}>
@@ -183,7 +190,7 @@ function MaxMindDialog({ accountId, onClose, onSaved }: { accountId?: string; on
             {(f) => <input {...f} value={key} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => { setKey(e.target.value); update.reset() }} className={`${fieldInput} font-mono`} />}
           </Field>
         </div>
-        {refused && <Message tone="err" focus className="mt-4" title="The key wasn’t saved">{refused}</Message>}
+        {refused && <Message tone="err" focus className="mt-4" title={refused.title}>{refused.text}</Message>}
         <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-line pt-4">
           <Button onClick={onClose} disabled={update.isPending} className="flex-1 sm:flex-none">Cancel</Button>
           <Button type="submit" variant="primary" busy={update.isPending} busyLabel="Checking with MaxMind…" disabled={!whole} className="flex-1 sm:flex-none">Save</Button>

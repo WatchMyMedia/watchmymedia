@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { placesSettingQuery, type useAddressPlace } from '../../api/places'
 import { useUpdateSettings } from '../../api/settings'
 import { visibleConfirmationError } from '../../api/withConfirm'
-import { FAILED_WORDS, fetchingWords, NO_PLACE, offWords, OWN_ADDRESS, placeOnMap, PLACES_SETTING_AT, REGISTERED, roughlyWhere, UNAVAILABLE, type Place } from '../../lib/addressWords'
+import { FAILED_WORDS, fetchingWords, NO_PLACE, offWords, OWN_ADDRESS, OWN_TITLE, placeNews, placeOnMap, PLACES_SETTING_AT, REGISTERED, roughlyWhere, UNAVAILABLE, type Place } from '../../lib/addressWords'
 import { adminAwayWording } from '../../lib/adminAway'
 import { useActivityManage } from '../../pages/activity/shared'
 import { useSettingsAccess } from '../../pages/settings/shared'
@@ -42,17 +42,22 @@ export function AddressPlace({ of, network, now }: { of: ReturnType<typeof useAd
   // Turned on from here, the button goes with the press; what comes after it, the place itself in the end, has the focus.
   const [turnedOn, setTurnedOn] = useState(false)
   const box = useTakesFocus<HTMLDivElement>(turnedOn && p?.lookup !== 'off')
-  if (p?.own) return <PanelPart title="This server’s own address"><p className={`mt-3 ${said}`}>{OWN_ADDRESS}</p></PanelPart>
-  if ((p?.network ?? network) !== 'remote') return null
   return (
     <>
-      <PanelPart title="Roughly where">
-        {of.isPending && <p className="mt-3 text-sm text-neutral-400">Loading…</p>}
-        <Failed of={of} />
-        <div ref={box} tabIndex={-1} className="outline-none">
-          {p && (p.lookup === 'ready' ? <Where place={p.place} now={now} /> : <NotYet lookup={p.lookup} asking={of.isFetching} onTurnedOn={() => setTurnedOn(true)} />)}
-        </div>
-      </PanelPart>
+      {/* Here from the moment the panel opens: a screen reader tells of words that change in it, and not of ones that come with it. */}
+      <p role="status" className="sr-only">
+        {p && placeNews(p, now)}
+      </p>
+      {p?.own && <PanelPart title={OWN_TITLE}><p className={`mt-3 ${said}`}>{OWN_ADDRESS}</p></PanelPart>}
+      {!p?.own && (p?.network ?? network) === 'remote' && (
+        <PanelPart title="Roughly where">
+          {of.isPending && <p className="mt-3 text-sm text-neutral-400">Loading…</p>}
+          <Failed of={of} />
+          <div ref={box} tabIndex={-1} className="outline-none">
+            {p && (p.lookup === 'ready' ? <Where place={p.place} now={now} /> : <NotYet lookup={p.lookup} asking={of.isFetching} onTurnedOn={() => setTurnedOn(true)} />)}
+          </div>
+        </PanelPart>
+      )}
       {p?.place?.provider && (
         <PanelPart title="The network">
           <p className="mt-2 break-words text-[15px] font-semibold">{p.place.provider}</p>
@@ -66,10 +71,10 @@ export function AddressPlace({ of, network, now }: { of: ReturnType<typeof useAd
 function Where({ place = {}, now }: { place?: Place; now: Date }) {
   const known = roughlyWhere(place, now)
   const map = placeOnMap(place)
-  if (!known) return <p role="status" className={`mt-3 ${said}`}>{NO_PLACE}</p>
+  if (!known) return <p className={`mt-3 ${said}`}>{NO_PLACE}</p>
   return (
     <>
-      <p role="status" className="mt-2 break-words text-[17px] font-semibold">{known.where}</p>
+      <p className="mt-2 break-words text-[17px] font-semibold">{known.where}</p>
       {known.more && <p className="mt-0.5 text-sm tabular-nums text-neutral-300">{known.more}</p>}
       <p className={`mt-1.5 ${small}`}>{REGISTERED}</p>
       {map && (
@@ -100,7 +105,7 @@ function NotYet({ lookup, asking, onTurnedOn }: { lookup: 'off' | 'fetching' | '
   const refused = update.isError && visibleConfirmationError(update.error)
   return (
     <div className="mt-3">
-      <p role="status" className={said}>
+      <p className={said}>
         {lookup === 'fetching' && <Spinner className="mr-2 align-[-2px]" />}
         {words}
       </p>

@@ -2,7 +2,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ago, answer, holdClock, leo, sam } from '../../testing/household'
-import { answerDialog, dialog, draw, fakeServer, key, pass, person, press } from '../../testing/press'
+import { answerDialog, dialog, draw, fakeServer, key, pass, person, press, settle } from '../../testing/press'
 import { Address } from './Address'
 
 const DAY = 24 * 60
@@ -111,7 +111,7 @@ describe('An address', () => {
     await press(p.button('2001:db8::1'))
     expect(server.sent[0].path).toBe('/api/activity/addresses/2001%3Adb8%3A%3A1')
     expect(server.sent[1].path).toBe('/api/activity/addresses/2001%3Adb8%3A%3A1/place')
-    expect(said(dialog())).toBe('2001:db8::1Away from homeCloseRoughly whereThe database has no place for this address.Who connected from itNo viewing in History came from this address.')
+    expect(said(dialog())).toBe('2001:db8::1Away from homeCloseThe database has no place for this address.Roughly whereThe database has no place for this address.Who connected from itNo viewing in History came from this address.')
     expect(dialog()!.querySelector('a')).toBeNull()
   })
 
@@ -143,10 +143,12 @@ async function open(auth = person(true)) {
 const headings = () => [...dialog()!.querySelectorAll('h3')].map(said)
 const part = (title: string) => said([...dialog()!.querySelectorAll('section')].find((s) => said(s.querySelector('h3')) === title))
 const asked = () => server.to('GET', '/api/activity/addresses/203.0.113.48/place').length
+/** What a screen reader is told of the place, which it is only by a region that was there before its words. */
+const told = () => dialog()!.querySelector('[role="status"]')
 const awayFromHome = () => person(true, { adminAllowed: false, adminLimit: 'network' })
 
 describe('Roughly where an address is', () => {
-  it('is a town at most, said as the provider’s and not the viewer’s, with whose network it is', async () => {
+  it('is where the provider registers it and not where the viewer is, with whose network it is', async () => {
     await open()
     expect(headings()).toEqual(['Roughly where', 'The network', 'Who connected from it'])
     expect(part('Roughly where')).toBe('Roughly whereNear Leeds, EnglandUnited KingdomThis is where the provider registers the address. The viewer can be a town or more away.Open Leeds in a map (opens in a new tab)')
@@ -192,6 +194,23 @@ describe('Roughly where an address is', () => {
     expect(said(dialog())).toContain('IP Geolocation by DB-IP')
   })
 
+  it('is told to a screen reader as it comes, by a region the panel opened with', async () => {
+    let answerIt = () => {}
+    const waiting = new Promise<void>((done) => { answerIt = done })
+    server.on('GET', PLACE, async () => { await waiting; return { status: 200, body: place } })
+    await open()
+    const region = told()
+    expect(part('Roughly where')).toContain('Loading…')
+    expect(region?.textContent).toBe('')
+    answerIt()
+    await settle()
+    expect(told()).toBe(region)
+    expect(said(region)).toBe('Near Leeds, England')
+    // Its words are drawn once, for whoever sees them.
+    expect(region!.className).toBe('sr-only')
+    expect(dialog()!.querySelectorAll('[role="status"]')).toHaveLength(1)
+  })
+
   it('says what the server’s own address is a sign of, wherever it counts as', async () => {
     for (const network of ['local', 'remote']) {
       answer(server, { [PLACE]: { ip: '203.0.113.48', network, own: true, lookup: 'ready', source: 'dbip' } })
@@ -231,8 +250,11 @@ describe('Looking addresses up, from the panel', () => {
     const p = await open()
     expect(part('Roughly where')).toBe('Roughly whereThis server can say roughly where an address is, and whose network it’s on. It fetches two databases, about 65 MB, and looks addresses up itself, so no address is sent anywhere.Turn onMore in Settings')
     expect(p.button('More in Settings').getAttribute('href')).toBe('/settings/history#places')
+    const region = told()
+    expect(region?.textContent).toBe('')
     p.button('Turn on').focus()
     await press(p.button('Turn on'))
+    expect(said(region)).toMatch(/^The server is fetching the databases/)
     expect(server.to('PUT', '/api/settings').map((s) => s.body)).toEqual([{ placesEnabled: true }])
     expect(part('Roughly where')).toContain('The server is fetching the databases it looks addresses up in, about 65 MB.')
     expect(p.maybeButton('Turn on')).toBeUndefined()
@@ -247,6 +269,9 @@ describe('Looking addresses up, from the panel', () => {
     await pass(4_000)
     expect(part('Roughly where')).toContain('Near Leeds, England')
     expect(said(document.activeElement)).toMatch(/^Near Leeds, England/)
+    // Told by the one region all along, or a screen reader would have missed it.
+    expect(told()).toBe(region)
+    expect(said(region)).toBe('Near Leeds, England')
     // What the panel lies over is read again too, as its rows can say a town now.
     expect(server.to('GET', '/api/activity/addresses/203.0.113.48').length).toBeGreaterThan(lists)
     before = asked()

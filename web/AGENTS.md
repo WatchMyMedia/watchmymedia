@@ -80,10 +80,15 @@ the user asks in this conversation; see Authority in the root file.
   admin turns that on, in Settings › Watch history or from the panel. The
   place is asked for only as the panel opens (`useAddressPlace` in
   `src/api/places.ts`), and again while the server fetches its databases. It
-  is a town at most, said as "near" and as where the provider registers the
+  is a town, or the part of a large city the database names, and nothing
+  finer, said as "near" and as where the provider registers the
   address, never as where a person is. The one link out is a map's search for
   the town by its name (`placeOnMap`): no page shows, stores or links with
-  coordinates, a postal code or the address outside the app. A place is never
+  coordinates, a postal code or the address outside the app. What comes of
+  the lookup is told to a screen reader by a region that is on the page
+  before its words are (a `role="status"` drawn empty, `sr-only` where the
+  words are also drawn): most say nothing of one that comes with its words
+  in it. A place is never
   shown without the credit its database's terms ask for, word for word
   (`PLACES_CREDIT`): the panel has it at its foot, and a page with a town on
   any of its rows gives those rows to `TownsCredit` (`PlacesCredit.tsx`),

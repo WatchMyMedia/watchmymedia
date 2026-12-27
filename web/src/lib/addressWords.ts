@@ -1,3 +1,4 @@
+import { ApiError } from '../api/client'
 import type { components } from '../api/schema'
 import { awayWords, viewingsWords, type CameFrom } from './activityWords'
 import { dateFormat } from './dateFormat'
@@ -78,7 +79,7 @@ export function roughlyWhere(place: Place, now: Date, locale?: string): { where:
 
 /**
  * The town on a map, or the region where no town is known: a search for it by
- * its names. The address is never in it, nor anything finer than the town.
+ * its names. The address is never in it, nor anything finer than they are.
  */
 export function placeOnMap(place: Place): { label: string; href: string } | undefined {
   const name = place.town || place.region
@@ -88,8 +89,24 @@ export function placeOnMap(place: Place): { label: string; href: string } | unde
 export const REGISTERED = 'This is where the provider registers the address. The viewer can be a town or more away.'
 export const NO_PLACE = 'The database has no place for this address.'
 
+/** Over what the panel says of the server's own address. */
+export const OWN_TITLE = 'This server’s own address'
+
 /** The server's own address: a play made on the server has it, and so does everyone's when a proxy hides theirs. */
 export const OWN_ADDRESS = 'A play made on the server itself has this address. If plays from anywhere else have it too, a proxy in front of the server isn’t passing viewers’ addresses on. Have the proxy send them in X-Forwarded-For, add it to trusted_proxies in config.yaml and restart the server.'
+
+/**
+ * What a screen reader is told of an address's place as the server's answer
+ * comes and changes: its first words, as the panel has them, and not the time
+ * there, which changes by itself. Nothing while the lookup is off: that is an
+ * offer, there to be read.
+ */
+export function placeNews(p: components['schemas']['ActivityAddressPlace'], now: Date, locale?: string): string {
+  if (p.own) return `${OWN_TITLE}.`
+  if (p.network !== 'remote' || p.lookup === 'off') return ''
+  if (p.lookup !== 'ready') return p.lookup === 'fetching' ? fetchingWords() : FAILED_WORDS
+  return roughlyWhere(p.place ?? {}, now, locale)?.where ?? NO_PLACE
+}
 
 /** The credit each source asks for beside its places, word for word, with the part that is a link. */
 export const PLACES_CREDIT: Record<PlacesSource, { before?: string; link: string; href: string; after?: string }> = {
@@ -119,8 +136,8 @@ export const FAILED_WORDS = 'The databases couldn’t be fetched, so the server 
 /** Megabytes of a thousand, as the sizes said before anything is fetched are: counted in 1,024s the same files would be another number. */
 const megabytes = (bytes: number) => `${count(Math.max(1, Math.round(bytes / 1_000_000)))} MB`
 
-/** The setting's switch: what it gives, and that addresses stay here. */
-export const PLACES_DETAIL = 'Activity says roughly where an address away from home is, a town and never more, and whose network it’s on. The server looks each one up on its own disk, so no address leaves it.'
+/** The setting's switch: what it gives, how fine that is, and that addresses stay here. DB-IP names some large cities by their parts, which can't be told from towns. */
+export const PLACES_DETAIL = 'Activity says roughly where an address away from home is, a town or a part of a large city and nothing finer, and whose network it’s on. The server looks each one up on its own disk, so no address leaves it.'
 
 /** What is fetched, from where and how often. */
 export const WHAT_IS_FETCHED: Record<PlacesSource, string> = {
@@ -163,21 +180,35 @@ export const MAXMIND_ADDS = 'MaxMind’s databases also say how far off a town m
 /** An Account ID as MaxMind gives it: a number. */
 export const isAccountId = (typed: string) => /^\d+$/.test(typed.trim())
 
-/** Why an account and key weren't kept, in the server's words, and what to do: MaxMind turned them down, or couldn't be asked. */
-export function maxMindRefusal(error: unknown, words: (e: unknown) => string): string {
-  const status = error && typeof error === 'object' && 'status' in error ? error.status : 0
-  const next = status === 422 ? ' Copy both again from your MaxMind account.' : status === 503 ? ' Check the server’s internet connection and save again.' : ''
-  return words(error) + next
+/**
+ * Why an account and key weren't kept, in the server's words, and what to do.
+ * Only a refusal is about the account and key. For the rest, nothing here
+ * blames the server's own connection: MaxMind may have answered with an error.
+ */
+export function maxMindRefusal(error: unknown, words: (e: unknown) => string): { title: string; text: string } {
+  const title = 'The key wasn’t saved'
+  const status = error instanceof ApiError ? error.status : 0
+  if (status === 422) return { title, text: `${words(error)} Copy both again from your MaxMind account.` }
+  // MaxMind's own limit, which names no time to wait: the app's usual words for a 429 would make one up.
+  if (error instanceof ApiError && status === 429) return { title, text: sentence(error.message) }
+  if (status === 503) return { title: 'MaxMind couldn’t be reached, or didn’t answer as expected', text: `${words(error)} The same key may work later.` }
+  return { title, text: words(error) }
 }
 
-/** What removing the account and key does. */
+/** What removing the account and key does. With the lookup off there are no databases, and it takes nothing else. */
 export function removeMaxMindWords(on: boolean) {
+  const account = 'Your MaxMind account stays as it is.'
+  if (!on) return { title: 'Remove the MaxMind key?', deleted: [`Your MaxMind Account ID and license key, from this server. ${account}`] }
   return {
-    deleted: ['Your MaxMind Account ID and license key, and MaxMind’s databases, from this server. Your MaxMind account stays as it is.'],
+    title: 'Go back to DB-IP’s databases?',
+    deleted: [`Your MaxMind Account ID and license key, and MaxMind’s databases, from this server. ${account}`],
     stops: ['Activity no longer says how far off a town may be, or the time there.'],
-    stays: on ? ['Roughly where an address is, once the server has fetched DB-IP’s databases again.'] : [],
+    stays: ['Roughly where an address is, once the server has fetched DB-IP’s databases again.'],
   }
 }
+
+/** What removing them did. */
+export const maxMindRemoved = (on: boolean) => (on ? 'Removed. The server uses DB-IP’s databases.' : 'Removed.')
 
 /** What saving an account and key did: with the lookup off nothing is fetched yet. */
 export const maxMindSaved = (on: boolean) => (on ? 'Saved. The server fetches MaxMind’s databases from now on.' : 'Saved. MaxMind’s databases are fetched once looking addresses up is on.')

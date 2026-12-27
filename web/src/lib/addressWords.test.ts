@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { addressesWords, databasesWords, fetchingWords, inHistoryWords, isAccountId, maxMindRefusal, maxMindSaved, newestOnly, offWords, onNetwork, placeOnMap, PLACES_CREDIT, removeMaxMindWords, roughlyWhere, seenWords, turnOffWords, viewingsLast, type Place, type PlacesSetting } from './addressWords'
+import { ApiError } from '../api/client'
+import { errorText } from '../components/settings/hooks'
+import { addressesWords, databasesWords, fetchingWords, inHistoryWords, isAccountId, maxMindRefusal, maxMindSaved, newestOnly, maxMindRemoved, offWords, onNetwork, placeNews, placeOnMap, PLACES_CREDIT, PLACES_DETAIL, removeMaxMindWords, roughlyWhere, seenWords, turnOffWords, viewingsLast, type Place, type PlacesSetting } from './addressWords'
 
 const now = new Date(2026, 11, 23, 18, 0)
 const at = (month: number, day: number, hour = 12) => new Date(2026, month - 1, day, hour).toISOString()
@@ -37,7 +39,7 @@ describe('roughly where an address is', () => {
   const noon = new Date('2026-12-23T13:30:00Z')
   const where = (place: Place) => roughlyWhere(place, noon, 'en-US')
 
-  it('is a town at most, with its region and country', () => {
+  it('is a town, or a part of a large city, with its region and country', () => {
     expect(where(leeds)).toEqual({ where: 'Near Leeds, England', more: 'United Kingdom' })
     expect(where({ town: 'Leeds', country: 'United Kingdom' })).toEqual({ where: 'Near Leeds', more: 'United Kingdom' })
     // With no town it is the region, or the country, and near nothing.
@@ -46,6 +48,9 @@ describe('roughly where an address is', () => {
     // A city that is its own region, or its own country, is said once.
     expect(where({ town: 'Berlin', region: 'Berlin', country: 'Germany' })).toEqual({ where: 'Near Berlin', more: 'Germany' })
     expect(where({ town: 'Singapore', region: 'Singapore', country: 'Singapore' })).toEqual({ where: 'Near Singapore', more: '' })
+    // A database that names a large city by its parts can't be told from one that names a town.
+    expect(where({ town: 'Paris 15 Vaugirard', region: 'Île-de-France', country: 'France' })).toEqual({ where: 'Near Paris 15 Vaugirard, Île-de-France', more: 'France' })
+    expect(PLACES_DETAIL).toContain('a town or a part of a large city and nothing finer')
   })
 
   it('is nothing where the database names no place, though it names the network', () => {
@@ -73,6 +78,17 @@ describe('roughly where an address is', () => {
     expect(asked.hash).toBe('')
     // A town whose name has the address's own marks in it stays a name.
     expect(new URL(placeOnMap({ town: 'Oak & Ash #2' })!.href).searchParams.get('query')).toBe('Oak & Ash #2')
+  })
+
+  it('is told to a screen reader by its first words, and by none that change by themselves', () => {
+    const news = (patch: Partial<Parameters<typeof placeNews>[0]>) => placeNews({ ip: '203.0.113.48', network: 'remote', own: false, lookup: 'ready', source: 'dbip', ...patch }, noon, 'en-US')
+    expect(news({ place: { ...leeds, withinKm: 20, timeZone: 'Europe/London' } })).toBe('Near Leeds, England')
+    expect(news({})).toBe('The database has no place for this address.')
+    expect(news({ lookup: 'fetching' })).toMatch(/^The server is fetching the databases/)
+    expect(news({ lookup: 'failed' })).toMatch(/^The databases couldn’t be fetched/)
+    expect(news({ own: true, network: 'local' })).toBe('This server’s own address.')
+    // An offer to turn it on is there to be read, and one at home has no place.
+    expect([news({ lookup: 'off' }), news({ network: 'local' })]).toEqual(['', ''])
   })
 
   it('credits each database in the words it asks for', () => {
@@ -111,14 +127,26 @@ describe('looking places up, in words', () => {
     expect(turnOffWords(ready).deleted).toEqual(['The databases on this server, 135 MB. Turning it on again fetches them again.'])
     expect(turnOffWords({ maxmindKeySet: false }).deleted[0]).toMatch(/^The databases on this server\. /)
     expect([turnOffWords(ready).stays.length, turnOffWords({ ...ready, maxmindKeySet: true }).stays.length]).toEqual([1, 2])
-    expect([removeMaxMindWords(true).stays.length, removeMaxMindWords(false).stays.length]).toEqual([1, 0])
+    expect(removeMaxMindWords(true)).toMatchObject({ title: 'Go back to DB-IP’s databases?', stops: [expect.stringContaining('how far off a town may be')], stays: [expect.stringContaining('DB-IP’s databases')] })
+    // With the lookup off there are no databases to go or to go back to: the key is all there is.
+    expect(removeMaxMindWords(false)).toEqual({ title: 'Remove the MaxMind key?', deleted: ['Your MaxMind Account ID and license key, from this server. Your MaxMind account stays as it is.'] })
+    expect([maxMindRemoved(true), maxMindRemoved(false)]).toEqual(['Removed. The server uses DB-IP’s databases.', 'Removed.'])
     expect([maxMindSaved(true), maxMindSaved(false)].map((w) => w.includes('from now on'))).toEqual([true, false])
   })
 
-  it('knows an Account ID, and tells a key turned down from one that couldn’t be checked', () => {
+  it('knows an Account ID', () => {
     expect(['123456', ' 123456 ', '', 'abc', '12a', '-1', '1.5'].map(isAccountId)).toEqual([true, true, false, false, false, false, false])
-    const said = (status: number) => maxMindRefusal(Object.assign(new Error('x'), { status }), () => 'The server’s words.')
-    expect([said(422), said(503), said(500)]).toEqual(['The server’s words. Copy both again from your MaxMind account.', 'The server’s words. Check the server’s internet connection and save again.', 'The server’s words.'])
-    expect(maxMindRefusal(new TypeError('x'), () => 'No answer.')).toBe('No answer.')
+  })
+
+  it('tells a key MaxMind turned down from one it couldn’t be asked about, and blames no connection for either', () => {
+    const said = (status: number, detail: string) => maxMindRefusal(new ApiError(new Response(null, { status }), { detail }), errorText)
+    expect(said(422, 'MaxMind refused the Account ID and license key')).toEqual({ title: 'The key wasn’t saved', text: 'MaxMind refused the Account ID and license key. Copy both again from your MaxMind account.' })
+    // MaxMind names no time to wait, and none is made up.
+    expect(said(429, 'MaxMind allows no more requests for now; try again later')).toEqual({ title: 'The key wasn’t saved', text: 'MaxMind allows no more requests for now; try again later.' })
+    expect(said(503, 'the key couldn’t be checked: could not reach MaxMind; try again')).toEqual({ title: 'MaxMind couldn’t be reached, or didn’t answer as expected', text: 'The key couldn’t be checked: could not reach MaxMind; try again. The same key may work later.' })
+    expect(said(409, 'this server is told never to reach the internet')).toEqual({ title: 'The key wasn’t saved', text: 'This server is told never to reach the internet.' })
+    // The browser couldn't reach this server, which is the one connection to check.
+    expect(maxMindRefusal(new TypeError('x'), errorText).text).toBe('The server didn’t answer, so nothing was changed. Check the connection and try again.')
+    expect([422, 429, 503].map((status) => said(status, 'x').text).filter((t) => /connection|seconds/.test(t))).toEqual([])
   })
 })
