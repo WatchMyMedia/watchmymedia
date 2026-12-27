@@ -172,6 +172,27 @@ func listed(t *testing.T, tr *Tracker, q TitlesQuery) (TitleList, []string) {
 	return list, names
 }
 
+// paged turns a list's pages to its end, handing each to fn, and gives the
+// titles as they came. A page that starts where the last one did would go
+// on for ever, so there can be no more of them than titles.
+func paged(t *testing.T, tr *Tracker, q TitlesQuery, fn func(page int, list TitleList)) []string {
+	t.Helper()
+	var all []string
+	for page := 0; ; page++ {
+		list, names := listed(t, tr, q)
+		if fn != nil {
+			fn(page, list)
+		}
+		all = append(all, names...)
+		if q.Cursor = list.NextCursor; q.Cursor == "" {
+			return all
+		}
+		if int64(page) >= list.Total {
+			t.Fatalf("%+v: more than %d pages of %d titles: %v", q, page, list.Total, all)
+		}
+	}
+}
+
 func (l *TitleList) line(t *testing.T, name string) TitleLine {
 	t.Helper()
 	for _, line := range l.Items {
@@ -342,21 +363,15 @@ func TestTitlesSortAndPage(t *testing.T) {
 				}
 			}
 			for _, limit := range []int{1, 7, 38} {
-				var paged []string
 				q := q
 				q.Limit = limit
-				for page := 0; ; page++ {
-					list, names := listed(t, tr, q)
-					paged = append(paged, names...)
+				got := paged(t, tr, q, func(page int, list TitleList) {
 					if (list.Figures != nil) != (page == 0) || list.Total != 38 {
 						t.Errorf("%s %s: page %d has figures %v and total %d", sort, order, page, list.Figures, list.Total)
 					}
-					if q.Cursor = list.NextCursor; q.Cursor == "" {
-						break
-					}
-				}
-				if !slices.Equal(paged, all) {
-					t.Errorf("%s %s, %d at a time:\n%v\nwant\n%v", sort, order, limit, paged, all)
+				})
+				if !slices.Equal(got, all) {
+					t.Errorf("%s %s, %d at a time:\n%v\nwant\n%v", sort, order, limit, got, all)
 				}
 			}
 			var each []string
@@ -370,6 +385,28 @@ func TestTitlesSortAndPage(t *testing.T) {
 		_, plain := listed(t, tr, TitlesQuery{Sort: sort})
 		if _, told := listed(t, tr, TitlesQuery{Sort: cmp.Or(sort, "viewings"), Order: order}); !slices.Equal(plain, told) {
 			t.Errorf("sorted by %q alone: %v, want %v", sort, plain, told)
+		}
+	}
+}
+
+// Of two titles with the same share, the one with more viewings says more:
+// it comes first whichever way the order goes.
+func TestTitlesWithTheSameShare(t *testing.T) {
+	t.Parallel()
+	tr, _, _ := titlesTracker(t)
+	for _, tc := range []struct {
+		sort, order string
+		want        []string
+	}{
+		// Half: Harbor Lights two of four, Clouds over Copper Bay one of two.
+		{"finished", "desc", []string{beacon, harbor, copperBay, lanterns, marsh}},
+		{"finished", "asc", []string{marsh, lanterns, harbor, copperBay, beacon}},
+		// None: Marsh Light of three, Beacon at Dawn of one.
+		{"played", "desc", []string{lanterns, copperBay, harbor, marsh, beacon}},
+		{"played", "asc", []string{marsh, beacon, harbor, copperBay, lanterns}},
+	} {
+		if _, got := listed(t, tr, TitlesQuery{Sort: tc.sort, Order: tc.order}); !slices.Equal(got[:5], tc.want) {
+			t.Errorf("%s %s: %v, want %v", tc.sort, tc.order, got[:5], tc.want)
 		}
 	}
 }
@@ -390,19 +427,13 @@ func TestEveryListTakesEverySort(t *testing.T) {
 				if len(all) == 0 {
 					t.Fatalf("%s has nothing to sort", filter)
 				}
-				var paged, each []string
-				for q := (TitlesQuery{Filter: filter, Sort: sort, Order: order, Limit: 1}); ; {
-					list, names := listed(t, tr, q)
-					paged = append(paged, names...)
-					if q.Cursor = list.NextCursor; q.Cursor == "" {
-						break
-					}
-				}
+				pages := paged(t, tr, TitlesQuery{Filter: filter, Sort: sort, Order: order, Limit: 1}, nil)
+				var each []string
 				if err := tr.EachTitle(t.Context(), q, func(l TitleLine) error { each = append(each, nameOf(l.Kind, l.ID)); return nil }); err != nil {
 					t.Fatal(err)
 				}
-				if !slices.Equal(paged, all) || !slices.Equal(each, all) {
-					t.Errorf("%s by %s %s: %v, by pages %v, all at once %v", filter, sort, order, all, paged, each)
+				if !slices.Equal(pages, all) || !slices.Equal(each, all) {
+					t.Errorf("%s by %s %s: %v, by pages %v, all at once %v", filter, sort, order, all, pages, each)
 				}
 			}
 		}
@@ -445,17 +476,11 @@ func TestACursorFromALongTitle(t *testing.T) {
 		mustExec(t, conn, `UPDATE movies SET title = ? WHERE id = ?`, fmt.Sprintf("%s%d", long, 9-i), []int{1, 3, 7}[i])
 	}
 	q := TitlesQuery{Filter: TitlesNever, Kind: "movie", LibraryID: 1, Sort: "title", Limit: 1}
-	var got []string
-	for {
-		list, names := listed(t, tr, q)
-		got = append(got, names...)
-		if q.Cursor = list.NextCursor; q.Cursor == "" {
-			break
+	got := paged(t, tr, q, func(_ int, list TitleList) {
+		if len(list.NextCursor) > 2000 {
+			t.Fatalf("a cursor of %d characters", len(list.NextCursor))
 		}
-		if len(q.Cursor) > 2000 {
-			t.Fatalf("a cursor of %d characters", len(q.Cursor))
-		}
-	}
+	})
 	if want := []string{copperBay, lanterns, beacon, orchard, marsh}; !slices.Equal(got, want) {
 		t.Errorf("%v, want %v", got, want)
 	}
@@ -597,8 +622,15 @@ func TestTitlesNotInAYearOrLeft(t *testing.T) {
 	if is(TitlesLeft, marsh) {
 		t.Error("one somebody marked as watched is still one left")
 	}
-	// In a period with two of its three viewings it has too few.
+	// Plex keeps only what was watched to the end.
 	mustExec(t, conn, `DELETE FROM watch_state WHERE item_type = 'movie' AND item_id = 7`)
+	mustExec(t, conn, `INSERT INTO plex_history_events (machine_identifier, source_epoch, user_id, plex_user_id, source_key, fingerprint, item_type, item_id, title, viewed_at, imported_at)
+		VALUES ('m', 'e', 2, 2, 'k', 'f', 'movie', 7, 'x', '2024-02-01T20:00:00.000Z', '2026-10-01T00:00:00.000Z')`)
+	if is(TitlesLeft, marsh) {
+		t.Error("one somebody finished in Plex is still one left")
+	}
+	mustExec(t, conn, `DELETE FROM plex_history_events`)
+	// In a period with two of its three viewings it has too few.
 	mustExec(t, conn, `UPDATE plays SET started_at = '2026-08-01T00:00:00.000Z' WHERE id = (SELECT MIN(id) FROM plays WHERE history_item_id = (SELECT id FROM history_items WHERE movie_id = 7))`)
 	tr.TitlesMoved()
 	if _, names := listed(t, tr, TitlesQuery{Days: 30, Filter: TitlesLeft}); names != nil {
@@ -634,6 +666,106 @@ func TestATitleFinishedBeforeThePeriodIsNotLeft(t *testing.T) {
 	list, _ := listed(t, tr, TitlesQuery{Days: 30})
 	if l := list.line(t, marsh); l.Viewings != 3 || l.Finished != 0 {
 		t.Errorf("its line for the period: %+v", l)
+	}
+}
+
+// A viewing that took several sittings is one, with all their time, finished
+// when the last of them was. A play still going on is in none of it, though
+// how far it has come is saved as it goes.
+func TestTitlesCountViewingsAndNotSittings(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := titlesTracker(t)
+	mustExec(t, conn, `INSERT INTO users (id, name, password_hash) VALUES (4, 'dee', 'x')`)
+	check := func(when string, want TitlePlays) {
+		t.Helper()
+		list, _ := listed(t, tr, TitlesQuery{Days: 30})
+		page, err := tr.Title(t.Context(), "movie", 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for where, got := range map[string]TitlePlays{"its line": list.line(t, copperBay).TitlePlays, "its page": page.TitlePlays} {
+			if got.LastAt = nil; !reflect.DeepEqual(got, want) {
+				t.Errorf("%s, %s:\n%+v\nwant\n%+v", when, where, got, want)
+			}
+		}
+	}
+	minutes := func(m int64) int64 { return m * 60_000 }
+	want := TitlePlays{Viewings: 2, People: 2, PlayedMs: minutes(34), Finished: 1, Original: 1, SoundConverted: 1, EverWatched: true}
+	check("before", want)
+	// bob goes on from the half hour he left it at, and once more to the end.
+	watch(t, tr, c, sitting{user: 2, item: titleItems.copperBay, from: 30 * time.Minute, plays: 10 * time.Minute})
+	c.add(time.Hour)
+	watch(t, tr, c, finishing(2, titleItems.copperBay))
+	want.PlayedMs, want.Finished, want.Original, want.SoundConverted = minutes(48), 2, 2, 0
+	check("in three sittings", want)
+	id := watch(t, tr, c, sitting{user: 4, item: titleItems.copperBay, plays: 20 * time.Minute, running: true})
+	var saved int64
+	if err := conn.QueryRowContext(t.Context(), `SELECT played_ms FROM plays WHERE public_id = ? AND stopped_at IS NULL`, id).Scan(&saved); err != nil || saved == 0 {
+		t.Fatalf("a play going on has %d ms saved: %v", saved, err)
+	}
+	tr.TitlesMoved() // read afresh, as after any other play ends
+	check("while dee is watching", want)
+}
+
+// An episode the library has two files of is one episode, with both files.
+func TestAnEpisodeWithTwoFiles(t *testing.T) {
+	t.Parallel()
+	tr, _, conn := titlesTracker(t)
+	mustExec(t, conn, `INSERT INTO media_files (id, library_id, path, size, mtime) VALUES (30, 2, '/tv/h/s01e01 4k.mkv', 500, '')`)
+	mustExec(t, conn, `INSERT INTO episode_files (episode_id, media_file_id) VALUES (2, 30)`)
+	list, _ := listed(t, tr, TitlesQuery{})
+	page, err := tr.Title(t.Context(), "show", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, l := range map[string]LibraryTitle{"its line": list.line(t, harbor).LibraryTitle, "its page": page.LibraryTitle} {
+		if l.Episodes != 4 || l.FileCount != 5 || l.Bytes != 571 {
+			t.Errorf("%s: %d episodes in %d files of %d bytes, want 4 in 5 of 571", where, l.Episodes, l.FileCount, l.Bytes)
+		}
+	}
+}
+
+// Why a title is always converted is why it was in the period, and not what
+// it was over the years before.
+func TestATitlesReasonIsThePeriods(t *testing.T) {
+	t.Parallel()
+	tr, c, _ := titlesTracker(t)
+	now := c.t
+	c.t = time.Date(2026, 8, 1, 20, 0, 0, 0, time.UTC)
+	for range 4 {
+		watch(t, tr, c, sitting{user: 2, item: titleItems.lanterns, device: "old", name: "Old TV", plays: 5 * time.Minute, stream: Stream{Mode: "audio", Quality: "original", Reasons: []string{"client cannot decode dts audio"}}})
+		c.add(time.Hour)
+	}
+	c.t = now
+	for days, want := range map[int]string{30: "video-format 3 Tablet", 0: "audio-format 5 Old TV"} {
+		list, _ := listed(t, tr, TitlesQuery{Days: days, Filter: TitlesConverted})
+		r := list.line(t, lanterns).Reason
+		if r == nil || r.Mostly == nil || r.Mostly.Device == nil {
+			t.Fatalf("%d days: %s", days, jsonText(r))
+		}
+		if got := fmt.Sprint(r.Reason, " ", r.Plays, " ", r.Mostly.Device.Name); got != want {
+			t.Errorf("%d days: %q, want %q", days, got, want)
+		}
+	}
+}
+
+// Last watched is when the newest viewing there is started. A place someone
+// has saved since is no viewing, and says so only of a title without one.
+func TestLastWatchedIsTheNewestViewing(t *testing.T) {
+	t.Parallel()
+	tr, _, conn := titlesTracker(t)
+	list, _ := listed(t, tr, TitlesQuery{})
+	want := list.line(t, copperBay).LastAt
+	watchState(t, conn, 1, "movie", 2, 2, time.Hour, false, time.Date(2026, 10, 20, 20, 0, 0, 0, time.UTC))
+	list, _ = listed(t, tr, TitlesQuery{})
+	page, err := tr.Title(t.Context(), "movie", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, got := range map[string]*time.Time{"its line": list.line(t, copperBay).LastAt, "its page": page.LastAt} {
+		if got == nil || want == nil || !got.Equal(*want) {
+			t.Errorf("%s: %v, want %v", where, got, want)
+		}
 	}
 }
 

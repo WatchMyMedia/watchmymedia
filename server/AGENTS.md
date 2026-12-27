@@ -92,7 +92,11 @@ makes each refusal.
 **Admin routes.** Wrap an admin-only operation in `adminOp` (`internal/api/auth.go`)
 rather than checking inside the handler: it refuses members and admins
 without access on this request before the body is read, and it marks the
-operation so `TestAdminOperationsRefuseMembers` checks it. Library
+operation so `TestAdminOperationsRefuseMembers` checks it. The exceptions
+are Activity's reads that only an admin gets (its devices, an address, and
+the library's titles): they check in the handler with `activityAdmin`,
+because an admin reads Activity from anywhere they are signed in, while
+`adminOp` is for what changes the server or shows its settings. Library
 maintenance (matching, rematching, hiding files, scans, and the TMDB
 searches behind them) is admin work, GETs included. What members' lists
 fetch from MDBList, on the admin's key, is limited in

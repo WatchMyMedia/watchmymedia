@@ -183,9 +183,12 @@ func TestTitlesExport(t *testing.T) {
 	// cursor, a page's size in it or not.
 	for _, query := range []string{"filter=never&days=30&sort=size&order=desc", "filter=never&days=30&sort=last&order=asc", "filter=watched&days=0&sort=viewings&order=desc", "filter=never&days=7&sort=title&order=desc&kind=movie&q=e"} {
 		var lines, saved []string
-		for cursor := ""; ; {
+		for cursor, page := "", 0; ; page++ {
 			var list activity.TitleList
 			e.get(e.client, "/stats/titles?limit=2&"+query+"&cursor="+cursor, &list)
+			if int64(page) > list.Total {
+				t.Fatalf("%s: more pages than titles: %q", query, lines)
+			}
 			for _, l := range list.Items {
 				lines = append(lines, csvCells(titleCells(l))[0])
 			}
@@ -313,5 +316,21 @@ func TestHistoryOfAFilmWhoseIDIsTaken(t *testing.T) {
 	var title activity.TitleDetail
 	if e.get(e.client, fmt.Sprint("/stats/titles/movie/", taker.ID), &title); title.Title != "The Night Desk" || title.Viewings != 0 || len(title.Watchers) != 0 {
 		t.Errorf("its page: %+v", title)
+	}
+}
+
+// An export stops at its limit, and has the first titles of its order.
+func TestTitlesExportStopsAtItsLimit(t *testing.T) { //nolint:paralleltest // lowers the limit every export has
+	limit := maxExportedTitles
+	defer func() { maxExportedTitles = limit }()
+	maxExportedTitles = 2
+	e := newHistoryEnv(t, activity.Config{Group: true})
+	films := newLibrary(t, e.testEnv, "movie", "Films")
+	for i, title := range []string{"Marigold", "Tidewater", "A Quiet Harbor"} {
+		e.addMovie(films, int64(i+1), title)
+	}
+	rows, err := csv.NewReader(strings.NewReader(string(e.get(e.client, "/stats/titles.csv?filter=never&sort=title&order=desc", nil).Body))).ReadAll()
+	if err != nil || len(rows) != 3 || rows[1][0] != "Tidewater" || rows[2][0] != "A Quiet Harbor" {
+		t.Errorf("two of three titles: %q (%v)", rows, err)
 	}
 }

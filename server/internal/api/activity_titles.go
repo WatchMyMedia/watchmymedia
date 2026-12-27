@@ -14,8 +14,9 @@ import (
 	"watchmymedia/server/internal/sorting"
 )
 
-// maxExportedTitles is how many titles one export writes at most.
-const maxExportedTitles = 100_000
+// maxExportedTitles is how many titles one export writes at most, which a
+// test lowers.
+var maxExportedTitles = 100_000
 
 // TitlesQueryInput picks the titles of a list, on a page or in an export.
 type TitlesQueryInput struct {
