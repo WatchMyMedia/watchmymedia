@@ -1,5 +1,5 @@
 import type { components } from '../api/schema'
-import { periodLength, periodWords, personName, playKind, sentShort, stoppedWords, titlesWords, viewingsWords, waitWords, watchedWords } from './activityWords'
+import { awayWords, periodLength, periodWords, personName, playKind, sentShort, stoppedWords, titlesWords, viewingsWords, waitWords, watchedWords, type CameFrom } from './activityWords'
 import { dateName, dayHeading, dayKey, dayName, midSentence, noonOn, onDay } from './days'
 import { plural } from './format'
 import { episodeRange } from './newEpisodes'
@@ -43,12 +43,14 @@ export function outcomeOf(v: Viewing): Outcome {
   return { ...resultWords(v), percent: reachedPercent(v), trouble: troubleWords(v) }
 }
 
-/** What follows the device something was watched on: that it was away, and nothing at home. */
-export const awayMark = (network: string): string => (network === 'local' ? '' : ' · Away')
+/** What follows the device something was watched on: that it was away, near which town where that is known, and nothing at home. */
+export const awayMark = (from: CameFrom): string => (from.network === 'local' ? '' : ` · ${awayWords(from, 'Away')}`)
 
-/** Where it was watched: "Kitchen iPad · Away"; at home the device alone. */
-export function whereWords(v: Pick<Row, 'device' | 'network'>): string {
-  return `${v.device?.name || 'An unknown device'}${awayMark(v.network)}`
+type Where = Pick<Row, 'device' | 'network' | 'near'>
+
+/** Where it was watched: "Kitchen iPad · Away · near Leeds"; at home the device alone. */
+export function whereWords(v: Where): string {
+  return `${v.device?.name || 'An unknown device'}${awayMark(v)}`
 }
 
 /** "Sam’s", "your": whose viewing a button opens. A person whose account is gone is said to be. */
@@ -169,15 +171,25 @@ export function runResult(rows: readonly Pick<Row, 'completed' | 'playedMs'>[]):
   return { done, text, time: watchedWords(rows.reduce((n, r) => n + r.playedMs, 0)) }
 }
 
-/** The devices a run was watched on: the one, or "2 devices". */
-export function runWhere(rows: readonly Pick<Row, 'device' | 'network'>[]): string {
-  const places = [...new Set(rows.map(whereWords))]
-  return places.length === 1 ? places[0] : `${places.length} places`
+/**
+ * A run as watched in the one place of its first episode, with a town only
+ * where every episode has that town: a device that is given another address on
+ * the way can be near another, and hasn't moved.
+ */
+export const runPlace = <T extends Where>(rows: readonly T[]): T => (rows.every((r) => r.near === rows[0].near) ? rows[0] : { ...rows[0], near: undefined })
+
+/** Two rows' place, whichever towns their addresses are near. */
+const sameWhere = (a: Where, b: Where) => whereWords({ ...a, near: undefined }) === whereWords({ ...b, near: undefined })
+
+/** The devices a run was watched on: the one, or "2 places". */
+export function runWhere(rows: readonly Where[]): string {
+  const places = rows.filter((r, i) => rows.findIndex((o) => sameWhere(o, r)) === i)
+  return places.length === 1 ? whereWords(runPlace(rows)) : `${places.length} places`
 }
 
 /** Whether a run was watched on one device in one place, which two devices of one name aren't. */
-export function onePlace(rows: readonly Pick<Row, 'device' | 'network'>[]): boolean {
-  return rows.every((r) => r.device?.id === rows[0].device?.id && whereWords(r) === whereWords(rows[0]))
+export function onePlace(rows: readonly Where[]): boolean {
+  return rows.every((r) => r.device?.id === rows[0].device?.id && sameWhere(r, rows[0]))
 }
 
 /** How a viewing was sent, or a run: "Sound converted", or "2 of 3 converted" where its episodes weren't all sent alike. */

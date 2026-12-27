@@ -30,6 +30,7 @@ import (
 	"watchmymedia/server/internal/challenge"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
+	"watchmymedia/server/internal/geoip"
 	"watchmymedia/server/internal/integrations"
 	"watchmymedia/server/internal/lists"
 	"watchmymedia/server/internal/livetv"
@@ -173,6 +174,9 @@ type Deps struct {
 	// Ratings keeps review scores and words them; nil makes one, from the
 	// settings and Lists' MDBList client, that doesn't run its fetch job.
 	Ratings *ratings.Service
+	// Places looks up roughly where an address is, on this server's own
+	// disk; nil is a server that can't.
+	Places *geoip.Service
 	// Access decides what each person with limits can see; nil makes one.
 	Access *access.Service
 	// WebPush keeps the server's Web Push key and browsers' subscriptions,
@@ -415,13 +419,17 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		}
 	})
 	// After the library's, whose folders it also changes.
-	in(logline.Everything, func(deps Deps) { registerSettings(h, r, deps) })
+	in(logline.Everything, func(deps Deps) {
+		registerSettings(h, r, deps)
+		registerPlaces(h, deps)
+	})
 	return r, h
 }
 
 var (
 	activityPkg     = reflect.TypeFor[activity.Item]().PkgPath()
 	aiPkg           = reflect.TypeFor[ai.Status]().PkgPath()
+	geoipPkg        = reflect.TypeFor[geoip.Place]().PkgPath()
 	integrationsPkg = reflect.TypeFor[integrations.Connection]().PkgPath()
 	trickplayPkg    = reflect.TypeFor[trickplay.Status]().PkgPath()
 )
@@ -443,8 +451,8 @@ var integrationNames = map[string]string{
 // schemaName is huma's default, except that types from the activity package
 // are prefixed Activity: their short names (Item, Device, MediaInfo) would
 // collide with other packages' in the one OpenAPI namespace, and so are
-// trickplay's (Status, Current, Ready) with Trickplay and the ai
-// package's (Status, Share) with AI. Some
+// trickplay's (Status, Current, Ready) with Trickplay, the ai
+// package's (Status, Share) with AI and geoip's (Place) with Address. Some
 // integrations types are renamed for the same reason.
 func schemaName(t reflect.Type, hint string) string {
 	name := huma.DefaultSchemaNamer(t, hint)
@@ -475,6 +483,9 @@ func schemaName(t reflect.Type, hint string) string {
 	}
 	if t.PkgPath() == aiPkg && !strings.HasPrefix(name, "AI") {
 		return "AI" + name
+	}
+	if t.PkgPath() == geoipPkg {
+		return "Address" + name
 	}
 	if t.PkgPath() == activityPkg && !strings.HasPrefix(name, "Activity") {
 		return "Activity" + name

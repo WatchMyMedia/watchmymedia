@@ -1,5 +1,5 @@
 import type { components } from '../api/schema'
-import { NETWORK_WORDS, rateWords, speedWords, timeWords } from './activityWords'
+import { networkWords, rateWords, speedWords, timeWords } from './activityWords'
 import { dayName, midSentence, onDay } from './days'
 import { formatBytes, plural, relativeTime } from './format'
 import { heldWords } from './held'
@@ -127,7 +127,7 @@ export function transferFacts(t: OfflineTransfer): [string, string][] {
   return [
     ['Sending at', rateWords(t.bandwidth)],
     ...(t.encoder ? [['Encoder', [t.encoder, t.speed ? speedWords(t.speed) : ''].filter(Boolean).join(' · ')] as [string, string]] : []),
-    ['Network', NETWORK_WORDS[t.network] ?? t.network],
+    ['Network', networkWords(t)],
     ['Started', timeWords(t.startedAt)],
   ]
 }

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, type LinkProps } from '@tanstack/react-router'
-import { activityDevicesQuery, activityUserQuery, historyQuery, type DeviceEntry, type HistoryRow } from '../../api/activity'
+import { activityDevicesQuery, activityUserQuery, historyQuery, type DeviceEntry } from '../../api/activity'
 import { plexHistoryQuery } from '../../api/plex'
 import type { components } from '../../api/schema'
 import { seriesQuery } from '../../api/stats'
@@ -10,6 +10,7 @@ import { Address } from '../../components/activity/Address'
 import { Avatar } from '../../components/activity/Avatar'
 import { DevicesTable } from '../../components/activity/DevicesTable'
 import { Disclosure, Facts, Failed, Figures, Heading, Nothing, Ranked, type Asked } from '../../components/activity/Parts'
+import { TownsCredit } from '../../components/activity/PlacesCredit'
 import { EntryRow, OpenLink } from '../../components/activity/ViewingRow'
 import { WatchingNowLine } from '../../components/activity/WatchingNowLine'
 import { ranked } from '../../components/activity/ranked'
@@ -19,11 +20,11 @@ import { Icon, PageChevron } from '../../components/Icon'
 import { useNow } from '../../components/useNow'
 import { viewingsWords, watchedWords } from '../../lib/activityWords'
 import { whenShort } from '../../lib/days'
-import { devicesOn, splitDevices } from '../../lib/deviceWords'
+import { devicesOn, everyDevice, splitDevices } from '../../lib/deviceWords'
 import { plural, relativeTime } from '../../lib/format'
 import { heldWords } from '../../lib/held'
 import { sinceWords, sparkWords } from '../../lib/peopleWords'
-import { beganAt, dayEntries, plexSum } from '../../lib/viewings'
+import { beganAt, dayEntries, plexSum, type Entry } from '../../lib/viewings'
 import { useSettingsAccess } from '../settings/shared'
 import { AdminsOnly } from './AdminsOnly'
 
@@ -78,6 +79,8 @@ function One({ userId }: { userId: number }) {
   const downloads = have && (have.copies || have.waiting) ? heldWords({ ...have, held: have.copies }, 'download', { on: have.deviceName ?? plural(have.devices, 'device'), none: 'No downloads yet' }) : undefined
   const brought = plex.data?.items.length ? plexSum(plex.data, now) : undefined
   const theirs = { user: userId }
+  const lately = recent.data && dayEntries(recent.data.pages[0]?.items ?? [], true).slice(0, 5)
+  const on = devices.data?.items.filter((d) => d.user.id === userId)
   return (
     <>
       <Up here={name} />
@@ -107,8 +110,8 @@ function One({ userId }: { userId: number }) {
 
       <div className="mt-7 flex flex-wrap items-start gap-x-8 gap-y-7">
         <div className="flex min-w-0 flex-[999_1_620px] flex-col gap-7 max-md:flex-[1_1_100%]">
-          <Lately userId={userId} name={name} you={you} of={recent} rows={recent.data?.pages[0]?.items} now={now} />
-          <Devices of={devices} devices={devices.data?.items.filter((d) => d.user.id === userId)} last={u.deviceList} />
+          <Lately userId={userId} name={name} you={you} of={recent} entries={lately} now={now} />
+          <Devices of={devices} devices={on} last={u.deviceList} />
         </div>
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-[26px] max-md:flex-[1_1_100%]">
           <WatchesMost user={u} />
@@ -123,6 +126,7 @@ function One({ userId }: { userId: number }) {
           )}
         </aside>
       </div>
+      <TownsCredit rows={[...(lately ?? []).flatMap((e) => e.rows), ...everyDevice(on ?? [])]} />
     </>
   )
 }
@@ -151,8 +155,7 @@ function Spark({ values }: { values: readonly number[] }) {
   )
 }
 
-function Lately({ userId, name, you, of, rows, now }: { userId: number; name: string; you: boolean; of: Asked; rows?: readonly HistoryRow[]; now: Date }) {
-  const entries = dayEntries(rows ?? [], true).slice(0, 5)
+function Lately({ userId, name, you, of, entries, now }: { userId: number; name: string; you: boolean; of: Asked; entries?: readonly Entry[]; now: Date }) {
   return (
     <section aria-labelledby="h-lately">
       <Heading id="h-lately" title="Lately">
@@ -161,14 +164,14 @@ function Lately({ userId, name, you, of, rows, now }: { userId: number; name: st
           <PageChevron />
         </Link>
       </Heading>
-      {entries.length > 0 && (
+      {!!entries?.length && (
         <ul className={`mt-3.5 ${rowsPanel}`}>
           {entries.map((e) => (
             <EntryRow key={e.key} entry={e} people={false} dated at={whenShort(beganAt(e.rows[0]), now)} end={<OpenLink entry={e} you={you} admin />} />
           ))}
         </ul>
       )}
-      {!rows ? <Failed of={of} /> : !entries.length && <Nothing>Nothing yet.</Nothing>}
+      {!entries ? <Failed of={of} /> : !entries.length && <Nothing>Nothing yet.</Nothing>}
     </section>
   )
 }

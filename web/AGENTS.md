@@ -95,7 +95,28 @@ the user asks in this conversation; see Authority in the root file.
   (`src/lib/titlePage.ts`), with the sound's own kind (DTS-HD MA) where the
   server names it. An
   IP address is always drawn by `Address` (`Address.tsx`), a button for who
-  connected from it to an admin and words alone to anyone else. A list
+  connected from it to an admin and words alone to anyone else. Its panel
+  also says roughly where the address is and whose network it is on
+  (`AddressPlace.tsx`), which the server looks up on its own disk once an
+  admin turns that on, in Settings › Watch history or from the panel. The
+  place is asked for only as the panel opens (`useAddressPlace` in
+  `src/api/places.ts`), and again while the server fetches its databases. It
+  is a town, or the part of a large city the database names, and nothing
+  finer, said as "near" and as where the provider registers the
+  address, never as where a person is. The one link out is a map's search for
+  the town by its name (`placeOnMap`): no page shows, stores or links with
+  coordinates, a postal code or the address outside the app. What comes of
+  the lookup is told to a screen reader by a region that is on the page
+  before its words are (a `role="status"` drawn empty, `sr-only` where the
+  words are also drawn): most say nothing of one that comes with its words
+  in it. A place is never
+  shown without the credit its database's terms ask for, word for word
+  (`PLACES_CREDIT`): the panel has it at its foot, and a page with a town on
+  any of its rows gives those rows to `TownsCredit` (`PlacesCredit.tsx`),
+  which draws it once under them. A row that has a network is worded from the
+  whole row, `placeWords(row)`, `networkWords(row)` or `onNetwork(row)`, never
+  from its `network` alone, so that it says the town (`near`) where the
+  server sent one. A list
   whose rows go by themselves (Now playing) wraps them in `AddressesHeld`,
   so the panel outlives its row. The device a viewing was on, in the
   history, Stats or an address's panel, is drawn by `DeviceLink`
@@ -366,7 +387,10 @@ the user asks in this conversation; see Authority in the root file.
   `ASKS_PASSWORD_AWAY` in `src/lib/securitySettings.ts`, each line naming the
   server operations it covers; its test reads the server's
   `requireConfirmed` calls, so a guard added or dropped there needs its words
-  here. Removes use `ConfirmDialog`, never `window.confirm`.
+  here. Removes use `ConfirmDialog`, never `window.confirm`. A page's words
+  that another section says too are written once: those of Where addresses
+  are (`src/pages/settings/history/Places.tsx`) are in
+  `src/lib/addressWords.ts`, with those of the panel it can be turned on from.
   The sidebar's tabs, in order and with the conditions they show under, are
   `SETTINGS_TABS` and `shownTabs` in `src/lib/settingsRoutes.ts`.
 - **Search settings**, at the top of the Settings sidebar, filters the tabs to

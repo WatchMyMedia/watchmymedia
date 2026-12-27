@@ -2,14 +2,14 @@ import { dateFormat } from './dateFormat'
 
 // The time of day, by the browser's own locale.
 
-const clock = (locale?: string) => dateFormat({ hour: 'numeric', minute: '2-digit' }, locale)
+const clock = (locale?: string, timeZone?: string) => dateFormat({ hour: 'numeric', minute: '2-digit', timeZone }, locale)
 
 // Some ICU versions put a narrow no-break space before AM and PM; others a space.
 export const plain = (text: string) => text.replace(/\u202f/g, ' ')
 
-/** "8:45 PM" (or "20:45"). */
-export function timeOfDay(at: number, locale?: string): string {
-  return plain(clock(locale).format(at))
+/** "8:45 PM" (or "20:45"), here or in another time zone. Throws for a zone the browser doesn't know. */
+export function timeOfDay(at: number, locale?: string, timeZone?: string): string {
+  return plain(clock(locale, timeZone).format(at))
 }
 
 /** "8:00–9:00 PM", or "11:30 PM–12:30 AM": the first time drops AM or PM when both share it. */

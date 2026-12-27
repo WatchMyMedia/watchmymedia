@@ -366,6 +366,32 @@ func TestLoadUpdates(t *testing.T) {
 	}
 }
 
+// The databases of where addresses are come from downloads.watchmy.media
+// unless the configuration says otherwise, and from nowhere on a server that
+// should never reach the internet.
+func TestLoadPlaces(t *testing.T) {
+	t.Setenv("WATCHMYMEDIA_DATA_DIR", t.TempDir())
+	load := func(want string) {
+		t.Helper()
+		if cfg, err := Load(); err != nil || cfg.Places.URL != want {
+			t.Errorf("places.url %q, %v; want %q", cfg.Places.URL, err, want)
+		}
+	}
+	load(DefaultPlacesURL)
+	t.Setenv("WATCHMYMEDIA_PLACES_URL", " http://127.0.0.1:8080/geo ")
+	load("http://127.0.0.1:8080/geo")
+	t.Setenv("WATCHMYMEDIA_PLACES_URL", "downloads.watchmy.media/geo")
+	if _, err := Load(); err == nil {
+		t.Error("an address without a scheme was accepted")
+	}
+	t.Setenv("WATCHMYMEDIA_UPDATES_ENABLED", "false")
+	load("")
+
+	t.Setenv("WATCHMYMEDIA_UPDATES_ENABLED", "true")
+	t.Setenv("WATCHMYMEDIA_PLACES_URL", "")
+	load("")
+}
+
 // Lists from outside services are on unless lists.enabled or
 // WATCHMYMEDIA_LISTS turns them off.
 func TestLoadLists(t *testing.T) {

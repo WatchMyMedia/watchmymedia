@@ -60,7 +60,7 @@ const pastFirstPage = ({ state }: Query) => ((state.data as Partial<InfiniteData
  * anyone stops watching. That is marked stale: it is read again when it is
  * next opened, or once whoever is reading it is back at its top.
  */
-function invalidateActivity(qc: QueryClient) {
+export function invalidateActivity(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ['activity'], predicate: (q) => !pastFirstPage(q) })
   void qc.invalidateQueries({ queryKey: ['activity'], predicate: pastFirstPage, refetchType: 'none' })
 }

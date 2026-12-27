@@ -38,6 +38,7 @@ import (
 	"watchmymedia/server/internal/discovery"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/ffexec"
+	"watchmymedia/server/internal/geoip"
 	"watchmymedia/server/internal/images"
 	"watchmymedia/server/internal/integrations"
 	"watchmymedia/server/internal/library"
@@ -543,6 +544,14 @@ func serve(parent context.Context) error {
 		updatesURL = ""
 	}
 	checker := updates.New(updatesURL, version, cfg.Updates.Install)
+	// Where the addresses in Activity are, while an admin has it on: from
+	// databases on this disk, which are fetched as newer ones come out.
+	places := geoip.New(geoip.Options{Settings: store, Dir: filepath.Join(cfg.DataDir, "geoip"), URL: cfg.Places.URL, Version: version, Log: log})
+	if err := places.Load(ctx); err != nil {
+		log.Warn("where addresses are: could not read its settings", "err", err)
+	}
+	placesDone := make(chan struct{})
+	go func() { defer close(placesDone); places.Run(ctx) }()
 	liveSources := livetv.New(queries, store, nil)
 	liveSessions := livetv.NewSessions(liveSources, sessions, livetv.SessionOptions{
 		Log:          in(logline.LiveTV),
@@ -654,7 +663,7 @@ func serve(parent context.Context) error {
 		HSTS:   cfg.Auth.SecureCookies, Activity: tracker, Discovery: discoveryDep(advertiser), Challenge: bot,
 		Cast: api.CastOptions{Enabled: cfg.Cast.Enabled, AppID: cfg.Cast.AppID, URL: cfg.Cast.URL, ReceiverOrigins: cfg.Cast.ReceiverOrigins,
 			Host: cfg.Host, Port: cfg.Port},
-		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits, WebPush: webPush, AI: aiDeps, Workers: pool, ServerLog: kept})
+		LiveTV: liveSources, LiveSessions: liveSessions, Recordings: recordings, Guide: listings, Updates: checker, Integrations: links, Watch: watch, Plex: plexLink, Places: places, Trickplay: thumbs, Trailers: trailerJob, Related: relatedJob, Lists: listService, Ratings: ratingJob, Access: limits, WebPush: webPush, AI: aiDeps, Workers: pool, ServerLog: kept})
 	log.Info("network", "trusted_proxies", cfg.Network.TrustedProxies, "admin_networks", cfg.Network.AdminNetworks, "secure_cookies", cfg.Auth.SecureCookies)
 	check := "off"
 	if p, _, _ := bot.Keys(); p != nil {
@@ -662,6 +671,7 @@ func serve(parent context.Context) error {
 	}
 	log.Info("sign-in", "challenge", check, "challenge_on", bot.Required(), "challenge_from_config", bot.Fixed, "challenge_disabled", bot.Disabled, "passkeys", authSvc.PasskeysOn())
 	log.Info("updates", "enabled", cfg.Updates.Enabled, "url", cfg.Updates.URL, "install", cfg.Updates.Install, "host", cfg.Updates.Host)
+	log.Info("where addresses are", "available", cfg.Places.URL != "", "state", places.Status().State, "url", cfg.Places.URL)
 	log.Info("lists", "enabled", cfg.Lists.Enabled, "mdblist", listService.MDBList().Configured())
 	log.Info("cast", "enabled", cfg.Cast.Enabled, "app_id", cfg.Cast.AppID, "url", cfg.Cast.URL, "receiver_origins", cfg.Cast.ReceiverOrigins)
 	router.Handle("/*", webui.Handler())
@@ -778,6 +788,12 @@ func serve(parent context.Context) error {
 	case <-ratingsDone:
 	case <-shutdownCtx.Done():
 		log.Warn("the review score fetch did not stop in time")
+	}
+	select {
+	case <-placesDone:
+		places.Close()
+	case <-shutdownCtx.Done():
+		log.Warn("fetching where addresses are did not stop in time")
 	}
 	select {
 	case <-webPushDone:

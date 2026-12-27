@@ -8,6 +8,7 @@ import { Trail } from '../../components/activity/ActivityHead'
 import { Address } from '../../components/activity/Address'
 import { DeleteViewings } from '../../components/activity/DeleteViewings'
 import { Choice, Disclosure, Failed, Figures, Heading, Nothing, PlainTable, type Column, type Fact } from '../../components/activity/Parts'
+import { TownsCredit } from '../../components/activity/PlacesCredit'
 import { StreamColumns, StreamHint } from '../../components/activity/StreamDetail'
 import { OtherViewing } from '../../components/activity/ViewingRow'
 import { WatchedTrack } from '../../components/activity/WatchedTrack'
@@ -21,7 +22,7 @@ import { Poster } from '../../components/Poster'
 import { errorText } from '../../components/settings/hooks'
 import { useCopy } from '../../components/useCopy'
 import { useNow } from '../../components/useNow'
-import { deviceWords, ENDED_WORDS, NETWORK_WORDS, placeWords, sentShort, timeWords, waitWords, watchedWords } from '../../lib/activityWords'
+import { deviceWords, ENDED_WORDS, networkWords, placeWords, sentShort, timeWords, waitWords, watchedWords } from '../../lib/activityWords'
 import { explainedMadeBy, explainOffer, linesNote, logFile, logLine } from '../../lib/ai/playLog'
 import { failureCause, hasFeature, isAIUnavailable } from '../../lib/ai/words'
 import { clock } from '../../lib/clock'
@@ -85,6 +86,7 @@ function Loaded({ groupId, told, playId }: { groupId: number; told: Told; playId
   const waitsAtMs = waitedAt(told)
   const notKept = notKeptWords(told)
   const asks = admin && hasFeature(auth.user?.ai, 'explain')
+  const others = useOthers(newest, admin)
 
   return (
     <div className="pt-6">
@@ -108,7 +110,7 @@ function Loaded({ groupId, told, playId }: { groupId: number; told: Told; playId
                   <DeviceLink device={newest.device} /> ·{' '}
                 </>
               )}
-              {placeWords(newest.network)} · {spanWords(first.startedAt, newest.stoppedAt, now)}
+              {placeWords(newest)} · {spanWords(first.startedAt, newest.stoppedAt, now)}
             </span>
           </p>
         </div>
@@ -161,9 +163,10 @@ function Loaded({ groupId, told, playId }: { groupId: number; told: Told; playId
 
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-[26px] max-md:flex-[1_1_100%]">
           {asks && <Ask key={reading} sitting={sittings.find((s) => s.id === reading) ?? newest} />}
-          <Lately viewing={newest} admin={admin} you={you} now={now} />
+          <Lately viewing={newest} {...others} admin={admin} you={you} now={now} />
         </aside>
       </div>
+      <TownsCredit rows={[...sittings, ...others.rows]} />
     </div>
   )
 }
@@ -273,7 +276,7 @@ function Streamed({ sitting: s, detail, which, admin }: { sitting: Sitting; deta
     // Where its waits are known the page has told of them, and this counts the viewer's own jumps too.
     ...(s.waits === undefined && waited(s) ? [['Waiting for the picture', waitWords(detail.bufferingMs)] as const] : []),
     ...(deviceWords(s.device) ? [['App', deviceWords(s.device)] as const] : []),
-    ['Network', NETWORK_WORDS[s.network] ?? s.network],
+    ['Network', networkWords(s)],
     ...(admin || s.ip ? [['Address', s.ip && <Address ip={s.ip} network={s.network} />, 'font-mono text-xs'] as const] : []),
   ]
   return (
@@ -430,14 +433,17 @@ function Answer({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** The same person's last few viewings of this show or movie, without this one; nothing where there are none. */
-function Lately({ viewing: v, admin, you, now }: { viewing: Sitting; admin: boolean; you: boolean; now: Date }) {
-  const { item, user } = v
+/** The same person's last few viewings of this show or movie, without this one, and the search History has them all by. */
+function useOthers({ item, user, groupId }: Sitting, admin: boolean) {
   const which = item.showId ? { show: item.showId } : item.movieId ? { movie: item.movieId } : undefined
   const search = { ...which, ...(admin ? { user: user.id } : {}) }
   const recent = useInfiniteQuery({ ...historyQuery(search, 5), enabled: !!which && (!admin || !!user.id), staleTime: 60_000 })
-  const others = recent.data?.pages[0]?.items.filter((r) => r.groupId !== v.groupId).slice(0, 4) ?? []
-  if (!others.length) return null
+  return { search, rows: recent.data?.pages[0]?.items.filter((r) => r.groupId !== groupId).slice(0, 4) ?? [] }
+}
+
+/** Those viewings beside this one; nothing where there are none. */
+function Lately({ viewing: { item, user }, search, rows, admin, you, now }: { viewing: Sitting; admin: boolean; you: boolean; now: Date } & ReturnType<typeof useOthers>) {
+  if (!rows.length) return null
   return (
     <section aria-labelledby="h-lately">
       <Heading id="h-lately" small title={`${you ? 'You' : user.name} and this ${item.showId ? 'show' : 'movie'}`}>
@@ -446,7 +452,7 @@ function Lately({ viewing: v, admin, you, now }: { viewing: Sitting; admin: bool
         </Link>
       </Heading>
       <ul className={`mt-3 ${rowsPanel}`}>
-        {others.map((r) => (
+        {rows.map((r) => (
           <OtherViewing key={r.groupId} viewing={r} at={whenShort(beganAt(r), now)} you={you} admin={admin} />
         ))}
       </ul>

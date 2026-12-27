@@ -182,6 +182,14 @@ describe('A viewing', () => {
     expect(p.words()).toContain('start of 8')
   })
 
+  it('says near which town it was watched, at its head and in its details, where the server does', async () => {
+    answer(server, { '/api/history/{groupId}': { items: sittings.map((s) => ({ ...s, network: 'remote', near: 'Leeds' })) } })
+    const p = await draw(<Viewing groupId={9} />)
+    expect(p.words()).toContain('Sam’s iPhone · Away · near Leeds · Today, 12:30 to 3:34 PM')
+    await openPanel(/^Stream details/)
+    expect(p.words()).toContain('NetworkAway · near Leeds')
+  })
+
   it('opens an admin its device and its address, and shows a member both as words', async () => {
     const p = await draw(<Viewing groupId={9} />)
     expect(document.querySelector('header a[href^="/activity/devices/"]')?.getAttribute('href')).toBe('/activity/devices/22')

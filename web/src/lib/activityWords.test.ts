@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  awayWords,
   bandwidthLine,
   clockWords,
   deviceWords,
@@ -10,6 +11,7 @@ import {
   periodLength,
   periodWords,
   personName,
+  networkWords,
   placeWords,
   playDecision,
   playKind,
@@ -159,6 +161,15 @@ describe('History in words', () => {
     expect(deviceWords({ platform: 'Android TV 14', version: '2.1.0' })).toBe('Android TV 14 · app 2.1.0')
     expect(deviceWords({ platform: 'web', product: '', version: '' })).toBe('web')
     expect(deviceWords(undefined)).toBe('')
-    expect([placeWords('local'), placeWords('tailnet'), placeWords('remote')]).toEqual(['At home', 'Away from home', 'Away from home'])
+  })
+
+  it('says where something came from in one place, and near which town where the server says', () => {
+    const from = ['local', 'tailnet', 'remote'].map((network) => ({ network }))
+    expect(from.map(placeWords)).toEqual(['At home', 'Away from home', 'Away from home'])
+    expect(from.map(networkWords)).toEqual(['At home', 'Away · tailnet', 'Away'])
+    const leeds = { network: 'remote', near: 'Leeds' }
+    expect([placeWords(leeds), networkWords(leeds), awayWords(leeds)]).toEqual(['Away · near Leeds', 'Away · near Leeds', 'Away · near Leeds'])
+    // At home is at home, whatever came with it.
+    expect([placeWords({ network: 'local', near: 'Leeds' }), networkWords({ network: 'local', near: 'Leeds' })]).toEqual(['At home', 'At home'])
   })
 })

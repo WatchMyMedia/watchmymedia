@@ -4,7 +4,10 @@
 // app.
 package replace
 
-import "time"
+import (
+	"os"
+	"time"
+)
 
 // File renames tmp over path. Elsewhere that is os.Rename. Windows refuses
 // a rename over a file that is open, or being renamed away, at that moment
@@ -15,6 +18,16 @@ import "time"
 // and tmp is left for the caller to remove.
 func File(tmp, path string) error {
 	return rename(tmp, path, time.Sleep)
+}
+
+// SyncFolder writes a folder's names to the disk, so that a file renamed
+// into it is still there after a power cut. Where a folder can't be written
+// out this way, as on Windows, it does nothing.
+func SyncFolder(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
 }
 
 // tries is how many times File renames before it gives up; the waits

@@ -59,6 +59,21 @@ func TestReplaceWhileRead(t *testing.T) {
 	}
 }
 
+// A folder that is there, or isn't, and what is in it are left as they were.
+func TestSyncFolder(t *testing.T) {
+	tmp, path := files(t)
+	SyncFolder(filepath.Dir(path))
+	SyncFolder(filepath.Join(filepath.Dir(path), "no such folder"))
+	for _, name := range []string{tmp, path} {
+		if _, err := os.Stat(name); err != nil {
+			t.Error(err)
+		}
+	}
+	if entries, err := os.ReadDir(filepath.Dir(path)); err != nil || len(entries) != 2 {
+		t.Errorf("the folder has %v, %v", entries, err)
+	}
+}
+
 // A reader that never lets go has the rename refused after a bounded
 // number of tries, each wait longer than the last up to lastWait, and
 // the replacement is left for the caller.

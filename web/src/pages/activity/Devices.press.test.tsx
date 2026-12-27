@@ -37,6 +37,12 @@ describe('Devices', () => {
     expect(server.sent.map((s) => s.path).sort()).toEqual(['/api/activity', '/api/activity/devices', '/api/live-tv/capabilities'])
   })
 
+  it('says near which town a device was used last, where the server does', async () => {
+    answer(server, { '/api/activity/devices': { items: [tv, { ...ipad, near: 'Leeds' }] } })
+    await draw(<Devices />)
+    expect([cells(0)[2], cells(1)[2]]).toEqual(['Today, 5:00 PMAt home', 'YesterdayAway · near Leeds'])
+  })
+
   it('opens a device’s page, its person’s, and the viewings that waited', async () => {
     const p = await draw(<Devices />)
     expect(p.button('Living Room TV').getAttribute('href')).toBe('/activity/devices/21')

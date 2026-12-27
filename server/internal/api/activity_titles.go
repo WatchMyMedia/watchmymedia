@@ -56,13 +56,10 @@ func (in *TitlesQueryInput) query(ctx context.Context, deps Deps) (activity.Titl
 // activityAdmin refuses anyone but an admin what tells of every person, and
 // everyone a server that keeps no activity.
 func activityAdmin(ctx context.Context, deps Deps) error {
-	v, err := viewer(ctx)
-	switch {
-	case err != nil:
+	if err := readsAsAdmin(ctx); err != nil {
 		return err
-	case !v.Admin:
-		return huma.Error403Forbidden("admin only")
-	case deps.Activity == nil:
+	}
+	if deps.Activity == nil {
 		return noActivity()
 	}
 	return nil

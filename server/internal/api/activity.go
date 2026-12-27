@@ -103,6 +103,18 @@ func viewer(ctx context.Context) (activity.Viewer, error) {
 	return activity.Viewer{UserID: u.ID, Admin: u.IsAdmin}, nil
 }
 
+// readsAsAdmin refuses anyone who isn't an admin reading activity as one.
+func readsAsAdmin(ctx context.Context) error {
+	v, err := viewer(ctx)
+	if err != nil {
+		return err
+	}
+	if !v.Admin {
+		return huma.Error403Forbidden("admin only")
+	}
+	return nil
+}
+
 // nobody is a user id no account has: history and statistics scoped to it
 // are empty.
 const nobody = -1
@@ -522,6 +534,15 @@ type AddressInput struct {
 	Address string `path:"address" maxLength:"64" doc:"An IPv4 or IPv6 address, as a play has it."`
 }
 
+// addr is the address asked about, refused when it isn't one.
+func (in *AddressInput) addr() (netip.Addr, error) {
+	ip, err := netip.ParseAddr(in.Address)
+	if err != nil {
+		return ip, huma.Error422UnprocessableEntity("not an address")
+	}
+	return ip, nil
+}
+
 type ActivityAddressOutput struct{ Body activity.AddressDetail }
 
 type SeriesInput struct {
@@ -586,6 +607,11 @@ func registerActivity(h huma.API, deps Deps) {
 		out := &LiveActivityOutput{Body: LiveActivity{Plays: []activity.LivePlay{}}}
 		if deps.Activity != nil {
 			out.Body.Plays, out.Body.Summary = deps.Activity.Live(v)
+			near := newNearer(deps, v.Admin)
+			for i := range out.Body.Plays {
+				p := &out.Body.Plays[i]
+				p.Near = near.of(p.IP, p.Network)
+			}
 			// Others' plays, with the household's setting, leave out what
 			// the person can't see; their own are theirs alone, which an
 			// admin seeing the server as them doesn't see.
@@ -663,6 +689,7 @@ func registerActivity(h huma.API, deps Deps) {
 		if errors.Is(err, activity.ErrBadCursor) {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
+		newNearer(deps, v.Admin).history(page.Items)
 		return &HistoryOutput{Body: page}, err
 	})
 
@@ -700,6 +727,7 @@ func registerActivity(h huma.API, deps Deps) {
 				}
 			}
 		}
+		newNearer(deps, v.Admin).history(items)
 		out.Body.Items, out.Body.Waited = items, items[len(items)-1].Viewing
 		out.Body.Events, out.Body.EventsCut, err = deps.Activity.Events(ctx, items)
 		return out, err
@@ -946,7 +974,7 @@ func registerActivityDevices(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &ActivityDevicesOutput{}
-		out.Body.Items = items
+		out.Body.Items = newNearer(deps, true).devices(items)
 		return out, nil
 	})
 
@@ -964,6 +992,12 @@ func registerActivityDevices(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, notFound(err, "device not found")
 		}
+		near := newNearer(deps, true)
+		d.Near = near.of(d.LastIP, d.Network)
+		for i := range d.Addresses {
+			a := &d.Addresses[i]
+			a.Near = near.of(a.IP, a.Network)
+		}
 		return &ActivityDeviceOutput{Body: d}, nil
 	})
 
@@ -972,15 +1006,15 @@ func registerActivityDevices(h huma.API, deps Deps) {
 		Method:      http.MethodGet,
 		Path:        Prefix + "/activity/addresses/{address}",
 		Summary:     "An address plays came from: its kind of network and who played from it (admin)",
-		Description: "The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on, and nothing of where in the world it is.",
+		Description: "The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on; getActivityAddressPlace says roughly where it is.",
 		Tags:        []string{"activity"},
 	}, func(ctx context.Context, in *AddressInput) (*ActivityAddressOutput, error) {
 		if err := activityAdmin(ctx, deps); err != nil {
 			return nil, err
 		}
-		ip, err := netip.ParseAddr(in.Address)
+		ip, err := in.addr()
 		if err != nil {
-			return nil, huma.Error422UnprocessableEntity("not an address")
+			return nil, err
 		}
 		a, err := deps.Activity.Address(ctx, ip)
 		if err != nil {

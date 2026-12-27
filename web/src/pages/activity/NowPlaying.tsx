@@ -8,6 +8,7 @@ import { useAuth } from '../../authContext'
 import { Address, AddressesHeld } from '../../components/activity/Address'
 import { Disclosure, Facts, Failed, Heading, Meter, type Fact } from '../../components/activity/Parts'
 import { StopDialog } from '../../components/activity/StopDialog'
+import { TownsCredit } from '../../components/activity/PlacesCredit'
 import { StreamColumns } from '../../components/activity/StreamDetail'
 import { EntryRow, OpenLink } from '../../components/activity/ViewingRow'
 import { PersonLink, SubtitleLink, TitleLink } from '../../components/activity/links'
@@ -31,7 +32,7 @@ import { capacities, moreNumbers, ranOut, type Capacity, type Tuners } from '../
 import { autoRows, connectionRows, encoderWords, streamQuality } from '../../lib/streamWords'
 import { timeOfDay } from '../../lib/timeOfDay'
 import { episodeLink, itemLink, itemSaid } from '../../lib/titles'
-import { dayEntries, totalWords } from '../../lib/viewings'
+import { dayEntries, totalWords, type Viewing } from '../../lib/viewings'
 import { readsWords } from '../../lib/workerWords'
 import { useActivityAdmin, useActivityManage } from './shared'
 
@@ -98,6 +99,7 @@ export function NowPlaying() {
           </div>
           {admin && <Server data={live.data} tuners={tuners} />}
         </div>
+        <Credit plays={plays} />
       </div>
     </AddressesHeld>
   )
@@ -163,7 +165,7 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
         title={<TitleLink item={p.item} />}
         subtitle={<SubtitleLink item={p.item} />}
         person={(admin || !you) && <PersonLink person={p.user} linked={admin} className="font-semibold" />}
-        place={[p.device.name, placeWords(p.network)].filter(Boolean).join(' · ')}
+        place={[p.device.name, placeWords(p)].filter(Boolean).join(' · ')}
         how={<HowFar play={p} asOf={asOf} />}
         decision={playDecision({ mode: p.stream.mode, reasons: p.stream.reasons, step: p.stream.step, quality: p.stream.quality, network: p.network, device: p.device.name, machine })}
         state={<span className={`pill ${p.state === 'playing' ? 'pill-gold' : ''}`}>{STATE_LABEL[p.state] ?? p.state}</span>}
@@ -255,14 +257,17 @@ function NextRecording() {
 /** Today's, by the server's calendar. */
 const earlierTodayQuery = { ...historyQuery({ days: 1 }, 12), staleTime: KEPT }
 
-/** Up to four of today's viewings, a run of episodes as one, with the day's total. */
+/** Up to four of today's viewings, a run of episodes as one. */
+const earlier = (items: readonly Viewing[] = []) => dayEntries(items, true).slice(0, 4)
+
+/** Today's viewings that have ended, with the day's total. */
 function EarlierToday({ admin }: { admin: boolean }) {
   const auth = useAuth()
   const today = useInfiniteQuery(earlierTodayQuery)
   const page = today.data?.pages[0]
   useToday(page?.today, today.refetch)
   if (!page) return null
-  const entries = dayEntries(page.items, true).slice(0, 4)
+  const entries = earlier(page.items)
   return (
     <section aria-labelledby="h-earlier">
       <Heading id="h-earlier" title="Earlier today" note={page.total ? totalWords({ plays: page.total, playedMs: page.playedMs }) : undefined}>
@@ -282,6 +287,12 @@ function EarlierToday({ admin }: { admin: boolean }) {
       )}
     </section>
   )
+}
+
+/** The credit for the towns said of the plays and of what was watched earlier. */
+function Credit({ plays }: { plays: readonly LivePlay[] }) {
+  const { data } = useInfiniteQuery(earlierTodayQuery)
+  return <TownsCredit rows={[...plays, ...earlier(data?.pages[0]?.items).flatMap((e) => e.rows)]} />
 }
 
 /** What the server has room for, each with its bar, and the numbers behind it one press away. */

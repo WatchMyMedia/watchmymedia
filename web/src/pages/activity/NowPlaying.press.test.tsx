@@ -41,6 +41,11 @@ describe('Now playing', () => {
     expect(p.words()).toContain('198.51.100.4')
   })
 
+  it('says near which town somebody away is watching, where the server does', async () => {
+    answer(server, { '/api/activity': live([livePlay({ network: 'remote', near: 'Leeds', ip: '198.51.100.4' })]) })
+    expect((await draw(<NowPlaying />)).words()).toContain('Living Room TV · Away · near Leeds')
+  })
+
   it('opens an admin the address a play comes from, known before the history has any of it', async () => {
     const p = await draw(<NowPlaying />)
     await openPanel(/^Stream details/, 1)
