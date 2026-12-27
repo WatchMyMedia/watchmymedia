@@ -4,23 +4,25 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { plexHistoryPagesQuery, plexHistoryQuery, resetPlexHistoryPages, useClearPlexHistory, useDeletePlexHistory, type PlexHistoryFilters, type PlexHistoryItem } from '../../api/plex'
 import { activityUsersQuery } from '../../api/activity'
 import { useAuth } from '../../authContext'
-import { ClearFilters, WhatChip, WhenChip } from '../../components/activity/FilterChips'
-import { DayList, HistoryFoot, HistorySearchBox, HistorySource } from '../../components/activity/HistoryFrame'
+import { ClearFilters, WhatChip } from '../../components/activity/FilterChips'
+import { DayList, HistorySource } from '../../components/activity/HistoryFrame'
+import { ListFoot, SearchBox } from '../../components/activity/ListParts'
 import { Failed, Nothing } from '../../components/activity/Parts'
 import { PersonChip } from '../../components/activity/PersonChip'
 import { HistoryRow } from '../../components/activity/ViewingRow'
+import { WhenChip } from '../../components/activity/WhenChip'
 import { quietLink, smallButton } from '../../components/activity/styles'
 import { useToday } from '../../components/activity/useToday'
 import { OpensElsewhere } from '../../components/Icon'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { PlexConfirmation } from '../../components/PlexConfirmation'
-import { timeWords } from '../../lib/activityWords'
+import { showingWords, timeWords, titlesWords } from '../../lib/activityWords'
 import { authScope } from '../../lib/authScope'
 import { noonOn } from '../../lib/days'
 import { plexReason } from '../../lib/plex'
 import { plexHistoryCursor, plexHistoryRows, retainPlexHistoryHead } from '../../lib/plexHistory'
 import { itemSaid, itemWords, type Titled } from '../../lib/titles'
-import { byDay, datesIn, dayOf, plexSum, showingWords, titlesWords } from '../../lib/viewings'
+import { byDay, datesIn, dayOf, plexSum } from '../../lib/viewings'
 import { useSettingsAccess } from '../settings/shared'
 import type { PlexSearch } from './shared'
 
@@ -109,7 +111,7 @@ function Imported({ userId, admin, search }: { userId?: number; admin: boolean; 
       </p>
 
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
-        <HistorySearchBox value={q} says="Search titles" onSearch={(q) => set({ q })} />
+        <SearchBox label="Search this history" value={q} says="Search titles" onSearch={(q) => set({ q })} />
         {admin && <PersonChip user={userId} none={auth.user?.name} without={auth.user?.id} onPick={(user) => set({ user })} />}
         <WhenChip search={search} now={now} onPick={set} />
         <WhatChip type={type} onPick={(type) => set({ type })} />
@@ -166,7 +168,7 @@ function Imported({ userId, admin, search }: { userId?: number; admin: boolean; 
           })
         }
       </DayList>
-      {sum && rows.length > 0 && <HistoryFoot words={showingWords(rows.length, sum.total, sum.capped, titlesWords)} of={retained} more={more} onMore={earlier} />}
+      {sum && rows.length > 0 && <ListFoot words={showingWords(rows.length, sum.total, sum.capped, titlesWords)} rest="earlier days" of={retained} more={more} onMore={earlier} />}
 
       {deleting && (
         <PlexConfirmation
