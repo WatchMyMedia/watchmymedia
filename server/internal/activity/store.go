@@ -569,6 +569,9 @@ func (t *Tracker) Trim(ctx context.Context) (int64, error) {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM activity_daily WHERE local_day < ?`, cutoff); err != nil {
 			return 0, err
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM live_tv_daily WHERE local_day < ?`, cutoff); err != nil {
+			return 0, err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM activity_monthly WHERE local_month < ?`, cutoff[:7]); err != nil {
 			return 0, err
 		}

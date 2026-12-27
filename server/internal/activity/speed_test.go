@@ -38,6 +38,20 @@ func phrase(r *rand.Rand, n int) string {
 	return strings.Join(ws, " ")
 }
 
+// seedLiveTV is five years of a household that watches 20 channels a day of
+// the 80 it has.
+func seedLiveTV(tb testing.TB, conn *sql.DB, end time.Time) {
+	tb.Helper()
+	if _, err := conn.ExecContext(context.Background(), `
+		WITH RECURSIVE days(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM days WHERE n < 1825),
+			channels(c) AS (SELECT 0 UNION ALL SELECT c + 1 FROM channels WHERE c < 19)
+		INSERT INTO live_tv_daily (local_day, channel_id, number, name, viewings, played_ms, refused)
+		SELECT date(?, '-' || n || ' days'), 'channel-' || ((n * 7 + c) % 80), ((n * 7 + c) % 80) || '.1', 'Channel ' || ((n * 7 + c) % 80), 1 + c % 3, 600000 * (1 + c), c = 0
+		FROM days, channels`, end.Format(time.DateOnly)); err != nil {
+		tb.Fatal(err)
+	}
+}
+
 // seedHistory fills the database with n finished plays over five years
 // from 12 users, 2,000 movies and 18,000 episodes, the way a busy household
 // would have made them: mostly one sitting, sometimes two or three for one
@@ -292,6 +306,7 @@ func TestHistorySpeed(t *testing.T) {
 	begin := time.Now()
 	seedHistory(t, conn, n, end)
 	seedLibrary(t, conn)
+	seedLiveTV(t, conn, end)
 	t.Logf("seeded %d plays in %v", n, time.Since(begin).Round(time.Millisecond))
 	tr := New(conn, nil, quiet(), Options{Location: time.UTC, Now: func() time.Time { return end }, Config: DefaultConfig()})
 	ctx := context.Background()
@@ -448,6 +463,8 @@ func TestHistorySpeed(t *testing.T) {
 		// A title's page reads its own viewings, a show's 60 episodes' too.
 		{"one show's page", 10 * time.Millisecond, func() error { _, err := tr.Title(ctx, "show", 42); return err }},
 		{"one movie's page", 5 * time.Millisecond, func() error { _, err := tr.Title(ctx, "movie", 42); return err }},
+		{"Live TV, 30 days", 5 * time.Millisecond, func() error { _, err := tr.LiveTV(ctx, 30); return err }},
+		{"Live TV, all time", 50 * time.Millisecond, func() error { _, err := tr.LiveTV(ctx, 0); return err }},
 	}
 	// Outside make bench the median is judged, not the 95th percentile: of 25
 	// runs on a shared runner that is one or two slow ones. On GitHub's

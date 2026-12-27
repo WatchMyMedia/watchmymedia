@@ -1,7 +1,8 @@
 import type { HistoryFilters } from '../api/activity'
 import type { components } from '../api/schema'
 import type { Playback } from '../api/stats'
-import { deviceName, KIND_WORDS, periodLength, placeWords, timeWords, viewingsWords, waitWords, watchedWords } from './activityWords'
+import { inBuckets } from './buckets'
+import { beforeWords, deviceName, KIND_WORDS, placeWords, timeWords, viewingsWords, waitWords, watchedWords } from './activityWords'
 import { dateFormat } from './dateFormat'
 import { dateName } from './days'
 import { count, formatBytes, plural } from './format'
@@ -35,7 +36,7 @@ const mostlyKnown = ({ known, viewings }: { known: number; viewings: number }) =
  */
 export function playbackFigures(p: Playback, now: Date, locale?: string): Figure[] {
   const { period, previous: before, startMs, slowStartMs, known, viewings, playedMs, waitedMs } = p
-  const was = (value: string | false | undefined) => (value && period ? `${value} in the ${periodLength(period)} before` : undefined)
+  const was = (value: string | false | undefined) => beforeWords(value, period)
   const out: Figure[] = []
   if (startMs !== undefined) {
     out.push({
@@ -93,18 +94,8 @@ export type PlaybackBucket = { bucket: string; viewings: number; troubled: numbe
 
 /** The days as columns, or the months of a long period. Those from before the server's plays are kept are left out: nothing is known of them. */
 export function playbackBuckets({ days, keptFrom = '' }: Pick<Playback, 'days' | 'keptFrom'>, by: 'day' | 'month'): PlaybackBucket[] {
-  const out: PlaybackBucket[] = []
-  for (const { day, viewings, troubled, peak = 0 } of days) {
-    if (day < keptFrom) continue
-    const bucket = by === 'day' ? day : day.slice(0, 7)
-    const last = out[out.length - 1]
-    if (last?.bucket === bucket) {
-      last.viewings += viewings
-      last.troubled += troubled
-      last.peak = Math.max(last.peak, peak)
-    } else out.push({ bucket, viewings, troubled, peak })
-  }
-  return out
+  const kept = days.filter(({ day }) => day >= keptFrom).map(({ day, viewings, troubled, peak = 0 }) => ({ day, viewings, troubled, peak }))
+  return inBuckets(kept, by, (a, b) => ({ viewings: a.viewings + b.viewings, troubled: a.troubled + b.troubled, peak: Math.max(a.peak, b.peak) }))
 }
 
 // ---------------------------------------------------------------- where the trouble was

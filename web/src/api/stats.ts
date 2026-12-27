@@ -57,6 +57,16 @@ export const playbackQuery = (p: Which) =>
     placeholderData: keepPreviousData,
   })
 
+/** What was watched live, with the days it was asked for. The server keeps a total for each channel and day, and nobody's name. */
+export type LiveStats = components['schemas']['StatsLiveTVOutputBody'] & { period: number }
+
+export const liveStatsQuery = (days: number) =>
+  queryOptions({
+    queryKey: ['activity', 'live-tv', days],
+    queryFn: async (): Promise<LiveStats> => ({ ...unwrap(await api.GET('/api/stats/live-tv', { params: { query: { days } } })), period: days }),
+    placeholderData: keepPreviousData,
+  })
+
 type TitlesQuery = NonNullable<operations['listStatsTitles']['parameters']['query']>
 /** Which of the library's titles, and their order: the same for the list, its pages and its CSV. The period and the order are always said. */
 export type TitlesAsked = Omit<TitlesQuery, 'cursor' | 'limit'> & { days: number; sort: TitleSort; order: 'asc' | 'desc' }

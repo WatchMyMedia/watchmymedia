@@ -249,12 +249,14 @@ describe('Now playing', () => {
     expect(server.to('GET', '/api/live-tv/recordings')).toHaveLength(1)
   })
 
-  it('a channel is a row among the plays, and says it isn’t kept', async () => {
+  it('a channel is a row among the plays, and says what is kept of it', async () => {
     answer(server, { '/api/live-tv/capabilities': tuner, '/api/live-tv/activity': { items: [news], recordings: [] } })
     const p = await draw(<NowPlaying />)
     expect(p.words()).toContain('2 from the library · 1 on Live TV')
     expect(p.words()).toContain('Evening News')
-    expect(p.words()).toContain('Live TV isn’t kept in History or Stats.')
+    expect(p.words()).toContain('History lists nothing watched live. Stats counts it by channel and day, with nobody’s name.')
+    // A member has no such totals to be sent to.
+    expect((await draw(<NowPlaying />, { auth: person(false) })).words()).toContain('Live TV isn’t kept in your history.')
     expect(p.words()).toMatch(/^2 people are watching/) // Sam is at both.
     expect(sam.name).toBe('Sam')
   })

@@ -140,6 +140,19 @@ SELECT section, COUNT(*) AS items, CAST(COALESCE(SUM(bytes), 0) AS INTEGER) AS b
 FROM live_tv_recordings INDEXED BY live_tv_recording_section_bytes
 GROUP BY section;
 
+-- name: CountDVROutcomes :many
+-- How the recordings of a period came out, with why where they didn't all
+-- come out: the recording's own reason, else the first gap's. One deleted
+-- since keeps its row, which no longer says whether it had all of it.
+SELECT state,
+    CAST(CASE WHEN state IN ('partial', 'failed')
+        THEN COALESCE(NULLIF(json_extract(data, '$.reason'), ''), json_extract(data, '$.gaps[0].reason'), '')
+        ELSE '' END AS TEXT) AS reason,
+    COUNT(*) AS items
+FROM live_tv_recordings INDEXED BY live_tv_recording_state
+WHERE state IN ('done', 'partial', 'failed', 'deleted') AND start_at >= sqlc.arg(since)
+GROUP BY 1, 2;
+
 -- name: CountDVRRules :one
 SELECT COUNT(*) FROM live_tv_recording_rules;
 

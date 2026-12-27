@@ -429,7 +429,8 @@ func serve(parent context.Context) error {
 			return uploadLimiter.Available(playID) >= bitrate+bitrate*2/5
 		},
 	})
-	last.plays = running(ctx, tracker.Run)
+	stopTracker := running(ctx, tracker.Run)
+	last.plays = func() { stopTracker(); tracker.Close() }
 	subtitles := playback.NewSubtitles(cfg.FFmpeg.FFmpeg, filepath.Join(cfg.DataDir, "subtitles"))
 	osKey := openSubtitlesKey
 	if cfg.OpenSubtitles.APIKey != "" {
@@ -574,6 +575,7 @@ func serve(parent context.Context) error {
 			return err
 		},
 		Validate: api.LiveSignIn(authSvc),
+		Count:    tracker.CountLive, MinPlay: tracker.MinPlay,
 	})
 	sessions.SetLiveCache(filepath.Join(cfg.Transcode.Dir, playback.SessionsDir, "live"), liveSessions.StopForStorage)
 	liveNow.Store(liveSessions)

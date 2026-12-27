@@ -128,7 +128,7 @@ func run(port int, ffmpeg, ffprobe, receiver string, recording, streaming, share
 	}
 	uploadPolicy := upload.New(0, false)
 	tracker := activity.New(conn, bus, log, activity.Options{Sessions: manager, Config: api.ActivityConfig(ctx, store), OnEnd: uploadPolicy.Release})
-	live := livetv.NewSessions(sources, manager, livetv.SessionOptions{FFmpeg: ffmpeg, FFprobe: ffprobe, Dir: filepath.Join(dir, "live"), ShareSources: shareSources, Validate: api.LiveSignIn(authSvc), OnEnd: uploadPolicy.Release})
+	live := livetv.NewSessions(sources, manager, livetv.SessionOptions{FFmpeg: ffmpeg, FFprobe: ffprobe, Dir: filepath.Join(dir, "live"), ShareSources: shareSources, Validate: api.LiveSignIn(authSvc), OnEnd: uploadPolicy.Release, Count: tracker.CountLive, MinPlay: tracker.MinPlay})
 	manager.SetLiveCache(filepath.Join(dir, "live"), live.StopForStorage)
 	// Listings come from a fake SiliconDust and picture host, so the guide
 	// shows fictional programmes once a tuner is added. They are on from
@@ -201,7 +201,7 @@ func run(port int, ffmpeg, ffprobe, receiver string, recording, streaming, share
 	workers.Go(func() { tracker.Run(ctx) })
 	workers.Go(func() { live.Run(ctx) })
 	workers.Go(func() { listings.Run(ctx) })
-	defer func() { cancel(); recordings.Close(); live.Close(); workers.Wait() }()
+	defer func() { cancel(); recordings.Close(); live.Close(); workers.Wait(); tracker.Close() }()
 	// A receiver served on its own origin can play the fixture's channels
 	// with a cast token.
 	var cast api.CastOptions

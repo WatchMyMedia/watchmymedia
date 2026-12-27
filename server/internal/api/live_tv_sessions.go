@@ -156,6 +156,7 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 			return nil, err
 		}
 		owner.Effects = prefs.Audio.Effects()
+		owner.Unrecorded = !recordsHistory(ctx, deps, owner.UserID)
 		if in.Body.AutoRecovery && in.Body.Quality != "auto" {
 			return nil, liveError(livetv.ErrQuality)
 		}
@@ -172,6 +173,7 @@ func registerLiveTVSessions(h huma.API, r chi.Router, deps Deps) {
 		v, err := deps.LiveSessions.StartReplacing(ctx, owner, in.Body.Replaces, in.Body.RequestID, startOne)
 		if errors.Is(err, hdhomerun.Busy) {
 			channel, _ := deps.Queries.GetLiveChannel(ctx, in.Body.ChannelID)
+			deps.LiveSessions.Refused(owner, livetv.Channel{ID: in.Body.ChannelID, Number: channel.Number, Name: channel.Name})
 			deps.Log.WarnContext(ctx, livetv.EveryTunerBusy, logline.CodeKey, logline.CodeRefused, "channel", channel.Name, "user_id", owner.UserID)
 		}
 		u, _ := currentUser(ctx)

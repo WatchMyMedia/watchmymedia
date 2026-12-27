@@ -76,7 +76,7 @@ export function NowPlaying() {
                     <LiveSessionRow key={s.id} session={s} canStop={manage} people={admin} />
                   ))}
                 </div>
-                {sessions.length > 0 && <p className="mt-3 text-[13px] text-neutral-400">Live TV isn’t kept in History or Stats.</p>}
+                {sessions.length > 0 && <p className="mt-3 text-[13px] text-neutral-400">{admin ? 'History lists nothing watched live. Stats counts it by channel and day, with nobody’s name.' : 'Live TV isn’t kept in your history.'}</p>}
               </section>
             )}
             {recordings.length > 0 && (

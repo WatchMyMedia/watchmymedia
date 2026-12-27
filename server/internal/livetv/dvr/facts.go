@@ -1,10 +1,12 @@
 package dvr
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
 	"strconv"
+	"time"
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/metadata"
@@ -68,6 +70,67 @@ func (s *Service) sectionCounts(ctx context.Context) (*SectionCounts, error) {
 	if out.Series.Items, err = s.q.CountDVRRules(ctx); err != nil {
 		return nil, err
 	}
+	return out, nil
+}
+
+// Outcomes is how the recordings that started in a period came out.
+type Outcomes struct {
+	Recorded  int64         `json:"recorded" doc:"Recorded whole, those deleted since included."`
+	Deleted   int64         `json:"deleted" doc:"Of recorded, how many have been deleted. One recorded in part is counted here too once it is deleted."`
+	Partial   int64         `json:"partial" doc:"Recorded in part."`
+	Failed    int64         `json:"failed" doc:"Not recorded."`
+	Reasons   []ReasonCount `json:"reasons" nullable:"false" doc:"Why, for those recorded in part and those not recorded, most first."`
+	KeptBytes int64         `json:"keptBytes" doc:"What every recording kept now takes on disk, whenever it was made."`
+}
+
+// ReasonCount is a reason with how many recordings it was behind.
+type ReasonCount struct {
+	Reason string `json:"reason" doc:"A reason code, as a recording's own; empty when it isn't known."`
+	Items  int64  `json:"items"`
+}
+
+// Outcomes counts the recordings that started at since or later. One still
+// being finished isn't among them.
+func (s *Service) Outcomes(ctx context.Context, since time.Time) (*Outcomes, error) {
+	out := &Outcomes{Reasons: []ReasonCount{}}
+	from := int64(0)
+	if !since.IsZero() {
+		from = since.Unix()
+	}
+	rows, err := s.q.CountDVROutcomes(ctx, from)
+	if err != nil {
+		return nil, err
+	}
+	reasons := map[string]int64{}
+	for _, row := range rows {
+		switch {
+		case row.Reason == "finish_pending":
+			continue
+		case row.State == "failed":
+			out.Failed += row.Items
+		case row.State == "partial":
+			out.Partial += row.Items
+		case row.State == "deleted":
+			out.Deleted += row.Items
+			out.Recorded += row.Items
+			continue
+		default:
+			out.Recorded += row.Items
+			continue
+		}
+		reasons[row.Reason] += row.Items
+	}
+	for reason, items := range reasons {
+		out.Reasons = append(out.Reasons, ReasonCount{Reason: reason, Items: items})
+	}
+	slices.SortFunc(out.Reasons, func(a, b ReasonCount) int {
+		return cmp.Or(cmp.Compare(b.Items, a.Items), cmp.Compare(a.Reason, b.Reason))
+	})
+	sections, err := s.sectionCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.KeptBytes = sections.Recorded.Bytes
 	return out, nil
 }
 

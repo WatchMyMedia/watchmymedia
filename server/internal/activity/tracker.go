@@ -75,6 +75,10 @@ type Tracker struct {
 	failed     chan struct{}
 	pause      time.Duration
 
+	// liveTV is what was watched live since it was last saved (live_tv.go).
+	liveMu sync.Mutex
+	liveTV map[liveKey]liveTotal
+
 	// version changes whenever history does, so cached statistics expire.
 	version atomic.Int64
 	cache   statsCache
@@ -120,6 +124,9 @@ func (t *Tracker) Config() Config {
 	defer t.mu.Unlock()
 	return t.cfg
 }
+
+// MinPlay is how long a play has to be to stay in the history.
+func (t *Tracker) MinPlay() time.Duration { return t.Config().MinPlay }
 
 // SetConfig applies changed settings to plays that end from now on.
 func (t *Tracker) SetConfig(c Config) {
@@ -673,6 +680,8 @@ func (t *Tracker) watch(ctx context.Context) {
 	defer tick.Stop()
 	trim := time.NewTicker(6 * time.Hour)
 	defer trim.Stop()
+	live := time.NewTicker(time.Minute)
+	defer live.Stop()
 	var again <-chan time.Time
 	for {
 		select {
@@ -687,6 +696,8 @@ func (t *Tracker) watch(ctx context.Context) {
 			t.reap(ctx)
 		case <-trim.C:
 			t.trimLogged(ctx)
+		case <-live.C:
+			t.saveLiveLogged(ctx)
 		}
 	}
 }
@@ -697,6 +708,7 @@ func (t *Tracker) watch(ctx context.Context) {
 func (t *Tracker) flush(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, flushWithin)
 	defer cancel()
+	t.saveLiveLogged(ctx)
 	t.finishAgain(ctx)
 	var running []values
 	t.mu.Lock()

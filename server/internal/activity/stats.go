@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -172,11 +173,30 @@ func (t *Tracker) firstDay(days int) string {
 	return time.Date(y, m, d-(days-1), 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
 }
 
+// daysFrom lists the days from one to today, oldest first. Without one it is
+// today alone.
+func (t *Tracker) daysFrom(first string) ([]string, error) {
+	today := t.Today()
+	d, err := time.Parse(time.DateOnly, cmp.Or(first, today))
+	if err != nil {
+		return nil, err
+	}
+	end, _ := time.Parse(time.DateOnly, today)
+	var out []string
+	for ; !d.After(end); d = d.AddDate(0, 0, 1) {
+		out = append(out, d.Format(time.DateOnly))
+	}
+	return out, nil
+}
+
 // since is when that day started, as a stored timestamp.
 func (t *Tracker) since(days int) string {
 	at, _ := t.dayStart(t.firstDay(days), 0)
 	return at
 }
+
+// Since is when a period of so many days began, and zero for all time.
+func (t *Tracker) Since(days int) time.Time { return db.ParseTime(t.since(days)) }
 
 // finished leaves out a play (p) still running: it joins the totals, the
 // daily ones among them, when it ends.
@@ -885,20 +905,17 @@ func (t *Tracker) series(ctx context.Context, q SeriesQuery) (Series, error) {
 		return out, err
 	}
 	// Continuous buckets, so gaps show as zero.
-	start, err := time.Parse(time.DateOnly, from)
+	listed, err := t.daysFrom(from)
 	if err != nil {
 		return out, err
 	}
-	end, _ := time.Parse(time.DateOnly, today)
 	if month {
-		for d := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC); !d.After(end); d = d.AddDate(0, 1, 0) {
-			out.Buckets = append(out.Buckets, d.Format("2006-01"))
+		for i, day := range listed {
+			listed[i] = day[:len("2006-01")]
 		}
-	} else {
-		for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
-			out.Buckets = append(out.Buckets, d.Format(time.DateOnly))
-		}
+		listed = slices.Compact(listed)
 	}
+	out.Buckets = append(out.Buckets, listed...)
 	keys := make([]string, 0, len(vals))
 	totals := map[string]int64{}
 	for k, m := range vals {

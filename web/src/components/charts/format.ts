@@ -20,3 +20,6 @@ export const bucketTitle = (b: string) => bucketWords(b, { weekday: 'short', day
 export function compact(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, '')}K` : String(Math.round(n * 10) / 10)
 }
+
+/** What a chart of time counts in: hours, or minutes where the most of any column (`most`, in ms) is within one. */
+export const timeScale = (most: number): { per: number; unit: 'h' | 'min' } => (most > 3_600_000 ? { per: 3_600_000, unit: 'h' } : { per: 60_000, unit: 'min' })

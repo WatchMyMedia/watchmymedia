@@ -118,7 +118,7 @@ export function PlainTable<T>({ label, columns, rows, rowKey, focused }: { label
   )
 }
 
-export type RankedItem = { key: string; name: string; /** A second line under the name: which one it is, or what it mostly comes from. */ detail?: ReactNode; link?: Pick<LinkProps, 'to' | 'params' | 'search'>; amount: string; share: number; poster?: string; person?: boolean }
+export type RankedItem = { key: string; name: string; /** A second line under the name: which one it is, or what it mostly comes from. */ detail?: ReactNode; link?: Pick<LinkProps, 'to' | 'params' | 'search'>; amount: string; /** Its bar, beside the most of any; without one there is none. */ share?: number; poster?: string; person?: boolean }
 
 /** A ranked list: its place, a poster or an initial where it has one, the name, the amount and a bar of it, orange in a list of trouble. */
 export function Ranked({ items, pictures = false, places = true, warn = false }: { items: readonly RankedItem[]; pictures?: boolean; places?: boolean; warn?: boolean }) {
@@ -146,7 +146,7 @@ export function Ranked({ items, pictures = false, places = true, warn = false }:
               <span className="shrink-0 whitespace-nowrap text-[13px] tabular-nums text-neutral-400">{it.amount}</span>
             </span>
             {it.detail && <span className="block truncate text-[12.5px] text-neutral-400">{it.detail}</span>}
-            <Bar share={it.share} warn={warn} className="mt-1.5" />
+            {it.share !== undefined && <Bar share={it.share} warn={warn} className="mt-1.5" />}
           </span>
         </li>
       ))}

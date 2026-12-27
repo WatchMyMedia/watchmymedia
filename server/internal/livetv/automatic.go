@@ -132,10 +132,7 @@ func (m *Sessions) runAutomatic(s *session) {
 		s.cancel()
 		m.mu.Lock()
 		ids := []string{s.auto.currentID, s.auto.pendingID}
-		if s.view.State != "failed" {
-			s.view.State = "stopped"
-		}
-		s.endedAt = time.Now()
+		m.overLocked(s)
 		pendingWarning := len(m.warnings) > 0
 		m.mu.Unlock()
 		for _, id := range ids {
@@ -207,9 +204,8 @@ func (m *Sessions) runAutomatic(s *session) {
 	s.view.URL, s.view.Mode, s.view.ModeReason = child.URL, child.Mode, child.ModeReason
 	s.view.ActualQuality, s.view.OutputGeneration = actual, 1
 	s.view.BufferBytes = child.BufferBytes
-	s.view.State, s.view.ReadyAt = "playing", &now
 	startup.Stop()
-	close(s.ready)
+	m.playingNowLocked(s, now)
 	m.mu.Unlock()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -518,16 +514,7 @@ func (m *Sessions) HeartbeatAutomatic(ctx context.Context, owner Owner, id strin
 		}
 	}
 	if s.endedAt.IsZero() && s.view.State != "stopping" && s.view.State != "failed" {
-		s.view.LastSeenAt = now
-		s.view.Paused = paused
-		if paused && s.pausedAt.IsZero() {
-			s.pausedAt = now
-		} else if !paused {
-			s.pausedAt = time.Time{}
-		}
-		if interacted {
-			s.interactedAt = now
-		}
+		m.heardLocked(s, now, paused, interacted)
 	}
 	currentOutput := m.items[a.currentID]
 	outputFresh := liveOutputFresh(currentOutput)

@@ -306,12 +306,16 @@ func viewerChoice(ctx context.Context, d playback.Decision, req playback.Request
 	return c
 }
 
+// recordsHistory is whether what a person watches is kept, which an admin
+// turns off for them.
+func recordsHistory(ctx context.Context, deps Deps, userID int64) bool {
+	u, err := deps.Queries.GetUser(ctx, userID)
+	return err != nil || u.RecordHistory == 1
+}
+
 // playStart describes a new play by the signed-in user of a file.
 func playStart(ctx context.Context, deps Deps, r *http.Request, user auth.User, f db.MediaFile, client *playback.Client) activity.Start {
-	s := activity.Start{UserID: user.ID, UserName: user.Name, RecordHistory: true, FileID: f.ID, Item: historyItem(ctx, deps, f)}
-	if u, err := deps.Queries.GetUser(ctx, user.ID); err == nil {
-		s.RecordHistory = u.RecordHistory == 1
-	}
+	s := activity.Start{UserID: user.ID, UserName: user.Name, RecordHistory: recordsHistory(ctx, deps, user.ID), FileID: f.ID, Item: historyItem(ctx, deps, f)}
 	// Trailers show in Now playing but stay out of history and statistics.
 	if f.ExtraKind != nil {
 		s.RecordHistory = false

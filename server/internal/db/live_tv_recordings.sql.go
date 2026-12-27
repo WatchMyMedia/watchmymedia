@@ -10,6 +10,49 @@ import (
 	"strings"
 )
 
+const countDVROutcomes = `-- name: CountDVROutcomes :many
+SELECT state,
+    CAST(CASE WHEN state IN ('partial', 'failed')
+        THEN COALESCE(NULLIF(json_extract(data, '$.reason'), ''), json_extract(data, '$.gaps[0].reason'), '')
+        ELSE '' END AS TEXT) AS reason,
+    COUNT(*) AS items
+FROM live_tv_recordings INDEXED BY live_tv_recording_state
+WHERE state IN ('done', 'partial', 'failed', 'deleted') AND start_at >= ?1
+GROUP BY 1, 2
+`
+
+type CountDVROutcomesRow struct {
+	State  string `json:"state"`
+	Reason string `json:"reason"`
+	Items  int64  `json:"items"`
+}
+
+// How the recordings of a period came out, with why where they didn't all
+// come out: the recording's own reason, else the first gap's. One deleted
+// since keeps its row, which no longer says whether it had all of it.
+func (q *Queries) CountDVROutcomes(ctx context.Context, since int64) ([]CountDVROutcomesRow, error) {
+	rows, err := q.db.QueryContext(ctx, countDVROutcomes, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountDVROutcomesRow{}
+	for rows.Next() {
+		var i CountDVROutcomesRow
+		if err := rows.Scan(&i.State, &i.Reason, &i.Items); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countDVRRules = `-- name: CountDVRRules :one
 SELECT COUNT(*) FROM live_tv_recording_rules
 `

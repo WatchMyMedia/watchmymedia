@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { answer, holdClock, leo, MIN, robin, sam, stat as item, summary } from '../../testing/household'
+import { answer, holdClock, itsOwn, leo, MIN, robin, sam, stat as item, summary } from '../../testing/household'
 import { choose, draw, fakeServer, json, menuItems, person, press, settle } from '../../testing/press'
 import { Stats } from './Stats'
 
@@ -50,7 +50,7 @@ describe('Stats', () => {
     expect(p.words()).toContain('Living Room TV36 h 40 minSam · Android TV')
     expect(p.button('Paper Kites').getAttribute('href')).toBe('/shows/61')
     // One request for the figures, one for the days, one for the split and one for the hours; the people wait for the chip that lists them.
-    expect(server.sent.map((s) => [s.path, s.query?.split].filter(Boolean).join(' ')).sort()).toEqual(['/api/stats/cards', '/api/stats/heatmap', '/api/stats/series mode', '/api/stats/series type'])
+    expect(itsOwn(server).map((s) => [s.path, s.query?.split].filter(Boolean).join(' ')).sort()).toEqual(['/api/stats/cards', '/api/stats/heatmap', '/api/stats/series mode', '/api/stats/series type'])
   })
 
   it('sets each figure beside the period before’s, from the one request', async () => {
@@ -189,7 +189,7 @@ describe('Stats', () => {
     await draw(<Stats search={{ days: 7 }} />)
     await draw(<Stats search={{ days: 7, by: 'plays' }} />)
     expect(server.to('GET', '/api/stats/heatmap').map((s) => s.query?.by)).toEqual(['time', 'plays'])
-    expect(new Set(server.sent.map((s) => s.query?.days))).toEqual(new Set(['7']))
+    expect(new Set(itsOwn(server).map((s) => s.query?.days))).toEqual(new Set(['7']))
     expect(document.querySelector('[role="group"][aria-label^="Viewings started by weekday"]')).not.toBeNull()
   })
 

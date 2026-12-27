@@ -2,7 +2,7 @@
 import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { components } from '../../../api/schema'
-import { answer, holdClock, leo, MIN, sam, summary } from '../../../testing/household'
+import { answer, holdClock, itsOwn, leo, MIN, sam, summary } from '../../../testing/household'
 import { choose, draw, fakeServer, menuItems, person, press, settle } from '../../../testing/press'
 import { Stats } from '../Stats'
 
@@ -60,7 +60,7 @@ async function pressColumn(chart: string, i: number) {
 describe('Playback', () => {
   it('has the period’s figures beside those of the one before, from its one request', async () => {
     const p = await draw(<Stats search={{ view: 'playback' }} />)
-    expect(server.sent.map((s) => [s.path, s.query])).toEqual([['/api/stats/playback', { days: '30' }]])
+    expect(itsOwn(server).map((s) => [s.path, s.query])).toEqual([['/api/stats/playback', { days: '30' }]])
     expect(p.words()).toContain('100 viewings · 80 h in the last 30 days')
     expect(document.querySelector('section[aria-label="How well the last 30 days played, in figures"]')).not.toBeNull()
     expect(strip()).toBe([

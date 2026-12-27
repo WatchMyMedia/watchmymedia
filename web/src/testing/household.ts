@@ -106,5 +106,8 @@ export function answer(server: ReturnType<typeof fakeServer>, replies: Record<st
   for (const [path, body] of Object.entries(replies)) server.on('GET', path, (req) => ({ status: 200, body: typeof body === 'function' ? (body as (req: unknown) => unknown)(req) : body }))
 }
 
+/** What a page of Activity asked for itself. Whether there is Live TV the app's frame has already read, and only a page drawn without it asks. */
+export const itsOwn = (server: ReturnType<typeof fakeServer>) => server.sent.filter((s) => s.path !== '/api/live-tv/capabilities')
+
 /** Live TV as a server without a tuner answers. */
 export const noTuner = { '/api/live-tv/capabilities': { enabled: false, allowed: false, recording: false } }

@@ -376,6 +376,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		registerActivity(h, deps)
 		registerActivityDevices(h, deps)
 		registerActivityTitles(h, deps)
+		registerActivityLiveTV(h, deps)
 		registerTrickplay(h, r, deps)
 		registerOffline(h, r, deps)
 	})
