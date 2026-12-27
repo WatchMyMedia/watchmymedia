@@ -46,6 +46,22 @@ describe('History', () => {
     expect(asked()).toEqual({ dayTotals: 'true', grouped: 'true', limit: '50' })
   })
 
+  it('says near which town a viewing away from home was, on its row and each of its sittings, where the server does', async () => {
+    const near = { near: 'Leeds' }
+    const away = { network: 'remote' as const, device: { id: 21, name: 'Living Room TV' } }
+    answer(server, {
+      '/api/history': historyPage([...run.map((r, i) => ({ ...r, ...away, near: i ? 'York' : 'Leeds' })), { ...movie, ...near }]),
+      '/api/history/{groupId}': { items: [viewing({ ...movie, ...near, id: 8, detail: streamed() }), viewing({ ...movie, network: 'local', detail: streamed() })] },
+    })
+    const p = await at({})
+    expect(p.words()).toContain('Kitchen iPad · Away · near Leeds')
+    // A run whose episodes came from two addresses is away, and near no one town.
+    expect(p.words()).toMatch(/Living Room TV · Away(?! ·)/)
+    await press(document.querySelector('[aria-expanded="false"][aria-label*="Glass Coast"]')!)
+    expect(p.words()).toMatch(/Away · near Leeds · video converted/)
+    expect(p.words()).toMatch(/At home · video converted/)
+  })
+
   it('goes by the server’s days and its totals, whole on a day split across pages', async () => {
     const [last, ...rest] = [...run].reverse()
     const day = '2026-12-24'

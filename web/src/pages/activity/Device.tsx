@@ -69,7 +69,7 @@ function One({ deviceId }: { deviceId: number }) {
           <p className="mt-[3px] text-[14.5px] text-neutral-300">{[deviceWords(d.device), firstUsedWords(d.firstSeenAt, now)].filter(Boolean).join(' · ')}</p>
           <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[13.5px]">
             <PersonLink person={d.user} className="font-semibold" />
-            {watching ? <WatchingNowLine now={watching} /> : <span className="text-neutral-400">{[usedWords(d.lastPlayedAt, now), d.network && placeWords(d.network)].filter(Boolean).join(' · ')}</span>}
+            {watching ? <WatchingNowLine now={watching} /> : <span className="text-neutral-400">{[usedWords(d.lastPlayedAt, now), d.network && placeWords(d)].filter(Boolean).join(' · ')}</span>}
           </div>
         </div>
         <Link to="/activity/history" search={{ device: deviceId }} className={smallButton}>
@@ -177,7 +177,7 @@ function Addresses({ addresses, now }: { addresses: Detail['addresses']; now: Da
             <li key={a.ip} className="flex items-baseline justify-between gap-3 py-2.5 text-[13.5px]">
               <span className="min-w-0">
                 <Address ip={a.ip} network={a.network} />
-                {a.network && <span className="block text-[12.5px] text-neutral-400">{onNetwork(a.network)}</span>}
+                {a.network && <span className="block text-[12.5px] text-neutral-400">{onNetwork(a)}</span>}
               </span>
               <span className="shrink-0 text-[13px] tabular-nums text-neutral-400">{viewingsLast(a, now)}</span>
             </li>

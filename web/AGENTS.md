@@ -74,7 +74,10 @@ the user asks in this conversation; see Authority in the root file.
   Stats as Watching or Playback) starts with `TopLine.tsx`: a link to each
   view, with the view in the address, and what the one shown adds up to. An
   IP address is always drawn by `Address` (`Address.tsx`), a button for who
-  connected from it to an admin and words alone to anyone else. A list
+  connected from it to an admin and words alone to anyone else. A row that
+  has a network is worded from the whole row, `placeWords(row)`,
+  `networkWords(row)` or `onNetwork(row)`, never from its `network` alone, so
+  that it says the town (`near`) where the server sent one. A list
   whose rows go by themselves (Now playing) wraps them in `AddressesHeld`,
   so the panel outlives its row. The device a viewing was on, in the
   history, Stats or an address's panel, is drawn by `DeviceLink`

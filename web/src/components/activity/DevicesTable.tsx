@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { DeviceEntry } from '../../api/activity'
-import { deviceWords, NETWORK_WORDS, viewingsWords, waitWords, watchedWords } from '../../lib/activityWords'
+import { deviceWords, networkWords, viewingsWords, waitWords, watchedWords } from '../../lib/activityWords'
 import { asItIs, devicesOn, firstUsedWords, idleWords, lineKey, mostlyConverts, noTroubleWords, usedWhen } from '../../lib/deviceWords'
 import { Icon } from '../Icon'
 import { useNow } from '../useNow'
@@ -37,7 +37,7 @@ export function DevicesTable({ used, idle, people = false }: { used: readonly De
   const columns: Column<Row>[] = [
     {
       head: 'Device',
-      className: `${people ? 'w-[25%]' : 'w-[30%]'} @max-[720px]:w-[34%]`,
+      className: `${people ? 'w-[25%]' : 'w-[30%]'} @max-[720px]:w-[33%] @max-[720px]:pr-1.5`,
       cell: ({ entry: e, within }) => (
         <div className={within ? 'pl-4' : ''}>
           {e.browsers ? <Browsers name={e.device.name} count={e.browsers.length} open={open.has(lineKey(e))} onToggle={() => turn(lineKey(e))} /> : <DeviceLink device={e.device} className="font-semibold" />}
@@ -54,17 +54,18 @@ export function DevicesTable({ used, idle, people = false }: { used: readonly De
     ...(people ? [{ head: 'Person', wide: true, className: 'w-[12%]', cell: ({ entry: e, within }: Row) => !within && <PersonLink person={e.user} /> }] : []),
     {
       head: 'Used last',
-      className: 'w-[17%] @max-[720px]:w-[26%]',
+      className: 'w-[17%] @max-[720px]:w-[29%] @max-[720px]:pr-1',
       cell: ({ entry: e }) => (
         <>
           {watching(devicesOn(e)) ? <span className="pill pill-gold @max-[720px]:whitespace-normal @max-[720px]:px-1.5">Watching now</span> : usedWhen(e.lastPlayedAt, now)}
-          {e.network && <span className={quiet}>{NETWORK_WORDS[e.network] ?? NETWORK_WORDS.remote}</span>}
+          {/* Narrow, a town's long name runs into the room between the columns before it breaks. */}
+          {e.network && <span className={`${quiet} break-words @max-[720px]:-mr-2.5`}>{networkWords(e)}</span>}
         </>
       ),
     },
     {
       head: 'Last 30 days',
-      className: 'w-[16%] @max-[720px]:w-[20%]',
+      className: 'w-[16%] @max-[720px]:w-[18%] @max-[720px]:pr-1',
       cell: ({ entry: { last30Days: p } }) =>
         p.viewings ? (
           <span className="block max-w-[160px]">

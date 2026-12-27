@@ -307,13 +307,25 @@ export function deviceWords(d?: Pick<Device, 'platform' | 'product' | 'version'>
   return [d.product || d.platform, d.version && (d.product ? d.version : `app ${d.version}`)].filter(Boolean).join(' · ')
 }
 
-/** "At home" or "Away from home", for a sentence or a title's line. */
-export function placeWords(network: string): string {
-  return network === 'local' ? 'At home' : 'Away from home'
+/** Where something came from: the kind of network, and for an admin whose server looks addresses up, a town the address is near. */
+export type CameFrom = { network?: string; near?: string }
+
+/**
+ * Away, with roughly where when the server says: "Away · near Leeds", else
+ * `alone`. Every wording of a network goes through it, so each says a town
+ * where there is one, and never as where anyone is.
+ */
+export const awayWords = ({ near }: CameFrom, alone = 'Away from home'): string => (near ? `Away · near ${near}` : alone)
+
+/** "At home", "Away from home" or "Away · near Leeds", for a sentence or a title's line. */
+export function placeWords(from: CameFrom): string {
+  return from.network === 'local' ? 'At home' : awayWords(from)
 }
 
-/** The network a play came over, for its details: "At home", "Away", "Away · tailnet". */
-export const NETWORK_WORDS: Record<string, string> = { local: 'At home', tailnet: 'Away · tailnet', remote: 'Away' }
+/** The network a play came over, for its details: "At home", "Away · tailnet", "Away", "Away · near Leeds". */
+export function networkWords(from: CameFrom): string {
+  return from.network === 'local' ? 'At home' : awayWords(from, from.network === 'tailnet' ? 'Away · tailnet' : 'Away')
+}
 
 /** "8:45 PM", a row's time of day. */
 export function timeWords(iso: string, locale?: string): string {

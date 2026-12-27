@@ -93,6 +93,15 @@ describe('A device', () => {
     expect(dialog()?.textContent).toContain('first seen December 13, last on December 14')
   })
 
+  it('says near which town it was used last, and each address is, where the server does', async () => {
+    const near = { near: 'Leeds' }
+    answer(server, { '/api/activity/devices/{id}': { ...tv, network: 'remote', ...near, addresses: [tv.addresses[0], { ...tv.addresses[1], ...near }] } })
+    const p = await draw(<Device deviceId={21} />)
+    expect(p.words()).toContain('SSamUsed today at 5:00 PM · Away · near Leeds')
+    await openPanel(/^Where it connects from/)
+    expect([...panel(/^Where/)!.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['192.168.1.52On your home network17 viewings · today', '203.0.113.48Away · near Leeds2 viewings · Dec 14'])
+  })
+
   it('says it is being watched while it is', async () => {
     answer(server, { '/api/activity': live([livePlay()]) })
     const p = await draw(<Device deviceId={21} />)

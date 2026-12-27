@@ -6,7 +6,8 @@ const at = (month: number, day: number, hour = 12) => new Date(2026, month - 1, 
 
 describe('an address in words', () => {
   it('says which kind of network it is on, and nothing where that isn’t known', () => {
-    expect(['local', 'tailnet', 'remote', 'something new', undefined].map(onNetwork)).toEqual(['On your home network', 'Over your tailnet', 'Away from home', 'Away from home', ''])
+    expect(['local', 'tailnet', 'remote', 'something new', undefined].map((network) => onNetwork({ network }))).toEqual(['On your home network', 'Over your tailnet', 'Away from home', 'Away from home', ''])
+    expect([onNetwork({ network: 'remote', near: 'Leeds' }), onNetwork({ network: 'local', near: 'Leeds' })]).toEqual(['Away · near Leeds', 'On your home network'])
   })
 
   it('says when it was first and last seen, or the one day it was', () => {

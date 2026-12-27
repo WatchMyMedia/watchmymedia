@@ -50,6 +50,8 @@ describe('what came of a viewing', () => {
 
   it('says where, and whose', () => {
     expect([whereWords(stopped), whereWords(viewing()), whereWords({ network: 'tailnet' })]).toEqual(['Kitchen iPad · Away', 'Living Room TV', 'An unknown device · Away'])
+    // Near a town where the server says so, which is where the address is and not the device.
+    expect(whereWords({ ...stopped, near: 'Leeds' })).toBe('Kitchen iPad · Away · near Leeds')
     expect([whose({ id: 5, name: 'Leo' }, false), whose({ id: 5, name: 'Leo' }, true)]).toEqual(['Leo’s', 'your'])
   })
 })
@@ -141,6 +143,10 @@ describe('days and runs', () => {
     // Two devices of one name are one place to read of, and two to open.
     const on = (id: number, network: 'local' | 'remote' = 'local') => ({ device: { id, name: 'Phone' }, network })
     expect([onePlace(three), onePlace([on(1), on(1)]), onePlace([on(1), on(2)]), onePlace([on(1), on(1, 'remote')])]).toEqual([true, true, false, false])
+    // A phone given another address on the way is near another town, and in the one place all the same.
+    const away = (id: number, near?: string) => ({ ...on(id, 'remote'), near })
+    expect([onePlace([away(1, 'Leeds'), away(1, 'York')]), onePlace([away(1, 'Leeds'), away(2, 'Leeds')])]).toEqual([true, false])
+    expect([runWhere([away(1, 'Leeds'), away(1, 'Leeds')]), runWhere([away(1, 'Leeds'), away(1, 'York')]), runWhere([away(1, 'Leeds'), away(1)]), runWhere([away(1, 'Leeds'), on(1)])]).toEqual(['Phone · Away · near Leeds', 'Phone · Away', 'Phone · Away', '2 places'])
     expect([runSent([{ mode: 'audio' }]), runSent([{ mode: 'direct' }, { mode: 'remux' }]), runSent([{ mode: 'direct' }, { mode: 'audio' }, { mode: 'transcode' }])]).toEqual(['Sound converted', 'Original quality', '2 of 3 converted'])
     expect([openLabel(dayEntries(run, true)[1], false), openLabel(dayEntries(run, true)[0], true, true)]).toEqual(['Open Sam’s episodes of Harbour Lights', 'Close your viewing of Harbour Lights'])
     expect(runTrouble(three)).toBeUndefined()

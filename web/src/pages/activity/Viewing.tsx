@@ -21,7 +21,7 @@ import { Poster } from '../../components/Poster'
 import { errorText } from '../../components/settings/hooks'
 import { useCopy } from '../../components/useCopy'
 import { useNow } from '../../components/useNow'
-import { deviceWords, ENDED_WORDS, NETWORK_WORDS, placeWords, sentShort, timeWords, waitWords, watchedWords } from '../../lib/activityWords'
+import { deviceWords, ENDED_WORDS, networkWords, placeWords, sentShort, timeWords, waitWords, watchedWords } from '../../lib/activityWords'
 import { explainedMadeBy, explainOffer, linesNote, logFile, logLine } from '../../lib/ai/playLog'
 import { failureCause, hasFeature, isAIUnavailable } from '../../lib/ai/words'
 import { clock } from '../../lib/clock'
@@ -108,7 +108,7 @@ function Loaded({ groupId, told, playId }: { groupId: number; told: Told; playId
                   <DeviceLink device={newest.device} /> ·{' '}
                 </>
               )}
-              {placeWords(newest.network)} · {spanWords(first.startedAt, newest.stoppedAt, now)}
+              {placeWords(newest)} · {spanWords(first.startedAt, newest.stoppedAt, now)}
             </span>
           </p>
         </div>
@@ -273,7 +273,7 @@ function Streamed({ sitting: s, detail, which, admin }: { sitting: Sitting; deta
     // Where its waits are known the page has told of them, and this counts the viewer's own jumps too.
     ...(s.waits === undefined && waited(s) ? [['Waiting for the picture', waitWords(detail.bufferingMs)] as const] : []),
     ...(deviceWords(s.device) ? [['App', deviceWords(s.device)] as const] : []),
-    ['Network', NETWORK_WORDS[s.network] ?? s.network],
+    ['Network', networkWords(s)],
     ...(admin || s.ip ? [['Address', s.ip && <Address ip={s.ip} network={s.network} />, 'font-mono text-xs'] as const] : []),
   ]
   return (

@@ -262,7 +262,7 @@ function OpenedViewing({ viewing: v }: { viewing: Viewing }) {
           <li key={s.id} className={openedLine}>
             <When at={s.startedAt} />
             <span>{sittingWords(s)}</span>
-            <span className="text-neutral-400">{[placeWords(s.network), sentShort({ mode: s.mode, step: s.detail?.stream.step }).toLowerCase(), troubleWords(s)?.toLowerCase()].filter(Boolean).join(' · ')}</span>
+            <span className="text-neutral-400">{[placeWords(s), sentShort({ mode: s.mode, step: s.detail?.stream.step }).toLowerCase(), troubleWords(s)?.toLowerCase()].filter(Boolean).join(' · ')}</span>
           </li>
         ))}
       </OpenedLines>

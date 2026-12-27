@@ -93,7 +93,7 @@ function AddressPanel({ ip, network, onClose }: { ip: string; network?: string; 
       side="right"
       width="max-w-[26rem]"
       title={<span className="break-all tabular-nums">{ip}</span>}
-      subtitle={[onNetwork(a?.network ?? network), a && seenWords(a.firstAt, a.lastAt, now)].filter(Boolean).join(' · ')}
+      subtitle={[onNetwork({ network: a?.network ?? network }), a && seenWords(a.firstAt, a.lastAt, now)].filter(Boolean).join(' · ')}
       onClose={onClose}
       footer={footer}
     >

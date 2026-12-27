@@ -163,7 +163,7 @@ function PlayRow({ play: p, admin, manage, asOf }: { play: LivePlay; admin: bool
         title={<TitleLink item={p.item} />}
         subtitle={<SubtitleLink item={p.item} />}
         person={(admin || !you) && <PersonLink person={p.user} linked={admin} className="font-semibold" />}
-        place={[p.device.name, placeWords(p.network)].filter(Boolean).join(' · ')}
+        place={[p.device.name, placeWords(p)].filter(Boolean).join(' · ')}
         how={<HowFar play={p} asOf={asOf} />}
         decision={playDecision({ mode: p.stream.mode, reasons: p.stream.reasons, step: p.stream.step, quality: p.stream.quality, network: p.network, device: p.device.name, machine })}
         state={<span className={`pill ${p.state === 'playing' ? 'pill-gold' : ''}`}>{STATE_LABEL[p.state] ?? p.state}</span>}

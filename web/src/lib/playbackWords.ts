@@ -155,7 +155,7 @@ const NETWORKS: Record<string, HistoryFilters['network']> = { local: 'local', ta
 export function troubledPlaces(networks: readonly Part[]): { lines: TroubleLine[]; note: string } {
   const known = networks.filter(isKnown).sort(byShare)
   const away = known.filter((p) => p.key !== 'local')
-  const lines = troubleLines(known, (p) => ({ name: (away.length > 1 && AWAY[p.key]) || placeWords(p.key), opens: NETWORKS[p.key] && { network: NETWORKS[p.key] } }))
+  const lines = troubleLines(known, (p) => ({ name: (away.length > 1 && AWAY[p.key]) || placeWords({ network: p.key }), opens: NETWORKS[p.key] && { network: NETWORKS[p.key] } }))
   const all = known.reduce((n, p) => n + p.troubled, 0)
   const out = away.reduce((n, p) => n + p.troubled, 0)
   // One viewing's place is on its line, and with only one place there is nothing to compare.

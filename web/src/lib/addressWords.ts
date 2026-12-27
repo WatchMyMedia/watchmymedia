@@ -1,13 +1,13 @@
-import { viewingsWords } from './activityWords'
+import { awayWords, viewingsWords, type CameFrom } from './activityWords'
 import { dayKey, dayName, midSentence, onDay } from './days'
 
 // An address plays came from, in words: the kind of network it is on and when
-// it was seen. That is all the server says of one.
+// it was seen, and near which town it is where the server says.
 
-/** "On your home network", "Over your tailnet", "Away from home"; nothing where the network isn't known. */
-export function onNetwork(network: string | undefined): string {
-  if (!network) return ''
-  return network === 'local' ? 'On your home network' : network === 'tailnet' ? 'Over your tailnet' : 'Away from home'
+/** "On your home network", "Over your tailnet", "Away from home" or "Away · near Leeds"; nothing where the network isn't known. */
+export function onNetwork(from: CameFrom): string {
+  if (!from.network) return ''
+  return from.network === 'local' ? 'On your home network' : from.network === 'tailnet' ? 'Over your tailnet' : awayWords(from)
 }
 
 /** "first seen December 13, last on December 14", "first seen yesterday, last today", or "seen only on December 14". */
