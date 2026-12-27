@@ -1,8 +1,14 @@
+import type { components } from '../api/schema'
 import { awayWords, viewingsWords, type CameFrom } from './activityWords'
+import { dateFormat } from './dateFormat'
 import { dayKey, dayName, midSentence, onDay } from './days'
+import { count, relativeTime, sentence } from './format'
+import { timeOfDay } from './timeOfDay'
 
 // An address plays came from, in words: the kind of network it is on and when
-// it was seen, and near which town it is where the server says.
+// it was seen, and, where an admin has turned the lookup on, roughly where it
+// is and whose network it is on. The lookup's setting is worded here too, so
+// the panel and Settings say the same of it.
 
 /** "On your home network", "Over your tailnet", "Away from home" or "Away · near Leeds"; nothing where the network isn't known. */
 export function onNetwork(from: CameFrom): string {
@@ -33,3 +39,145 @@ export const newestOnly = (rows: readonly unknown[]) => (rows.length < LISTED ? 
 
 /** "1 address", "3 addresses"; nothing where there may be more than are listed. */
 export const addressesWords = (rows: readonly unknown[]) => (rows.length < LISTED ? `${rows.length} ${rows.length === 1 ? 'address' : 'addresses'}` : '')
+
+// ---------------------------------------------------------------- roughly where it is
+
+export type Place = components['schemas']['AddressPlace']
+export type PlacesSetting = components['schemas']['PlacesSettings']
+/** Whose databases: DB-IP's free ones, or MaxMind's with an admin's key. */
+export type PlacesSource = PlacesSetting['source']
+
+/** A place's names from the town up, each once: a city can be its own region, or its own country. */
+const namesOf = ({ town, region, country }: Place) => [...new Set([town, region, country].filter((n): n is string => !!n))]
+
+/** The time in a zone; nothing for one this browser doesn't know. */
+function timeThere(timeZone: string | undefined, now: Date, locale?: string): string {
+  if (!timeZone) return ''
+  try {
+    return `${timeOfDay(now.getTime(), locale, timeZone)} there now`
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Roughly where an address is: "Near Leeds, England", then "United Kingdom ·
+ * within about 20 km · 6:42 PM there now", as much of it as the database has.
+ * Nothing where it names no place. How far off is how far from the town, and a
+ * country alone can have many times, so neither is said without what it is of.
+ */
+export function roughlyWhere(place: Place, now: Date, locale?: string): { where: string; more: string } | undefined {
+  const names = namesOf(place)
+  if (!names.length) return undefined
+  const country = names.length > 1 && names[names.length - 1] === place.country ? names.pop() : undefined
+  return {
+    where: `${place.town ? 'Near ' : ''}${names.join(', ')}`,
+    more: [country, place.town && place.withinKm ? `within about ${count(place.withinKm)} km` : '', place.town || place.region ? timeThere(place.timeZone, now, locale) : ''].filter(Boolean).join(' · '),
+  }
+}
+
+/**
+ * The town on a map, or the region where no town is known: a search for it by
+ * its names. The address is never in it, nor anything finer than the town.
+ */
+export function placeOnMap(place: Place): { label: string; href: string } | undefined {
+  const name = place.town || place.region
+  return name ? { label: `Open ${name} in a map`, href: `https://www.openstreetmap.org/search?query=${encodeURIComponent(namesOf(place).join(', '))}` } : undefined
+}
+
+export const REGISTERED = 'This is where the provider registers the address. The viewer can be a town or more away.'
+export const NO_PLACE = 'The database has no place for this address.'
+
+/** The server's own address: a play made on the server has it, and so does everyone's when a proxy hides theirs. */
+export const OWN_ADDRESS = 'A play made on the server itself has this address. If plays from anywhere else have it too, a proxy in front of the server isn’t passing viewers’ addresses on. Have the proxy send them in X-Forwarded-For, add it to trusted_proxies in config.yaml and restart the server.'
+
+/** The credit each source asks for beside its places, word for word, with the part that is a link. */
+export const PLACES_CREDIT: Record<PlacesSource, { before?: string; link: string; href: string; after?: string }> = {
+  dbip: { link: 'IP Geolocation by DB-IP', href: 'https://db-ip.com' },
+  maxmind: { before: 'This product includes GeoLite Data created by MaxMind, available from ', link: 'https://www.maxmind.com', href: 'https://www.maxmind.com', after: '.' },
+}
+
+// ---------------------------------------------------------------- looking places up
+
+export const UNAVAILABLE = 'This server is told never to reach the internet, so it can’t fetch the databases it would look addresses up in.'
+
+/** What fetching brings down. MaxMind's own databases differ in size, so nothing is said of theirs. */
+const downloaded = (source?: PlacesSource) => (source === 'dbip' ? ', about 65 MB' : '')
+
+/** What turning it on does, before anybody has: what it gives, and what it fetches. */
+export const offWords = (source: PlacesSource = 'dbip') =>
+  `This server can say roughly where an address is, and whose network it’s on. It fetches two databases${source === 'maxmind' ? ' from MaxMind with your key' : downloaded(source)}, and looks addresses up itself, so no address is sent anywhere.`
+
+/** Where the setting is, for whoever can't open it from here. */
+export const PLACES_SETTING_AT = 'An admin can turn it on in Settings › Watch history, under Where addresses are.'
+
+/** While the databases are on their way, on an address's panel. */
+export const fetchingWords = (source?: PlacesSource) => `The server is fetching the databases it looks addresses up in${downloaded(source)}. The place shows here once they’re in.`
+
+export const FAILED_WORDS = 'The databases couldn’t be fetched, so the server can’t say where this address is.'
+
+/** Megabytes of a thousand, as the sizes said before anything is fetched are: counted in 1,024s the same files would be another number. */
+const megabytes = (bytes: number) => `${count(Math.max(1, Math.round(bytes / 1_000_000)))} MB`
+
+/** The setting's switch: what it gives, and that addresses stay here. */
+export const PLACES_DETAIL = 'Activity says roughly where an address away from home is, a town and never more, and whose network it’s on. The server looks each one up on its own disk, so no address leaves it.'
+
+/** What is fetched, from where and how often. */
+export const WHAT_IS_FETCHED: Record<PlacesSource, string> = {
+  dbip: 'It fetches two free databases by DB-IP from downloads.watchmy.media: about 65 MB to download, 135 MB on disk. It asks for newer ones once a day, and they change once a month.',
+  maxmind: 'It fetches MaxMind’s two GeoLite databases from MaxMind, with your key. It asks for newer ones once a day, and they change about twice a week.',
+}
+
+/**
+ * What the page says of the databases: the ones in place and when newer ones
+ * were last asked for, or how fetching them goes, and what went wrong with the
+ * last try.
+ */
+export function databasesWords(p: Pick<PlacesSetting, 'state' | 'source' | 'databaseDate' | 'checkedAt' | 'sizeBytes' | 'error'>, now: number, locale?: string): { line: string; checked?: string; trouble?: string } {
+  const why = p.error ? ` ${sentence(p.error)}` : ''
+  if (p.state === 'fetching') return { line: `The server is fetching them${downloaded(p.source)}. Activity says where addresses are once they’re in.` }
+  if (p.state === 'failed') return { line: '', trouble: `They couldn’t be fetched.${why}` }
+  const built = p.databaseDate ? `From ${dateFormat({ month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }, locale).format(new Date(p.databaseDate))}` : 'In place'
+  return {
+    line: p.sizeBytes ? `${built} · ${megabytes(p.sizeBytes)} on disk` : built,
+    ...(p.checkedAt ? { checked: `checked ${relativeTime(p.checkedAt, now)}` } : {}),
+    ...(why ? { trouble: `The last check for newer ones didn’t work.${why} These stay in use.` } : {}),
+  }
+}
+
+/** What turning it off takes away, and what it leaves. */
+export function turnOffWords(p: Pick<PlacesSetting, 'sizeBytes' | 'maxmindKeySet'>) {
+  return {
+    stops: ['Activity no longer says roughly where an address is, or whose network it’s on.'],
+    deleted: [`The databases on this server${p.sizeBytes ? `, ${megabytes(p.sizeBytes)}` : ''}. Turning it on again fetches them again.`],
+    stays: ['The history and its addresses, as they are.', ...(p.maxmindKeySet ? ['Your MaxMind account and key, for when it’s turned on again.'] : [])],
+  }
+}
+
+export const MAXMIND_SIGN_UP = 'https://www.maxmind.com/en/geolite2/signup'
+export const MAXMIND_TERMS = 'https://www.maxmind.com/en/geolite/eula'
+
+/** What MaxMind's databases add to DB-IP's, and what they take. */
+export const MAXMIND_ADDS = 'MaxMind’s databases also say how far off a town may be and the time there, and newer ones come out about twice a week. They need a free MaxMind account.'
+
+/** An Account ID as MaxMind gives it: a number. */
+export const isAccountId = (typed: string) => /^\d+$/.test(typed.trim())
+
+/** Why an account and key weren't kept, in the server's words, and what to do: MaxMind turned them down, or couldn't be asked. */
+export function maxMindRefusal(error: unknown, words: (e: unknown) => string): string {
+  const status = error && typeof error === 'object' && 'status' in error ? error.status : 0
+  const next = status === 422 ? ' Copy both again from your MaxMind account.' : status === 503 ? ' Check the server’s internet connection and save again.' : ''
+  return words(error) + next
+}
+
+/** What removing the account and key does. */
+export function removeMaxMindWords(on: boolean) {
+  return {
+    deleted: ['Your MaxMind Account ID and license key, and MaxMind’s databases, from this server. Your MaxMind account stays as it is.'],
+    stops: ['Activity no longer says how far off a town may be, or the time there.'],
+    stays: on ? ['Roughly where an address is, once the server has fetched DB-IP’s databases again.'] : [],
+  }
+}
+
+/** What saving an account and key did: with the lookup off nothing is fetched yet. */
+export const maxMindSaved = (on: boolean) => (on ? 'Saved. The server fetches MaxMind’s databases from now on.' : 'Saved. MaxMind’s databases are fetched once looking addresses up is on.')

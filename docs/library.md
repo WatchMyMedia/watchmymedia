@@ -344,5 +344,43 @@ Everyone gets "My history" in the account menu; for people who aren't admins it 
 own Now playing, History and Stats only.
 Movie and show pages show who watched them. Settings › Watch history has the shortest play to
 keep (two minutes, unless it reached the credits), whether carrying on later counts as one
-viewing, how long to keep history, and whether everyone may see what is playing now. Each user
+viewing, how long to keep history, whether everyone may see what is playing now, and
+[where addresses are](#where-addresses-are). Each user
 has a "Record history" switch, in Settings › Users. History stays on the server.
+
+### Where addresses are
+
+Activity can say roughly where an address away from home is: the town, its region and country,
+and the name of the provider whose network it's on. Only admins see it. It is off until an admin
+turns it on, in Settings › Watch history or from an address's panel in Activity.
+
+- **What it fetches.** Turning it on has the server fetch two free databases by
+  [DB-IP](https://db-ip.com) from `downloads.watchmy.media`: about 65 MB to download, 135 MB on
+  disk. It asks for newer ones once a day, and they change once a month. Settings shows the
+  databases' date and size, and why a fetch didn't work. **Fetch again** asks now. Turning it off
+  deletes them.
+- **No address leaves the server.** It looks each address up in those files, on its own disk, as
+  a page is opened, and doesn't keep the place with the history. "Open Leeds in a map", in an
+  address's panel, searches OpenStreetMap for the town by its name, and gives it no address.
+- **The place is the provider's.** It is where the provider registers the address, never finer
+  than a town, and whoever used it can be a town or more away. A phone on mobile data can be
+  further. Some addresses are in neither database, and the panel says so.
+- **An address at home or on your tailnet** isn't looked up, and nor is the server's own. Where
+  people away from home show with the server's own address, a proxy in front of it isn't passing
+  theirs on: see [Public access with a reverse proxy](remote-access.md#public-access-with-a-reverse-proxy).
+- **A server told never to reach the internet** (`updates.enabled: false`) can't turn it on.
+
+**Use MaxMind's database**, under it, has the server fetch
+[MaxMind](https://www.maxmind.com)'s two GeoLite databases in place of DB-IP's. They also say how
+far off the town may be and the time there, and newer ones come out about twice a week. They need
+a free MaxMind account:
+
+1. At maxmind.com, [sign up for GeoLite](https://www.maxmind.com/en/geolite2/signup). Using it
+   means agreeing to [its terms](https://www.maxmind.com/en/geolite/eula).
+2. In the account, open **Manage License Keys** and choose **Generate new license key**.
+3. In Settings › Watch history, under Use MaxMind's database, choose **Set up**, paste the
+   Account ID and the license key, and save.
+
+The server checks the key with MaxMind before it keeps it. The key is never shown again, only that
+one is kept and for which Account ID. **Remove** deletes it and MaxMind's databases from the
+server, which goes back to DB-IP's.

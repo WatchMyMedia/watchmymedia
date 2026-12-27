@@ -1,0 +1,235 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ago, holdClock } from '../../../testing/household'
+import { answerDialog, dialog, draw, fakeServer, key, pass, person, press, type } from '../../../testing/press'
+import type { PlacesSetting } from '../../../lib/addressWords'
+import { HistorySettings } from '../History'
+
+const off: PlacesSetting = { available: true, enabled: false, source: 'dbip', state: 'off', maxmindKeySet: false }
+const ready: PlacesSetting = { ...off, enabled: true, state: 'ready', databaseDate: '2026-12-01T00:30:00Z', checkedAt: ago(120), sizeBytes: 134_995_641 }
+const fetching: PlacesSetting = { ...off, enabled: true, state: 'fetching' }
+const failed: PlacesSetting = { ...off, enabled: true, state: 'failed', checkedAt: ago(5), error: 'the disk is full' }
+const withKey = { maxmindAccountId: '123456', maxmindKeySet: true, source: 'maxmind' } as const
+
+/** Watch history's settings, on a server whose lookup stands so. `now` moves it on, and `saves` is what a change does to it. */
+async function page(places: PlacesSetting | undefined, saves: (body: Record<string, never>) => PlacesSetting | { status: number; body: unknown } = () => places!) {
+  const s = fakeServer()
+  let state = places
+  const settings = () => ({ activity: { groupPlays: true, household: false, minPlaySeconds: 60, retentionDays: 0, trimStats: false }, places: state })
+  s.on('GET', '/api/settings', () => ({ status: 200, body: settings() }))
+  s.on('PUT', '/api/settings', ({ body }) => {
+    const did = saves(body as Record<string, never>)
+    if ('status' in did) return did
+    state = did
+    return { status: 200, body: settings() }
+  })
+  const d = await draw(<HistorySettings />, { path: '/settings/history' })
+  return { d, s, puts: () => s.to('PUT', '/api/settings').map((r) => r.body), now: (p: PlacesSetting) => { state = p } }
+}
+const box = () => document.querySelector('[data-setting="places"]')
+const said = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+const toggle = () => box()!.querySelector<HTMLButtonElement>('[role="switch"]')!
+const refuses = (status: number, detail: string) => () => ({ status, body: { title: 'No', status, detail } })
+
+beforeEach(() => holdClock(undefined, true))
+afterEach(() => vi.useRealTimers())
+
+describe('Settings › Watch history: where addresses are', () => {
+  it('says what it does and fetches before it is turned on, and that no address leaves the server', async () => {
+    const { d } = await page(off)
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(said(box())).toContain('a town and never more')
+    expect(said(box())).toContain('so no address leaves it')
+    expect(said(box())).toContain('two free databases by DB-IP from downloads.watchmy.media: about 65 MB to download, 135 MB on disk. It asks for newer ones once a day, and they change once a month. Turning this off deletes them.')
+    expect(d.maybeButton('Fetch again')).toBeUndefined()
+    // MaxMind's form stays closed until somebody asks for it.
+    expect(document.querySelector('input')).toBeNull()
+  })
+
+  it('is turned on with one press, and says how fetching goes until they’re in', async () => {
+    const { d, s, puts, now } = await page(off, () => fetching)
+    await press(toggle())
+    expect(puts()).toEqual([{ placesEnabled: true }])
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+    expect(said(box())).toContain('Saved.')
+    expect(said(box())).toContain('The server is fetching them, about 65 MB.')
+    expect(d.button('Fetching…').hasAttribute('disabled')).toBe(true)
+    now(ready)
+    await pass(4_000)
+    expect(said(box())).toContain('From December 1, 2026 · 135 MB on disk · checked 2 h ago')
+    const asked = s.to('GET', '/api/settings').length
+    await pass(20_000)
+    expect(s.to('GET', '/api/settings')).toHaveLength(asked)
+  })
+
+  it('stays off, and says why, when it can’t be turned on', async () => {
+    await page(off, refuses(500, 'the setting couldn’t be saved'))
+    await press(toggle())
+    expect(said(box())).toContain('The setting couldn’t be saved. It’s back as it was.')
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('asks before it is turned off, which deletes the databases', async () => {
+    const { puts } = await page({ ...ready, ...withKey }, () => ({ ...off, ...withKey }))
+    await press(toggle())
+    expect(puts()).toEqual([])
+    expect(said(dialog())).toContain('DeletedThe databases on this server, 135 MB.')
+    expect(said(dialog())).toContain('Your MaxMind account and key, for when it’s turned on again.')
+    await answerDialog(/^Cancel/)
+    expect([dialog(), puts(), toggle().getAttribute('aria-checked')]).toEqual([null, [], 'true'])
+    await press(toggle())
+    await answerDialog(/^Turn off/)
+    expect(puts()).toEqual([{ placesEnabled: false }])
+    expect(dialog()).toBeNull()
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(said(box())).toContain('Saved. The databases are deleted.')
+  })
+
+  it('keeps the question open, and says why, when it can’t be turned off', async () => {
+    await page(ready, refuses(500, 'the files are in use'))
+    await press(toggle())
+    await answerDialog(/^Turn off/)
+    expect(said(dialog())).toContain('The files are in use.')
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('asks for newer databases, and watches for what the check found', async () => {
+    const { d, s, now } = await page(ready)
+    s.on('POST', '/api/settings/places/fetch', () => ({ status: 200, body: ready }))
+    await press(d.button('Fetch again'))
+    expect(s.to('POST', '/api/settings/places/fetch')).toHaveLength(1)
+    expect(d.button('Asking for newer ones…').hasAttribute('disabled')).toBe(true)
+    now({ ...ready, checkedAt: ago(0), databaseDate: '2026-12-22T00:30:00Z' })
+    await pass(4_000)
+    expect(said(box())).toContain('From December 22, 2026 · 135 MB on disk · checked just now')
+    expect(d.maybeButton('Fetch again')).toBeDefined()
+    const asked = s.to('GET', '/api/settings').length
+    await pass(20_000)
+    expect(s.to('GET', '/api/settings')).toHaveLength(asked)
+  })
+
+  it('says why a check failed in the server’s words, with the databases in place or none', async () => {
+    const { d, s, now } = await page(failed)
+    expect(said(box())).toContain('They couldn’t be fetched. The disk is full.')
+    s.on('POST', '/api/settings/places/fetch', () => { now(fetching); return { status: 200, body: fetching } })
+    await press(d.button('Try again'))
+    expect(said(box())).toContain('The server is fetching them')
+    now({ ...ready, error: 'the list couldn’t be read' })
+    await pass(4_000)
+    expect(said(box())).toContain('The last check for newer ones didn’t work. The list couldn’t be read. These stay in use.')
+    s.on('POST', '/api/settings/places/fetch', refuses(500, 'busy'))
+    await press(d.button('Fetch again'))
+    expect(said(box()!.querySelector('[role="alert"]'))).toBe('Busy.')
+  })
+
+  it('can’t be turned on where the server is told never to reach the internet', async () => {
+    const { d } = await page({ ...off, available: false })
+    expect(toggle().disabled).toBe(true)
+    expect(said(box())).toContain('This server is told never to reach the internet')
+    expect(said(box())).not.toContain('65 MB')
+    expect(d.maybeButton('Set up…')).toBeUndefined()
+  })
+
+  it('keeps what a server fetched before it was told so, and still turns it off and forgets a key', async () => {
+    const { d } = await page({ ...ready, ...withKey, available: false })
+    expect(toggle().disabled).toBe(false)
+    expect(said(box())).toContain('From December 1, 2026')
+    expect([d.maybeButton('Fetch again'), d.maybeButton('Replace key')]).toEqual([undefined, undefined])
+    expect(d.maybeButton('Remove…')).toBeDefined()
+  })
+
+  it('isn’t there on a server that has no lookup, or for whoever may not open the settings', async () => {
+    await page(undefined)
+    expect(box()).toBeNull()
+    const s = fakeServer()
+    await draw(<HistorySettings />, { path: '/settings/history', auth: person(false) })
+    expect(box()).toBeNull()
+    expect(s.to('GET', '/api/settings')).toEqual([])
+  })
+})
+
+describe('Settings › Watch history: MaxMind’s databases', () => {
+  const row = () => said(document.querySelector('[data-setting="places-maxmind"]'))
+
+  it('says what they take, and keeps an account and key MaxMind has checked', async () => {
+    const { d, puts } = await page(ready, () => ({ ...ready, ...withKey }))
+    expect(row()).toContain('how far off a town may be and the time there')
+    expect(row()).toContain('They need a free MaxMind account.')
+    await press(d.button('Set up…'))
+    const links = [...dialog()!.querySelectorAll('a')]
+    expect(links.map((a) => [a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel')])).toEqual([
+      ['https://www.maxmind.com/en/geolite2/signup', '_blank', 'noreferrer'],
+      ['https://www.maxmind.com/en/geolite/eula', '_blank', 'noreferrer'],
+    ])
+    expect(said(dialog())).toContain('Manage License Keys and choose Generate new license key')
+    // Both, and the account a number, before there is anything to check.
+    expect(d.button('Save').hasAttribute('disabled')).toBe(true)
+    await type(d.input('Account ID'), 'me@example.com')
+    await type(d.input('License key'), ' made-up-key ')
+    expect(said(dialog())).toContain('MaxMind’s Account ID is a number.')
+    expect(d.button('Save').hasAttribute('disabled')).toBe(true)
+    await type(d.input('Account ID'), ' 123456 ')
+    await press(d.button('Save'))
+    expect(puts()).toEqual([{ placesMaxMind: { accountId: '123456', licenseKey: 'made-up-key' } }])
+    expect(dialog()).toBeNull()
+    expect(row()).toContain('Key saved')
+    expect(row()).toContain('Account ID 123456, with its license key kept on this server. The key isn’t shown again.')
+    expect(row()).toContain('Saved. The server fetches MaxMind’s databases from now on.')
+    // The button that opened the form has gone, and focus is on what it did.
+    expect(said(document.activeElement)).toContain('Saved.')
+  })
+
+  it('never shows the key again, not even to replace it', async () => {
+    const { d } = await page({ ...ready, ...withKey }, () => ({ ...ready, ...withKey }))
+    await press(d.button('Replace key'))
+    expect([d.input('Account ID').value, d.input('License key').value]).toEqual(['123456', ''])
+    await type(d.input('License key'), 'another-made-up-key')
+    await press(d.button('Save'))
+    expect(document.body.innerHTML).not.toContain('another-made-up-key')
+    await press(d.button('Replace key'))
+    expect(d.input('License key').value).toBe('')
+  })
+
+  it('keeps nothing MaxMind turns down, and says it otherwise when MaxMind can’t be asked', async () => {
+    let answer = { status: 422, detail: 'MaxMind refused the Account ID and license key' }
+    const { d } = await page(ready, () => refuses(answer.status, answer.detail)())
+    await press(d.button('Set up…'))
+    await type(d.input('Account ID'), '123456')
+    await type(d.input('License key'), 'made-up-key')
+    await press(d.button('Save'))
+    expect(said(dialog()!.querySelector('[role="alert"]'))).toBe('The key wasn’t savedMaxMind refused the Account ID and license key. Copy both again from your MaxMind account.')
+    expect(document.activeElement).toBe(dialog()!.querySelector('[role="alert"]'))
+    // What was typed is still there to put right.
+    expect(d.input('License key').value).toBe('made-up-key')
+    answer = { status: 503, detail: 'couldn’t check the key with MaxMind, so it isn’t saved: no answer' }
+    await press(d.button('Save'))
+    expect(said(dialog()!.querySelector('[role="alert"]'))).toBe('The key wasn’t savedCouldn’t check the key with MaxMind, so it isn’t saved: no answer. Check the server’s internet connection and save again.')
+    await key(document.activeElement!, 'Escape')
+    expect(row()).not.toContain('Key saved')
+  })
+
+  it('goes back to DB-IP’s once it has asked', async () => {
+    const { d, puts } = await page({ ...ready, ...withKey }, () => fetching)
+    await press(d.button('Remove…'))
+    expect(puts()).toEqual([])
+    expect(said(dialog())).toContain('Go back to DB-IP’s databases?')
+    expect(said(dialog())).toContain('Your MaxMind account stays as it is.')
+    await answerDialog(/^Remove/)
+    expect(puts()).toEqual([{ placesMaxMind: { accountId: '', licenseKey: '' } }])
+    expect(dialog()).toBeNull()
+    expect(row()).toContain('Removed. The server uses DB-IP’s databases.')
+    expect(d.maybeButton('Set up…')).toBeDefined()
+    expect(said(document.activeElement)).toContain('Removed.')
+    expect(said(box())).toContain('two free databases by DB-IP')
+  })
+
+  it('can be set up before the lookup is on, and fetches nothing yet', async () => {
+    const { d } = await page(off, () => ({ ...off, ...withKey }))
+    await press(d.button('Set up…'))
+    await type(d.input('Account ID'), '123456')
+    await type(d.input('License key'), 'made-up-key')
+    await press(d.button('Save'))
+    expect(row()).toContain('MaxMind’s databases are fetched once looking addresses up is on.')
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+  })
+})

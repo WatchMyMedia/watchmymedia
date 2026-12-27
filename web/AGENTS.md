@@ -347,7 +347,10 @@ the user asks in this conversation; see Authority in the root file.
   `ASKS_PASSWORD_AWAY` in `src/lib/securitySettings.ts`, each line naming the
   server operations it covers; its test reads the server's
   `requireConfirmed` calls, so a guard added or dropped there needs its words
-  here. Removes use `ConfirmDialog`, never `window.confirm`.
+  here. Removes use `ConfirmDialog`, never `window.confirm`. A page's words
+  that another section says too are written once: those of Where addresses
+  are (`src/pages/settings/history/Places.tsx`) are in
+  `src/lib/addressWords.ts`, with those of the panel it can be turned on from.
   The sidebar's tabs, in order and with the conditions they show under, are
   `SETTINGS_TABS` and `shownTabs` in `src/lib/settingsRoutes.ts`.
 - **Search settings**, at the top of the Settings sidebar, filters the tabs to
