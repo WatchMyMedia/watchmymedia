@@ -1,7 +1,7 @@
 import type { components } from '../api/schema'
-import { awayWords, periodLength, periodWords, personName, playKind, reachedWords, sentShort, viewingsWords, waitWords, watchedWords, type CameFrom } from './activityWords'
+import { awayWords, periodLength, periodWords, personName, playKind, sentShort, stoppedWords, titlesWords, viewingsWords, waitWords, watchedWords, type CameFrom } from './activityWords'
 import { dateName, dayHeading, dayKey, dayName, midSentence, noonOn, onDay } from './days'
-import { count, plural } from './format'
+import { plural } from './format'
 import { episodeRange } from './newEpisodes'
 import { itemWords, type Titled } from './titles'
 import { timesWords } from './wording'
@@ -22,8 +22,7 @@ type Row = Viewing
 /** A row's result: "Finished" and "1 h 52 min", or "Stopped at 12 of 44 min". */
 export function resultWords(v: Pick<Row, 'completed' | 'positionMs' | 'durationMs' | 'playedMs'>): { done: boolean; text: string; time: string } {
   if (v.completed) return { done: true, text: 'Finished', time: watchedWords(v.playedMs) }
-  const at = reachedWords(v.positionMs, v.durationMs)
-  return { done: false, text: at ? `Stopped at ${at}` : 'Stopped in the first minute', time: '' }
+  return { done: false, text: stoppedWords(v.positionMs, v.durationMs), time: '' }
 }
 
 /** How far along it stopped, 0 to 100, for a short bar. */
@@ -228,16 +227,6 @@ export function datesIn(dates: Dates, now: Date, locale?: string): string {
   if (!from && !to) return ''
   const inside = midSentence(words).replace(/^(Since|Until)/, (w) => w.toLowerCase())
   return !from || !to ? inside : from !== to ? `from ${inside}` : /^[a-z]/.test(inside) ? inside : `on ${inside}`
-}
-
-/** The foot of a list: "Showing 14 of 128 viewings". `words` says how many of what there are. */
-export function showingWords(shown: number, total: number, capped = false, words: (n: number, capped: boolean) => string = viewingsWords): string {
-  return shown >= total && !capped ? `${total > 1 ? 'All ' : ''}${words(total, false)}` : `Showing ${count(shown)} of ${words(total, capped)}`
-}
-
-/** "389 titles", or "more than 10,000 titles" where the server stops counting. */
-export function titlesWords(n: number, more = false): string {
-  return `${more ? 'more than ' : ''}${count(n)} ${n === 1 ? 'title' : 'titles'}`
 }
 
 type PlexPage = Pick<components['schemas']['PlexHistoryList'], 'items' | 'next' | 'total' | 'totalCapped'>

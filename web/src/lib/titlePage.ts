@@ -23,6 +23,9 @@ export type FileFacts = {
   dvProfile?: number
   videoCodec?: string
   audioCodec?: string
+  /** The first sound track's, for a file told without its probe. */
+  audioProfile?: string
+  audioChannels?: number
   /** From the library folder the file is in: two folders of one library can each hold the same relative path. */
   relativePath: string
   /** Where the file is on the server. */
@@ -64,6 +67,17 @@ const CODECS: Record<string, string> = {
 export function codecName(codec?: string): string {
   if (!codec) return ''
   return CODECS[codec.toLowerCase()] ?? codec.toUpperCase()
+}
+
+/**
+ * "DTS-HD MA", "TrueHD Atmos", "AAC": a codec with what its profile adds,
+ * where that is another kind of sound. ffprobe names DTS's own kinds, and
+ * writes Atmos after the codec's name; the rest of its profiles say how a
+ * track was made, which nobody picks a device by.
+ */
+export function soundName(codec?: string, profile = ''): string {
+  if (profile.startsWith('DTS')) return profile
+  return [codecName(codec), codec && /Atmos/.test(profile) && 'Atmos'].filter(Boolean).join(' ')
 }
 
 /** "mono", "stereo", "5.1", "7.1", or "6 channels". */
@@ -189,7 +203,7 @@ export function qualityLine(f: Pick<FileFacts, 'height' | 'width' | 'hdr'> & { a
 /** File details' tags for a version: "2160p", "HEVC", "HDR10", "EAC3 5.1", "MKV". */
 export function versionTags(f: FileFacts): string[] {
   const audio = f.probe?.audio.find((a) => a.default) ?? f.probe?.audio[0]
-  const sound = [codecName(audio?.codec ?? f.audioCodec), channelWords(audio?.channels, audio?.channelLayout)].filter(Boolean).join(' ')
+  const sound = [soundName(audio?.codec ?? f.audioCodec, f.audioProfile), channelWords(audio?.channels ?? f.audioChannels, audio?.channelLayout)].filter(Boolean).join(' ')
   return [f.height ? `${f.height}p` : '', codecName(f.videoCodec), hdrName(f.hdr, f.dvProfile), sound, fileType(f.relativePath)].filter(Boolean)
 }
 

@@ -219,10 +219,7 @@ func (t *Tracker) began(ctx context.Context) (string, error) {
 // plays from then on are still kept: only then does a period that starts on
 // it say how much was watched, and not when the server was set up.
 func (t *Tracker) coversFrom(ctx context.Context, day string) (bool, error) {
-	if kept := t.Config().RetentionDays; kept > 0 && t.trimCutoff(kept) > day {
-		return false, nil
-	}
-	first, err := t.began(ctx)
+	first, err := t.knownFrom(ctx)
 	return first != "" && first <= day, err
 }
 
@@ -299,13 +296,11 @@ func (t *Tracker) cards(ctx context.Context, q StatsQuery) (Cards, error) {
 		}
 		// Whose and on what, for everyone's: one person's are their own.
 		if q.UserID == 0 {
-			if err := t.sources(ctx, &conv); err != nil {
+			if err := t.sources(ctx, conv.reasons()); err != nil {
 				return c, err
 			}
 		}
-		for i := range conv.Reasons {
-			conv.Reasons[i].by = nil
-		}
+		conv.forget()
 		c.Conversions = &conv
 	}
 	return c, nil
@@ -325,59 +320,87 @@ func (t *Tracker) totals(ctx context.Context, q StatsQuery, from, before string)
 }
 
 // conversions reads the reasons of the period's converted plays, from the
-// index that holds only plays not played directly. Plays of one file on one
-// kind of device share their reasons, so each is worked out once.
+// index that holds only plays not played directly.
 func (t *Tracker) conversions(ctx context.Context, where string, args []any) (Conversions, error) {
-	out := Conversions{Reasons: []ConversionReason{}}
 	//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
 	rows, err := t.db.QueryContext(ctx, `
 		SELECT p.reasons, p.quality, p.auto, p.user_id, p.device_id
 		FROM plays p INDEXED BY plays_conversions_idx WHERE `+where+` AND p.group_latest = 1 AND `+converted, args...)
 	if err != nil {
-		return out, err
+		return Conversions{Reasons: []ConversionReason{}}, err
 	}
 	defer func() { _ = rows.Close() }()
-	counts := map[string]int64{}
-	from := map[string]*[2]map[int64]int64{}
-	seen := map[[3]string]map[string]bool{}
+	var why reasonCount
 	for rows.Next() {
-		var reasons, quality, auto string
-		var user, device sql.NullInt64
-		if err := rows.Scan(&reasons, &quality, &auto, &user, &device); err != nil {
-			return out, err
+		var p convertedPlay
+		if err := rows.Scan(&p.reasons, &p.quality, &p.auto, &p.user, &p.device); err != nil {
+			return why.done(), err
 		}
-		out.Plays++
-		key := [3]string{reasons, quality, auto}
-		kinds, ok := seen[key]
-		if !ok {
-			kinds = conversionKinds(reasons, quality, auto)
-			seen[key] = kinds
+		why.add(&p)
+	}
+	return why.done(), rows.Err()
+}
+
+// convertedPlay is why one viewing was converted, for whom and on what.
+type convertedPlay struct {
+	reasons, quality, auto string
+	user, device           sql.NullInt64
+}
+
+// reasonCount counts the reasons of converted viewings.
+type reasonCount struct {
+	plays int64
+	of    map[string]*reasonPlays
+	// Plays of one file on one kind of device share their reasons, so each
+	// is worked out once.
+	seen map[[3]string]map[string]bool
+}
+
+// reasonPlays is how many viewings had one reason, and by the person and by
+// the device they came from.
+type reasonPlays struct {
+	plays int64
+	by    [2]map[int64]int64
+}
+
+func (c *reasonCount) add(p *convertedPlay) {
+	if c.of == nil {
+		c.of, c.seen = map[string]*reasonPlays{}, map[[3]string]map[string]bool{}
+	}
+	c.plays++
+	key := [3]string{p.reasons, p.quality, p.auto}
+	kinds, ok := c.seen[key]
+	if !ok {
+		kinds = conversionKinds(p.reasons, p.quality, p.auto)
+		c.seen[key] = kinds
+	}
+	for k := range kinds {
+		of := c.of[k]
+		if of == nil {
+			of = &reasonPlays{by: [2]map[int64]int64{{}, {}}}
+			c.of[k] = of
 		}
-		for k := range kinds {
-			counts[k]++
-			by := from[k]
-			if by == nil {
-				by = &[2]map[int64]int64{{}, {}}
-				from[k] = by
-			}
-			if user.Valid {
-				by[0][user.Int64]++
-			}
-			if device.Valid {
-				by[1][device.Int64]++
-			}
+		of.plays++
+		if p.user.Valid {
+			of.by[0][p.user.Int64]++
+		}
+		if p.device.Valid {
+			of.by[1][p.device.Int64]++
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return out, err
-	}
+}
+
+// done is the count, the reason most viewings had first. sources says what
+// each mostly came from.
+func (c *reasonCount) done() Conversions {
+	out := Conversions{Plays: c.plays, Reasons: []ConversionReason{}}
 	for _, k := range playback.ReasonKinds {
-		if n := counts[k]; n > 0 {
-			out.Reasons = append(out.Reasons, ConversionReason{Reason: k, Plays: n, by: from[k]})
+		if of := c.of[k]; of != nil {
+			out.Reasons = append(out.Reasons, ConversionReason{Reason: k, Plays: of.plays, by: &of.by})
 		}
 	}
 	sort.SliceStable(out.Reasons, func(i, j int) bool { return out.Reasons[i].Plays > out.Reasons[j].Plays })
-	return out, nil
+	return out
 }
 
 type agg struct {
@@ -388,13 +411,13 @@ type agg struct {
 	last     string
 }
 
-// sources says what each reason's plays mostly came from: the person, for a
-// reason that is a person's own choice, and the device for any other, when
-// one of them had more than half.
-func (t *Tracker) sources(ctx context.Context, c *Conversions) error {
-	var users, devices []int64
-	for i := range c.Reasons {
-		r := &c.Reasons[i]
+// sources says what the plays of each of some reasons mostly came from: the
+// person, for a reason that is a person's own choice, and the device for any
+// other, when one of them had more than half.
+func (t *Tracker) sources(ctx context.Context, reasons []*ConversionReason) error {
+	var users []int64
+	devices := map[int64]*tally{}
+	for _, r := range reasons {
 		if r.by == nil {
 			continue
 		}
@@ -402,6 +425,7 @@ func (t *Tracker) sources(ctx context.Context, c *Conversions) error {
 		if r.Reason == playback.ReasonSoundSettings || r.Reason == playback.ReasonSmaller {
 			kind, by = "user", r.by[0]
 		}
+		r.by = nil
 		for id, n := range by {
 			if 2*n > r.Plays {
 				r.Mostly = &ReasonSource{Kind: kind, Plays: n}
@@ -410,54 +434,60 @@ func (t *Tracker) sources(ctx context.Context, c *Conversions) error {
 					users = append(users, id)
 				} else {
 					r.Mostly.Device = &Device{ID: id}
-					devices = append(devices, id)
+					devices[id] = &tally{}
 				}
 			}
 		}
 	}
-	type name struct {
-		id   int64
-		name string
-	}
-	people, err := readAll(ctx, t.db, func(rows *sql.Rows, n *name) error { return rows.Scan(&n.id, &n.name) },
+	people, err := readAll(ctx, t.db, func(rows *sql.Rows, u *UserRef) error { return rows.Scan(&u.ID, &u.Name) },
 		`SELECT u.id, u.name FROM json_each(?) j CROSS JOIN users u ON u.id = j.value`, jsonText(users))
 	if err != nil {
 		return err
 	}
-	parts, err := t.deviceParts(ctx, func() map[int64]*tally {
-		m := map[int64]*tally{}
-		for _, id := range devices {
-			m[id] = &tally{}
-		}
-		return m
-	}())
+	names := map[int64]string{}
+	for _, p := range people {
+		names[p.ID] = p.Name
+	}
+	parts, err := t.deviceParts(ctx, devices)
 	if err != nil {
 		return err
 	}
-	for i := range c.Reasons {
-		m := c.Reasons[i].Mostly
-		switch {
+	named := map[int64]PlaybackPart{}
+	for _, p := range parts {
+		named[p.Device.ID] = p
+	}
+	for _, r := range reasons {
+		switch m := r.Mostly; {
 		case m == nil:
 		case m.Kind == "user":
-			m.User.Name = "Deleted user"
-			for _, p := range people {
-				if p.id == m.User.ID {
-					m.User.Name = p.name
-				}
-			}
+			m.User.Name = cmp.Or(names[m.User.ID], "Deleted user")
 		default:
-			found := false
-			for _, p := range parts {
-				if p.Device.ID == m.Device.ID {
-					m.Device, m.User, found = p.Device, p.User, true
-				}
+			p, ok := named[m.Device.ID]
+			if !ok { // a device that is gone can't be named
+				r.Mostly = nil
+				continue
 			}
-			if !found { // a device that is gone can't be named
-				c.Reasons[i].Mostly = nil
-			}
+			m.Device, m.User = p.Device, p.User
 		}
 	}
 	return nil
+}
+
+// forget drops what sources reads, once nothing will ask it: a cached answer
+// would keep it.
+func (c *Conversions) forget() {
+	for i := range c.Reasons {
+		c.Reasons[i].by = nil
+	}
+}
+
+// reasons are a count's reasons, for sources to add to.
+func (c *Conversions) reasons() []*ConversionReason {
+	out := make([]*ConversionReason, len(c.Reasons))
+	for i := range c.Reasons {
+		out[i] = &c.Reasons[i]
+	}
+	return out
 }
 
 // scan reads the period's plays from the covering index once, totalling

@@ -31,7 +31,7 @@ describe('The section’s head', () => {
   })
 
   it('promises nothing above a page that isn’t theirs to open', async () => {
-    for (const path of ['/activity/users', '/activity/users/1', '/activity/devices', '/activity/devices/21', '/activity/downloads']) {
+    for (const path of ['/activity/users', '/activity/users/1', '/activity/devices', '/activity/devices/21', '/activity/stats/titles/show/61', '/activity/downloads']) {
       const p = await draw(<ActivityLayout />, { path, auth: person(false) })
       expect(tabs()).toEqual(['Now playing1', 'History', 'Stats'])
       expect(p.words()).not.toContain('Only you')
@@ -53,8 +53,8 @@ describe('The section’s head', () => {
     expect(p.words()).toContain('Server settings are off away from your home network or tailnet.')
   })
 
-  it('gives way to a trail on a viewing’s, a person’s and a device’s own page', async () => {
-    for (const path of ['/activity/history/9', '/activity/history/9/501', '/activity/users/2', '/activity/devices/21']) {
+  it('gives way to a trail on a viewing’s, a person’s, a device’s and a title’s own page', async () => {
+    for (const path of ['/activity/history/9', '/activity/history/9/501', '/activity/users/2', '/activity/devices/21', '/activity/stats/titles/movie/51']) {
       await draw(<ActivityLayout />, { path })
       expect(document.querySelector('h1, nav')).toBeNull()
     }
@@ -65,5 +65,8 @@ describe('The section’s head', () => {
     const trail = document.querySelector('nav')!
     expect([...trail.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Activity', '/activity'], ['People', '/activity/users']])
     expect(trail.querySelector('[aria-current="page"]')?.textContent).toBe('Sam')
+    // Up to a page that is seen more than one way, it goes to the one this page is a part of.
+    await draw(<Trail up={{ to: '/activity/stats', search: { view: 'library' }, label: 'Stats' }} here="Paper Kites" />)
+    expect([...document.querySelectorAll('nav a')].at(-1)?.getAttribute('href')).toBe('/activity/stats?view=library')
   })
 })

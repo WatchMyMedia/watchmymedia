@@ -1361,3 +1361,115 @@ func TestMigrationKeepsHowPlaysWent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Migration 75 has the history let go of an id once another title has it,
+// and not before: not when the title is deleted, nor when one that is there
+// is saved again.
+func TestMigrationHistoryOfDeletedTitles(t *testing.T) {
+	t.Parallel()
+	provider, q := migrateTo(t, 75)
+	ctx := t.Context()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := q.db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	history := func(when, want string) {
+		t.Helper()
+		var got string
+		if err := q.db.QueryRowContext(ctx, `SELECT group_concat(id || ' ' || item_type || ' ' || item_id || ' ' || COALESCE(movie_id, '-') || ' ' || COALESCE(show_id, '-') || ' ' || title, ', ')
+			FROM (SELECT * FROM history_items ORDER BY id)`).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %q, want %q (%v)", when, got, want, err)
+		}
+	}
+	movie := func(tmdb int64, title string) {
+		t.Helper()
+		if _, err := q.UpsertMovie(ctx, UpsertMovieParams{LibraryID: 1, TmdbID: tmdb, Title: title, Genres: "[]", Credits: "{}"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	show := func(tmdb int64, title string) {
+		t.Helper()
+		if _, err := q.UpsertShow(ctx, UpsertShowParams{LibraryID: 2, TmdbID: tmdb, Title: title, Genres: "[]", Credits: "{}"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO libraries (id, type, name, path) VALUES (1, 'movie', 'Movies', '/m'), (2, 'tv', 'TV', '/tv')`)
+	movie(1, "Kept")
+	movie(2, "Old")
+	show(1, "Old show")
+	exec(`INSERT INTO seasons (id, show_id, number) VALUES (1, 1, 1)`)
+	exec(`INSERT INTO episodes (id, season_id, show_id, number, title) VALUES (1, 1, 1, 1, 'One')`)
+	exec(`INSERT INTO history_items (id, item_type, item_id, movie_id, show_id, title) VALUES
+		(11, 'movie', 1, 1, NULL, 'Kept'), (12, 'movie', 2, 2, NULL, 'Old'), (13, 'episode', 1, NULL, 1, 'One'), (14, 'file', 2, NULL, NULL, 'clip')`)
+	play := func(id, item, group int64, latest bool, stopped any) {
+		t.Helper()
+		exec(`INSERT INTO plays (id, public_id, user_name, history_item_id, item_type, show_id, started_at, stopped_at, last_seen_at, mode, local_day, local_hour, local_weekday, group_id, group_latest)
+			VALUES (?1, ?1, 'ann', ?2, 'episode', 1, '2026-12-01T20:00:00.000Z', ?3, '', 'direct', '2026-12-01', 20, 2, NULLIF(?4, 0), ?5)`, id, item, stopped, group, latest)
+	}
+	// One viewing in two sittings, and one still going on.
+	play(1, 13, 1, false, "2026-12-01T21:00:00.000Z")
+	play(2, 13, 1, true, "2026-12-01T22:00:00.000Z")
+	play(3, 13, 0, false, nil)
+
+	const before = "11 movie 1 1 - Kept, 12 movie 2 2 - Old, 13 episode 1 - 1 One, 14 file 2 - - clip"
+	movie(2, "Old, renamed")
+	show(1, "Old show, renamed")
+	exec(`DELETE FROM movies WHERE id = 2`)
+	exec(`DELETE FROM shows WHERE id = 1`)
+	history("saved again, then deleted", before)
+
+	movie(3, "New")
+	show(3, "New show")
+	const after = "11 movie 1 1 - Kept, 12 movie -12 - - Old, 13 episode -13 - - One, 14 file 2 - - clip"
+	history("with their ids taken", after)
+	var ids, shows int
+	if err := q.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM movies m, shows s WHERE m.tmdb_id = 3 AND m.id = 2 AND s.tmdb_id = 3 AND s.id = 1), COUNT(show_id) FROM plays`).Scan(&ids, &shows); err != nil || ids != 1 || shows != 0 {
+		t.Errorf("the new ones have the old ids: %d; %d plays still name the old show (%v)", ids, shows, err)
+	}
+
+	// Nothing is looked for by reading the history or the plays through: a
+	// first scan adds every title there is.
+	rows, err := q.db.QueryContext(ctx, `SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%_leave_old_history'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	triggers := map[string]string{}
+	for rows.Next() {
+		var name, body string
+		if err := rows.Scan(&name, &body); err != nil {
+			t.Fatal(err)
+		}
+		triggers[name] = body
+	}
+	if err := rows.Err(); err != nil || len(triggers) != 3 {
+		t.Fatalf("triggers %v (%v)", triggers, err)
+	}
+	updates := 0
+	for name, body := range triggers {
+		_, body, _ = strings.Cut(body, "BEGIN")
+		for update := range strings.SplitSeq(strings.TrimSuffix(strings.TrimSpace(body), "END"), ";") {
+			if update = strings.TrimSpace(update); update == "" {
+				continue
+			}
+			updates++
+			steps := explainWithArgs(t, q.db, strings.ReplaceAll(update, "NEW.id", "1"))
+			if len(steps) == 0 || slices.ContainsFunc(steps, func(s string) bool { return strings.HasPrefix(s, "SCAN") }) {
+				t.Errorf("%s reads a table through: %q", name, steps)
+			}
+		}
+	}
+	if updates != 5 {
+		t.Errorf("%d updates in the triggers, want 5", updates)
+	}
+
+	if _, err := provider.DownTo(ctx, 74); err != nil {
+		t.Fatal(err)
+	}
+	history("back down", after)
+	if _, err := provider.UpTo(ctx, 75); err != nil {
+		t.Fatal(err)
+	}
+}

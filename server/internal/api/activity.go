@@ -760,7 +760,7 @@ func registerActivity(h huma.API, deps Deps) {
 		Summary:     "Export history as CSV",
 		Description: "The same filters as the history list, every matching row up to 100,000.",
 		Tags:        []string{"activity"},
-		Responses:   map[string]*huma.Response{"200": {Description: "CSV", Content: map[string]*huma.MediaType{"text/csv": {}}}},
+		Responses:   csvResponse,
 	}, func(ctx context.Context, in *HistoryInput) (*huma.StreamResponse, error) {
 		v, err := viewer(ctx)
 		if err != nil {
@@ -771,37 +771,31 @@ func registerActivity(h huma.API, deps Deps) {
 			return nil, err
 		}
 		f := in.filter(ctx, v, vis)
-		return &huma.StreamResponse{Body: func(hctx huma.Context) {
-			hctx.SetHeader("Content-Type", "text/csv; charset=utf-8")
-			hctx.SetHeader("Content-Disposition", `attachment; filename="watchmymedia-history-`+time.Now().Format("2006-01-02")+`.csv"`)
-			w := csv.NewWriter(hctx.BodyWriter())
-			_ = w.Write([]string{"started", "stopped", "user", "device", "platform", "ip", "network", "type", "title", "show", "season", "episode", "year",
-				"mode", "played_seconds", "paused_seconds", "position_seconds", "duration_seconds", "percent", "completed", "end_reason", "plays"})
-			if deps.Activity != nil {
-				err := deps.Activity.Each(ctx, f, 100_000, func(r activity.HistoryRow) error {
-					dev, platform := "", ""
-					if r.Device != nil {
-						dev, platform = r.Device.Name, r.Device.Platform
-					}
-					num := func(p *int64) string {
-						if p == nil {
-							return ""
-						}
-						return strconv.FormatInt(*p, 10)
-					}
-					return w.Write(csvCells([]string{
-						r.GroupStartedAt.Format(time.RFC3339), r.StoppedAt.Format(time.RFC3339), r.User.Name, dev, platform, r.IP, r.Network,
-						r.Item.Type, r.Item.Title, r.Item.ShowTitle, num(r.Item.SeasonNumber), num(r.Item.EpisodeNumber), num(r.Item.Year),
-						r.Mode, strconv.FormatInt(r.PlayedMs/1000, 10), strconv.FormatInt(r.PausedMs/1000, 10), strconv.FormatInt(r.PositionMs/1000, 10),
-						strconv.FormatInt(r.DurationMs/1000, 10), strconv.Itoa(r.Percent), strconv.FormatBool(r.Completed), r.EndReason, strconv.FormatInt(r.GroupCount, 10),
-					}))
-				})
-				if err != nil {
-					deps.Log.Error("history export failed", "err", err)
-				}
+		columns := []string{"started", "stopped", "user", "device", "platform", "ip", "network", "type", "title", "show", "season", "episode", "year",
+			"mode", "played_seconds", "paused_seconds", "position_seconds", "duration_seconds", "percent", "completed", "end_reason", "plays"}
+		return csvDownload("history", columns, func(w *csv.Writer) error {
+			if deps.Activity == nil {
+				return nil
 			}
-			w.Flush()
-		}}, nil
+			return deps.Activity.Each(ctx, f, 100_000, func(r activity.HistoryRow) error {
+				dev, platform := "", ""
+				if r.Device != nil {
+					dev, platform = r.Device.Name, r.Device.Platform
+				}
+				num := func(p *int64) string {
+					if p == nil {
+						return ""
+					}
+					return strconv.FormatInt(*p, 10)
+				}
+				return w.Write(csvCells([]string{
+					r.GroupStartedAt.Format(time.RFC3339), r.StoppedAt.Format(time.RFC3339), r.User.Name, dev, platform, r.IP, r.Network,
+					r.Item.Type, r.Item.Title, r.Item.ShowTitle, num(r.Item.SeasonNumber), num(r.Item.EpisodeNumber), num(r.Item.Year),
+					r.Mode, strconv.FormatInt(r.PlayedMs/1000, 10), strconv.FormatInt(r.PausedMs/1000, 10), strconv.FormatInt(r.PositionMs/1000, 10),
+					strconv.FormatInt(r.DurationMs/1000, 10), strconv.Itoa(r.Percent), strconv.FormatBool(r.Completed), r.EndReason, strconv.FormatInt(r.GroupCount, 10),
+				}))
+			})
+		}, deps), nil
 	})
 
 	huma.Register(h, huma.Operation{
@@ -964,15 +958,6 @@ func registerActivity(h huma.API, deps Deps) {
 // registerActivityDevices adds the list of devices and a device's page, which
 // are an admin's: they name every person's devices and where each played from.
 func registerActivityDevices(h huma.API, deps Deps) {
-	admin := func(ctx context.Context) error {
-		if err := readsAsAdmin(ctx); err != nil {
-			return err
-		}
-		if deps.Activity == nil {
-			return noActivity()
-		}
-		return nil
-	}
 	huma.Register(h, huma.Operation{
 		OperationID: "listActivityDevices",
 		Method:      http.MethodGet,
@@ -981,7 +966,7 @@ func registerActivityDevices(h huma.API, deps Deps) {
 		Description: "One entry for each device that still has a viewing in the history, with how its plays of the last 30 days went. A person's browsers of one name and kind stand on one line (browsers). A device left with nothing in the history is not listed, and is forgotten once it has not been seen for 90 days.",
 		Tags:        []string{"activity"},
 	}, func(ctx context.Context, _ *struct{}) (*ActivityDevicesOutput, error) {
-		if err := admin(ctx); err != nil {
+		if err := activityAdmin(ctx, deps); err != nil {
 			return nil, err
 		}
 		items, err := deps.Activity.Devices(ctx)
@@ -1000,7 +985,7 @@ func registerActivityDevices(h huma.API, deps Deps) {
 		Summary:     "A device: how its plays went, why it converts and where it played from (admin)",
 		Tags:        []string{"activity"},
 	}, func(ctx context.Context, in *DeviceIDInput) (*ActivityDeviceOutput, error) {
-		if err := admin(ctx); err != nil {
+		if err := activityAdmin(ctx, deps); err != nil {
 			return nil, err
 		}
 		d, err := deps.Activity.Device(ctx, in.ID)
@@ -1024,7 +1009,7 @@ func registerActivityDevices(h huma.API, deps Deps) {
 		Description: "The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on; getActivityAddressPlace says roughly where it is.",
 		Tags:        []string{"activity"},
 	}, func(ctx context.Context, in *AddressInput) (*ActivityAddressOutput, error) {
-		if err := admin(ctx); err != nil {
+		if err := activityAdmin(ctx, deps); err != nil {
 			return nil, err
 		}
 		ip, err := in.addr()

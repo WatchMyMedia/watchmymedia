@@ -87,7 +87,7 @@ describe('what loads with what', () => {
   })
 
   it('keeps the rows of history out of the pages that have none', () => {
-    for (const page of ['People', 'Downloads', 'Stats', 'ActivityLayout']) {
+    for (const page of ['People', 'Downloads', 'Stats', 'Title', 'ActivityLayout']) {
       const file = `/src/pages/activity/${page}.tsx`
       expect(file in sources, page).toBe(true)
       expect([...loadsWith(file)].filter((f) => /\/(ViewingRow\.tsx|viewings\.ts|oneViewing\.ts)$/.test(f)), page).toEqual([])

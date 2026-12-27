@@ -68,11 +68,32 @@ the user asks in this conversation; see Authority in the root file.
   `src/components/activity/`: one row for a viewing (`ViewingRow.tsx`), one
   table, one strip of figures, one closed panel and one filter chip
   (`Parts.tsx`), whose menu is `MoreMenu`; the chips for when, what,
-  whom and which library are `FilterChips.tsx`, `PersonChip.tsx` and
-  `LibraryChip.tsx`; the devices, everyone's or one person's, are
-  `DevicesTable.tsx`. A tab seen more than one way (History by its source,
-  Stats as Watching or Playback) starts with `TopLine.tsx`: a link to each
-  view, with the view in the address, and what the one shown adds up to. An
+  whom and which library are `WhenChip.tsx`, `FilterChips.tsx`,
+  `PersonChip.tsx` and `LibraryChip.tsx`; the search box and the foot of a
+  list read a page at a time are `ListParts.tsx`; how viewings were sent and
+  why, a period's or one title's, is `HowPlayed.tsx`; the line that says how
+  far back plays are kept is `KeptLine.tsx`; the devices, everyone's or one
+  person's, are `DevicesTable.tsx`. A tab seen more than one way (History by
+  its source, Stats as Watching, Playback or, for admins, Library) starts
+  with `TopLine.tsx`: a link to each view, with the view in the address, and
+  what the one shown adds up to. A view keeps in the address what only
+  another one uses, so going there and back changes nothing. A table the
+  server sorts gives its columns a `sort` (`Parts.tsx`): the heading asks for
+  an order, and the page never sorts, filters or adds up the lines itself;
+  its tests draw stand-in lines in an order no column gives. While another
+  choice is read the last answer stays drawn, faded: Stats' Library keeps
+  what each was asked for with it (`asked`, `src/api/stats.ts`), and takes
+  its words, figures and links to viewings from that, and only its chips and
+  search box from the address.
+  Stats' Library and a title's page in it (`Title.tsx`) are admins' alone,
+  and only read and export: nothing on them changes a title or its files,
+  and no wording suggests it. A title is out of the library when it has no
+  `libraryId`; `gone` says only that none of its files is found, as while a
+  drive is off. Its page is of all time, so its links to History carry no
+  period; its address keeps the list's choices only for the trail back. A
+  file's format is worded by File details' `versionTags`
+  (`src/lib/titlePage.ts`), with the sound's own kind (DTS-HD MA) where the
+  server names it. An
   IP address is always drawn by `Address` (`Address.tsx`), a button for who
   connected from it to an admin and words alone to anyone else. Its panel
   also says roughly where the address is and whose network it is on
@@ -103,7 +124,8 @@ the user asks in this conversation; see Authority in the root file.
   play's device in words: one playing for the first time has no page
   until that play is in the history. The pages' words are in
   `src/lib/activityWords.ts`, `viewings.ts` (rows), `oneViewing.ts`,
-  `statsWords.ts`, `playbackWords.ts`, `reasons.ts`, `peopleWords.ts`,
+  `statsWords.ts`, `playbackWords.ts`, `titlesWords.ts` (Stats' Library and
+  a title's page), `reasons.ts`, `peopleWords.ts`,
   `deviceWords.ts`, `addressWords.ts`, `logWords.ts` (with
   `logTail.ts`, the lines the Log keeps, and `logParts.ts`, the names a
   viewing's page and the URL need too) and `days.ts`: one module

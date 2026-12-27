@@ -494,6 +494,11 @@ func (t *Tracker) CheckStream(playID string, userID, fileID int64) error {
 	return nil
 }
 
+// TitlesMoved says that some of the history's titles became others, or went to
+// another library, as folders moved to one do to theirs. What was counted for
+// each title before is counted again.
+func (t *Tracker) TitlesMoved() { t.version.Add(1) }
+
 // ForgetUser follows the durable account deletion. Pending plays may not
 // repopulate memory afterwards, and existing streams stop at their next write.
 func (t *Tracker) ForgetUser(id int64) {

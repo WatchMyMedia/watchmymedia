@@ -74,14 +74,17 @@ export const historyGroupQuery = (groupId: number) =>
     queryFn: async () => unwrap(await api.GET('/api/history/{groupId}', { params: { path: { groupId } } })),
   })
 
-/** The CSV export URL for the same filters. */
-export function historyCSV(f: HistoryFilters): string {
+/** Where a list is downloaded as CSV: its route with what the list was asked for, less what wasn't said. */
+export function csvAddress(route: string, query: object): string {
   const p = new URLSearchParams()
-  for (const [k, v] of Object.entries({ ...f, grouped: true })) {
+  for (const [k, v] of Object.entries(query)) {
     if (v !== undefined && v !== '') p.set(k, String(v))
   }
-  return `/api/history.csv?${p}`
+  return `${route}?${p}`
 }
+
+/** The CSV export URL for the same filters. */
+export const historyCSV = (f: HistoryFilters): string => csvAddress('/api/history.csv', { ...f, grouped: true })
 
 export const activityUsersQuery = queryOptions({
   queryKey: ['activity', 'users'],

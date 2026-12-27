@@ -237,6 +237,9 @@ func registerLibraryFolders(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, folderError(err)
 		}
+		if deps.Activity != nil {
+			deps.Activity.TitlesMoved()
+		}
 		for _, gone := range plan.Removed {
 			forgetLibraryRows(ctx, deps, gone.ID)
 			if deps.Recordings != nil {

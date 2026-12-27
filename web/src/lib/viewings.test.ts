@@ -20,8 +20,6 @@ import {
   runTrouble,
   runWhere,
   runWords,
-  showingWords,
-  titlesWords,
   totalWords,
   troubleWords,
   whereWords,
@@ -178,11 +176,6 @@ describe('what History is showing', () => {
     expect(datesIn({ from: '2026-12-01', to: '2026-12-20' }, now, 'en-US')).toBe('from December 1 to December 20')
     // One recent day alone keeps its name.
     expect(range('2026-12-20', '2026-12-20')).toBe('Sunday')
-  })
-
-  it('says how much of what there is shows', () => {
-    expect([showingWords(50, 2_416, false, titlesWords), showingWords(100, 10_000, true, titlesWords)]).toEqual(['Showing 50 of 2,416 titles', 'Showing 100 of more than 10,000 titles'])
-    expect([showingWords(14, 128), showingWords(3, 3), showingWords(1, 1), showingWords(50, 10_000, true)]).toEqual(['Showing 14 of 128 viewings', 'All 3 viewings', '1 viewing', 'Showing 50 of 10,000+ viewings'])
   })
 
   it('says what came from Plex and when', () => {

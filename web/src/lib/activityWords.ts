@@ -266,6 +266,12 @@ export function reachedWords(positionMs: number, durationMs: number): string {
   return Math.round(durationMs / 60_000) < 60 ? `${at / 60_000} of ${watchedWords(durationMs)}` : `${watchedWords(at)} of ${watchedWords(durationMs)}`
 }
 
+/** Where someone stopped in what they didn't finish: "Stopped at 12 of 44 min". */
+export function stoppedWords(positionMs: number, durationMs: number): string {
+  const at = reachedWords(positionMs, durationMs)
+  return at ? `Stopped at ${at}` : 'Stopped in the first minute'
+}
+
 /** How far into something being watched: "18 of 48 min in". */
 export function soFarWords(positionMs: number, durationMs: number): string {
   const at = reachedWords(positionMs, durationMs)
@@ -275,6 +281,16 @@ export function soFarWords(positionMs: number, durationMs: number): string {
 /** "128 viewings", or "10,000+ viewings" where the server stops counting. */
 export function viewingsWords(total: number, capped = false): string {
   return `${count(total)}${capped ? '+' : ''} ${total === 1 && !capped ? 'viewing' : 'viewings'}`
+}
+
+/** "389 titles", or "more than 10,000 titles" where the server stops counting. */
+export function titlesWords(n: number, more = false): string {
+  return `${more ? 'more than ' : ''}${count(n)} ${n === 1 ? 'title' : 'titles'}`
+}
+
+/** The foot of a list: "Showing 14 of 128 viewings". `words` says how many of what there are. */
+export function showingWords(shown: number, total: number, capped = false, words: (n: number, capped: boolean) => string = viewingsWords): string {
+  return shown >= total && !capped ? `${total > 1 ? 'All ' : ''}${words(total, false)}` : `Showing ${count(shown)} of ${words(total, capped)}`
 }
 
 /** A person's name, saying when the account is gone. */

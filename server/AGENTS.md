@@ -93,7 +93,11 @@ makes each refusal.
 **Admin routes.** Wrap an admin-only operation in `adminOp` (`internal/api/auth.go`)
 rather than checking inside the handler: it refuses members and admins
 without access on this request before the body is read, and it marks the
-operation so `TestAdminOperationsRefuseMembers` checks it. Library
+operation so `TestAdminOperationsRefuseMembers` checks it. The exceptions
+are Activity's reads that only an admin gets (its devices, an address, and
+the library's titles): they check in the handler with `activityAdmin`,
+because an admin reads Activity from anywhere they are signed in, while
+`adminOp` is for what changes the server or shows its settings. Library
 maintenance (matching, rematching, hiding files, scans, and the TMDB
 searches behind them) is admin work, GETs included. What members' lists
 fetch from MDBList, on the admin's key, is limited in
@@ -614,6 +618,56 @@ lookup is off, and has a second for a whole reply. A new reply that shows an
 admin an address and its network gets its `near` from the same `nearer`, and
 a page that shows one owes the database its credit, which `GET
 /api/activity/places` says whose it is.
+
+**The library's titles.** `Titles` (`titles.go`) lists every movie and show
+that has a present file, with what was watched of each, and `Title`
+(`title.go`) is one title's page. Both are an admin's, and only read. A
+show is one title: its episodes' viewings, and their files, each once
+though it holds two episodes. A film in two libraries is two titles, one in
+two folders of a library is one. An unmatched file is none.
+
+- Whether a title was watched is `known`'s to say, and nothing else's. The
+  history is trimmed, can be deleted from, and misses what was watched from
+  a download, so people's watch states and Plex's own history count too. A
+  file played before it was matched has its plays under the file, so a play
+  of one of a title's files counts as well, whatever the file was then; it
+  gives the title no date and no person. Never watched means none of them
+  says anything. Not watched in a year means every one of them that does is
+  older than that, a mark's time included, which may be of something watched
+  on Plex. That can leave a title out; it must never list one somebody
+  watched, as people clear out what it lists. A new place that keeps what
+  someone watched belongs in `known`.
+- `lastAt` is the newest viewing's start and, without a viewing, when a play
+  last left someone's place. A mark alone gives none: it doesn't say when.
+- Started and left goes by the period for what was begun, and by all there
+  is for whether anybody finished it: someone who did, and began it again,
+  has a place that says they have not.
+- The history keeps what is deleted, by name and by id, and SQLite gives the
+  id of the newest title, once deleted, to the next one added. Triggers on
+  `movies`, `shows` and `episodes` (00075) have the history let go of an id
+  then: `movie_id` and `show_id` become NULL and `item_id` the row's own id
+  below zero, so its viewings stay in History by name, open nothing, and are
+  no title's; a show's are in no list of top shows. Until then a deleted
+  title keeps its page. Nothing may insert a title with an id of its own
+  choosing to bring one back: the triggers would take its history away.
+- `knownFrom` is the first day all of whose viewings are in the history:
+  when the server began, or as far back as plays are kept.
+- Someone whose history isn't recorded makes a title watched, and is neither
+  named nor dated. People whose accounts are gone are told apart by the name
+  their plays kept; deleting an account now takes its plays and marks along.
+- What comes from plays is kept until the history changes, like the other
+  statistics (`cached`): one pass over `plays_stats_idx` for a period, which
+  is why that index holds `completed`, and one look for each item of the
+  history (a movie or an episode) for its newest viewing, and for each media
+  file for its newest play. The pass reads the looks itself (`titlePlays`),
+  so that what is kept of the two is always of one history. What comes from
+  the library, the watch states and Plex is read for every request, since
+  nothing tells the statistics when it changes. Moving folders between
+  libraries changes which title a play is of, so it calls `TitlesMoved`.
+  Lines are sorted in memory; there are as many as titles.
+- `titleViewings` goes from titles to their own viewings, for a page and for
+  the reasons of the lines that were converted every time. Reasons are
+  counted by `reasonCount` and named by `sources`, as the cards' are.
 
 **Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
 function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know

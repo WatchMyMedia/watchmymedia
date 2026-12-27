@@ -212,7 +212,7 @@ describe('Playback', () => {
     await press(p.button(/^Library All/))
     expect(menuItems()).toEqual(['All', 'TV Shows', 'Movies'])
     await choose('TV Shows')
-    expect(p.button(/^Library/).textContent).toContain('TV Shows')
+    expect(p.button(/^Library \S/).textContent).toContain('TV Shows')
     expect(server.to('GET', '/api/stats/playback').at(-1)!.query).toEqual({ days: '7', user: '3', library: '4' })
     // Only one of the two is shown, whatever else their addresses share.
     const current = () => [...document.querySelectorAll('nav[aria-label="Which stats"] a[aria-current="page"]')].map((a) => a.textContent)

@@ -110,13 +110,13 @@ describe('Stats', () => {
     expect(p.router.state.location.search).toMatchObject({ library: 5 })
     server.sent.length = 0
     const one = await draw(<Stats search={{ library: 5 }} />)
-    expect(one.button(/^Library/).textContent).toContain('Movies')
+    expect(one.button(/^Library \S/).textContent).toContain('Movies')
     const asked = server.sent.filter((s) => s.path.startsWith('/api/stats/'))
     expect(asked).toHaveLength(4)
     expect(asked.map((s) => s.query?.library)).toEqual(['5', '5', '5', '5'])
     expect(new URL(one.button('Video converted').getAttribute('href')!, 'http://x').search).toBe('?library=5&days=30&mode=transcode')
     // One that is gone is still narrowed by, and can be dropped.
-    expect((await draw(<Stats search={{ library: 9 }} />)).button(/^Library/).textContent).toContain('One library')
+    expect((await draw(<Stats search={{ library: 9 }} />)).button(/^Library \S/).textContent).toContain('One library')
   })
 
   it('says what each reason mostly came from, and opens a person’s page', async () => {

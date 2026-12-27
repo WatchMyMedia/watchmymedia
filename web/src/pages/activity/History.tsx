@@ -4,13 +4,15 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { historyCSV, historyGroupQuery, historyQuery } from '../../api/activity'
 import { librariesQuery } from '../../api/queries'
 import { DeleteViewings } from '../../components/activity/DeleteViewings'
-import { ClearFilters, WhatChip, WhenChip } from '../../components/activity/FilterChips'
-import { DayList, HistoryFoot, HistorySearchBox, HistorySource } from '../../components/activity/HistoryFrame'
+import { ClearFilters, WhatChip } from '../../components/activity/FilterChips'
+import { DayList, HistorySource } from '../../components/activity/HistoryFrame'
+import { ListFoot, SearchBox } from '../../components/activity/ListParts'
 import { Failed, FilterChip, Nothing } from '../../components/activity/Parts'
 import { PersonChip } from '../../components/activity/PersonChip'
 import { TownsCredit } from '../../components/activity/PlacesCredit'
 import { EntryRow, OutcomeWords, RowToggle } from '../../components/activity/ViewingRow'
 import { WatchedTrack } from '../../components/activity/WatchedTrack'
+import { WhenChip } from '../../components/activity/WhenChip'
 import { toFilters, toMenu } from '../../components/activity/focus'
 import { SubtitleLink } from '../../components/activity/links'
 import { quietLink, smallButton } from '../../components/activity/styles'
@@ -19,12 +21,12 @@ import { useToday } from '../../components/activity/useToday'
 import { Icon } from '../../components/Icon'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
 import { thumb } from '../../components/thumb'
-import { placeWords, sentShort, timeWords, viewingsWords, watchedWords } from '../../lib/activityWords'
+import { placeWords, sentShort, showingWords, timeWords, viewingsWords, watchedWords } from '../../lib/activityWords'
 import { noonOn } from '../../lib/days'
 import { sittingWords, waitedAt, watchedParts, wentWords } from '../../lib/oneViewing'
 import { REASONS } from '../../lib/reasons'
 import { itemSaid, itemWords } from '../../lib/titles'
-import { beganAt, byDay, datesIn, dayEntries, dayOf, dayTotals, openLabel, outcomeOf, showingWords, troubleWords, type Entry, type Viewing } from '../../lib/viewings'
+import { beganAt, byDay, datesIn, dayEntries, dayOf, dayTotals, openLabel, outcomeOf, troubleWords, type Entry, type Viewing } from '../../lib/viewings'
 import { useActivityAdmin, useActivityManage, type HistorySearch } from './shared'
 
 type Patch = (patch: Partial<HistorySearch>) => void
@@ -96,7 +98,7 @@ export function History({ search: asked }: { search: HistorySearch }) {
       </HistorySource>
 
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
-        <HistorySearchBox value={search.q} says={admin ? 'Search titles, people or devices' : 'Search titles or devices'} onSearch={(q) => set({ q })} />
+        <SearchBox label="Search this history" value={search.q} says={admin ? 'Search titles, people or devices' : 'Search titles or devices'} onSearch={(q) => set({ q })} />
         <Filters search={search} set={set} admin={admin} now={now} rows={rows} />
         {filtered && <ClearFilters onClear={() => void navigate({ to: '.', search: { fold }, replace: true })} />}
         <div ref={menu} className="ml-auto">
@@ -139,7 +141,7 @@ export function History({ search: asked }: { search: HistorySearch }) {
         }
       </DayList>
 
-      {first && rows.length > 0 && <HistoryFoot words={showingWords(rows.length, first.total, first.totalCapped)} of={history} onMore={earlier} />}
+      {first && rows.length > 0 && <ListFoot words={showingWords(rows.length, first.total, first.totalCapped)} rest="earlier days" of={history} onMore={earlier} />}
       <TownsCredit rows={places} />
 
       {asking && !!picked?.size && (

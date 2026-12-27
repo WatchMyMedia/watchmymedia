@@ -129,7 +129,8 @@ sortable grid, and for a movie library its collections), `/search`, `/shows/:id`
 pages, `/movies/:id`, `/people/:personId` (a cast member's movies and shows in the library),
 and `/play/:fileId` for the player. `/activity` is Now playing, with History, Stats, People,
 Devices, Downloads and Log beside it, a page for every viewing (`/activity/history/:id`), one for each person
-(`/activity/users/:id`) and one for each device (`/activity/devices/:id`); see Activity below. `/settings` is Settings, a tab per page: Playback and Account & devices for
+(`/activity/users/:id`), one for each device (`/activity/devices/:id`) and one for each movie and
+show (`/activity/stats/titles/movie/:id`, `/activity/stats/titles/show/:id`); see Activity below. `/settings` is Settings, a tab per page: Playback and Account & devices for
 everyone, then General, Libraries, Users, Watch history, Transcoding, Security and
 Backups for admins (`/admin` redirects there), and
 `/libraries/:id/files` is the diagnostics view with scan/match controls and the fix-match
@@ -231,7 +232,7 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   Admins also see the server's own lines for it. An old link to a play's log opens its viewing at
   those lines.
 - **Stats**: for 7, 30 or 90 days, 12 months or all time, and for admins one person or one
-  library, seen two ways. **Watching**, by time watched or by viewings, has the figures beside
+  library, seen two ways, and by admins a third, Library. **Watching**, by time watched or by viewings, has the figures beside
   those of the period before, each day by movies and episodes, how things played and why some were
   converted, with the device or the person's setting a reason mostly came from, a weekday-by-hour
   heatmap, the devices used most, and the shows, movies and people watched most, the titles by
@@ -242,6 +243,26 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   and which machines converted. A reason, a day's trouble or a line of where it was opens those
   viewings in History. Each chart can be read as a table. Where history is kept for less long than
   the period, a line says from which day.
+- **Stats › Library**, for admins: what is watched of everything the library has. It counts the
+  titles watched in the period, those nobody has ever watched and those nobody has watched in a
+  year, with the space their files take, and those converted every time of three viewings or more.
+  Under that is a list of the titles: viewings, people, time watched, when each was watched last,
+  how many viewings were finished, how it played and its size. The list can be searched, kept to
+  movies or shows, to one library, and to the titles never watched, not watched in a year, started
+  three times or more in the period and never finished by anyone, in it or before, or converted
+  every time; it sorts by any column and exports as CSV. Never watched means that nobody has played
+  any of it, here or in Plex, or marked it as watched; a film played before the server knew which
+  film it was counts as watched. A mark doesn't say when, so a title with nothing but a mark is in
+  the list for all time and in no shorter one. A title in two libraries has a line for each. A line
+  under the list says from which day the server knows of every viewing.
+- **A title**, for admins, opens from that list: everyone who has watched it and how far each got,
+  for a show each episode with how many people watched it and which had trouble, how it played, why
+  it was converted and how many of its viewings had trouble, and its files with their formats, and
+  the device that can't play them where there is one. All of it is over all time, and its viewings,
+  the reasons and the trouble open those viewings in History. Specials are not counted in how far
+  someone is. A title the library no longer has keeps its page while History has viewings of it,
+  and one whose files can't be found, as while a drive is disconnected, says so. Neither page
+  changes or deletes anything: they are there to read, and what to do about a title is up to you.
 - **People**: a table of who watched last, what, and how much, which titles and mostly on what in
   the last 30 days, with whoever hasn't watched, and whoever's history is off, folded into a line
   under it. A person's page has how much they watch, what they watched lately and watch most, their
@@ -290,6 +311,23 @@ measured its link as slower than the stream needs; or not known.
 A period counts whole days in the server's time zone: the last 30 days are today and the 29
 before it, and a play counts once it has ended. A resumed play is one viewing: History has it
 under the day it was last picked up, and by viewings the heatmap has it at the hour it began.
+
+What Stats' Library says of a title goes by more than History, which can be trimmed and starts when
+the server did. A title counts as never watched only when nobody has a viewing of it, a watched mark
+on it or a place in it further in than the shortest play kept, none of its files was played before
+it was matched, and Plex's own history, where that was brought over, has none either. One not
+watched in a year was watched, but every one of those is more than a year old: a mark made last
+month keeps a title out, as it may stand for something watched on Plex. What was watched before the
+day History goes back to, by someone who has since left or who has cleared their mark, can't be
+known, so the page says which day that is. Started and left means three viewings or more in the
+period and nobody who ever finished it, in the period or before; converted every time means three or
+more, and none played as the file is. A show is one title, with all its episodes' viewings and
+files. A film in two libraries is two titles, and one with two files, or files in two folders of one
+library, is one. Files that are missing and trailers don't count, and a title with no file left is
+in no list, though its page stays while History has a viewing of it. The server may give a deleted
+title's number to one added later: from then on the old viewings stay in History by name, without a
+page to open, and count for no title here. Someone whose history is off counts as having watched,
+and isn't named.
 
 The reasons plays were converted count the plays whose sound or picture was converted, not those
 only repackaged, which play the file as it is. One converted only for Boost dialogue or Reduce

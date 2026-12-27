@@ -19,8 +19,11 @@ import {
   reasonWords,
   sentShort,
   sentWords,
+  showingWords,
   soFarWords,
   speedWords,
+  stoppedWords,
+  titlesWords,
   viewingsWords,
   waitWords,
   watchedWords,
@@ -125,10 +128,16 @@ describe('decisions in words', () => {
 })
 
 describe('History in words', () => {
+  it('says how much of what there is shows', () => {
+    expect([showingWords(50, 2_416, false, titlesWords), showingWords(100, 10_000, true, titlesWords)]).toEqual(['Showing 50 of 2,416 titles', 'Showing 100 of more than 10,000 titles'])
+    expect([showingWords(14, 128), showingWords(3, 3), showingWords(1, 1), showingWords(50, 10_000, true)]).toEqual(['Showing 14 of 128 viewings', 'All 3 viewings', '1 viewing', 'Showing 50 of 10,000+ viewings'])
+  })
+
   it('words a wait, a speed, how far in somebody is, and what a period is called', () => {
     expect([waitWords(3_100), waitWords(400), waitWords(14_200), waitWords(80_000), waitWords(120_000)]).toEqual(['3.1 s', '0.4 s', '14 s', '1 min 20 s', '2 min'])
     expect([speedWords(1.42), speedWords(12.4)]).toEqual(['1.4× real time', '12× real time'])
     expect([soFarWords(18 * 60_000, 48 * 60_000), soFarWords(5_000, 48 * 60_000)]).toEqual(['18 of 48 min in', 'just started'])
+    expect([stoppedWords(12 * 60_000, 44 * 60_000), stoppedWords(5_000, 44 * 60_000)]).toEqual(['Stopped at 12 of 44 min', 'Stopped in the first minute'])
     expect([periodLength(30), periodLength(365)]).toEqual(['30 days', '12 months'])
     expect([periodWords(1), periodWords(30), periodWords(365), periodWords(0)]).toEqual(['today', 'in the last 30 days', 'in the last 12 months', ''])
     expect([viewingsWords(128), viewingsWords(1), viewingsWords(10_000, true)]).toEqual(['128 viewings', '1 viewing', '10,000+ viewings'])

@@ -348,7 +348,7 @@ func TestRulesReadWhatIsLogged(t *testing.T) {
 		}
 	}
 	for where, times := range map[string]int{
-		"api/limits.go viewerMiddleware": 1, "api/playback.go startFilePlayback": 1, "api/activity.go registerActivity": 1,
+		"api/limits.go viewerMiddleware": 1, "api/playback.go startFilePlayback": 1, "api/csv.go csvDownload": 1,
 		"api/server_log.go registerServerLog": 1, "api/settings.go registerSettings": 1,
 		"workers/hello.go sayHello": 1, "workers/hello.go bind": 1, "workers/identity.go makeOwnKey": 1, "workers/server.go join": 1, "workers/server.go runLog": 1,
 		"workers/requests.go saveHolds": 1, "workers/requests.go ask": 2, "workers/requests.go redeem": 1,

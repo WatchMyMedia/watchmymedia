@@ -2,6 +2,7 @@ import type { DeviceEntry, Reason } from '../api/activity'
 import type { components } from '../api/schema'
 import { dayKey, dayName, midSentence, monthName, onDay, whenWords } from './days'
 import { count, plural } from './format'
+import { WHY } from './reasons'
 import { timeOfDay } from './timeOfDay'
 import { listed } from './wording'
 
@@ -94,29 +95,15 @@ export function noTroubleWords({ viewings, troubled, known }: Pick<Played, 'view
   return known < viewings ? `None of the ${count(known)} kept` : 'None'
 }
 
-/** Why a device's viewings are converted, as the start of a sentence. */
-const WHY: Record<Exclude<Reason, 'other'>, (device: string) => string> = {
-  'video-format': (d) => `${d} can’t play the video’s format`,
-  resolution: (d) => `The picture is bigger than ${d} takes`,
-  bitrate: (d) => `The files need more data than ${d} takes`,
-  smaller: () => 'A smaller picture was chosen, or the connection needed one',
-  'audio-format': (d) => `${d} can’t play the sound’s format`,
-  'audio-channels': (d) => `The sound has more channels than ${d} takes`,
-  'audio-track': () => 'Another sound track was chosen',
-  container: (d) => `${d} can’t open the file type`,
-  subtitles: () => 'Subtitles were drawn into the picture',
-  'sound-settings': () => 'Boost dialogue or Reduce loud sounds was on',
-}
-
 /**
  * Where one reason is behind most of what a device plays, that: "Bedroom TV
  * can’t play the sound’s format, which is why 11 of the 13 were converted."
  * Nothing where none is, or where it is behind a single viewing.
  */
 export function mainReason(device: string, reasons: readonly { key: Reason; count: number }[], converted: number, viewings: number): string {
-  const main = reasons.find((r) => r.key !== 'other')
+  const main = reasons.find((r): r is { key: keyof typeof WHY; count: number } => r.key !== 'other')
   if (!main || main.count < 2 || main.count * 2 <= viewings) return ''
   const { key, count } = main
   const which = count < converted ? `${count} of the ${converted}` : count === 2 ? 'both' : `all ${count}`
-  return `${WHY[key as keyof typeof WHY](device)}, which is why ${which} were converted.`
+  return `${WHY[key](device)}, which is why ${which} were converted.`
 }

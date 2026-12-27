@@ -5761,6 +5761,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The library's titles: what was watched of each, how it played and what it takes on disk (admin)
+         * @description One line for each movie and each show the library has a file of; a show's counts its episodes' viewings and adds up their files. The first page also has the four figures of the period and the library (figures). Nothing is changed or deleted.
+         */
+        get: operations["listStatsTitles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/titles.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the library's titles as CSV (admin)
+         * @description The same filters and order as the list of titles, every matching title up to 100,000.
+         */
+        get: operations["exportStatsTitles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/titles/{kind}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A movie or a show: who watched it, how it played and its files (admin)
+         * @description For all the time the history goes back. A title whose files are gone still has its page while the history has a viewing of it.
+         */
+        get: operations["getStatsTitle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tmdb/shows/{tmdbId}/episodes": {
         parameters: {
             query?: never;
@@ -6743,6 +6803,25 @@ export interface components {
             /** @enum {string} */
             quality?: "" | "original" | "2160" | "1080" | "720" | "480" | "360";
         };
+        ActivityEpisodeNumber: {
+            /** Format: int64 */
+            episodeNumber: number;
+            /** Format: int64 */
+            seasonNumber: number;
+        };
+        ActivityFurthestEpisode: {
+            /** Format: int64 */
+            episodeNumber: number;
+            /** @description They watched it to the end. */
+            finished: boolean;
+            /**
+             * Format: int64
+             * @description Which of the show's episodes it is, in order: 14 for the fourteenth of them (episodes).
+             */
+            place: number;
+            /** Format: int64 */
+            seasonNumber: number;
+        };
         ActivityHeatmap: {
             /** Format: int64 */
             max: number;
@@ -7398,6 +7477,15 @@ export interface components {
             /** Format: int64 */
             userId: number;
         };
+        ActivityStoppedAt: {
+            /**
+             * Format: int64
+             * @description How long the whole of it is; 0 when not known.
+             */
+            durationMs: number;
+            /** Format: int64 */
+            positionMs: number;
+        };
         ActivityStream: {
             encoder?: string;
             /** @enum {string} */
@@ -7422,6 +7510,358 @@ export interface components {
             streams: number;
             /** Format: int64 */
             transcode: number;
+        };
+        ActivityTitleDetail: {
+            /**
+             * Format: int64
+             * @description What those files take on disk.
+             */
+            bytes: number;
+            /** @description Why its viewings had their sound or picture converted, and what each reason mostly came from, as the statistics' cards have it for a period. */
+            conversions: components["schemas"]["ActivityConversions"];
+            /** @description The devices it was converted for, the most converted viewings first. One that is gone is not listed. */
+            devices: components["schemas"]["ActivityTitleDevice"][];
+            /**
+             * Format: int64
+             * @description A show's episodes: those the library has a file of and, on the show's own page, any other someone has watched. Specials are not counted.
+             */
+            episodes?: number;
+            /** @description Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when all that says so is a mark, someone whose history isn't recorded, or a play of one of its files from before the file was matched to it. */
+            everWatched: boolean;
+            /**
+             * Format: int64
+             * @description How many video files it has, all of a show's together. Trailers and files that are missing are not counted, and a file that holds two episodes is one.
+             */
+            fileCount: number;
+            /** @description Its files (fileCount), a show's in the order of its episodes, a movie's largest first. */
+            files: components["schemas"]["ActivityTitleFile"][];
+            /**
+             * Format: int64
+             * @description Of viewings, those watched to the end.
+             */
+            finished: number;
+            /** @description The library has no file of it now: it is gone, or still listed with none of its files found, as when a drive is off. What is here is from the history. */
+            gone?: boolean;
+            /**
+             * Format: int64
+             * @description The movie's or the show's id.
+             */
+            id: number;
+            /** @description Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, the viewings here cover. */
+            keptFrom?: string;
+            /** @enum {string} */
+            kind: "movie" | "show";
+            /** @description The first day, YYYY-MM-DD, the server knows of every viewing from. Of what was watched before it, it knows what people's places and watched marks say, and what was brought from Plex: a title nobody has either for counts as never watched. Absent when nothing has been watched yet. */
+            knownFrom?: string;
+            /**
+             * Format: date-time
+             * @description When it was last watched, whatever the period: when its newest viewing started, in the history or brought from Plex, or without one when a play last left someone's place or finish. Absent when that isn't known.
+             */
+            lastAt?: string;
+            /** @description That library's name. */
+            library?: string;
+            /**
+             * Format: int64
+             * @description The library it is in. A title in two libraries is two lines, each with its own files and viewings; one in two folders of a library is one.
+             */
+            libraryId?: number;
+            /**
+             * Format: int64
+             * @description Of viewings, those sent as the file is: played directly, or only repackaged.
+             */
+            original: number;
+            /**
+             * Format: int64
+             * @description On a list: the different people whose viewings those are. On a title's own page: everyone in watchers, who may have watched it before the history starts.
+             */
+            people: number;
+            /**
+             * Format: int64
+             * @description Of viewings, those with the picture converted.
+             */
+            pictureConverted: number;
+            /**
+             * Format: int64
+             * @description Time watched, over every sitting.
+             */
+            playedMs: number;
+            posterPath?: string;
+            /** @description A show's seasons that have an episode to list, in order, with specials last. Empty for a movie. */
+            seasons: components["schemas"]["ActivityTitleSeason"][];
+            /**
+             * Format: int64
+             * @description Of viewings, those with only the sound converted.
+             */
+            soundConverted: number;
+            title: string;
+            /**
+             * Format: int64
+             * @description Of viewings, the ones that had trouble, as the history marks them.
+             */
+            troubled?: number;
+            /**
+             * Format: int64
+             * @description Viewings in the history, each counted once however many sittings it took. One still going on is not counted.
+             */
+            viewings: number;
+            /** @description Everyone who has watched it, who did last first, and last those only a watched mark says did. Someone whose history isn't recorded is named only for viewings the history has from before. */
+            watchers: components["schemas"]["ActivityTitleWatcher"][];
+            /** Format: int64 */
+            year?: number;
+        };
+        ActivityTitleDevice: {
+            device: components["schemas"]["ActivityDevice"];
+            /**
+             * Format: int64
+             * @description Of those, the ones with the picture converted.
+             */
+            pictureConverted: number;
+            /** @description The reason most of the converted ones had. */
+            reason?: components["schemas"]["ActivityConversionReason"];
+            /**
+             * Format: int64
+             * @description Of those, the ones with only the sound converted.
+             */
+            soundConverted: number;
+            /** @description Whose it is. */
+            user: components["schemas"]["ActivityUserRef"];
+            /**
+             * Format: int64
+             * @description Its viewings of the title in the history.
+             */
+            viewings: number;
+        };
+        ActivityTitleEpisode: {
+            /**
+             * Format: int64
+             * @description How many of them watched it to the end.
+             */
+            finished: number;
+            /** @description The library has no file of it, but someone has watched it. */
+            gone?: boolean;
+            /**
+             * Format: int64
+             * @description The episode's id. Absent when the library no longer lists it.
+             */
+            id?: number;
+            /** Format: int64 */
+            number: number;
+            /**
+             * Format: int64
+             * @description How many people have watched any of it, of the show's watchers.
+             */
+            people: number;
+            title: string;
+            /**
+             * Format: int64
+             * @description Of those, the ones that had trouble, as the history marks them.
+             */
+            troubled: number;
+            /**
+             * Format: int64
+             * @description Its viewings in the history.
+             */
+            viewings: number;
+        };
+        ActivityTitleFigures: {
+            /**
+             * Format: int64
+             * @description Of titles, those with three viewings or more in the period, none of them played as the file is.
+             */
+            convertedEveryTime: number;
+            /**
+             * Format: int64
+             * @description Of titles, those nobody is known to have watched, ever, whatever the period.
+             */
+            never: number;
+            /**
+             * Format: int64
+             * @description What their files take on disk.
+             */
+            neverBytes: number;
+            /**
+             * Format: int64
+             * @description Of titles, those someone has watched but nobody in the last 365 days, whatever the period. None of them is one of never.
+             */
+            notInYear: number;
+            /**
+             * Format: int64
+             * @description What their files take on disk.
+             */
+            notInYearBytes: number;
+            /**
+             * Format: int64
+             * @description The movies and shows the library has a file of.
+             */
+            titles: number;
+            /**
+             * Format: int64
+             * @description Of titles, those watched in the period.
+             */
+            watched: number;
+        };
+        ActivityTitleFile: {
+            /**
+             * Format: int64
+             * @description That track's channels: 6 for 5.1. Absent when not known.
+             */
+            audioChannels?: number;
+            /** @description Its first sound track's. */
+            audioCodec?: string;
+            /** @description That track's profile, as ffprobe names it (DTS-HD MA, LC); absent when it has none. */
+            audioProfile?: string;
+            /** Format: int64 */
+            bytes: number;
+            container?: string;
+            /** Format: int64 */
+            durationMs?: number;
+            /** @description A show's: the episodes it holds, in order. */
+            episodes?: components["schemas"]["ActivityEpisodeNumber"][];
+            /** @description Its kind of HDR, as the file's own page has it; absent without any. */
+            hdr?: string;
+            /** Format: int64 */
+            height?: number;
+            /** Format: int64 */
+            id: number;
+            /** @description The file's name, without its folder. */
+            name: string;
+            videoCodec?: string;
+            /** Format: int64 */
+            width?: number;
+        };
+        ActivityTitleLine: {
+            /**
+             * Format: int64
+             * @description What those files take on disk.
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description A show's episodes: those the library has a file of and, on the show's own page, any other someone has watched. Specials are not counted.
+             */
+            episodes?: number;
+            /** @description Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when all that says so is a mark, someone whose history isn't recorded, or a play of one of its files from before the file was matched to it. */
+            everWatched: boolean;
+            /**
+             * Format: int64
+             * @description How many video files it has, all of a show's together. Trailers and files that are missing are not counted, and a file that holds two episodes is one.
+             */
+            fileCount: number;
+            /**
+             * Format: int64
+             * @description Of viewings, those watched to the end.
+             */
+            finished: number;
+            /**
+             * Format: int64
+             * @description The movie's or the show's id.
+             */
+            id: number;
+            /** @enum {string} */
+            kind: "movie" | "show";
+            /**
+             * Format: date-time
+             * @description When it was last watched, whatever the period: when its newest viewing started, in the history or brought from Plex, or without one when a play last left someone's place or finish. Absent when that isn't known.
+             */
+            lastAt?: string;
+            /** @description That library's name. */
+            library?: string;
+            /**
+             * Format: int64
+             * @description The library it is in. A title in two libraries is two lines, each with its own files and viewings; one in two folders of a library is one.
+             */
+            libraryId?: number;
+            /**
+             * Format: int64
+             * @description Of viewings, those sent as the file is: played directly, or only repackaged.
+             */
+            original: number;
+            /**
+             * Format: int64
+             * @description On a list: the different people whose viewings those are. On a title's own page: everyone in watchers, who may have watched it before the history starts.
+             */
+            people: number;
+            /**
+             * Format: int64
+             * @description Of viewings, those with the picture converted.
+             */
+            pictureConverted: number;
+            /**
+             * Format: int64
+             * @description Time watched, over every sitting.
+             */
+            playedMs: number;
+            posterPath?: string;
+            /** @description Set on a title converted every time in the period, three viewings or more: the reason most of them had, and what that mostly came from. */
+            reason?: components["schemas"]["ActivityConversionReason"];
+            /**
+             * Format: int64
+             * @description Of viewings, those with only the sound converted.
+             */
+            soundConverted: number;
+            title: string;
+            /**
+             * Format: int64
+             * @description Viewings in the history, each counted once however many sittings it took. One still going on is not counted.
+             */
+            viewings: number;
+            /** Format: int64 */
+            year?: number;
+        };
+        ActivityTitleList: {
+            /** @description The first page only. */
+            figures?: components["schemas"]["ActivityTitleFigures"];
+            items: components["schemas"]["ActivityTitleLine"][];
+            /** @description Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, the viewings here cover. */
+            keptFrom?: string;
+            /** @description The first day, YYYY-MM-DD, the server knows of every viewing from. Of what was watched before it, it knows what people's places and watched marks say, and what was brought from Plex: a title nobody has either for counts as never watched. Absent when nothing has been watched yet. */
+            knownFrom?: string;
+            /** @description Pass it as cursor for the next page; absent on the last. */
+            nextCursor?: string;
+            /**
+             * Format: int64
+             * @description How many titles the list has, over every page.
+             */
+            total: number;
+        };
+        ActivityTitleSeason: {
+            episodes: components["schemas"]["ActivityTitleEpisode"][];
+            name?: string;
+            /**
+             * Format: int64
+             * @description 0 for specials.
+             */
+            number: number;
+        };
+        ActivityTitleWatcher: {
+            /**
+             * Format: int64
+             * @description A show: how many of its episodes they have finished, specials not counted.
+             */
+            episodes?: number;
+            /** @description They have watched it to the end: the movie, or every episode of the show the library has a file of, specials not counted. */
+            finished: boolean;
+            /** @description A show: the last of its episodes, in order, that they have watched any of. Absent for someone who has watched only specials, or only marked episodes that are not listed here. */
+            furthest?: components["schemas"]["ActivityFurthestEpisode"];
+            /**
+             * Format: date-time
+             * @description When they last watched it, as the title's own lastAt says it. Absent when only a watched mark says they did.
+             */
+            lastAt?: string;
+            /**
+             * Format: int64
+             * @description The time those took.
+             */
+            playedMs: number;
+            /** @description A movie they have not finished: where they stopped. */
+            stopped?: components["schemas"]["ActivityStoppedAt"];
+            /** @description With id 0 for someone whose account is gone, by the name their plays kept. */
+            user: components["schemas"]["ActivityUserRef"];
+            /**
+             * Format: int64
+             * @description Their viewings in the history. 0 for someone it has none of, whom their own place or watched mark, or Plex, says watched it.
+             */
+            viewings: number;
         };
         ActivityTotals: {
             /**
@@ -28995,6 +29435,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivitySeries"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listStatsTitles: {
+        parameters: {
+            query?: {
+                /** @description Today and the days before it, so many in all, in the server's time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time. */
+                days?: number;
+                /** @description Only one library's titles. */
+                library?: number;
+                /** @description Only movies or only shows. */
+                kind?: "" | "movie" | "show";
+                /** @description watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. */
+                filter?: "watched" | "never" | "year" | "left" | "converted";
+                /** @description Titles with every one of these words, or parts of words, in them. */
+                q?: string;
+                /** @description finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name. */
+                sort?: "title" | "viewings" | "people" | "time" | "last" | "finished" | "played" | "size";
+                /** @description Ascending or descending; absent for the sort's own direction: A to Z for title, the most, newest or largest first for the rest. */
+                order?: "" | "asc" | "desc";
+                /** @description nextCursor of the page before, with the same sort and order. */
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityTitleList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    exportStatsTitles: {
+        parameters: {
+            query?: {
+                /** @description Today and the days before it, so many in all, in the server's time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time. */
+                days?: number;
+                /** @description Only one library's titles. */
+                library?: number;
+                /** @description Only movies or only shows. */
+                kind?: "" | "movie" | "show";
+                /** @description watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. */
+                filter?: "watched" | "never" | "year" | "left" | "converted";
+                /** @description Titles with every one of these words, or parts of words, in them. */
+                q?: string;
+                /** @description finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name. */
+                sort?: "title" | "viewings" | "people" | "time" | "last" | "finished" | "played" | "size";
+                /** @description Ascending or descending; absent for the sort's own direction: A to Z for title, the most, newest or largest first for the rest. */
+                order?: "" | "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getStatsTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "movie" | "show";
+                /** @description The movie's or the show's id. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityTitleDetail"];
                 };
             };
             /** @description Error */

@@ -392,6 +392,12 @@ describe('History', () => {
     expect(p.router.state.location.search).toMatchObject({ q: 'kites' })
   })
 
+  it('searches for what an address typed by hand says, though it looks like a number', async () => {
+    const p = await draw(FromAddress, { path: '/activity/history?q=1917' })
+    expect(p.input(/Search/).value).toBe('1917')
+    expect(asked()).toMatchObject({ q: '1917' })
+  })
+
   it('an admin’s More has Delete last, which asks before it deletes what was chosen', async () => {
     const p = await at({})
     await press(p.button(/^More/))

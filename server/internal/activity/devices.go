@@ -211,9 +211,7 @@ func (t *Tracker) Device(ctx context.Context, id int64) (DeviceDetail, error) {
 	if d.Conversions, err = t.conversions(ctx, where, args); err != nil {
 		return d, err
 	}
-	for i := range d.Conversions.Reasons {
-		d.Conversions.Reasons[i].by = nil
-	}
+	d.Conversions.forget()
 	addresses, err := readAll(ctx, t.db, func(rows *sql.Rows, a *DeviceAddress) error {
 		var first, last string
 		if err := rows.Scan(&a.IP, &a.Viewings, &first, &last); err != nil {

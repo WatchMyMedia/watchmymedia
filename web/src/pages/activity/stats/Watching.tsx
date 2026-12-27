@@ -3,16 +3,15 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { PageChevron } from '../../../components/Icon'
 import { heatmapQuery, RANKED, seriesQuery, type Cards, type Series, type Which } from '../../../api/stats'
 import { Choice, Failed, Figures, Heading, Ranked, type Asked, type RankedItem } from '../../../components/activity/Parts'
-import { DeviceLink } from '../../../components/activity/links'
+import { HowPlayed } from '../../../components/activity/HowPlayed'
 import { ranked } from '../../../components/activity/ranked'
-import { quietLink } from '../../../components/activity/styles'
 import { ChartSection, DataTable, Key } from '../../../components/charts/ChartCard'
 import { Heatmap } from '../../../components/charts/Heatmap'
 import { bucketTick, bucketTitle, hourLabel, weekday } from '../../../components/charts/format'
-import { ON_SERIES, SERIES_COLOR } from '../../../components/charts/palette'
+import { SERIES_COLOR } from '../../../components/charts/palette'
 import { StackedColumns, type ColumnSeries } from '../../../components/charts/StackedColumns'
 import { periodWords, viewingsWords, watchedWords } from '../../../lib/activityWords'
-import { busiestWords, changeWords, conversionReasons, deviceNote, mostlyWords, percentOf, playShares, reasonsNote, type ConversionReason } from '../../../lib/statsWords'
+import { busiestWords, changeWords, deviceNote, percentOf, playShares } from '../../../lib/statsWords'
 import { columnsOf, inHistory, useActivityAdmin, type StatsSearch } from '../shared'
 
 const MINUTE = 60_000
@@ -171,9 +170,6 @@ function EachDay({ of, data, bucket, onOpen }: { of: Parameters<typeof ChartSect
 function HowItPlayed({ cards, which }: { cards: Cards | undefined; which: Which }) {
   const modes = useQuery(seriesQuery({ ...which, by: 'plays', split: 'mode', bucket: columnsOf(which.days) }))
   const shares = playShares(modes.data?.lines ?? [])
-  const reasons = conversionReasons(cards?.conversions)
-  const converted = cards?.conversions?.plays ?? 0
-  const most = Math.max(1, ...reasons.map((r) => r.count))
   if (!shares.length && !modes.isError) return null
   const total = shares.reduce((n, s) => n + s.count, 0)
   return (
@@ -183,41 +179,7 @@ function HowItPlayed({ cards, which }: { cards: Cards | undefined; which: Which 
         <Failed of={modes} />
       ) : (
         <div className={`panel mt-3.5 p-[18px] transition-opacity ${modes.isPlaceholderData ? 'opacity-50' : ''}`}>
-          <div role="img" aria-label={shares.map((s) => `${s.label} ${s.share}%`).join(', ')} className="flex h-[30px] gap-0.5">
-            {shares.map((s) => (
-              <span key={s.key} className="flex min-w-[38px] items-center overflow-hidden rounded px-2 text-[12.5px] font-semibold" style={{ flex: `${s.share} 1 0`, background: SERIES_COLOR[s.key], color: ON_SERIES[s.key] }}>
-                {s.share}%
-              </span>
-            ))}
-          </div>
-          <ul className="mt-3.5 flex flex-col gap-2 text-[13.5px]">
-            {shares.map((s, i) => (
-              <li key={s.key} className="flex items-center gap-2">
-                <i aria-hidden="true" className="block size-3 rounded-[3px]" style={{ background: SERIES_COLOR[s.key] }} />
-                {/* The original is two of History's ways of sending, a file as it is and one repackaged, and it narrows by one. */}
-                {s.key === 'original' ? (
-                  s.label
-                ) : (
-                  <Link to="/activity/history" search={inHistory(which, { mode: s.key === 'sound' ? 'audio' : 'transcode' })} className={quietLink}>
-                    {s.label}
-                  </Link>
-                )}
-                <span className="text-neutral-400">{i ? s.count.toLocaleString('en-US') : viewingsWords(s.count)}</span>
-              </li>
-            ))}
-          </ul>
-          {reasons.length > 0 && (
-            <>
-              <h3 className="mt-[22px] text-[14.5px] font-semibold">Why it was converted</h3>
-              <div className="mt-1">
-                <Ranked
-                  places={false}
-                  items={reasons.map((r) => ({ key: r.key, name: r.label, detail: mostlyFrom(r), amount: viewingsWords(r.count), share: r.count / most, link: { to: '/activity/history', search: inHistory(which, { reason: r.key }) } }))}
-                />
-              </div>
-              <p className="mt-3 text-[13px] text-neutral-400">{[reasonsNote(reasons, converted), 'Each line opens those viewings in History.'].filter(Boolean).join(' ')}</p>
-            </>
-          )}
+          <HowPlayed shares={shares} conversions={cards?.conversions} opens={(these) => inHistory(which, these)} />
         </div>
       )}
     </section>
@@ -226,26 +188,6 @@ function HowItPlayed({ cards, which }: { cards: Cards | undefined; which: Which 
 
 /** A device's own page, which only an admin may open. */
 const deviceLink = (admin: boolean, id: number | undefined): RankedItem['link'] => (admin && id ? { to: '/activity/devices/$deviceId', params: { deviceId: String(id) } } : undefined)
-
-/** Under a reason, what it mostly came from: a device, or a person, whose page it opens. */
-function mostlyFrom(reason: ConversionReason) {
-  const mostly = mostlyWords(reason)
-  if (!mostly) return undefined
-  const { before, from, after } = mostly
-  return (
-    <>
-      {before}
-      {'device' in from ? (
-        <DeviceLink device={from.device} className={quietLink} />
-      ) : (
-        <Link to="/activity/users/$userId" params={{ userId: String(from.person.id) }} className={quietLink}>
-          {from.says}
-        </Link>
-      )}
-      {after}
-    </>
-  )
-}
 
 function WhenPeopleWatch({ which, by, who }: Counted & { who: 'you' | 'they' | 'people' }) {
   const heat = useQuery(heatmapQuery({ ...which, by }))

@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/netguard"
+	"watchmymedia/server/internal/probe"
 
 	"net/netip"
 )
@@ -204,6 +206,69 @@ func seedHistory(tb testing.TB, conn *sql.DB, n int, end time.Time) {
 	}
 }
 
+// seedLibrary puts the titles seedHistory's plays are of in the library: a
+// file for each movie and episode, a watch state for each person of a third of
+// them, most left by a play and some a mark, and Plex's own viewing of half
+// of those. Titles have the text and credits real ones do, which a query that
+// opened their rows would read past.
+func seedLibrary(tb testing.TB, conn *sql.DB) {
+	tb.Helper()
+	// A film's own probe: three sound tracks and a dozen subtitles.
+	info := probe.MediaInfo{Container: "mkv", FormatName: "matroska,webm", DurationMs: 7_200_000, Extended: true, Video: []probe.VideoStream{{Codec: "hevc", Profile: "Main 10", Width: 3840, Height: 2160, Detailed: true}}}
+	for i := range 15 {
+		if i < 3 {
+			info.Audio = append(info.Audio, probe.AudioStream{Index: 1 + i, Codec: "dts", Profile: "DTS-HD MA", Channels: 6, ChannelLayout: "5.1(side)", SampleRate: 48000, Language: "eng", Title: "Surround 5.1"})
+		} else {
+			info.Subtitles = append(info.Subtitles, probe.SubtitleStream{Index: 1 + i, Codec: "subrip", Language: "eng", Title: "English"})
+		}
+	}
+	probed, err := probe.Encode(&info)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	// The titles here come after their history, which would let go of their
+	// ids as an earlier title's: that waits until they are in.
+	letsGo, err := readAll(context.Background(), conn, func(rows *sql.Rows, query *string) error { return rows.Scan(query) },
+		`SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%_leave_old_history'`)
+	if err != nil || len(letsGo) != 3 {
+		tb.Fatalf("%d triggers let the history of an earlier title go, want 3 (err %v)", len(letsGo), err)
+	}
+	for _, q := range slices.Concat([]string{
+		`DROP TRIGGER movies_leave_old_history`, `DROP TRIGGER shows_leave_old_history`, `DROP TRIGGER episodes_leave_old_history`,
+		`INSERT INTO libraries (id, type, name, path) VALUES (1, 'movie', 'Movies', '/movies'), (2, 'tv', 'TV', '/tv')`,
+		`INSERT INTO movies (id, library_id, tmdb_id, title, year, overview, credits)
+			SELECT movie_id, 1, movie_id, title, year, printf('%.300c', 'x'), printf('%.3000c', 'x') FROM history_items WHERE item_type = 'movie'`,
+		`INSERT INTO shows (id, library_id, tmdb_id, title, overview, credits)
+			SELECT show_id, 2, show_id, MAX(show_title), printf('%.300c', 'x'), printf('%.3000c', 'x') FROM history_items WHERE show_id IS NOT NULL GROUP BY show_id`,
+		`INSERT INTO seasons (show_id, number) SELECT DISTINCT show_id, season_number FROM history_items WHERE show_id IS NOT NULL`,
+		`INSERT INTO episodes (id, season_id, show_id, number, title, overview)
+			SELECT h.item_id, s.id, h.show_id, h.episode_number, h.title, printf('%.200c', 'x')
+			FROM history_items h JOIN seasons s ON s.show_id = h.show_id AND s.number = h.season_number`,
+		`INSERT INTO media_files (id, library_id, path, size, mtime, probe, container, video_codec, audio_codec, width, height, movie_id)
+			SELECT id, 1, '/movies/' || id || '.mkv', 4000000000 + id * 1000003, '', ?, 'mkv', 'hevc', 'eac3', 3840, 2160, id FROM movies`,
+		`INSERT INTO media_files (id, library_id, path, size, mtime, probe, container, video_codec, audio_codec, width, height)
+			SELECT 10000 + id, 2, '/tv/' || id || '.mkv', 1000000000 + id, '', ?, 'mkv', 'h264', 'ac3', 1920, 1080 FROM episodes`,
+		`INSERT INTO episode_files (episode_id, media_file_id) SELECT id, 10000 + id FROM episodes`,
+		`UPDATE plays SET media_file_id = (SELECT CASE WHEN h.item_type = 'movie' THEN h.item_id ELSE 10000 + h.item_id END FROM history_items h WHERE h.id = plays.history_item_id)`,
+		`INSERT INTO watch_state (user_id, item_type, item_id, media_file_id, position_ms, duration_ms, completed, updated_at)
+			SELECT u.id, i.type, i.id, CASE WHEN (i.id + u.id) % 4 THEN i.file END, CASE WHEN (i.id + u.id) % 9 THEN 0 ELSE 600000 END, 1800000, (i.id + u.id) % 9 != 0,
+				strftime('%Y-%m-%dT%H:%M:%fZ', '2026-10-01', '-' || ((i.id * 7 + u.id) % 1500) || ' days')
+			FROM users u CROSS JOIN (SELECT 'movie' AS type, id, id AS file FROM movies UNION ALL SELECT 'episode', id, 10000 + id FROM episodes) i
+			WHERE (i.id * 31 + u.id * 17) % 3 = 0`,
+		`INSERT INTO plex_history_events (machine_identifier, source_epoch, user_id, plex_user_id, source_key, fingerprint, item_type, item_id, title, viewed_at, imported_at)
+			SELECT 'm', 'e', user_id, user_id, user_id || item_type || item_id, 'f', item_type, item_id, 'x', '2020-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+			FROM watch_state WHERE (item_id + user_id) % 2 = 0`,
+	}, letsGo) {
+		var args []any
+		if strings.Contains(q, "?") {
+			args = []any{string(probed)}
+		}
+		if _, err := conn.ExecContext(context.Background(), q, args...); err != nil {
+			tb.Fatalf("%s: %v", q, err)
+		}
+	}
+}
+
 // TestHistorySpeed seeds a busy household's history and times each kind
 // of history and statistics query. The budgets are 10 ms at the 95th
 // percentile for history and search and 50 ms for statistics (which are
@@ -226,6 +291,7 @@ func TestHistorySpeed(t *testing.T) {
 	end := time.Date(2026, 10, 29, 20, 0, 0, 0, time.UTC)
 	begin := time.Now()
 	seedHistory(t, conn, n, end)
+	seedLibrary(t, conn)
 	t.Logf("seeded %d plays in %v", n, time.Since(begin).Round(time.Millisecond))
 	tr := New(conn, nil, quiet(), Options{Location: time.UTC, Now: func() time.Time { return end }, Config: DefaultConfig()})
 	ctx := context.Background()
@@ -252,6 +318,10 @@ func TestHistorySpeed(t *testing.T) {
 	}
 	history := func(f Filter) func() error {
 		return func() error { _, err := tr.History(ctx, f); return err }
+	}
+	titles := func(q TitlesQuery) func() error {
+		q.Limit = cmp.Or(q.Limit, 50)
+		return func() error { _, err := tr.Titles(ctx, q); return err }
 	}
 	cases := []struct {
 		name   string
@@ -354,6 +424,30 @@ func TestHistorySpeed(t *testing.T) {
 		{"who played from an address", 50 * time.Millisecond, func() error { _, err := tr.Address(ctx, netip.MustParseAddr("192.168.1.13")); return err }},
 		{"users", 50 * time.Millisecond, fresh(func() error { _, err := tr.Users(ctx); return err })},
 		{"one user", 90 * time.Millisecond, fresh(func() error { _, err := tr.User(ctx, 3); return err })},
+		// The library with its viewings: a period's are counted in one pass
+		// over the index the cards read, and kept until the history changes.
+		// All time reads 250,000 plays that way, as nothing else here does.
+		{"titles, 30 days", 150 * time.Millisecond, fresh(titles(TitlesQuery{Days: 30}))},
+		{"titles, 365 days", 200 * time.Millisecond, fresh(titles(TitlesQuery{Days: 365}))},
+		{"titles, all time", 300 * time.Millisecond, fresh(titles(TitlesQuery{}))},
+		// Whether anybody ever finished a title takes all time's too.
+		{"titles started and left, 30 days", 350 * time.Millisecond, fresh(titles(TitlesQuery{Days: 30, Filter: TitlesLeft}))},
+		// What the next page, another filter or another order takes. The
+		// library and what people's own places and marks say are read each
+		// time, since nothing tells the statistics when those change: 20,000
+		// files, 80,000 places and marks and 40,000 viewings from Plex here,
+		// whatever the length of the history.
+		{"titles again, all time", 100 * time.Millisecond, titles(TitlesQuery{Sort: "size"})},
+		{"titles never watched", 100 * time.Millisecond, titles(TitlesQuery{Days: 30, Filter: TitlesNever, Sort: "size"})},
+		// Its lines have a reason each, for which those titles' own viewings
+		// are read; an export does that for every line there is.
+		{"titles converted every time", 120 * time.Millisecond, titles(TitlesQuery{Days: 365, Filter: TitlesConverted, Limit: 500})},
+		{"titles, exported", 150 * time.Millisecond, func() error {
+			return tr.EachTitle(ctx, TitlesQuery{Days: 365}, func(TitleLine) error { return nil })
+		}},
+		// A title's page reads its own viewings, a show's 60 episodes' too.
+		{"one show's page", 10 * time.Millisecond, func() error { _, err := tr.Title(ctx, "show", 42); return err }},
+		{"one movie's page", 5 * time.Millisecond, func() error { _, err := tr.Title(ctx, "movie", 42); return err }},
 	}
 	// Outside make bench the median is judged, not the 95th percentile: of 25
 	// runs on a shared runner that is one or two slow ones. On GitHub's

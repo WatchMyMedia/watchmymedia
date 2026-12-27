@@ -1410,6 +1410,53 @@
         ],
         "type": "object"
       },
+      "ActivityEpisodeNumber": {
+        "additionalProperties": false,
+        "properties": {
+          "episodeNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "seasonNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seasonNumber",
+          "episodeNumber"
+        ],
+        "type": "object"
+      },
+      "ActivityFurthestEpisode": {
+        "additionalProperties": false,
+        "properties": {
+          "episodeNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "finished": {
+            "description": "They watched it to the end.",
+            "type": "boolean"
+          },
+          "place": {
+            "description": "Which of the show's episodes it is, in order: 14 for the fourteenth of them (episodes).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "seasonNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place",
+          "finished",
+          "seasonNumber",
+          "episodeNumber"
+        ],
+        "type": "object"
+      },
       "ActivityHeatmap": {
         "additionalProperties": false,
         "properties": {
@@ -2768,6 +2815,25 @@
         ],
         "type": "object"
       },
+      "ActivityStoppedAt": {
+        "additionalProperties": false,
+        "properties": {
+          "durationMs": {
+            "description": "How long the whole of it is; 0 when not known.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "positionMs": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "positionMs",
+          "durationMs"
+        ],
+        "type": "object"
+      },
       "ActivityStream": {
         "additionalProperties": false,
         "properties": {
@@ -2854,6 +2920,599 @@
           "audio",
           "transcode",
           "bandwidth"
+        ],
+        "type": "object"
+      },
+      "ActivityTitleDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "What those files take on disk.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "conversions": {
+            "$ref": "#/components/schemas/ActivityConversions",
+            "description": "Why its viewings had their sound or picture converted, and what each reason mostly came from, as the statistics' cards have it for a period."
+          },
+          "devices": {
+            "description": "The devices it was converted for, the most converted viewings first. One that is gone is not listed.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityTitleDevice"
+            },
+            "type": "array"
+          },
+          "episodes": {
+            "description": "A show's episodes: those the library has a file of and, on the show's own page, any other someone has watched. Specials are not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "everWatched": {
+            "description": "Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when all that says so is a mark, someone whose history isn't recorded, or a play of one of its files from before the file was matched to it.",
+            "type": "boolean"
+          },
+          "fileCount": {
+            "description": "How many video files it has, all of a show's together. Trailers and files that are missing are not counted, and a file that holds two episodes is one.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Its files (fileCount), a show's in the order of its episodes, a movie's largest first.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityTitleFile"
+            },
+            "type": "array"
+          },
+          "finished": {
+            "description": "Of viewings, those watched to the end.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "gone": {
+            "description": "The library has no file of it now: it is gone, or still listed with none of its files found, as when a drive is off. What is here is from the history.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The movie's or the show's id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "keptFrom": {
+            "description": "Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, the viewings here cover.",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "type": "string"
+          },
+          "knownFrom": {
+            "description": "The first day, YYYY-MM-DD, the server knows of every viewing from. Of what was watched before it, it knows what people's places and watched marks say, and what was brought from Plex: a title nobody has either for counts as never watched. Absent when nothing has been watched yet.",
+            "type": "string"
+          },
+          "lastAt": {
+            "description": "When it was last watched, whatever the period: when its newest viewing started, in the history or brought from Plex, or without one when a play last left someone's place or finish. Absent when that isn't known.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "library": {
+            "description": "That library's name.",
+            "type": "string"
+          },
+          "libraryId": {
+            "description": "The library it is in. A title in two libraries is two lines, each with its own files and viewings; one in two folders of a library is one.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "original": {
+            "description": "Of viewings, those sent as the file is: played directly, or only repackaged.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "people": {
+            "description": "On a list: the different people whose viewings those are. On a title's own page: everyone in watchers, who may have watched it before the history starts.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pictureConverted": {
+            "description": "Of viewings, those with the picture converted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "playedMs": {
+            "description": "Time watched, over every sitting.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "posterPath": {
+            "type": "string"
+          },
+          "seasons": {
+            "description": "A show's seasons that have an episode to list, in order, with specials last. Empty for a movie.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityTitleSeason"
+            },
+            "type": "array"
+          },
+          "soundConverted": {
+            "description": "Of viewings, those with only the sound converted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "troubled": {
+            "description": "Of viewings, the ones that had trouble, as the history marks them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewings": {
+            "description": "Viewings in the history, each counted once however many sittings it took. One still going on is not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "watchers": {
+            "description": "Everyone who has watched it, who did last first, and last those only a watched mark says did. Someone whose history isn't recorded is named only for viewings the history has from before.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityTitleWatcher"
+            },
+            "type": "array"
+          },
+          "year": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "watchers",
+          "seasons",
+          "conversions",
+          "devices",
+          "files",
+          "kind",
+          "id",
+          "title",
+          "fileCount",
+          "bytes",
+          "viewings",
+          "people",
+          "playedMs",
+          "finished",
+          "original",
+          "soundConverted",
+          "pictureConverted",
+          "everWatched"
+        ],
+        "type": "object"
+      },
+      "ActivityTitleDevice": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/ActivityDevice"
+          },
+          "pictureConverted": {
+            "description": "Of those, the ones with the picture converted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ActivityConversionReason",
+            "description": "The reason most of the converted ones had."
+          },
+          "soundConverted": {
+            "description": "Of those, the ones with only the sound converted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "user": {
+            "$ref": "#/components/schemas/ActivityUserRef",
+            "description": "Whose it is."
+          },
+          "viewings": {
+            "description": "Its viewings of the title in the history.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "device",
+          "user",
+          "viewings",
+          "soundConverted",
+          "pictureConverted"
+        ],
+        "type": "object"
+      },
+      "ActivityTitleEpisode": {
+        "additionalProperties": false,
+        "properties": {
+          "finished": {
+            "description": "How many of them watched it to the end.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "gone": {
+            "description": "The library has no file of it, but someone has watched it.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The episode's id. Absent when the library no longer lists it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "people": {
+            "description": "How many people have watched any of it, of the show's watchers.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "troubled": {
+            "description": "Of those, the ones that had trouble, as the history marks them.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewings": {
+            "description": "Its viewings in the history.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "people",
+          "finished",
+          "viewings",
+          "troubled"
+        ],
+        "type": "object"
+      },
+      "ActivityTitleFigures": {
+        "additionalProperties": false,
+        "properties": {
+          "convertedEveryTime": {
+            "description": "Of titles, those with three viewings or more in the period, none of them played as the file is.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "never": {
+            "description": "Of titles, those nobody is known to have watched, ever, whatever the period.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "neverBytes": {
+            "description": "What their files take on disk.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "notInYear": {
+            "description": "Of titles, those someone has watched but nobody in the last 365 days, whatever the period. None of them is one of never.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "notInYearBytes": {
+            "description": "What their files take on disk.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "titles": {
+            "description": "The movies and shows the library has a file of.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "watched": {
+            "description": "Of titles, those watched in the period.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "titles",
+          "watched",
+          "never",
+          "neverBytes",
+          "notInYear",
+          "notInYearBytes",
+          "convertedEveryTime"
+        ],
+        "type": "object"
+      },
+      "ActivityTitleFile": {
+        "additionalProperties": false,
+        "properties": {
+          "audioChannels": {
+            "description": "That track's channels: 6 for 5.1. Absent when not known.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "audioCodec": {
+            "description": "Its first sound track's.",
+            "type": "string"
+          },
+          "audioProfile": {
+            "description": "That track's profile, as ffprobe names it (DTS-HD MA, LC); absent when it has none.",
+            "type": "string"
+          },
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "container": {
+            "type": "string"
+          },
+          "durationMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodes": {
+            "description": "A show's: the episodes it holds, in order.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityEpisodeNumber"
+            },
+            "type": "array"
+          },
+          "hdr": {
+            "description": "Its kind of HDR, as the file's own page has it; absent without any.",
+            "type": "string"
+          },
+          "height": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The file's name, without its folder.",
+            "type": "string"
+          },
+          "videoCodec": {
+            "type": "string"
+          },
+          "width": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "ActivityTitleLine": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "What those files take on disk.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodes": {
+            "description": "A show's episodes: those the library has a file of and, on the show's own page, any other someone has watched. Specials are not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "everWatched": {
+            "description": "Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when all that says so is a mark, someone whose history isn't recorded, or a play of one of its files from before the file was matched to it.",
+            "type": "boolean"
+          },
+          "fileCount": {
+            "description": "How many video files it has, all of a show's together. Trailers and files that are missing are not counted, and a file that holds two episodes is one.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "finished": {
+            "description": "Of viewings, those watched to the end.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The movie's or the show's id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "type": "string"
+          },
+          "lastAt": {
+            "description": "When it was last watched, whatever the period: when its newest viewing started, in the history or brought from Plex, or without one when a play last left someone's place or finish. Absent when that isn't known.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "library": {
+            "description": "That library's name.",
+            "type": "string"
+          },
+          "libraryId": {
+            "description": "The library it is in. A title in two libraries is two lines, each with its own files and viewings; one in two folders of a library is one.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "original": {
+            "description": "Of viewings, those sent as the file is: played directly, or only repackaged.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "people": {
+            "description": "On a list: the different people whose viewings those are. On a title's own page: everyone in watchers, who may have watched it before the history starts.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pictureConverted": {
+            "description": "Of viewings, those with the picture converted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "playedMs": {
+            "description": "Time watched, over every sitting.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "posterPath": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ActivityConversionReason",
+            "description": "Set on a title converted every time in the period, three viewings or more: the reason most of them had, and what that mostly came from."
+          },
+          "soundConverted": {
+            "description": "Of viewings, those with only the sound converted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "viewings": {
+            "description": "Viewings in the history, each counted once however many sittings it took. One still going on is not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "year": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "fileCount",
+          "bytes",
+          "viewings",
+          "people",
+          "playedMs",
+          "finished",
+          "original",
+          "soundConverted",
+          "pictureConverted",
+          "everWatched"
+        ],
+        "type": "object"
+      },
+      "ActivityTitleList": {
+        "additionalProperties": false,
+        "properties": {
+          "figures": {
+            "$ref": "#/components/schemas/ActivityTitleFigures",
+            "description": "The first page only."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityTitleLine"
+            },
+            "type": "array"
+          },
+          "keptFrom": {
+            "description": "Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, the viewings here cover.",
+            "type": "string"
+          },
+          "knownFrom": {
+            "description": "The first day, YYYY-MM-DD, the server knows of every viewing from. Of what was watched before it, it knows what people's places and watched marks say, and what was brought from Plex: a title nobody has either for counts as never watched. Absent when nothing has been watched yet.",
+            "type": "string"
+          },
+          "nextCursor": {
+            "description": "Pass it as cursor for the next page; absent on the last.",
+            "type": "string"
+          },
+          "total": {
+            "description": "How many titles the list has, over every page.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ActivityTitleSeason": {
+        "additionalProperties": false,
+        "properties": {
+          "episodes": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityTitleEpisode"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "description": "0 for specials.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "episodes"
+        ],
+        "type": "object"
+      },
+      "ActivityTitleWatcher": {
+        "additionalProperties": false,
+        "properties": {
+          "episodes": {
+            "description": "A show: how many of its episodes they have finished, specials not counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "finished": {
+            "description": "They have watched it to the end: the movie, or every episode of the show the library has a file of, specials not counted.",
+            "type": "boolean"
+          },
+          "furthest": {
+            "$ref": "#/components/schemas/ActivityFurthestEpisode",
+            "description": "A show: the last of its episodes, in order, that they have watched any of. Absent for someone who has watched only specials, or only marked episodes that are not listed here."
+          },
+          "lastAt": {
+            "description": "When they last watched it, as the title's own lastAt says it. Absent when only a watched mark says they did.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "playedMs": {
+            "description": "The time those took.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "stopped": {
+            "$ref": "#/components/schemas/ActivityStoppedAt",
+            "description": "A movie they have not finished: where they stopped."
+          },
+          "user": {
+            "$ref": "#/components/schemas/ActivityUserRef",
+            "description": "With id 0 for someone whose account is gone, by the name their plays kept."
+          },
+          "viewings": {
+            "description": "Their viewings in the history. 0 for someone it has none of, whom their own place or watched mark, or Plex, says watched it.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user",
+          "viewings",
+          "playedMs",
+          "finished"
         ],
         "type": "object"
       },
@@ -43637,6 +44296,360 @@
           }
         },
         "summary": "Plays or time per day or month, split by type, mode, user or network",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/stats/titles": {
+      "get": {
+        "description": "One line for each movie and each show the library has a file of; a show's counts its episodes' viewings and adds up their files. The first page also has the four figures of the period and the library (figures). Nothing is changed or deleted.",
+        "operationId": "listStatsTitles",
+        "parameters": [
+          {
+            "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time.",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "default": 30,
+              "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time.",
+              "format": "int64",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only one library's titles.",
+            "explode": false,
+            "in": "query",
+            "name": "library",
+            "schema": {
+              "description": "Only one library's titles.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only movies or only shows.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only movies or only shows.",
+              "enum": [
+                "",
+                "movie",
+                "show"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
+            "explode": false,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "default": "watched",
+              "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
+              "enum": [
+                "watched",
+                "never",
+                "year",
+                "left",
+                "converted"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Titles with every one of these words, or parts of words, in them.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Titles with every one of these words, or parts of words, in them.",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "viewings",
+              "description": "finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name.",
+              "enum": [
+                "title",
+                "viewings",
+                "people",
+                "time",
+                "last",
+                "finished",
+                "played",
+                "size"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ascending or descending; absent for the sort's own direction: A to Z for title, the most, newest or largest first for the rest.",
+            "explode": false,
+            "in": "query",
+            "name": "order",
+            "schema": {
+              "description": "Ascending or descending; absent for the sort's own direction: A to Z for title, the most, newest or largest first for the rest.",
+              "enum": [
+                "",
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "nextCursor of the page before, with the same sort and order.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "nextCursor of the page before, with the same sort and order.",
+              "maxLength": 2000,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityTitleList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The library's titles: what was watched of each, how it played and what it takes on disk (admin)",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/stats/titles.csv": {
+      "get": {
+        "description": "The same filters and order as the list of titles, every matching title up to 100,000.",
+        "operationId": "exportStatsTitles",
+        "parameters": [
+          {
+            "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time.",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "default": 30,
+              "description": "Today and the days before it, so many in all, in the server's time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time.",
+              "format": "int64",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only one library's titles.",
+            "explode": false,
+            "in": "query",
+            "name": "library",
+            "schema": {
+              "description": "Only one library's titles.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only movies or only shows.",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only movies or only shows.",
+              "enum": [
+                "",
+                "movie",
+                "show"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
+            "explode": false,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "default": "watched",
+              "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
+              "enum": [
+                "watched",
+                "never",
+                "year",
+                "left",
+                "converted"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Titles with every one of these words, or parts of words, in them.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Titles with every one of these words, or parts of words, in them.",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name.",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "viewings",
+              "description": "finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name.",
+              "enum": [
+                "title",
+                "viewings",
+                "people",
+                "time",
+                "last",
+                "finished",
+                "played",
+                "size"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ascending or descending; absent for the sort's own direction: A to Z for title, the most, newest or largest first for the rest.",
+            "explode": false,
+            "in": "query",
+            "name": "order",
+            "schema": {
+              "description": "Ascending or descending; absent for the sort's own direction: A to Z for title, the most, newest or largest first for the rest.",
+              "enum": [
+                "",
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "CSV"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Export the library's titles as CSV (admin)",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/stats/titles/{kind}/{id}": {
+      "get": {
+        "description": "For all the time the history goes back. A title whose files are gone still has its page while the history has a viewing of it.",
+        "operationId": "getStatsTitle",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "show"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The movie's or the show's id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The movie's or the show's id.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityTitleDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A movie or a show: who watched it, how it played and its files (admin)",
         "tags": [
           "activity"
         ]
