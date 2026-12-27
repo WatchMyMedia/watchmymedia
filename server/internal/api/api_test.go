@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -112,7 +113,10 @@ func startTestEnv(t testing.TB, adjust func(*Deps), start func(http.Handler) *ht
 	r, h := New(deps)
 	env.api = h
 	env.Server = start(r)
-	t.Cleanup(env.Close)
+	// OnceFunc lets go of env once it has closed: Go keeps every parallel test
+	// that has ended, with its cleanups, until the package's last one ends,
+	// and each server is some 7 MB.
+	t.Cleanup(sync.OnceFunc(env.Close))
 	// Signed in without checking the password, which only the sign-in
 	// tests need.
 	grant, err := authSvc.CreateSession(ctx, admin.ID, auth.Client{Kind: auth.KindBrowser, Name: "test"})
@@ -129,6 +133,38 @@ func startTestEnv(t testing.TB, adjust func(*Deps), start func(http.Handler) *ht
 	jar.SetCookies(u, []*http.Cookie{{Name: auth.CookieName, Value: grant.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode}}) //nolint:gosec // plain HTTP test server
 	env.client.Jar = jar
 	return env
+}
+
+// A test's server is let go when the test ends, though Go keeps the test
+// itself. When it was not, the package held every server it had started:
+// 4.6 GB by its last test and 15 GB under the race detector, on a CI runner
+// with 16.
+func TestServersOfEndedTestsAreLetGo(t *testing.T) {
+	t.Parallel()
+	for name, start := range map[string]func(*testing.T) *testEnv{
+		"a server":           newTestServer,
+		"a server and a log": func(t *testing.T) *testEnv { return newLogServer(t).testEnv },
+	} {
+		var ended *testing.T
+		gone := make(chan struct{})
+		t.Run(name, func(t *testing.T) {
+			ended = t
+			runtime.AddCleanup(start(t).api.OpenAPI(), func(gone chan struct{}) { close(gone) }, gone)
+		})
+		for late := time.After(30 * time.Second); ; {
+			runtime.GC()
+			select {
+			case <-gone:
+			case <-late:
+				t.Errorf("%s was still held after its test ended", name)
+			case <-time.After(20 * time.Millisecond):
+				continue
+			}
+			break
+		}
+		// The test is kept through the wait, as Go keeps a parallel one.
+		runtime.KeepAlive(ended)
+	}
 }
 
 // reply is a test request's answer, its body read whole.
