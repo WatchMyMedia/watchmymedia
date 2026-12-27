@@ -272,7 +272,11 @@ with `WATCHMYMEDIA_INSTALL` (`macos-app`, `windows-app`, `docker`, `deb`, `rpm`)
 else is a server binary someone runs. A pre-release
 server is offered pre-releases too, and a development build is never offered an update.
 Nothing is checked in the background; `updates.enabled: false`
-(`WATCHMYMEDIA_UPDATES_ENABLED=false`) hides the button. A server with
+(`WATCHMYMEDIA_UPDATES_ENABLED=false`) hides the button, and is how to say that a server should
+never reach the internet: it then fetches no databases of
+[where addresses are](library.md#where-addresses-are) either, so that can't be turned on.
+Otherwise `places.url` (`WATCHMYMEDIA_PLACES_URL`, `https://downloads.watchmy.media/geo`) is
+the folder they come from, and an empty one turns off that alone. A server with
 [transcoding workers](workers.md#updating) needs them on its exact version: update them with
 it.
 

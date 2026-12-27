@@ -40,7 +40,9 @@ type DeviceEntry struct {
 	LastPlayedAt time.Time `json:"lastPlayedAt" doc:"When its newest viewing in the history started."`
 	LastIP       string    `json:"lastIp"`
 	// Network is a plain string, so a kind added later can't break decoding.
-	Network    string `json:"network,omitempty" required:"false" doc:"The network lastIp is on: local (at home), tailnet or remote. Absent without an address."`
+	Network string `json:"network,omitempty" required:"false" doc:"The network lastIp is on: local (at home), tailnet or remote. Absent without an address."`
+	// Near is the API's: a place is looked up as it is read.
+	Near       string `json:"near,omitempty" required:"false" doc:"Roughly where lastIp is, the town as a rule, when it is away and the server looks addresses up."`
 	Viewings   int64  `json:"viewings" doc:"Its viewings in the history, all of them."`
 	Last30Days Played `json:"last30Days" doc:"How its plays of the last 30 days went."`
 	// Browsers is set on a line that stands for several.
@@ -53,6 +55,7 @@ type DeviceEntry struct {
 type DeviceAddress struct {
 	IP       string    `json:"ip"`
 	Network  string    `json:"network,omitempty" required:"false" doc:"local (at home), tailnet or remote."`
+	Near     string    `json:"near,omitempty" required:"false" doc:"Roughly where the address is, the town as a rule, when it is away and the server looks addresses up."`
 	Viewings int64     `json:"viewings"`
 	FirstAt  time.Time `json:"firstAt" doc:"When the first viewing from it started."`
 	LastAt   time.Time `json:"lastAt" doc:"When the newest did."`

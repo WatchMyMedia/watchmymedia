@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { activityDevicesQuery, type DeviceEntry } from '../../api/activity'
 import { DevicesTable } from '../../components/activity/DevicesTable'
 import { Choice, Failed, Nothing } from '../../components/activity/Parts'
+import { TownsCredit } from '../../components/activity/PlacesCredit'
 import { useWatchingOn } from '../../components/activity/useWatchingNow'
-import { devicesInOrder, devicesLead, devicesOn, splitDevices, type DeviceOrder } from '../../lib/deviceWords'
+import { devicesInOrder, devicesLead, devicesOn, everyDevice, splitDevices, type DeviceOrder } from '../../lib/deviceWords'
 import { AdminsOnly } from './AdminsOnly'
 
 const ORDERS = [
@@ -42,6 +43,7 @@ function Everyones() {
         <DevicesTable people used={devicesInOrder(used, order, playing)} idle={idle} />
       </div>
       <p className="mt-3.5 max-w-[760px] text-[13px] text-neutral-400">A device is listed once it holds a viewing that History kept. Browsers of one kind that belong to one person share a line.</p>
+      <TownsCredit rows={everyDevice(items)} />
     </div>
   )
 }

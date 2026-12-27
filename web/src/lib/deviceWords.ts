@@ -14,6 +14,9 @@ type Played30 = Pick<DeviceEntry, 'last30Days'>
 /** A line of the list stands for one device, or for a person's browsers of one kind. */
 export const devicesOn = (e: Pick<DeviceEntry, 'device' | 'browsers'>): number[] => (e.browsers ?? [e]).flatMap(({ device }) => device.id ?? [])
 
+/** Every line of the list, and each browser one stands for. */
+export const everyDevice = (items: readonly DeviceEntry[]): DeviceEntry[] => items.flatMap((e) => [e, ...(e.browsers ?? [])])
+
 /** What tells a line from the others, whichever of its browsers was used last. */
 export const lineKey = (e: Pick<DeviceEntry, 'device' | 'user' | 'browsers'>): string => (e.browsers ? `${e.user.id}/${e.device.name}/${e.device.platform ?? ''}` : String(e.device.id))
 

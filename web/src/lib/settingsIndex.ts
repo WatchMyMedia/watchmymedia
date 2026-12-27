@@ -117,6 +117,8 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'history', id: 'group-plays', name: 'Count a resumed play as one' },
   { tab: 'history', id: 'trim-stats', name: 'Trim statistics along with history' },
   { tab: 'history', id: 'household', name: 'Let everyone see what’s playing', words: ['now playing'] },
+  { tab: 'history', id: 'places', name: 'Where addresses are', words: ['location', 'IP address', 'where', 'town', 'geo', 'provider', 'DB-IP', 'MaxMind'] },
+  { tab: 'history', id: 'places-maxmind', name: 'Use MaxMind’s database', heading: 'Where addresses are', words: ['location', 'IP address', 'geo', 'GeoLite', 'license key', 'Account ID'] },
 
   { tab: 'transcoding', id: 'encoder', name: 'Encoder', words: ['GPU', 'hardware', 'NVENC', 'Quick Sync', 'VAAPI', 'VideoToolbox', 'AMF', 'Rockchip', 'MPP', 'RK3588'] },
   { tab: 'transcoding', id: 'seek-thumbnails', name: 'Make seek thumbnails', heading: 'Seek thumbnails', words: ['trickplay'] },

@@ -256,7 +256,10 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
 - **An address**, wherever an admin sees one, opens a panel of who connected from it: whether it is
   on your home network, over your tailnet or away from home, when it was first and last seen, and
   each person and device with how many viewings, and a way to those in History. A viewing counts at
-  every address a sitting of it came from, so one begun away and finished at home is at both.
+  every address a sitting of it came from, so one begun away and finished at home is at both. With
+  [Where addresses are](#where-addresses-are) turned on it also says, for an address away from
+  home, roughly where it is and whose network it's on, and Activity says "Away · near Leeds" where
+  it otherwise says only that something was away from home.
 - **Downloads**: what each phone and tablet holds to watch without a connection, whose it is,
   how much space it takes and what is on its way, for everyone or one person, with Revoke for
   one title or for everything on a device (see [Offline downloads](apps.md#offline-downloads)).
@@ -302,5 +305,59 @@ Everyone gets "My history" in the account menu; for people who aren't admins it 
 own Now playing, History and Stats only.
 Movie and show pages show who watched them. Settings › Watch history has the shortest play to
 keep (two minutes, unless it reached the credits), whether carrying on later counts as one
-viewing, how long to keep history, and whether everyone may see what is playing now. Each user
+viewing, how long to keep history, whether everyone may see what is playing now, and
+[where addresses are](#where-addresses-are). Each user
 has a "Record history" switch, in Settings › Users. History stays on the server.
+
+### Where addresses are
+
+Activity can say roughly where an address away from home is: the town, its region and country,
+and the name of the provider whose network it's on. Only admins see it. It is off until an admin
+turns it on, in Settings › Watch history or from an address's panel in Activity.
+
+- **What it fetches.** Turning it on has the server fetch two free databases by
+  [DB-IP](https://db-ip.com) from `downloads.watchmy.media`, with no account and no key: about
+  65 MB to download and 135 MB on disk, in `<data_dir>/geoip`, outside backups. They are read a
+  little at a time, so they take next to no memory. It asks for newer ones once a day, sending
+  only its version, and they change once a month. When a fetch doesn't work it goes on using the
+  ones it has. Settings shows the databases' date and size, and why a fetch didn't work. **Fetch
+  again** asks now. Turning it off deletes them.
+- **No address leaves the server.** It looks each address up in those files, on its own disk, as
+  a page is opened, and doesn't keep the place with the history. "Open Leeds in a map", in an
+  address's panel, searches OpenStreetMap for the town by its name, and gives it no address.
+- **The place is the provider's.** It is where the provider registers the address, and whoever
+  used it can be a town or more away. A phone on mobile data can be further. It is a town, or the
+  part of a large city the database names, and nothing finer: the databases hold coordinates and
+  postal codes as well, and the server doesn't read them. Some addresses are in neither database,
+  and the panel says so.
+- **An address at home or on your tailnet** isn't looked up, and nor is the server's own. Where
+  people away from home show with the server's own address, a proxy in front of it isn't passing
+  theirs on: see [Public access with a reverse proxy](remote-access.md#public-access-with-a-reverse-proxy).
+- **A server told never to reach the internet** (`updates.enabled: false`) can't turn it on, and
+  fetches none of these, MaxMind's included. `places.url` in the config file
+  (`WATCHMYMEDIA_PLACES_URL`) is the folder DB-IP's databases are fetched from; with it empty the
+  same holds.
+
+**Use MaxMind's database**, under it, has the server fetch
+[MaxMind](https://www.maxmind.com)'s two GeoLite databases in place of DB-IP's. They also say how
+far off the town may be and the time there, and newer ones come out about twice a week. They need
+a free MaxMind account:
+
+1. At maxmind.com, [sign up for GeoLite](https://www.maxmind.com/en/geolite2/signup). Using it
+   means agreeing to [its terms](https://www.maxmind.com/en/geolite/eula).
+2. In the account, open **Manage License Keys** and choose **Generate new license key**.
+3. In Settings › Watch history, under Use MaxMind's database, choose **Set up**, paste the
+   Account ID and the license key, and save.
+
+The server checks the key with MaxMind before it keeps it, and DB-IP's databases are used, and
+kept new, until MaxMind's are in place. The key is never shown again, only that one is kept and for which Account
+ID: it is in the server's database and its backups, and in no reply or log. MaxMind's terms give
+30 days to delete a database once a newer one is out, so one that MaxMind hasn't confirmed as its
+newest for 30 days is deleted. **Remove** deletes the key and MaxMind's databases from the server,
+which goes back to DB-IP's.
+
+The places are [IP Geolocation by DB-IP](https://db-ip.com), under the
+[Creative Commons Attribution 4.0 license](https://creativecommons.org/licenses/by/4.0/). With a
+MaxMind key: This product includes GeoLite Data created by MaxMind, available from
+<https://www.maxmind.com>. A page of Activity that says a town has the credit of the database it's
+from at its foot, and so does an address's panel.

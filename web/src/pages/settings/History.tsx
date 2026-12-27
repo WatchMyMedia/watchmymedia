@@ -6,12 +6,14 @@ import { Button, Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, SaveNot
 import { errorText, useInstantSave } from '../../components/settings/hooks'
 import { isShortening, keepLabel, minPlayOptions, retentionLine, retentionOptions, retentionSaved, shorteningWarning } from '../../lib/historySettings'
 import { settingsCrumbs, settingsHref } from '../../lib/settingsRoutes'
+import { PlacesSection } from './history/Places'
 import { ServerOnly } from './SettingsLayout'
 
 /**
  * Settings › Server › Watch history: five
  * choices that save at once and confirm in their row; shortening Keep
- * history for warns first with how many plays it removes.
+ * history for warns first with how many plays it removes. Under them, whether
+ * the server looks up where the plays' addresses are.
  */
 export function HistorySettings() {
   return (
@@ -21,7 +23,7 @@ export function HistorySettings() {
   )
 }
 
-const LEDE = 'What the server keeps about plays. Changes apply to plays that end from now on.'
+const LEDE = 'What the server keeps about plays, and whether it says roughly where their addresses are.'
 
 function HistoryHub() {
   const settings = useQuery(settingsQuery)
@@ -41,8 +43,9 @@ function HistoryHub() {
             <SwitchRow a={a} field="household" setting="household" title="Let everyone see what’s playing" detail="Members see Now playing without other people’s addresses. History and statistics stay private." on="Members see what’s playing now." off="Members see only their own plays." />
           </Card>
           <p className="text-sm text-neutral-400">
-            Whose plays are recorded at all is set per person in <HrefLink href={settingsHref('users')} className="text-neutral-200 underline">Users</HrefLink>.
+            Changes to what is kept apply to plays that end from now on. Whose plays are recorded at all is set per person in <HrefLink href={settingsHref('users')} className="text-neutral-200 underline">Users</HrefLink>.
           </p>
+          <PlacesSection />
         </>
       )}
     </HubPage>

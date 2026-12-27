@@ -65,28 +65,31 @@ type Filter struct {
 
 // HistoryRow is a play, or for a group its newest play with the group's totals.
 type HistoryRow struct {
-	ID             int64      `json:"id" doc:"The play; for a group, its newest play."`
-	GroupID        int64      `json:"groupId"`
-	GroupCount     int64      `json:"groupCount" doc:"Plays in the group; resumed plays of an item join the one they pick up."`
-	StartedAt      time.Time  `json:"startedAt"`
-	Day            string     `json:"day,omitempty" required:"false" doc:"The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play."`
-	GroupStartedAt time.Time  `json:"groupStartedAt"`
-	StoppedAt      time.Time  `json:"stoppedAt"`
-	User           UserRef    `json:"user"`
-	Device         *Device    `json:"device,omitempty"`
-	IP             string     `json:"ip"`
-	Network        string     `json:"network" enum:"local,tailnet,remote"`
-	Item           Item       `json:"item"`
-	FileID         *int64     `json:"fileId,omitempty"`
-	Mode           string     `json:"mode" enum:"direct,remux,audio,transcode"`
-	PlayedMs       int64      `json:"playedMs" doc:"Time played; for a group, across the group."`
-	PausedMs       int64      `json:"pausedMs"`
-	PositionMs     int64      `json:"positionMs" doc:"Where it stopped."`
-	DurationMs     int64      `json:"durationMs"`
-	Percent        int        `json:"percent" doc:"Furthest position reached, as a share of the duration."`
-	Completed      bool       `json:"completed"`
-	EndReason      string     `json:"endReason" enum:"stopped,ended,closed,timeout,terminated"`
-	Detail         *PlayExtra `json:"detail,omitempty"`
+	ID             int64     `json:"id" doc:"The play; for a group, its newest play."`
+	GroupID        int64     `json:"groupId"`
+	GroupCount     int64     `json:"groupCount" doc:"Plays in the group; resumed plays of an item join the one they pick up."`
+	StartedAt      time.Time `json:"startedAt"`
+	Day            string    `json:"day,omitempty" required:"false" doc:"The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play."`
+	GroupStartedAt time.Time `json:"groupStartedAt"`
+	StoppedAt      time.Time `json:"stoppedAt"`
+	User           UserRef   `json:"user"`
+	Device         *Device   `json:"device,omitempty"`
+	IP             string    `json:"ip"`
+	Network        string    `json:"network" enum:"local,tailnet,remote"`
+	// Near is the API's, for admins (listHistory and getHistoryGroup): a
+	// place is looked up as it is read and never kept with a play.
+	Near       string     `json:"near,omitempty" required:"false" doc:"Admins: roughly where an away address is, the town as a rule, while the server looks addresses up."`
+	Item       Item       `json:"item"`
+	FileID     *int64     `json:"fileId,omitempty"`
+	Mode       string     `json:"mode" enum:"direct,remux,audio,transcode"`
+	PlayedMs   int64      `json:"playedMs" doc:"Time played; for a group, across the group."`
+	PausedMs   int64      `json:"pausedMs"`
+	PositionMs int64      `json:"positionMs" doc:"Where it stopped."`
+	DurationMs int64      `json:"durationMs"`
+	Percent    int        `json:"percent" doc:"Furthest position reached, as a share of the duration."`
+	Completed  bool       `json:"completed"`
+	EndReason  string     `json:"endReason" enum:"stopped,ended,closed,timeout,terminated"`
+	Detail     *PlayExtra `json:"detail,omitempty"`
 	Waited
 	// Viewing is how much the whole viewing waited, on its newest play.
 	Viewing Waited `json:"-"`

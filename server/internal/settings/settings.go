@@ -74,6 +74,18 @@ const (
 	// KeyListsMDBListKey is the admin's MDBList API key, for lists from
 	// MDBList and review scores.
 	KeyListsMDBListKey = "lists.mdblist.api_key" //nolint:gosec // G101: a setting's name, not its value
+	// KeyPlacesEnabled ("1") looks up roughly where the addresses in
+	// Activity are, in databases the server fetches (internal/geoip); off
+	// unless it is set.
+	KeyPlacesEnabled = "places.enabled"
+	// KeyPlacesMaxMindAccount and KeyPlacesMaxMindKey are the admin's
+	// MaxMind account and license key; the databases are MaxMind's while
+	// they are set, and DB-IP's otherwise.
+	KeyPlacesMaxMindAccount = "places.maxmind.account_id"
+	KeyPlacesMaxMindKey     = "places.maxmind.license_key" //nolint:gosec // G101: a setting's name, not its value
+	// KeyPlacesDatabases is the databases in place, when a newer one was
+	// last asked for and why that failed (JSON).
+	KeyPlacesDatabases = "places.databases"
 	// KeyLibrariesSeeded ("1") is set once the server has had a library,
 	// after which the configured library folders are never added again.
 	KeyLibrariesSeeded = "libraries.seeded"

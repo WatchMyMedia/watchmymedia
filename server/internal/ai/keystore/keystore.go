@@ -21,6 +21,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"watchmymedia/server/internal/replace"
 )
 
 // Dir is the keys' folder under the data folder.
@@ -124,10 +126,7 @@ func (s *Store) Put(key Secret) (string, error) {
 		_ = os.Remove(tmp)
 		return "", err
 	}
-	if d, err := os.Open(s.dir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
+	replace.SyncFolder(s.dir)
 	return ref, nil
 }
 

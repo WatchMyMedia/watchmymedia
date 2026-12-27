@@ -858,6 +858,55 @@
         ],
         "type": "object"
       },
+      "ActivityAddressPlace": {
+        "additionalProperties": false,
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "lookup": {
+            "description": "Whether addresses can be looked up now, as Settings' places.state says.",
+            "enum": [
+              "off",
+              "fetching",
+              "ready",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "network": {
+            "description": "local (at home), tailnet or remote, as getActivityAddress says.",
+            "enum": [
+              "local",
+              "tailnet",
+              "remote"
+            ],
+            "type": "string"
+          },
+          "own": {
+            "description": "The address is this server's own: loopback or one of its interfaces. Plays from elsewhere that have it came through a proxy that isn't passing viewers' addresses on.",
+            "type": "boolean"
+          },
+          "place": {
+            "$ref": "#/components/schemas/AddressPlace",
+            "description": "Roughly where the address is: a town, or the part of a large city the database names, and nothing finer. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know."
+          },
+          "source": {
+            "description": "The database in use, when ready, whose credit goes with the place.",
+            "enum": [
+              "dbip",
+              "maxmind"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ip",
+          "network",
+          "lookup"
+        ],
+        "type": "object"
+      },
       "ActivityAddressSeen": {
         "additionalProperties": false,
         "properties": {
@@ -1163,6 +1212,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "near": {
+            "description": "Roughly where the address is, the town as a rule, when it is away and the server looks addresses up.",
+            "type": "string"
+          },
           "network": {
             "description": "local (at home), tailnet or remote.",
             "type": "string"
@@ -1220,6 +1273,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "near": {
+            "description": "Roughly where lastIp is, the town as a rule, when it is away and the server looks addresses up.",
+            "type": "string"
+          },
           "network": {
             "description": "The network lastIp is on: local (at home), tailnet or remote. Absent without an address.",
             "type": "string"
@@ -1274,6 +1331,10 @@
           "lastPlayedAt": {
             "description": "When its newest viewing in the history started.",
             "format": "date-time",
+            "type": "string"
+          },
+          "near": {
+            "description": "Roughly where lastIp is, the town as a rule, when it is away and the server looks addresses up.",
             "type": "string"
           },
           "network": {
@@ -1527,6 +1588,10 @@
             ],
             "type": "string"
           },
+          "near": {
+            "description": "Admins: roughly where an away address is, the town as a rule, while the server looks addresses up.",
+            "type": "string"
+          },
           "network": {
             "enum": [
               "local",
@@ -1745,6 +1810,10 @@
           },
           "lastSeenAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "near": {
+            "description": "Admins: roughly where an away address is, the town as a rule, while the server looks addresses up.",
             "type": "string"
           },
           "network": {
@@ -2015,6 +2084,33 @@
           "direct",
           "remux",
           "transcode"
+        ],
+        "type": "object"
+      },
+      "ActivityPlaces": {
+        "additionalProperties": false,
+        "properties": {
+          "lookup": {
+            "description": "Whether addresses can be looked up now, as Settings' places.state says.",
+            "enum": [
+              "off",
+              "fetching",
+              "ready",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "description": "The database in use, when ready, whose credit goes with the place.",
+            "enum": [
+              "dbip",
+              "maxmind"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "lookup"
         ],
         "type": "object"
       },
@@ -3287,6 +3383,46 @@
           "seasonComplete",
           "newShow"
         ],
+        "type": "object"
+      },
+      "AddressPlace": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "type": "string"
+          },
+          "countryCode": {
+            "description": "The country's two letters (ISO 3166-1).",
+            "examples": [
+              "GB"
+            ],
+            "type": "string"
+          },
+          "provider": {
+            "description": "Who the address's network is registered to, as a rule the internet provider.",
+            "type": "string"
+          },
+          "region": {
+            "description": "The state, county or province, as the database has it.",
+            "type": "string"
+          },
+          "timeZone": {
+            "description": "The time zone there, by its IANA name. MaxMind's database only.",
+            "examples": [
+              "Europe/London"
+            ],
+            "type": "string"
+          },
+          "town": {
+            "description": "The town, or the part of a large city the database names.",
+            "type": "string"
+          },
+          "withinKm": {
+            "description": "How far from the town the address may be, in kilometers. MaxMind's database only.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "ApplyMatchInputBody": {
@@ -15424,6 +15560,92 @@
         ],
         "type": "object"
       },
+      "PlacesMaxMindUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "description": "The MaxMind Account ID, a number.",
+            "maxLength": 20,
+            "type": "string"
+          },
+          "licenseKey": {
+            "description": "A license key of that account. Write-only.",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "accountId",
+          "licenseKey"
+        ],
+        "type": "object"
+      },
+      "PlacesSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "False on a server told never to reach the internet (updates.enabled or places.url in its configuration), where the lookup can't be turned on.",
+            "type": "boolean"
+          },
+          "checkedAt": {
+            "description": "When the server last asked for a newer database.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "databaseDate": {
+            "description": "When the town database in use was built, by its own account.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "The server looks up where addresses are (off until an admin turns it on).",
+            "type": "boolean"
+          },
+          "error": {
+            "description": "Why the last check or fetch failed, in plain words; absent when it didn't. The last good database stays in place.",
+            "type": "string"
+          },
+          "maxmindAccountId": {
+            "description": "The MaxMind Account ID kept with a license key.",
+            "type": "string"
+          },
+          "maxmindKeySet": {
+            "description": "A MaxMind license key is kept. The key itself is in no reply.",
+            "type": "boolean"
+          },
+          "sizeBytes": {
+            "description": "What the databases take on disk.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "description": "Where the databases are fetched from: maxmind while a MaxMind key is kept, else dbip.",
+            "enum": [
+              "dbip",
+              "maxmind"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "off; fetching, with no database yet and one on its way; ready, with a database in place, whatever became of the newest check; or failed, with none in place because it couldn't be fetched.",
+            "enum": [
+              "off",
+              "fetching",
+              "ready",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "source",
+          "state",
+          "available",
+          "maxmindKeySet"
+        ],
+        "type": "object"
+      },
       "PlanInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -21040,6 +21262,10 @@
             "description": "The address that reaches this server from anywhere, as an admin typed it and the server reads it: an origin such as https://tv.example.net. The links people are sent to sign in with use it. The server doesn't check that it works. Absent when none is kept, and on servers before API level 49.",
             "type": "string"
           },
+          "places": {
+            "$ref": "#/components/schemas/PlacesSettings",
+            "description": "Looking up roughly where an address in Activity is, on the server itself. Absent on older servers."
+          },
           "ratingsEnabled": {
             "description": "Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43.",
             "type": "boolean"
@@ -23568,6 +23794,14 @@
             "maxLength": 2048,
             "type": "string"
           },
+          "placesEnabled": {
+            "description": "Look up where addresses are. On fetches the databases; off deletes them.",
+            "type": "boolean"
+          },
+          "placesMaxMind": {
+            "$ref": "#/components/schemas/PlacesMaxMindUpdate",
+            "description": "Fetch the databases of where addresses are from MaxMind with this sign-in, which is checked with MaxMind before it is kept. Both fields empty forgets it, deletes MaxMind's databases and goes back to DB-IP's."
+          },
           "ratingsEnabled": {
             "description": "Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43).",
             "type": "boolean"
@@ -25446,7 +25680,7 @@
     },
     "/api/activity/addresses/{address}": {
       "get": {
-        "description": "The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on, and nothing of where in the world it is.",
+        "description": "The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on; getActivityAddressPlace says roughly where it is.",
         "operationId": "getActivityAddress",
         "parameters": [
           {
@@ -25484,6 +25718,51 @@
           }
         },
         "summary": "An address plays came from: its kind of network and who played from it (admin)",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/activity/addresses/{address}/place": {
+      "get": {
+        "description": "Looked up in a database on the server's own disk: the address is sent nowhere. Any address is answered, whether or not anything played from it.",
+        "operationId": "getActivityAddressPlace",
+        "parameters": [
+          {
+            "description": "An IPv4 or IPv6 address, as a play has it.",
+            "in": "path",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "description": "An IPv4 or IPv6 address, as a play has it.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityAddressPlace"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Roughly where an address is, and whose network it is on (admin)",
         "tags": [
           "activity"
         ]
@@ -25558,6 +25837,38 @@
           }
         },
         "summary": "A device: how its plays went, why it converts and where it played from (admin)",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/activity/places": {
+      "get": {
+        "description": "For the credit a page with near on it owes the database. No address is looked up.",
+        "operationId": "getActivityPlaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPlaces"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Whether addresses can be looked up now, and from which database (admin)",
         "tags": [
           "activity"
         ]
@@ -40973,6 +41284,38 @@
         "summary": "Change who may download to watch offline (admin)",
         "tags": [
           "offline"
+        ]
+      }
+    },
+    "/api/settings/places/fetch": {
+      "post": {
+        "description": "The check runs in the background, and a database is fetched only when there is a newer one; read the settings again for how it went. 409 while the lookup is off.",
+        "operationId": "fetchPlaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Ask for a newer database of where addresses are, now (admin)",
+        "tags": [
+          "settings"
         ]
       }
     },

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { timeWords } from '../../lib/activityWords'
-import { awayMark, beganAt, entryLink, onePlace, openLabel, outcomeOf, runResult, runTrouble, runWhere, runWords, type Entry, type Outcome, type Viewing } from '../../lib/viewings'
+import { awayMark, beganAt, entryLink, onePlace, openLabel, outcomeOf, runPlace, runResult, runTrouble, runWhere, runWords, type Entry, type Outcome, type Viewing } from '../../lib/viewings'
 import { Icon } from '../Icon'
 import { Poster } from '../Poster'
 import { DeviceLink, PersonLink, SubtitleLink, TitleLink } from './links'
@@ -66,9 +66,9 @@ export function HistoryRow({ at, dated = false, person, poster, stacked = false,
     <li>
       <div className={`${ROW} flex min-h-[62px] items-center gap-x-4 gap-y-1.5 px-3.5 py-2.5 @max-[720px]:flex-wrap @max-[720px]:gap-x-2 @max-[720px]:gap-y-1 @max-[720px]:p-3`}>
         {pick}
-        <span className={`whitespace-nowrap text-[13px] text-neutral-400 @max-[720px]:order-4 @max-[720px]:flex-none @max-[720px]:pl-[46px] ${dated ? 'flex-[0_0_118px]' : 'flex-[0_0_74px]'}`}>{at}</span>
+        <span className={`whitespace-nowrap text-[13px] text-neutral-400 @max-[720px]:order-4 @max-[720px]:flex-none @max-[720px]:self-baseline @max-[720px]:pl-[46px] ${dated ? 'flex-[0_0_118px]' : 'flex-[0_0_74px]'}`}>{at}</span>
         {person && (
-          <span className={`flex min-w-0 flex-[0_0_118px] items-center text-sm font-medium @max-[720px]:order-5 @max-[720px]:flex-none @max-[720px]:text-[13px] @max-[720px]:font-normal @max-[720px]:text-neutral-400 ${dot}`}>
+          <span className={`flex min-w-0 flex-[0_0_118px] items-center text-sm font-medium @max-[720px]:order-5 @max-[720px]:flex-none @max-[720px]:self-baseline @max-[720px]:text-[13px] @max-[720px]:font-normal @max-[720px]:text-neutral-400 ${dot}`}>
             <PersonLink person={person} plain />
           </span>
         )}
@@ -90,7 +90,8 @@ export function HistoryRow({ at, dated = false, person, poster, stacked = false,
         <span className="flex min-w-0 flex-[1.45_1_0] flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-neutral-300 @max-[720px]:order-3 @max-[720px]:basis-full @max-[720px]:pl-[46px]">
           <OutcomeWords {...outcome} />
         </span>
-        <span className={`min-w-0 flex-[.8_1_0] break-words text-[13px] text-neutral-400 @max-[720px]:order-6 @max-[720px]:flex-initial ${dot}`}>{where}</span>
+        {/* Narrow, words too long for what is left of the line wrap within it, unless a long name leaves them hardly any. */}
+        <span className={`min-w-0 flex-[.8_1_0] break-words text-[13px] text-neutral-400 @max-[720px]:order-6 @max-[720px]:flex-[1_1_120px] @max-[720px]:self-baseline ${dot}`}>{where}</span>
         {end && <span className="flex flex-[0_0_32px] justify-end @max-[720px]:order-2 @max-[720px]:flex-[0_0_36px] max-md:flex-[0_0_44px]!">{end}</span>}
       </div>
       {children && <div className="px-3.5 pb-4 pt-1 @max-[720px]:px-3 @min-[720px]:pl-[104px]">{children}</div>}
@@ -120,11 +121,11 @@ export function RowToggle({ open, label, onToggle }: { open: boolean; label: str
   )
 }
 
-/** The device a viewing was on, and whether that was away. */
+/** The device a viewing was on, and whether that was away, near which town where that is known. */
 const Where = ({ viewing: v }: { viewing: Viewing }) => (
   <>
     <DeviceLink device={v.device} />
-    {awayMark(v.network)}
+    {awayMark(v)}
   </>
 )
 
@@ -142,7 +143,7 @@ export function EntryRow({ entry, people, at, dated, where, ...rest }: { entry: 
       title={<TitleLink item={first.item} />}
       subtitle={run ? runWords(entry.rows) : <SubtitleLink item={first.item} />}
       outcome={run ? { ...runResult(entry.rows), trouble: runTrouble(entry.rows) } : outcomeOf(first)}
-      where={where ?? (onePlace(entry.rows) ? <Where viewing={first} /> : runWhere(entry.rows))}
+      where={where ?? (onePlace(entry.rows) ? <Where viewing={runPlace(entry.rows)} /> : runWhere(entry.rows))}
       {...rest}
     />
   )

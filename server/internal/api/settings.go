@@ -77,6 +77,8 @@ type Settings struct {
 	ListsMDBListConfigured bool   `json:"listsMdblistConfigured" required:"false" doc:"An MDBList key is stored, so lists can come from MDBList (API level 22)."`
 	ListsMDBListKeyHint    string `json:"listsMdblistKeyHint,omitempty" required:"false" doc:"Last four characters of the stored MDBList key."`
 	ListsMDBListKeyRefused bool   `json:"listsMdblistKeyRefused,omitempty" required:"false" doc:"MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers."`
+	// Places is looking up where addresses are (places.go).
+	Places *PlacesSettings `json:"places,omitempty" required:"false" doc:"Looking up roughly where an address in Activity is, on the server itself. Absent on older servers."`
 }
 
 // SubtitlesUpdate changes online subtitles. Username and password go
@@ -186,6 +188,10 @@ type UpdateSettingsInput struct {
 		RatingsSources []string `json:"ratingsSources,omitempty" required:"false" maxItems:"20" doc:"The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43)."`
 		// ListsMDBListKey is checked against MDBList before it is stored.
 		ListsMDBListKey *string `json:"listsMdblistKey,omitempty" required:"false" maxLength:"200" doc:"New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22)."`
+		// PlacesMaxMind goes before PlacesEnabled, so one request can enter
+		// a key and turn the lookup on.
+		PlacesMaxMind *PlacesMaxMindUpdate `json:"placesMaxMind,omitempty" required:"false" doc:"Fetch the databases of where addresses are from MaxMind with this sign-in, which is checked with MaxMind before it is kept. Both fields empty forgets it, deletes MaxMind's databases and goes back to DB-IP's."`
+		PlacesEnabled *bool                `json:"placesEnabled,omitempty" required:"false" doc:"Look up where addresses are. On fetches the databases; off deletes them."`
 	}
 }
 
@@ -512,6 +518,16 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 				return nil, err
 			}
 		}
+		if in.Body.PlacesMaxMind != nil {
+			if err := savePlacesMaxMind(ctx, deps, *in.Body.PlacesMaxMind); err != nil {
+				return nil, err
+			}
+		}
+		if in.Body.PlacesEnabled != nil {
+			if err := placesError(deps.Places.SetEnabled(ctx, *in.Body.PlacesEnabled)); err != nil {
+				return nil, err
+			}
+		}
 		if in.Body.RemoteAdmin != nil {
 			remoteAdminMu.Lock()
 			defer remoteAdminMu.Unlock()
@@ -817,6 +833,7 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 			s.ListsMDBListKeyRefused = deps.Lists.MDBList().Refused()
 		}
 	}
+	s.Places = placesSettings(deps.Places.Status())
 	s.Cast = CastSettings{Enabled: deps.Cast.Enabled, AppID: deps.Cast.AppID, URL: deps.Cast.URL,
 		ReceiverOrigins: append([]string{}, deps.Cast.ReceiverOrigins...), URLs: castURLs(requestFrom(ctx), deps)}
 	if deps.Playback != nil {

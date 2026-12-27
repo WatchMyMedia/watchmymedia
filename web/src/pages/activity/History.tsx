@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { historyCSV, historyGroupQuery, historyQuery } from '../../api/activity'
 import { librariesQuery } from '../../api/queries'
@@ -8,6 +8,7 @@ import { ClearFilters, WhatChip, WhenChip } from '../../components/activity/Filt
 import { DayList, HistoryFoot, HistorySearchBox, HistorySource } from '../../components/activity/HistoryFrame'
 import { Failed, FilterChip, Nothing } from '../../components/activity/Parts'
 import { PersonChip } from '../../components/activity/PersonChip'
+import { TownsCredit } from '../../components/activity/PlacesCredit'
 import { EntryRow, OutcomeWords, RowToggle } from '../../components/activity/ViewingRow'
 import { WatchedTrack } from '../../components/activity/WatchedTrack'
 import { toFilters, toMenu } from '../../components/activity/focus'
@@ -66,6 +67,10 @@ export function History({ search: asked }: { search: HistorySearch }) {
   const rows = useMemo(() => pages?.flatMap((p) => p.items) ?? [], [pages])
   const days = useMemo(() => linesByDay(rows, today, folds), [rows, today, folds])
   const totals = useMemo(() => dayTotals(pages ?? []), [pages])
+
+  // Its rows, and the sittings an opened one was told: one begun away and finished at home has a town only in them.
+  const opened = useQueries({ queries: [...open].map((g) => ({ ...historyGroupQuery(g), enabled: false })) })
+  const places = [...rows, ...opened.flatMap((g) => g.data?.items ?? [])]
 
   // What isn't in the list any more isn't chosen: Delete takes what can be seen.
   if (picked?.size) {
@@ -135,6 +140,7 @@ export function History({ search: asked }: { search: HistorySearch }) {
       </DayList>
 
       {first && rows.length > 0 && <HistoryFoot words={showingWords(rows.length, first.total, first.totalCapped)} of={history} onMore={earlier} />}
+      <TownsCredit rows={places} />
 
       {asking && !!picked?.size && (
         <DeleteViewings
@@ -262,7 +268,7 @@ function OpenedViewing({ viewing: v }: { viewing: Viewing }) {
           <li key={s.id} className={openedLine}>
             <When at={s.startedAt} />
             <span>{sittingWords(s)}</span>
-            <span className="text-neutral-400">{[placeWords(s.network), sentShort({ mode: s.mode, step: s.detail?.stream.step }).toLowerCase(), troubleWords(s)?.toLowerCase()].filter(Boolean).join(' · ')}</span>
+            <span className="text-neutral-400">{[placeWords(s), sentShort({ mode: s.mode, step: s.detail?.stream.step }).toLowerCase(), troubleWords(s)?.toLowerCase()].filter(Boolean).join(' · ')}</span>
           </li>
         ))}
       </OpenedLines>

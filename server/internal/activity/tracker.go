@@ -762,11 +762,13 @@ type Viewer struct {
 
 // LivePlay is a play in progress, as Now playing shows it.
 type LivePlay struct {
-	ID               string     `json:"id"`
-	User             UserRef    `json:"user"`
-	Device           Device     `json:"device"`
-	IP               string     `json:"ip,omitempty" doc:"Shown to admins and to the person watching."`
-	Network          string     `json:"network" enum:"local,tailnet,remote"`
+	ID      string  `json:"id"`
+	User    UserRef `json:"user"`
+	Device  Device  `json:"device"`
+	IP      string  `json:"ip,omitempty" doc:"Shown to admins and to the person watching."`
+	Network string  `json:"network" enum:"local,tailnet,remote"`
+	// Near is the API's, for admins (getActivity).
+	Near             string     `json:"near,omitempty" required:"false" doc:"Admins: roughly where an away address is, the town as a rule, while the server looks addresses up."`
 	State            string     `json:"state" enum:"playing,paused,buffering"`
 	StartedAt        time.Time  `json:"startedAt"`
 	LastSeenAt       time.Time  `json:"lastSeenAt"`
