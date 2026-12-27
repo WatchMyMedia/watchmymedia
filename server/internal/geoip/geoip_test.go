@@ -3,12 +3,14 @@ package geoip
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -26,6 +28,7 @@ import (
 type bench struct {
 	*Service
 	t      *testing.T
+	conn   *sql.DB
 	store  *settings.Store
 	mirror *geoiptest.Mirror
 	mm     *geoiptest.MaxMind
@@ -37,8 +40,8 @@ type bench struct {
 
 func newBench(t *testing.T) *bench {
 	t.Helper()
-	_, q := dbtest.Open(t)
-	b := &bench{t: t, store: settings.New(q), mirror: geoiptest.NewMirror(t), mm: geoiptest.NewMaxMind(t), dir: filepath.Join(t.TempDir(), "geoip"),
+	conn, q := dbtest.Open(t)
+	b := &bench{t: t, conn: conn, store: settings.New(q), mirror: geoiptest.NewMirror(t), mm: geoiptest.NewMaxMind(t), dir: filepath.Join(t.TempDir(), "geoip"),
 		clock: time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC), free: 100 << 30}
 	b.restart()
 	return b
@@ -358,7 +361,7 @@ func TestAFailedFetchLeavesTheLastGoodDatabase(t *testing.T) {
 			b.mirror.Publish("2026-02", geoiptest.DBIPProvider(b.clock), geoiptest.DBIPProvider(b.clock), nil)
 		}, "the download from HOST is not a database this server can read"},
 		"a disk too full": {func(b *bench) { b.publish(time.February, nil); b.free = 100 << 20 },
-			"not enough free space where the server keeps its data: 512 MB needed, 100 MB free"},
+			"not enough free space where the server keeps its data: 501 MB needed, 104 MB free"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -418,11 +421,203 @@ func TestAnUnreachableMirrorAndASilentOne(t *testing.T) {
 	where := strings.TrimSuffix(strings.TrimPrefix(b.mirror.URL, "http://"), "/geo")
 	b.want(Ready, "the download from "+where+" was cut short")
 
+	// Silent from the start, with not even a first answer. One comes in the
+	// end, so that a server that waits for it fails here and doesn't hang.
+	b.mirror.Answer("/geo/dbip-city-lite-2026-02.mmdb.gz", func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case <-held:
+		case <-time.After(10 * time.Second):
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	b.clock = b.clock.Add(25 * time.Hour)
+	b.tick()
+	b.want(Ready, "could not reach "+where)
+
 	b.opts.URL = "http://127.0.0.1:1/geo"
 	b.clock = b.clock.Add(25 * time.Hour)
 	b.tick()
 	b.want(Ready, "could not reach 127.0.0.1:1")
 	b.wantPlace(SourceDBIP, wantTown)
+}
+
+// A download that keeps sending, but would never be done, is given up on.
+func TestADownloadThatNeverEndsIsGivenUpOn(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	b.ready()
+	b.publish(time.February, nil)
+	b.silence, b.least = time.Hour, 300*time.Millisecond
+	b.mirror.Answer("/geo/dbip-city-lite-2026-02.mmdb.gz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		for range 1000 { // 10 seconds of it, for a server that would wait
+			_, _ = w.Write([]byte{0x1f})
+			_ = http.NewResponseController(w).Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	})
+	b.clock = b.clock.Add(25 * time.Hour)
+	b.tick()
+	b.want(Ready, "the download from "+strings.TrimSuffix(strings.TrimPrefix(b.mirror.URL, "http://"), "/geo")+" took too long")
+	b.wantPlace(SourceDBIP, wantTown)
+	b.wantFiles("dbip city", "dbip asn")
+
+	// What it may take goes by its size: an hour and more for the towns, and
+	// under a day for the largest there may be.
+	s := New(Options{})
+	if small, towns, largest := s.within(1), s.within(60_000_000), s.within(databaseMost); small != 15*time.Minute || towns < time.Hour || towns > 2*time.Hour || largest > 24*time.Hour {
+		t.Errorf("a download may take %v, %v and %v", small, towns, largest)
+	}
+}
+
+// The database is on the disk before it has the name it is known by.
+func TestADatabaseIsWrittenOutBeforeItIsNamed(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	b.ready()
+	b.publish(time.February, nil)
+	var flushed []string
+	b.flush = func(f *os.File) error {
+		flushed = append(flushed, filepath.Ext(f.Name()))
+		b.wantFiles("dbip city", "dbip asn", filepath.Base(f.Name())+" ") // under its first name only
+		return &os.PathError{Op: "sync", Path: f.Name(), Err: errors.New("input/output error")}
+	}
+	b.clock = b.clock.Add(25 * time.Hour)
+	b.tick()
+	if len(flushed) != 1 || flushed[0] != ".tmp" {
+		t.Errorf("written out: %q", flushed)
+	}
+	b.want(Ready, "the database could not be saved: input/output error")
+	b.wantPlace(SourceDBIP, wantTown)
+	b.wantFiles("dbip city", "dbip asn")
+}
+
+// refuse has the database turn down what the lookup writes of its files.
+func (b *bench) refuse() (undo func()) {
+	b.t.Helper()
+	exec := func(q string) {
+		if _, err := b.conn.ExecContext(b.t.Context(), q); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	exec(`CREATE TRIGGER refuse_set BEFORE INSERT ON settings WHEN NEW.key = '` + settings.KeyPlacesDatabases + `' BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`)
+	exec(`CREATE TRIGGER refuse_delete BEFORE DELETE ON settings WHEN OLD.key = '` + settings.KeyPlacesDatabases + `' BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`)
+	return func() { exec(`DROP TRIGGER refuse_set`); exec(`DROP TRIGGER refuse_delete`) }
+}
+
+// A restart opens the files the settings name. Those stay until the settings
+// name others, and what the settings may not name goes all the same.
+func TestTheDatabasesTheSettingsNameStay(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	b.ready()
+	b.publish(time.February, nil)
+	undo := b.refuse()
+	b.clock = b.clock.Add(25 * time.Hour)
+	b.tick()
+	if st := b.Status(); st.State != Ready || !strings.HasPrefix(st.Error, "the database could not be saved: ") {
+		t.Errorf("status %+v", st)
+	}
+	b.wantPlace(SourceDBIP, wantTown)
+	b.Close()
+	undo()
+	b.restart()
+	b.wantPlace(SourceDBIP, wantTown)
+	b.wantFiles("dbip city", "dbip asn")
+	if at := b.Status().DatabaseDate; at.Month() != time.January {
+		t.Errorf("it opened %v's", at)
+	}
+	b.tick()
+	b.want(Ready, "")
+	b.wantPlace(SourceDBIP, wantTown)
+	b.wantFiles("dbip city", "dbip asn")
+	if at := b.Status().DatabaseDate; at.Month() != time.February {
+		t.Errorf("it fetched %v's", at)
+	}
+
+	// The server stopping between the download and what it stores of it:
+	// what came in whole is kept.
+	march := b.publish(time.March, nil)
+	ctx, stop := context.WithCancel(t.Context())
+	b.flush = func(*os.File) error { stop(); return nil }
+	b.clock = b.clock.Add(25 * time.Hour)
+	b.check(ctx)
+	if ctx.Err() == nil {
+		t.Fatal("nothing was fetched")
+	}
+	b.restart()
+	b.wantPlace(SourceDBIP, wantTown)
+	b.wantFiles("dbip city", "dbip asn")
+	if got := b.find(SourceDBIP, kindProvider).Packed; got != march.Files[1].SHA256 {
+		t.Error("the database that came in as the server stopped is lost")
+	}
+
+	// Taking MaxMind's key away, and turning the lookup off, delete theirs
+	// whether or not it can be stored that they are gone.
+	b.mm.Publish(b.clock, geoiptest.GeoLiteTown(b.clock), geoiptest.GeoLiteProvider(b.clock))
+	if err := b.SetMaxMind(t.Context(), geoiptest.AccountID, geoiptest.LicenseKey); err != nil {
+		t.Fatal(err)
+	}
+	b.tick()
+	b.wantFiles("maxmind city", "maxmind asn")
+	undo = b.refuse()
+	if err := b.SetMaxMind(t.Context(), "", ""); err == nil {
+		t.Error("what couldn't be stored went unsaid")
+	}
+	b.wantFiles()
+	undo()
+	b.tick()
+	b.wantFiles("dbip city", "dbip asn")
+	undo = b.refuse()
+	if err := b.SetEnabled(t.Context(), false); err == nil {
+		t.Error("what couldn't be stored went unsaid")
+	}
+	b.wantFiles()
+	undo()
+	b.restart()
+	b.want(Off, "")
+}
+
+// Closing waits for whatever is putting the files in order, which would
+// otherwise go on to use the ones that were closed.
+func TestClosingWaitsForWorkUnderWay(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	b.ready()
+	b.work.Lock()
+	closed := make(chan struct{})
+	go func() { defer close(closed); b.Close() }()
+	select {
+	case <-closed:
+		t.Error("it closed the databases under a check")
+	case <-time.After(50 * time.Millisecond):
+	}
+	b.wantPlace(SourceDBIP, wantTown)
+	b.work.Unlock()
+	<-closed
+	if found := b.Find(town); found.State == Ready {
+		t.Errorf("closed, it still finds %+v", found)
+	}
+
+	// Whichever comes first, what is said to be ready can be read.
+	readable := func() {
+		t.Helper()
+		if found := b.Find(town); found.State == Ready && found.Place == nil {
+			t.Fatal("it answers from a file that is closed")
+		}
+	}
+	for range 50 {
+		done := make(chan struct{})
+		go func() { defer close(done); b.check(t.Context()) }()
+		b.Close()
+		readable()
+		<-done
+		readable()
+	}
 }
 
 func TestADownloadStaysOnTheAddressConfigured(t *testing.T) {
@@ -535,6 +730,57 @@ func TestMaxMindTakesOverAndGivesBack(t *testing.T) {
 	b.wantFiles("dbip city", "dbip asn")
 }
 
+// DB-IP's answer until a whole set of MaxMind's is in. However long that
+// takes, they are asked for anew each day as they are without a key.
+func TestDBIPIsKeptNewUntilMaxMindTakesOver(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	b.ready()
+	b.mm.Publish(b.clock, geoiptest.GeoLiteTown(b.clock), geoiptest.GeoLiteProvider(b.clock))
+	if err := b.SetMaxMind(t.Context(), geoiptest.AccountID, geoiptest.LicenseKey); err != nil {
+		t.Fatal(err)
+	}
+	const city, failing = "/stored/GeoLite2-City/download/tar.gz", "MaxMind answered 500 Internal Server Error"
+	b.mm.Answer(city, geoiptest.Status(500))
+	b.tick()
+	b.want(Ready, failing)
+	b.wantPlace(SourceDBIP, wantTown)
+	b.wantFiles("dbip city", "dbip asn", "maxmind asn")
+
+	b.publish(time.February, nil)
+	b.clock = b.clock.Add(25 * time.Hour)
+	b.tick()
+	b.want(Ready, failing) // what is wrong is still that
+	b.wantPlace(SourceDBIP, wantTown)
+	b.wantFiles("dbip city", "dbip asn", "maxmind asn")
+	if at := b.Status().DatabaseDate; at.Month() != time.February {
+		t.Errorf("DB-IP's is still %v's", at)
+	}
+
+	// With both failing, what Settings says is about the one it asks.
+	b.mirror.Answer("/geo/index.json", geoiptest.Status(503))
+	b.clock = b.clock.Add(25 * time.Hour)
+	b.tick()
+	b.want(Ready, failing)
+	b.wantPlace(SourceDBIP, wantTown)
+	if !strings.Contains(b.logged.String(), "answered 503 Service Unavailable") {
+		t.Error("the log says nothing of DB-IP's failing too")
+	}
+
+	b.mm.Answer(city, nil)
+	b.mirror.Forget()
+	for range 2 {
+		b.clock = b.clock.Add(25 * time.Hour)
+		b.tick()
+		b.want(Ready, "")
+		b.wantPlace(SourceMaxMind, b.maxMindPlace())
+		b.wantFiles("maxmind city", "maxmind asn")
+	}
+	if seen := b.mirror.Seen(); len(seen) != 0 {
+		t.Errorf("with MaxMind's in place it asked %v", seen)
+	}
+}
+
 func TestMaxMindIsAskedBeforeItSends(t *testing.T) {
 	t.Parallel()
 	b := newBench(t)
@@ -600,6 +846,28 @@ func TestTheSignInGoesToMaxMindOnly(t *testing.T) {
 	}
 }
 
+// From a page that was encrypted to one that isn't, anyone on the way could
+// put another file in its place.
+func TestMaxMindIsNotFollowedOutOfHTTPS(t *testing.T) {
+	t.Parallel()
+	reached := false
+	plain := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	t.Cleanup(plain.Close)
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plain.URL, http.StatusFound)
+	}))
+	t.Cleanup(secure.Close)
+	client := *maxMindClient
+	client.Transport = secure.Client().Transport
+	res, err := client.Get(secure.URL)
+	if err == nil || !strings.Contains(err.Error(), "redirected from https to http") {
+		t.Errorf("answered %v, %v", res, err)
+	}
+	if reached {
+		t.Error("it followed")
+	}
+}
+
 // Some answer a HEAD with the date in the redirect itself, and refuse it
 // where the file is.
 func TestADateInTheRedirectIsEnough(t *testing.T) {
@@ -641,7 +909,7 @@ func TestAMaxMindSignInIsCheckedBeforeItIsKept(t *testing.T) {
 	for _, status := range []int{429, 500} {
 		b.mm.Answer("/GeoLite2-City/download", geoiptest.Status(status))
 		err := b.SetMaxMind(t.Context(), geoiptest.AccountID, geoiptest.LicenseKey)
-		if _, ok := errors.AsType[*Failure](err); !ok || !strings.Contains(err.Error(), fmt.Sprint(status)) {
+		if _, ok := errors.AsType[*Failure](err); !ok || !strings.Contains(err.Error(), fmt.Sprint(status)) || errors.Is(err, ErrWait) != (status == 429) {
 			t.Errorf("with %d: %v", status, err)
 		}
 	}
@@ -696,7 +964,7 @@ func TestAFailedFetchFromMaxMindIsSaidInWords(t *testing.T) {
 			"the download from MaxMind is not a database this server can read"},
 		"a tar cut in half": {geoiptest.Pack(geoiptest.Tarball("a/", nil)[:4]), 0, "the download from MaxMind is not a database this server can read"},
 		"a disk too full": {geoiptest.Tarball("a/", map[string][]byte{"b.mmdb": geoiptest.GeoLiteTown(built).Bytes()}), 1 << 20,
-			"not enough free space where the server keeps its data: 512 MB needed, 1 MB free"},
+			"not enough free space where the server keeps its data: 501 MB needed, 1 MB free"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

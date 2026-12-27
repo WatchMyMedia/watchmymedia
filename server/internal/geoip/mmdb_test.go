@@ -106,7 +106,7 @@ func TestReadsBothProvidersFiles(t *testing.T) {
 	}
 }
 
-// DB-IP names a part of the town after some towns. A place stops at the town.
+// DB-IP names a part of the town after some towns, which a place leaves out.
 func TestATownIsSaidWithoutItsDistrict(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]string{
@@ -125,8 +125,9 @@ func TestATownIsSaidWithoutItsDistrict(t *testing.T) {
 	}
 }
 
-// What is finer than a town is in every record and in no answer.
-func TestNothingFinerThanATownIsRead(t *testing.T) {
+// Coordinates are in every record, a postal code in some, and neither in any
+// answer.
+func TestNoCoordinatesOrPostalCodeAreRead(t *testing.T) {
 	t.Parallel()
 	b := geoiptest.GeoLiteTown(built).Bytes()
 	var lat [8]byte
@@ -182,6 +183,25 @@ func TestStepsOverWhatItDoesNotRead(t *testing.T) {
 	c := cursor{window: &window{src: bytes.NewReader([]byte{0x42, 'o', 'k', 1<<5 | 3<<3 | 7, 0, 0, 0, 0})}, end: 8, left: 10}
 	if s, err := c.text(3); err != nil || s != "ok" {
 		t.Errorf("through a long pointer: %q, %v", s, err)
+	}
+}
+
+// One address can't have the reader go through a record without end: past a
+// number of values no real one comes near, it is an error.
+func TestARecordOfTooManyValuesIsAnError(t *testing.T) {
+	t.Parallel()
+	for n, want := range map[int]error{valuesMost - 500: nil, valuesMost: errMalformed} {
+		r := geoiptest.City(geoiptest.Town, geoiptest.Region, geoiptest.Country, geoiptest.CountryCode)
+		many := make([]any, n)
+		for i := range many {
+			many[i] = true
+		}
+		r["a"] = many // before "city", as keys are written in order
+		d := open(t, geoiptest.Database{Type: "Some-City", Records: map[string]geoiptest.Record{"203.0.113.0/24": r}}.Bytes())
+		var p Place
+		if _, err := d.place(netip.MustParseAddr(geoiptest.InTown), &p); !errors.Is(err, want) || want == nil && p.Town != geoiptest.Town {
+			t.Errorf("a record of %d values and more: %+v, %v; want %v", n, p, err, want)
+		}
 	}
 }
 

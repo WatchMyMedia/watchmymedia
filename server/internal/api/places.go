@@ -18,7 +18,8 @@ import (
 
 // Roughly where the addresses in Activity are, looked up on this server's own
 // disk (internal/geoip). A place is an admin's to see, it is looked up as it
-// is read and never kept, and it is a town at the finest.
+// is read and never kept, and it is a town, or the part of a large city the
+// database names, and nothing finer.
 
 func init() {
 	// The settings take other services' keys: a refusal quotes no value back,
@@ -67,7 +68,7 @@ type ActivityAddressPlace struct {
 	// Own tells an admin that a proxy hides the viewers.
 	Own bool `json:"own,omitempty" required:"false" doc:"The address is this server's own: loopback or one of its interfaces. Plays from elsewhere that have it came through a proxy that isn't passing viewers' addresses on."`
 	ActivityPlaces
-	Place *geoip.Place `json:"place,omitempty" required:"false" doc:"Roughly where the address is, a town at the finest. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know."`
+	Place *geoip.Place `json:"place,omitempty" required:"false" doc:"Roughly where the address is: a town, or the part of a large city the database names, and nothing finer. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know."`
 }
 
 type ActivityAddressPlaceOutput struct{ Body ActivityAddressPlace }
@@ -209,6 +210,9 @@ func savePlacesMaxMind(ctx context.Context, deps Deps, in PlacesMaxMindUpdate) e
 	if f, ok := errors.AsType[*geoip.Failure](err); ok {
 		// Not the key's fault: nothing is saved, and trying again may work.
 		deps.Log.WarnContext(ctx, "could not check a MaxMind license key", "err", f, "cause", f.Unwrap())
+		if errors.Is(f, geoip.ErrWait) {
+			return otherService("MaxMind", huma.Error429TooManyRequests("MaxMind allows no more requests for now, so the key couldn't be checked and isn't saved; try again later"))
+		}
 		return otherService("MaxMind", huma.Error503ServiceUnavailable("the key couldn't be checked, so it isn't saved: "+f.Error()+"; try again"))
 	}
 	return placesError(err)

@@ -6519,7 +6519,7 @@ export interface components {
             network: "local" | "tailnet" | "remote";
             /** @description The address is this server's own: loopback or one of its interfaces. Plays from elsewhere that have it came through a proxy that isn't passing viewers' addresses on. */
             own?: boolean;
-            /** @description Roughly where the address is, a town at the finest. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know. */
+            /** @description Roughly where the address is: a town, or the part of a large city the database names, and nothing finer. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know. */
             place?: components["schemas"]["AddressPlace"];
             /**
              * @description The database in use, when ready, whose credit goes with the place.
@@ -7640,6 +7640,7 @@ export interface components {
              * @example Europe/London
              */
             timeZone?: string;
+            /** @description The town, or the part of a large city the database names. */
             town?: string;
             /**
              * Format: int64

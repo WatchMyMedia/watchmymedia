@@ -889,7 +889,7 @@
           },
           "place": {
             "$ref": "#/components/schemas/AddressPlace",
-            "description": "Roughly where the address is, a town at the finest. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know."
+            "description": "Roughly where the address is: a town, or the part of a large city the database names, and nothing finer. Absent unless ready, for an address at home, on the tailnet or the server's own, and for one the database doesn't know."
           },
           "source": {
             "description": "The database in use, when ready, whose credit goes with the place.",
@@ -3414,6 +3414,7 @@
             "type": "string"
           },
           "town": {
+            "description": "The town, or the part of a large city the database names.",
             "type": "string"
           },
           "withinKm": {

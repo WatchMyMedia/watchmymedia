@@ -1,10 +1,11 @@
-// Package geoip says roughly where an address on the internet is, to the
-// town, and which network it is registered to, from a database on the
-// server's own disk: no address is ever sent anywhere to be looked up.
+// Package geoip says roughly where an address on the internet is and which
+// network it is registered to, from a database on the server's own disk: no
+// address is ever sent anywhere to be looked up.
 //
-// It is off until an admin turns it on. The databases hold coordinates and
-// postal codes too, which are finer than anything the server should know of
-// a viewer: nothing here reads them, and Place has no field for them.
+// It is off until an admin turns it on. A place is a town, or the part of a
+// large city the database names, and nothing finer. The databases hold
+// coordinates and postal codes too, which are more than the server should
+// know of a viewer: nothing here reads them, and Place has no field for them.
 package geoip
 
 import (
@@ -13,6 +14,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -52,7 +54,7 @@ const (
 // Place is roughly where an address is and whose network it is on. Each part
 // is there only when the database has it.
 type Place struct {
-	Town        string `json:"town,omitempty" required:"false"`
+	Town        string `json:"town,omitempty" required:"false" doc:"The town, or the part of a large city the database names."`
 	Region      string `json:"region,omitempty" required:"false" doc:"The state, county or province, as the database has it."`
 	Country     string `json:"country,omitempty" required:"false"`
 	CountryCode string `json:"countryCode,omitempty" required:"false" example:"GB" doc:"The country's two letters (ISO 3166-1)."`
@@ -117,6 +119,9 @@ var (
 	ErrSignIn = errors.New("enter both a MaxMind Account ID, which is a number, and a license key")
 	// ErrRefused is MaxMind turning the sign-in down.
 	ErrRefused = errors.New("MaxMind refused the Account ID and license key")
+	// ErrWait is the cause of a Failure that is a service saying it has been
+	// asked too often.
+	ErrWait = errors.New("asked too often")
 )
 
 // Options make a Service.
@@ -145,8 +150,11 @@ type Options struct {
 type Service struct {
 	opts Options
 	wake chan struct{}
-	// silence is how long a download may send nothing.
-	silence time.Duration
+	// silence is how long a download may send nothing, and least how long
+	// any may take in all (within).
+	silence, least time.Duration
+	// flush has the disk hold what was written to a file.
+	flush func(*os.File) error
 
 	// changes is held through a change of the settings, so each is done
 	// with before the next, and work by whatever writes or deletes a file:
@@ -192,8 +200,8 @@ func New(opts Options) *Service {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
-	return &Service{opts: opts, wake: make(chan struct{}, 1), silence: time.Minute, open: map[string]*openFile{},
-		near: memo.NewMap[netip.Addr, string](0, nearMost)}
+	return &Service{opts: opts, wake: make(chan struct{}, 1), silence: time.Minute, least: 15 * time.Minute, flush: (*os.File).Sync,
+		open: map[string]*openFile{}, near: memo.NewMap[netip.Addr, string](0, nearMost)}
 }
 
 // now is the clock's time without the reading Go adds of a clock that stops
@@ -237,8 +245,12 @@ func (s *Service) Load(ctx context.Context) error {
 	return err
 }
 
-// Close closes the databases, after which no address is known.
+// Close closes the databases, after which no address is known. It waits for
+// a check or a change under way, which would go on to use what it closed, so
+// end Run's context first.
 func (s *Service) Close() {
+	s.work.Lock()
+	defer s.work.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.using = nil

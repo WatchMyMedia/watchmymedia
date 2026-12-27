@@ -88,12 +88,15 @@ func (s *Service) expired(f file) bool {
 // deleted, and one that is new is opened and used. work is held.
 func (s *Service) settle(ctx context.Context) error {
 	s.mu.RLock()
-	source, k := s.sourceLocked(), kept{CheckedAt: s.CheckedAt, Error: s.Error}
+	on, source, k := s.on, s.sourceLocked(), kept{CheckedAt: s.CheckedAt, Error: s.Error}
 	files := map[string]*openFile{}
+	var barred []string // what may not be kept, whatever else goes wrong
 	for _, f := range s.Files {
 		switch {
-		case !s.on, f.Source == SourceMaxMind && s.key == "":
+		case !on, f.Source == SourceMaxMind && s.key == "":
+			barred = append(barred, f.Name)
 		case s.expired(f):
+			barred = append(barred, f.Name)
 			s.opts.Log.Info("deleting a database of MaxMind's that could not be replaced in time", "database", f.Kind, "current_at", f.Current)
 		case s.open[f.Name] != nil:
 			files[f.Name] = &openFile{file: f, database: s.open[f.Name].database, src: s.open[f.Name].src}
@@ -106,7 +109,7 @@ func (s *Service) settle(ctx context.Context) error {
 			files[f.Name] = &openFile{file: f, database: db, src: src}
 		}
 	}
-	if !s.on {
+	if !on {
 		k = kept{}
 	}
 	s.mu.RUnlock()
@@ -146,7 +149,19 @@ func (s *Service) settle(ctx context.Context) error {
 		}
 		stored = string(b)
 	}
-	return errors.Join(s.opts.Settings.Set(ctx, settings.KeyPlacesDatabases, stored), s.sweep(files))
+	// A server that is stopping stores it too: the files are there already.
+	err := s.opts.Settings.Set(context.WithoutCancel(ctx), settings.KeyPlacesDatabases, stored)
+	if err != nil && on {
+		// The settings go on naming the files before these, which are the
+		// ones a restart opens. They stay until this is stored.
+		for _, name := range barred {
+			if gone := os.Remove(filepath.Join(s.opts.Dir, name)); !errors.Is(gone, fs.ErrNotExist) {
+				err = errors.Join(err, gone)
+			}
+		}
+		return err
+	}
+	return errors.Join(err, s.sweep(files))
 }
 
 func other(source string) string {

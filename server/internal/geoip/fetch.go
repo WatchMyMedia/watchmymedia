@@ -23,6 +23,7 @@ import (
 
 	"watchmymedia/server/internal/httpx"
 	"watchmymedia/server/internal/integrations/apiclient"
+	"watchmymedia/server/internal/replace"
 )
 
 const (
@@ -40,7 +41,13 @@ const (
 	databaseMost = 1 << 30
 	// spare is what a new database must leave free on the disk, which is
 	// often the one that plays are converted on.
-	spare = 512 << 20
+	spare = 500 * megabyte
+	// megabyte is a million bytes, as disks and downloads are sold and as
+	// the documentation counts these.
+	megabyte = 1_000_000
+	// slowest is the slowest connection a download is waited for on, in
+	// bytes a second.
+	slowest = 16 << 10
 )
 
 // Failure is why a check or a fetch failed. Error is in words for the person
@@ -127,6 +134,13 @@ func (s *Service) check(ctx context.Context) {
 		err = unsaved(err)
 	case source == SourceMaxMind:
 		err = s.fetchMaxMind(during, a)
+		// DB-IP's answer until a whole set of MaxMind's is in, however long
+		// that takes, and are kept new for as long.
+		if err != nil && s.Lookup().Source == SourceDBIP {
+			if stale := s.fetchDBIP(during); stale != nil && during.Err() == nil {
+				s.logFailure(SourceDBIP, stale)
+			}
+		}
 	default:
 		err = s.fetchDBIP(during)
 	}
@@ -144,11 +158,15 @@ func (s *Service) check(ctx context.Context) {
 	}
 	s.mu.Unlock()
 	if err != nil {
-		s.opts.Log.Warn("could not fetch the databases of where addresses are", "source", source, "err", err, "cause", errors.Unwrap(err))
+		s.logFailure(source, err)
 	}
 	if err := s.settle(ctx); err != nil && ctx.Err() == nil {
 		s.opts.Log.Warn("could not put the databases of where addresses are in order", "err", err)
 	}
+}
+
+func (s *Service) logFailure(source string, err error) {
+	s.opts.Log.Warn("could not fetch the databases of where addresses are", "source", source, "err", err, "cause", errors.Unwrap(err))
 }
 
 // have is the file of a kind in place from a source; the zero file when
@@ -387,7 +405,7 @@ func answer(who string, res *http.Response, err error) (*http.Response, error) {
 	_ = res.Body.Close()
 	status := strings.TrimSpace(fmt.Sprintf("%d %s", res.StatusCode, http.StatusText(res.StatusCode)))
 	if res.StatusCode == http.StatusTooManyRequests {
-		return nil, failed(nil, "%s allows no more downloads for now (%s)", who, status)
+		return nil, failed(ErrWait, "%s allows no more downloads for now (%s)", who, status)
 	}
 	return nil, failed(nil, "%s answered %s", who, status)
 }
@@ -413,17 +431,24 @@ func small(ctx context.Context, ask func(context.Context) (*http.Response, error
 	return httpx.ReadLimited(res.Body, listMost)
 }
 
-// parcel is a download as it comes in, counted and summed. It may take as
-// long as it takes, but not go silent.
+// parcel is a download as it comes in, counted and summed. A slow one is
+// waited for, but not one that goes silent, or that never gets done.
 type parcel struct {
 	who  string
 	body io.ReadCloser
 	end  context.CancelFunc
-	// quiet ends the download when it rings, after silence.
-	quiet      *time.Timer
-	silence    time.Duration
-	sum        hash.Hash
-	size, most int64
+	// Each ends the download when it rings: quiet after silence, and late at
+	// until, when all of it should have come.
+	quiet, late *time.Timer
+	silence     time.Duration
+	until       time.Time
+	sum         hash.Hash
+	size, most  int64
+}
+
+// within is how long a download of size bytes may take.
+func (s *Service) within(size int64) time.Duration {
+	return s.least + time.Duration(size/slowest)*time.Second
 }
 
 func (s *Service) download(ctx context.Context, who string, most int64, ask func(context.Context) (*http.Response, error)) (*parcel, error) {
@@ -435,7 +460,14 @@ func (s *Service) download(ctx context.Context, who string, most int64, ask func
 		end()
 		return nil, err
 	}
-	return &parcel{who: who, body: res.Body, end: end, quiet: quiet, silence: s.silence, sum: sha256.New(), most: most}, nil
+	size := most
+	if res.ContentLength > 0 {
+		size = min(size, res.ContentLength)
+	}
+	within := s.within(size)
+	until := time.Now().Add(within)
+	return &parcel{who: who, body: res.Body, end: end, quiet: quiet, late: time.AfterFunc(within, end), silence: s.silence, until: until,
+		sum: sha256.New(), most: most}, nil
 }
 
 func (p *parcel) Read(b []byte) (int, error) {
@@ -450,6 +482,7 @@ func (p *parcel) Read(b []byte) (int, error) {
 }
 
 func (p *parcel) Close() {
+	p.late.Stop()
 	p.end()
 	_ = p.body.Close()
 }
@@ -461,6 +494,8 @@ func (p *parcel) check(sum string) error {
 	switch {
 	case errors.Is(err, httpx.ErrTooLarge):
 		return oversized(err, p.who)
+	case err != nil && !time.Now().Before(p.until):
+		return failed(err, "the download from %s took too long", p.who)
 	case err != nil:
 		return failed(err, "the download from %s was cut short", p.who)
 	case hex.EncodeToString(p.sum.Sum(nil)) != sum:
@@ -476,7 +511,7 @@ func (s *Service) room(size int64) error {
 		return nil //nolint:nilerr // A disk that doesn't say may have room: writing finds out.
 	}
 	if need := uint64(size) + spare; free < need { //nolint:gosec // G115: neither a list's sizes nor a tar's are negative
-		return failed(nil, "not enough free space where the server keeps its data: %d MB needed, %d MB free", need>>20, free>>20)
+		return failed(nil, "not enough free space where the server keeps its data: %d MB needed, %d MB free", (need+megabyte-1)/megabyte, free/megabyte)
 	}
 	return nil
 }
@@ -535,7 +570,9 @@ func (s *Service) keep(ctx context.Context, d *parcel, f file, packed, unpacked 
 	case unpacked != "" && got != unpacked:
 		return wrongSum(d.who)
 	}
-	if err := tmp.Close(); err != nil {
+	// On the disk before it has its name, or a power cut could leave less of
+	// it under a name that says it is whole.
+	if err := errors.Join(s.flush(tmp), tmp.Close()); err != nil {
 		return unsaved(err)
 	}
 	f.Name = f.Source + "-" + f.Kind + "-" + got + ".mmdb"
@@ -555,6 +592,7 @@ func (s *Service) install(ctx context.Context, tmp, who string, f file) error {
 		if err := os.Rename(tmp, path); err != nil {
 			return unsaved(err)
 		}
+		replace.SyncFolder(s.opts.Dir)
 	}
 	f.Current = s.now()
 	s.mu.Lock()

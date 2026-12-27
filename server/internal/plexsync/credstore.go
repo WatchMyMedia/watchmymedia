@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"watchmymedia/server/internal/plex"
+	"watchmymedia/server/internal/replace"
 )
 
 // CredentialsDir is the connection grants' folder under the data folder.
@@ -91,7 +92,7 @@ func (s *credStore) put(g grant) (string, error) {
 		_ = os.Remove(tmp)
 		return "", err
 	}
-	syncDir(s.dir)
+	replace.SyncFolder(s.dir)
 	return ref, nil
 }
 
@@ -176,10 +177,3 @@ func (s *credStore) reconcile(live map[string]bool, grace time.Duration, now tim
 }
 
 func (s *credStore) path(ref string) string { return filepath.Join(s.dir, ref+".json") }
-
-func syncDir(dir string) {
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
-}

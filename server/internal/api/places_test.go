@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -28,11 +29,21 @@ type placesEnv struct {
 	logged *syncBuffer
 }
 
+// notLookedUp is the town the databases of a placesEnv have for addresses
+// that aren't on the internet.
+const notLookedUp = "Homeville"
+
 func newPlacesEnv(t *testing.T) *placesEnv {
 	t.Helper()
 	e := &placesEnv{mirror: geoiptest.NewMirror(t), mm: geoiptest.NewMaxMind(t), logged: &syncBuffer{}}
 	at := time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC)
-	e.mirror.Publish("2026-12", geoiptest.DBIPTown(at), geoiptest.DBIPProvider(at), nil)
+	// It knows addresses at home and on the tailnet too, as no real one
+	// does: what is said of those is never from it.
+	towns := geoiptest.DBIPTown(at)
+	for _, prefix := range []string{"192.168.0.0/16", "100.64.0.0/10", "fc00::/7", "127.0.0.0/8"} {
+		towns.Records[prefix] = geoiptest.City(notLookedUp, geoiptest.Region, geoiptest.Country, geoiptest.CountryCode)
+	}
+	e.mirror.Publish("2026-12", towns, geoiptest.DBIPProvider(at), nil)
 	e.mm.Publish(at, geoiptest.GeoLiteTown(at), geoiptest.GeoLiteProvider(at))
 	e.historyEnv = newHistoryEnv(t, activity.Config{Group: true}, func(d *Deps) {
 		d.Log = slog.New(slog.NewTextHandler(e.logged, nil))
@@ -179,7 +190,11 @@ func TestWhereAnAddressIs(t *testing.T) {
 	if p, _ := e.place(geoiptest.Unknown); p != (ActivityAddressPlace{IP: geoiptest.Unknown, Network: "remote", Lookup: "ready", Source: "dbip"}) {
 		t.Errorf("one the database doesn't know: %+v", p)
 	}
-	// At home, on the tailnet and the server itself: no place to look up.
+	// At home, on the tailnet and the server itself: nothing is looked up,
+	// though the database would have an answer.
+	if p := e.places.Find(netip.MustParseAddr("192.168.250.250")).Place; p == nil || p.Town != notLookedUp {
+		t.Fatalf("the database has %+v for an address at home", p)
+	}
 	own := []string{"127.0.0.1", "::1"}
 	for _, a := range interfaceAddrs() {
 		own = append(own, a.String())
@@ -211,7 +226,7 @@ func TestWhereAnAddressIs(t *testing.T) {
 	}
 }
 
-// noFiner fails for a reply that says more of where someone is than a town.
+// noFiner fails for a reply with coordinates or a postal code in it.
 func noFiner(t *testing.T, body []byte) {
 	t.Helper()
 	for _, s := range []string{"latitude", "longitude", "postal", geoiptest.PostalCode, "12.3", "98.7"} {
@@ -308,7 +323,15 @@ func TestWhatAnAddressIsNear(t *testing.T) {
 	if got, _ := near(e.client); !slices.Contains(got["now"], geoiptest.InTown6+" "+geoiptest.Town6) {
 		t.Errorf("now: %q", got["now"])
 	}
-	// A member sees their own viewings' addresses and nothing of where.
+	// A member sees their own viewings' addresses and nothing of where, one
+	// going on now included.
+	e.startAt(geoiptest.InTown6, e.memberID, filmItem(6, "Quarry"), 0, direct)
+	if got, _ := near(e.member); !slices.Contains(got["now"], geoiptest.InTown6+" ") {
+		t.Errorf("a member's own play from away isn't in their Now playing: %q", got["now"])
+	}
+	if got, _ := near(e.client); !slices.Equal(got["now"], []string{"192.168.1.20 ", geoiptest.InTown6 + " " + geoiptest.Town6, geoiptest.InTown6 + " " + geoiptest.Town6}) {
+		t.Errorf("an admin's: %q", got["now"])
+	}
 	for who, header := range map[string][]string{"a member": nil, "an admin seeing the server as them": {viewAsHeader, fmt.Sprint(e.memberID)}} {
 		c := e.member
 		if header != nil {
@@ -332,9 +355,9 @@ func TestNearLeavesTheTrackersListAlone(t *testing.T) {
 	e.put(`{"placesEnabled":true}`, http.StatusOK)
 	e.until("ready")
 	n := newNearer(Deps{Places: e.places}, true)
-	list := []activity.DeviceEntry{{LastIP: geoiptest.InTown, Network: "remote", Browsers: []activity.DeviceEntry{{LastIP: geoiptest.InTown6, Network: "remote"}, {LastIP: "192.168.1.20", Network: "local"}}}}
+	list := []activity.DeviceEntry{{LastIP: geoiptest.InTown, Network: "remote", Browsers: []activity.DeviceEntry{{LastIP: geoiptest.InTown6, Network: "remote"}, {LastIP: "192.168.1.20", Network: "local"}, {LastIP: "100.101.102.103", Network: "tailnet"}}}}
 	got := n.devices(list)
-	if got[0].Near != geoiptest.Town || got[0].Browsers[0].Near != geoiptest.Town6 || got[0].Browsers[1].Near != "" {
+	if got[0].Near != geoiptest.Town || got[0].Browsers[0].Near != geoiptest.Town6 || got[0].Browsers[1].Near != "" || got[0].Browsers[2].Near != "" {
 		t.Errorf("filled in as %+v", got)
 	}
 	if list[0].Near != "" || list[0].Browsers[0].Near != "" {
@@ -384,10 +407,26 @@ func TestMaxMindKeyInSettings(t *testing.T) {
 	put(fmt.Sprintf(`{"placesMaxMind":{"accountId":"1","licenseKey":"x","key":%q}}`, geoiptest.LicenseKey), http.StatusUnprocessableEntity)
 	e.mm.Answer("/GeoLite2-City/download", geoiptest.Status(http.StatusInternalServerError))
 	_, r := e.put(signIn(geoiptest.AccountID, geoiptest.LicenseKey), http.StatusServiceUnavailable)
-	if !bytes.Contains(r.Body, []byte("MaxMind answered 500 Internal Server Error")) {
-		t.Errorf("with MaxMind down: %s", r.Body)
-	}
 	said = append(said, r.Body)
+	// Each of what can go wrong has a status and words of its own.
+	for _, c := range []struct {
+		answer http.HandlerFunc
+		status int
+		detail string
+	}{
+		{geoiptest.Status(http.StatusUnauthorized), http.StatusUnprocessableEntity, "MaxMind refused the Account ID and license key"},
+		{geoiptest.Status(http.StatusTooManyRequests), http.StatusTooManyRequests, "MaxMind allows no more requests for now, so the key couldn't be checked and isn't saved; try again later"},
+		{geoiptest.Status(http.StatusInternalServerError), http.StatusServiceUnavailable, "the key couldn't be checked, so it isn't saved: MaxMind answered 500 Internal Server Error; try again"},
+		{func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, http.StatusServiceUnavailable, "the key couldn't be checked, so it isn't saved: could not reach MaxMind; try again"},
+	} {
+		e.mm.Answer("/GeoLite2-City/download", c.answer)
+		_, r := e.put(signIn(geoiptest.AccountID, geoiptest.LicenseKey), c.status)
+		var problem struct{ Detail string }
+		if err := json.Unmarshal(r.Body, &problem); err != nil || problem.Detail != c.detail {
+			t.Errorf("%d says %q, want %q", c.status, problem.Detail, c.detail)
+		}
+		said = append(said, r.Body)
+	}
 	e.mm.Answer("/GeoLite2-City/download", nil)
 	if s := e.until("off"); s.MaxMindKeySet || s.MaxMindAccountID != "" || s.Source != "dbip" {
 		t.Errorf("one of them was kept: %+v", s)
