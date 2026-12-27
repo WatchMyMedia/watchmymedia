@@ -160,6 +160,16 @@ updates:
   # command, not a file.
   enabled: true
   url: https://downloads.watchmy.media/releases.json
+places:
+  # Where addresses are (Settings › History): an admin can turn on looking up
+  # roughly where an address in Activity is and which provider it belongs to.
+  # The server then fetches two databases of DB-IP's from url, asks once a day
+  # whether there are newer ones, and looks addresses up in them on its own
+  # disk: no address is sent anywhere. With MaxMind's license key, entered in
+  # Settings, it fetches MaxMind's from MaxMind instead. An empty url, or
+  # updates.enabled false, is a server that should not reach the internet,
+  # where this can't be turned on (WATCHMYMEDIA_PLACES_URL).
+  url: https://downloads.watchmy.media/geo
 lists:
   # Rows on Home and the library screens can be made from lists: TMDB's
   # trending titles, charts and discover (with the server's TMDB key) and

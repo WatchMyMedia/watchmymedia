@@ -52,6 +52,7 @@ type Config struct {
 	// development builds; leave it empty otherwise.
 	OpenSubtitles OpenSubtitlesConfig `yaml:"opensubtitles"`
 	Updates       UpdatesConfig       `yaml:"updates"`
+	Places        PlacesConfig        `yaml:"places"`
 	Lists         ListsConfig         `yaml:"lists"`
 	Workers       WorkersConfig       `yaml:"workers"`
 }
@@ -89,6 +90,18 @@ const HostUnraid = "unraid"
 
 // DefaultUpdatesURL is the release list the release workflow publishes.
 const DefaultUpdatesURL = "https://downloads.watchmy.media/releases.json"
+
+// PlacesConfig is looking up where the addresses in Activity are, which an
+// admin turns on in Settings.
+type PlacesConfig struct {
+	// URL is the folder the databases are fetched from: DB-IP's free ones,
+	// with a list of them. Empty, or with Updates off, is a server that
+	// should never reach the internet: the lookup can't be turned on.
+	URL string `yaml:"url"`
+}
+
+// DefaultPlacesURL is where DB-IP's databases are published for servers.
+const DefaultPlacesURL = "https://downloads.watchmy.media/geo"
 
 // OpenSubtitlesConfig is the online subtitle provider's API key and address
 // (the address exists for tests). The account downloads count against is
@@ -293,6 +306,7 @@ func Default() Config {
 		Cast:    CastConfig{Enabled: true, AppID: DefaultCastAppID, ReceiverOrigins: []string{DefaultCastReceiverOrigin}},
 		FFmpeg:  FFmpegConfig{FFmpeg: "ffmpeg", FFprobe: "ffprobe"},
 		Updates: UpdatesConfig{Enabled: true, URL: DefaultUpdatesURL},
+		Places:  PlacesConfig{URL: DefaultPlacesURL},
 		Lists:   ListsConfig{Enabled: true},
 	}
 }
@@ -361,6 +375,7 @@ func applyEnv(cfg *Config) error {
 		cfg.Network.AdminNetworks = netguard.SplitList(v)
 	}
 	str("UPDATES_URL", &cfg.Updates.URL)
+	str("PLACES_URL", &cfg.Places.URL)
 	str("INSTALL", &cfg.Updates.Install)
 	// Not a WATCHMYMEDIA_ variable: Unraid's own, set on every container it runs.
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("HOST_OS")), "Unraid") {
@@ -560,9 +575,14 @@ func (c *Config) finalize() error {
 	}
 	if c.Updates.Enabled {
 		c.Updates.URL = strings.TrimSpace(c.Updates.URL)
-		if u, err := url.Parse(c.Updates.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		if !webAddress(c.Updates.URL) {
 			return fmt.Errorf("updates.url %q must be an address such as %s", c.Updates.URL, DefaultUpdatesURL)
 		}
+	}
+	if c.Places.URL = strings.TrimSpace(c.Places.URL); !c.Updates.Enabled {
+		c.Places.URL = ""
+	} else if c.Places.URL != "" && !webAddress(c.Places.URL) {
+		return fmt.Errorf("places.url %q must be an address such as %s, or empty", c.Places.URL, DefaultPlacesURL)
 	}
 	c.FFmpeg.FFmpeg = ResolveTool(c.FFmpeg.FFmpeg)
 	c.FFmpeg.FFprobe = ResolveTool(c.FFmpeg.FFprobe)
@@ -584,6 +604,12 @@ func (c *CastConfig) finalize() error {
 		c.ReceiverOrigins[i] = o
 	}
 	return nil
+}
+
+// webAddress reports whether s is a whole http or https address.
+func webAddress(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // ResolveTool turns a bare tool name into the path of that tool next
