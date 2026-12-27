@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/geoip"
 	"watchmymedia/server/internal/netguard"
 )
@@ -106,6 +108,64 @@ func ownAddress(a netip.Addr) bool {
 	return a.IsLoopback() || slices.Contains(interfaceAddrs(), a.WithZone(""))
 }
 
+// nearWithin is how long one reply may spend on looking up what its
+// addresses are near: a list is worth more than the towns in it, and a slow
+// disk that hasn't read the database lately may take a tenth of a second for
+// each address. The ones left out are there the next time it is asked for.
+const nearWithin = time.Second
+
+// nearer says what the addresses of one reply are near. A nil one says
+// nothing and costs nothing: whoever asks isn't an admin, or the lookup isn't
+// ready.
+type nearer struct {
+	places *geoip.Service
+	own    func() []netip.Addr
+	until  time.Time
+}
+
+func newNearer(deps Deps, admin bool) *nearer {
+	if !admin || deps.Places.Status().State != geoip.Ready {
+		return nil
+	}
+	return &nearer{places: deps.Places, own: sync.OnceValue(interfaceAddrs), until: time.Now().Add(nearWithin)}
+}
+
+// of is the town, or what is known of where it is, that an address away from
+// home is near; "" for any other and for the server's own.
+func (n *nearer) of(ip, network string) string {
+	if n == nil || network != netguard.NetRemote || time.Now().After(n.until) {
+		return ""
+	}
+	a, err := netip.ParseAddr(ip)
+	if err != nil || slices.Contains(n.own(), a.Unmap()) {
+		return ""
+	}
+	return n.places.Near(a.Unmap())
+}
+
+func (n *nearer) history(rows []activity.HistoryRow) {
+	if n == nil {
+		return
+	}
+	for i := range rows {
+		rows[i].Near = n.of(rows[i].IP, rows[i].Network)
+	}
+}
+
+// devices is the entries with what they are near. The tracker keeps the
+// list it gave out for the next who asks, so it is a copy that is filled in.
+func (n *nearer) devices(entries []activity.DeviceEntry) []activity.DeviceEntry {
+	if n == nil || entries == nil {
+		return entries
+	}
+	entries = slices.Clone(entries)
+	for i := range entries {
+		e := &entries[i]
+		e.Near, e.Browsers = n.of(e.LastIP, e.Network), n.devices(e.Browsers)
+	}
+	return entries
+}
+
 func placesSettings(s geoip.Status) *PlacesSettings {
 	when := func(t time.Time) *time.Time {
 		if t.IsZero() {
@@ -120,13 +180,13 @@ func placesSettings(s geoip.Status) *PlacesSettings {
 // savePlacesMaxMind keeps a MaxMind sign-in MaxMind has taken, or forgets the
 // one there is.
 func savePlacesMaxMind(ctx context.Context, deps Deps, in PlacesMaxMindUpdate) error {
-	err := placesError(deps.Places.SetMaxMind(ctx, in.AccountID, in.LicenseKey))
-	if _, ok := errors.AsType[huma.StatusError](err); err != nil && !ok {
+	err := deps.Places.SetMaxMind(ctx, in.AccountID, in.LicenseKey)
+	if f, ok := errors.AsType[*geoip.Failure](err); ok {
 		// Not the key's fault: nothing is saved, and trying again may work.
-		deps.Log.WarnContext(ctx, "could not check a MaxMind license key", "err", err)
-		return otherService("MaxMind", huma.Error503ServiceUnavailable("couldn't check the key with MaxMind, so it isn't saved: "+err.Error()))
+		deps.Log.WarnContext(ctx, "could not check a MaxMind license key", "err", f, "cause", f.Unwrap())
+		return otherService("MaxMind", huma.Error503ServiceUnavailable("the key couldn't be checked, so it isn't saved: "+f.Error()+"; try again"))
 	}
-	return err
+	return placesError(err)
 }
 
 // placesError is what a change the lookup refuses is answered with; any

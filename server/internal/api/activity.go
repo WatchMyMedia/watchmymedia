@@ -607,6 +607,11 @@ func registerActivity(h huma.API, deps Deps) {
 		out := &LiveActivityOutput{Body: LiveActivity{Plays: []activity.LivePlay{}}}
 		if deps.Activity != nil {
 			out.Body.Plays, out.Body.Summary = deps.Activity.Live(v)
+			near := newNearer(deps, v.Admin)
+			for i := range out.Body.Plays {
+				p := &out.Body.Plays[i]
+				p.Near = near.of(p.IP, p.Network)
+			}
 			// Others' plays, with the household's setting, leave out what
 			// the person can't see; their own are theirs alone, which an
 			// admin seeing the server as them doesn't see.
@@ -684,6 +689,7 @@ func registerActivity(h huma.API, deps Deps) {
 		if errors.Is(err, activity.ErrBadCursor) {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
+		newNearer(deps, v.Admin).history(page.Items)
 		return &HistoryOutput{Body: page}, err
 	})
 
@@ -721,6 +727,7 @@ func registerActivity(h huma.API, deps Deps) {
 				}
 			}
 		}
+		newNearer(deps, v.Admin).history(items)
 		out.Body.Items, out.Body.Waited = items, items[len(items)-1].Viewing
 		out.Body.Events, out.Body.EventsCut, err = deps.Activity.Events(ctx, items)
 		return out, err
@@ -982,7 +989,7 @@ func registerActivityDevices(h huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &ActivityDevicesOutput{}
-		out.Body.Items = items
+		out.Body.Items = newNearer(deps, true).devices(items)
 		return out, nil
 	})
 
@@ -999,6 +1006,12 @@ func registerActivityDevices(h huma.API, deps Deps) {
 		d, err := deps.Activity.Device(ctx, in.ID)
 		if err != nil {
 			return nil, notFound(err, "device not found")
+		}
+		near := newNearer(deps, true)
+		d.Near = near.of(d.LastIP, d.Network)
+		for i := range d.Addresses {
+			a := &d.Addresses[i]
+			a.Near = near.of(a.IP, a.Network)
 		}
 		return &ActivityDeviceOutput{Body: d}, nil
 	})

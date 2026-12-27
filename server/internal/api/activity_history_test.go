@@ -112,11 +112,17 @@ type sitting struct {
 // start begins a play and shows its first picture after two seconds.
 func (e *historyEnv) start(user int64, item activity.Item, from time.Duration, s activity.Stream) *sitting {
 	e.t.Helper()
+	return e.startAt("192.168.1.20", user, item, from, s)
+}
+
+// startAt is start for a play from an address.
+func (e *historyEnv) startAt(ip string, user int64, item activity.Item, from time.Duration, s activity.Stream) *sitting {
+	e.t.Helper()
 	if s.Mode == "" {
 		s.Mode = "direct"
 	}
 	id, err := e.tracker.Begin(e.t.Context(), activity.Start{UserID: user, UserName: fmt.Sprint("person ", user), RecordHistory: true, Item: item,
-		Device: activity.DeviceFrom(fmt.Sprint("tv-", user), "Living room TV", "", "", "", ""), IP: netip.MustParseAddr("192.168.1.20"),
+		Device: activity.DeviceFrom(fmt.Sprint("tv-", user), "Living room TV", "", "", "", ""), IP: netip.MustParseAddr(ip),
 		DurationMs: (2 * time.Hour).Milliseconds(), PositionMs: from.Milliseconds(), Stream: s})
 	if err != nil {
 		e.t.Fatal(err)
