@@ -267,3 +267,51 @@ func TestATitlesOwnPage(t *testing.T) {
 		}
 	}
 }
+
+// A deleted film's viewings stay in the history by its name. When its id
+// goes to another film they open nothing, on the page and in the file, and
+// someone who may not watch everything is not shown them as the new one's.
+func TestHistoryOfAFilmWhoseIDIsTaken(t *testing.T) {
+	t.Parallel()
+	e := newHistoryEnv(t, activity.Config{Group: true})
+	films := newLibrary(t, e.testEnv, "movie", "Films")
+	e.addMovie(films, 1, "Marigold")
+	old := e.addMovie(films, 2, "Tidewater")
+	e.start(e.memberID, filmItem(old.ID, old.Title), 0, activity.Stream{}).watch(time.Minute).stop()
+	e.after(time.Minute)
+	if r := doJSON(t, e.client, http.MethodPut, fmt.Sprintf("%s/api/users/%d/limits", e.URL, e.memberID),
+		`{"allFolders":true,"titles":[{"type":"movie","tmdbId":1,"allow":false}]}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("limiting the member: %d %s", r.StatusCode, r.Body)
+	}
+	if err := e.q.DeleteMovie(t.Context(), old.ID); err != nil {
+		t.Fatal(err)
+	}
+	taker := e.addMovie(films, 3, "The Night Desk")
+	if taker.ID != old.ID {
+		t.Fatalf("the new film has id %d, want the old one's %d", taker.ID, old.ID)
+	}
+
+	var page activity.Page
+	r := e.get(e.client, "/history", &page)
+	if len(page.Items) != 1 || page.Items[0].Item.Title != "Tidewater" || page.Items[0].Item.MovieID != nil || strings.Contains(string(r.Body), `"movieId"`) {
+		t.Errorf("history: %s", r.Body)
+	}
+	if e.get(e.client, fmt.Sprint("/history?movie=", taker.ID), &page); page.Total != 0 {
+		t.Errorf("the new film's history has %d viewings", page.Total)
+	}
+	if e.get(e.member, "/history", &page); page.Total != 0 {
+		t.Errorf("a member with limits is shown %+v", page.Items)
+	}
+	rows, err := csv.NewReader(strings.NewReader(string(e.get(e.client, "/history.csv", nil).Body))).ReadAll()
+	if err != nil || len(rows) != 2 || !slices.Contains(rows[1], "Tidewater") {
+		t.Errorf("the history's file: %q (%v)", rows, err)
+	}
+	var list activity.TitleList
+	if e.get(e.client, "/stats/titles?filter=never&sort=title", &list); !slices.Equal(titlesOf(list), []string{"Marigold", "The Night Desk"}) {
+		t.Errorf("never watched: %v", titlesOf(list))
+	}
+	var title activity.TitleDetail
+	if e.get(e.client, fmt.Sprint("/stats/titles/movie/", taker.ID), &title); title.Title != "The Night Desk" || title.Viewings != 0 || len(title.Watchers) != 0 {
+		t.Errorf("its page: %+v", title)
+	}
+}

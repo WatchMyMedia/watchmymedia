@@ -321,8 +321,10 @@ period and nobody who ever finished it, in the period or before; converted every
 more, and none played as the file is. A show is one title, with all its episodes' viewings and
 files. A film in two libraries is two titles, and one with two files, or files in two folders of one
 library, is one. Files that are missing and trailers don't count, and a title with no file left is
-in no list, though its page stays while History has a viewing of it. Someone whose history is off
-counts as having watched, and isn't named.
+in no list, though its page stays while History has a viewing of it. The server may give a deleted
+title's number to one added later: from then on the old viewings stay in History by name, without a
+page to open, and count for no title here. Someone whose history is off counts as having watched,
+and isn't named.
 
 The reasons plays were converted count the plays whose sound or picture was converted, not those
 only repackaged, which play the file as it is. One converted only for Boost dialogue or Reduce

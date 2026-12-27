@@ -500,8 +500,9 @@ func scanRow(rows *sql.Rows, grouped, detail bool) (HistoryRow, error) {
 	if fileID.Valid {
 		r.FileID = &fileID.Int64
 	}
-	if r.Item.Type == "episode" {
-		id := r.Item.ItemID
+	// Below zero is what is left of an id another title has now, which opens
+	// nothing: the row has only the name it was played under.
+	if id := r.Item.ItemID; r.Item.Type == "episode" && id > 0 {
 		r.Item.EpisodeID = &id
 	}
 	r.PlayedMs = played

@@ -226,7 +226,15 @@ func seedLibrary(tb testing.TB, conn *sql.DB) {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	for _, q := range []string{
+	// The titles here come after their history, which would let go of their
+	// ids as an earlier title's: that waits until they are in.
+	letsGo, err := readAll(context.Background(), conn, func(rows *sql.Rows, query *string) error { return rows.Scan(query) },
+		`SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%_leave_old_history'`)
+	if err != nil || len(letsGo) != 3 {
+		tb.Fatalf("%d triggers let the history of an earlier title go, want 3 (err %v)", len(letsGo), err)
+	}
+	for _, q := range slices.Concat([]string{
+		`DROP TRIGGER movies_leave_old_history`, `DROP TRIGGER shows_leave_old_history`, `DROP TRIGGER episodes_leave_old_history`,
 		`INSERT INTO libraries (id, type, name, path) VALUES (1, 'movie', 'Movies', '/movies'), (2, 'tv', 'TV', '/tv')`,
 		`INSERT INTO movies (id, library_id, tmdb_id, title, year, overview, credits)
 			SELECT movie_id, 1, movie_id, title, year, printf('%.300c', 'x'), printf('%.3000c', 'x') FROM history_items WHERE item_type = 'movie'`,
@@ -250,7 +258,7 @@ func seedLibrary(tb testing.TB, conn *sql.DB) {
 		`INSERT INTO plex_history_events (machine_identifier, source_epoch, user_id, plex_user_id, source_key, fingerprint, item_type, item_id, title, viewed_at, imported_at)
 			SELECT 'm', 'e', user_id, user_id, user_id || item_type || item_id, 'f', item_type, item_id, 'x', '2020-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
 			FROM watch_state WHERE (item_id + user_id) % 2 = 0`,
-	} {
+	}, letsGo) {
 		var args []any
 		if strings.Contains(q, "?") {
 			args = []any{string(probed)}

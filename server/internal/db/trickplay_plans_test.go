@@ -1,7 +1,6 @@
 package db
 
 import (
-	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -47,7 +46,7 @@ func TestTrickplayQueriesUseTheIndex(t *testing.T) {
 }
 
 // explainWithArgs is EXPLAIN QUERY PLAN's steps for query with these arguments.
-func explainWithArgs(t *testing.T, conn *sql.DB, query string, args ...any) []string {
+func explainWithArgs(t *testing.T, conn DBTX, query string, args ...any) []string {
 	t.Helper()
 	rows, err := conn.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
 	if err != nil {

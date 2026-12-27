@@ -621,6 +621,14 @@ two folders of a library is one. An unmatched file is none.
 - Started and left goes by the period for what was begun, and by all there
   is for whether anybody finished it: someone who did, and began it again,
   has a place that says they have not.
+- The history keeps what is deleted, by name and by id, and SQLite gives the
+  id of the newest title, once deleted, to the next one added. Triggers on
+  `movies`, `shows` and `episodes` (00075) have the history let go of an id
+  then: `movie_id` and `show_id` become NULL and `item_id` the row's own id
+  below zero, so its viewings stay in History by name, open nothing, and are
+  no title's; a show's are in no list of top shows. Until then a deleted
+  title keeps its page. Nothing may insert a title with an id of its own
+  choosing to bring one back: the triggers would take its history away.
 - `knownFrom` is the first day all of whose viewings are in the history:
   when the server began, or as far back as plays are kept.
 - Someone whose history isn't recorded makes a title watched, and is neither

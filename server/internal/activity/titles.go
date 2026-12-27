@@ -364,7 +364,7 @@ func (t *Tracker) titlePlays(ctx context.Context, days int) (titleCounts, error)
 				return out, err
 			}
 			key, ok := out.of[item]
-			if !ok { // a file matched to nothing is no title
+			if !ok { // a file matched to nothing is no title, nor is one whose id is another's now
 				continue
 			}
 			p := parts[key]

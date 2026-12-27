@@ -759,3 +759,163 @@ func TestTitlesOfCombinedLibraries(t *testing.T) {
 		t.Errorf("combined: %+v of %d", one, list.Figures.Titles)
 	}
 }
+
+// historyOf is what the history has of some words: each viewing's title,
+// and what it opens.
+func historyOf(t *testing.T, tr *Tracker, q string) []string {
+	t.Helper()
+	page, err := tr.History(t.Context(), Filter{Q: q})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, r := range page.Items {
+		out = append(out, strings.TrimSpace(fmt.Sprintf("%s %s %s %s", r.Item.Type, r.Item.ShowTitle, r.Item.Title,
+			jsonText(map[string]*int64{"movie": r.Item.MovieID, "show": r.Item.ShowID, "episode": r.Item.EpisodeID}))))
+	}
+	return out
+}
+
+func viewingsOf(t *testing.T, tr *Tracker, f Filter) int64 {
+	t.Helper()
+	page, err := tr.History(t.Context(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page.Total
+}
+
+// The id of a movie that is deleted is given to the next one added when it
+// was the newest. The history of the old one stays under its name, and none
+// of it is the new one's.
+func TestAMovieWithADeletedOnesID(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := titlesTracker(t)
+	watchState(t, conn, 1, "movie", 7, 10, time.Hour, false, c.t)
+	mustExec(t, conn, `INSERT INTO plex_history_events (machine_identifier, source_epoch, user_id, plex_user_id, source_key, fingerprint, item_type, item_id, title, viewed_at, imported_at)
+		VALUES ('m', 'e', 2, 2, 'k', 'f', 'movie', 7, 'x', '2024-02-01T20:00:00.000Z', '2026-10-01T00:00:00.000Z')`)
+	old := historyOf(t, tr, "marsh")
+	if want := `movie  Marsh Light {"episode":null,"movie":7,"show":null}`; len(old) != 3 || old[0] != want {
+		t.Fatalf("while it is there: %v, want %q thrice", old, want)
+	}
+	mustExec(t, conn, `DELETE FROM movies WHERE id = 7`)
+	if page, err := tr.Title(t.Context(), "movie", 7); err != nil || !page.Gone || page.Title != "Marsh Light" || page.Viewings != 3 || viewingsOf(t, tr, Filter{MovieID: 7}) != 3 {
+		t.Errorf("until its id is taken it has its page: %s (%v)", jsonText(page), err)
+	}
+
+	mustExec(t, conn, `INSERT INTO movies (library_id, tmdb_id, title) VALUES (1, 99, 'New Arrival')`)
+	mustExec(t, conn, `INSERT INTO media_files (library_id, path, size, mtime, movie_id) VALUES (1, '/movies/new.mkv', 77, '', (SELECT id FROM movies WHERE tmdb_id = 99))`)
+	_, never := listed(t, tr, TitlesQuery{Filter: TitlesNever, Sort: "title"})
+	if want := []string{marsh, orchard}; !slices.Equal(never, want) {
+		t.Fatalf("never watched: %v, want %v with the old id", never, want)
+	}
+	page, err := tr.Title(t.Context(), "movie", 7)
+	if err != nil || page.Title != "New Arrival" || page.Viewings != 0 || len(page.Watchers) != 0 || page.EverWatched {
+		t.Errorf("the new one's page: %s (%v)", jsonText(page), err)
+	}
+	if n := viewingsOf(t, tr, Filter{MovieID: 7}); n != 0 {
+		t.Errorf("the history of the new one has %d viewings", n)
+	}
+	// And once someone watches it, the two are still apart.
+	watch(t, tr, c, finishing(2, movie(7, "New Arrival")))
+	if got, want := historyOf(t, tr, "marsh"), `movie  Marsh Light {"episode":null,"movie":null,"show":null}`; len(got) != 3 || got[0] != want {
+		t.Errorf("the old one's: %v, want %q thrice", got, want)
+	}
+	if n := viewingsOf(t, tr, Filter{MovieID: 7}); n != 1 {
+		t.Errorf("the history of the new one has %d viewings, want 1", n)
+	}
+	list, _ := listed(t, tr, TitlesQuery{})
+	if l := list.line(t, marsh); l.Title != "New Arrival" || l.Viewings != 1 || l.People != 1 {
+		t.Errorf("the new one's line: %+v", l)
+	}
+	cards, err := tr.Cards(t.Context(), StatsQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	top := map[string]string{}
+	for _, m := range cards.PopularMovies {
+		top[m.Title] = fmt.Sprint(m.Plays, " ", jsonText(m.MovieID))
+	}
+	if top["Marsh Light"] != "3 null" || top["New Arrival"] != "1 7" {
+		t.Errorf("the most popular movies: %v", top)
+	}
+}
+
+// A show's id is its episodes' to keep too, and theirs are taken as well.
+func TestAShowWithADeletedOnesID(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := titlesTracker(t)
+	mustExec(t, conn, `INSERT INTO users (id, name, password_hash) VALUES (4, 'dee', 'x')`)
+	ash := episode(8, 3, "Old Kiln", "Ash", 1, 1)
+	watch(t, tr, c, sitting{user: 2, item: ash, plays: 10 * time.Minute})
+	c.add(time.Hour)
+	watch(t, tr, c, sitting{user: 2, item: ash, from: 10 * time.Minute, plays: 10 * time.Minute})
+	running := watch(t, tr, c, sitting{user: 4, item: ash, plays: time.Minute, running: true})
+	mustExec(t, conn, `DELETE FROM shows WHERE id = 3`)
+	if page, err := tr.Title(t.Context(), "show", 3); err != nil || !page.Gone || page.Title != "Old Kiln" || page.Viewings != 1 {
+		t.Errorf("until its id is taken it has its page: %s (%v)", jsonText(page), err)
+	}
+
+	mustExec(t, conn, `INSERT INTO shows (library_id, tmdb_id, title) VALUES (2, 99, 'New Harvest')`)
+	mustExec(t, conn, `INSERT INTO seasons (show_id, number) VALUES (3, 1)`)
+	mustExec(t, conn, `INSERT INTO episodes (season_id, show_id, number, title) VALUES ((SELECT id FROM seasons WHERE show_id = 3), 3, 1, 'Seed')`)
+	mustExec(t, conn, `INSERT INTO episode_files (episode_id, media_file_id) VALUES (8, 25)`)
+	// Someone was still watching the old one.
+	if _, err := tr.Heartbeat(t.Context(), running, 4, 0, Report{PositionMs: 90_000, State: StateStopped, Stalls: -1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, never := listed(t, tr, TitlesQuery{Filter: TitlesNever, Sort: "title"}); !slices.Contains(never, kiln) {
+		t.Errorf("never watched: %v, want the new show, %s, in it", never, kiln)
+	}
+	page, err := tr.Title(t.Context(), "show", 3)
+	if err != nil || page.Title != "New Harvest" || page.Viewings != 0 || len(page.Watchers) != 0 || page.EverWatched || page.Seasons[0].Episodes[0].ID != 8 {
+		t.Errorf("the new one's page: %s (%v)", jsonText(page), err)
+	}
+	if show, ep := viewingsOf(t, tr, Filter{ShowID: 3}), viewingsOf(t, tr, Filter{EpisodeID: 8}); show != 0 || ep != 0 {
+		t.Errorf("the history of the new one has %d viewings, and of its episode %d", show, ep)
+	}
+	watch(t, tr, c, finishing(1, episode(8, 3, "New Harvest", "Seed", 1, 1)))
+	if got, want := historyOf(t, tr, "kiln"), `episode Old Kiln Ash {"episode":null,"movie":null,"show":null}`; len(got) != 2 || got[0] != want || got[1] != want {
+		t.Errorf("the old one's: %v, want %q twice", got, want)
+	}
+	if show, ep := viewingsOf(t, tr, Filter{ShowID: 3}), viewingsOf(t, tr, Filter{EpisodeID: 8}); show != 1 || ep != 1 {
+		t.Errorf("the history of the new one has %d viewings, and of its episode %d, want 1 and 1", show, ep)
+	}
+	cards, err := tr.Cards(t.Context(), StatsQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range cards.TopShows {
+		if s.ShowID != nil && *s.ShowID == 3 && (s.Title != "New Harvest" || s.Plays != 1) {
+			t.Errorf("the new one among the most watched: %+v", s)
+		}
+	}
+}
+
+// An episode's id can be taken by another show's, while the show it was of
+// keeps its own.
+func TestAnEpisodeWithADeletedOnesID(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := titlesTracker(t)
+	watch(t, tr, c, finishing(2, episode(8, 3, "Old Kiln", "Ash", 1, 1)))
+	mustExec(t, conn, `DELETE FROM shows WHERE id = 3`)
+	mustExec(t, conn, `INSERT INTO episodes (season_id, show_id, number, title) VALUES (4, 2, 2, 'Two')`)
+	two := episode(8, 2, "Quiet Engines", "Two", 1, 2)
+	watch(t, tr, c, finishing(1, two))
+	if got, want := historyOf(t, tr, "kiln"), []string{`episode Old Kiln Ash {"episode":null,"movie":null,"show":3}`}; !slices.Equal(got, want) {
+		t.Errorf("the old one's: %v, want %v", got, want)
+	}
+	for id, want := range map[int64]string{3: "Old Kiln: Ash 1", 2: "Quiet Engines: One 0, Two 1"} {
+		page, err := tr.Title(t.Context(), "show", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var episodes []string
+		for _, e := range page.Seasons[0].Episodes {
+			episodes = append(episodes, fmt.Sprint(e.Title, " ", e.Viewings))
+		}
+		if got := page.Title + ": " + strings.Join(episodes, ", "); got != want {
+			t.Errorf("show %d: %q, want %q", id, got, want)
+		}
+	}
+}
