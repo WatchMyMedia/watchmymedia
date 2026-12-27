@@ -79,13 +79,19 @@ the user asks in this conversation; see Authority in the root file.
   what the one shown adds up to. A view keeps in the address what only
   another one uses, so going there and back changes nothing. A table the
   server sorts gives its columns a `sort` (`Parts.tsx`): the heading asks for
-  an order, and the page never sorts, filters or adds up the lines itself.
+  an order, and the page never sorts, filters or adds up the lines itself;
+  its tests draw stand-in lines in an order no column gives. While another
+  choice is read the last answer stays drawn, faded: Stats' Library keeps
+  what each was asked for with it (`asked`, `src/api/stats.ts`), and takes
+  its words, figures and links to viewings from that, and only its chips and
+  search box from the address.
   Stats' Library and a title's page in it (`Title.tsx`) are admins' alone,
   and only read and export: nothing on them changes a title or its files,
   and no wording suggests it. A title is out of the library when it has no
   `libraryId`; `gone` says only that none of its files is found, as while a
   drive is off. Its page is of all time, so its links to History carry no
-  period. A file's format is worded by File details' `versionTags`
+  period; its address keeps the list's choices only for the trail back. A
+  file's format is worded by File details' `versionTags`
   (`src/lib/titlePage.ts`), with the sound's own kind (DTS-HD MA) where the
   server names it. An
   IP address is always drawn by `Address` (`Address.tsx`), a button for who

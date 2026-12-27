@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { titlesCSV, titlesQuery, type TitleFilter, type TitleLine, type TitleList, type TitlesAsked } from '../../../api/stats'
@@ -7,6 +8,7 @@ import { LibraryChip } from '../../../components/activity/LibraryChip'
 import { ListFoot, SearchBox } from '../../../components/activity/ListParts'
 import { Failed, Figures, FilterChip, Nothing, PlainTable, type Column } from '../../../components/activity/Parts'
 import { choices } from '../../../components/activity/choices'
+import { useTakesFocus } from '../../../components/activity/focus'
 import { quietLink } from '../../../components/activity/styles'
 import { useReadAtTop } from '../../../components/activity/useReadAtTop'
 import { MoreMenu } from '../../../components/MoreMenu'
@@ -14,11 +16,10 @@ import { Poster } from '../../../components/Poster'
 import { useNow } from '../../../components/useNow'
 import { periodWords, showingWords, titlesWords, watchedWords } from '../../../lib/activityWords'
 import { mostlyConverts } from '../../../lib/deviceWords'
-import { midSentence } from '../../../lib/days'
 import { count, formatBytes } from '../../../lib/format'
 import { conversionReasons, mostlyWords } from '../../../lib/statsWords'
-import { countsNote, emptyLibrary, emptyList, lastWatched, lineWords, listLead, orderWords, outOf, sentLine, sortedBy, TITLE_FILTERS, TITLE_SORTS, titleKey, titleLines, titleOrder } from '../../../lib/titlesWords'
-import { inHistory, onlyTitle, type HistorySearch, type StatsSearch } from '../shared'
+import { countsNote, emptyLibrary, emptyList, lastWatched, lastWatchedAlone, lineWords, listLead, orderWords, outOf, sentLine, sortedBy, TITLE_FILTERS, TITLE_SORTS, titleKey, titleLines, titleOrder } from '../../../lib/titlesWords'
+import { daysSaid, inHistory, onlyTitle, type HistorySearch, type StatsSearch } from '../shared'
 
 type Set = (patch: Partial<StatsSearch>) => void
 type Row = ReturnType<typeof titleLines>[number]
@@ -29,8 +30,10 @@ const AFRESH = { kind: undefined, filter: undefined, q: undefined, sort: undefin
 /**
  * The library's titles with what was watched of each: how many nobody watches
  * and the room they take, then one title a line, searched, narrowed and sorted
- * by the server. It lists and exports; nothing in it changes a title or its
- * files.
+ * by the server. The chips and the box say what was chosen last; everything
+ * else, what the answer on screen was asked for (`shown`), as the last one
+ * stays drawn while another is read. It lists and exports; nothing in it
+ * changes a title or its files.
  */
 export function Library({ of, asked, search, set }: { of: UseInfiniteQueryResult<InfiniteData<TitleList>>; asked: TitlesAsked; search: StatsSearch; set: Set }) {
   const now = new Date(useNow(60_000))
@@ -41,9 +44,11 @@ export function Library({ of, asked, search, set }: { of: UseInfiniteQueryResult
   const { filter = 'watched', kind, library, q } = search
   const { sort, way } = titleOrder(search)
   const figures = first?.figures
-  const narrowed = !!(kind || q)
+  const shown = first?.asked ?? asked
   // What they all take is known of a whole list, not of a part of it.
-  const bytes = narrowed ? undefined : filter === 'never' ? figures?.neverBytes : filter === 'year' ? figures?.notInYearBytes : undefined
+  const bytes = isPart(shown) ? undefined : shown.filter === 'never' ? figures?.neverBytes : shown.filter === 'year' ? figures?.notInYearBytes : undefined
+  const [went, setWent] = useState<TitleFilter>()
+  const start = useTakesFocus<HTMLParagraphElement>(rows.length > 0 && isWhole(shown, went))
   const fade = `transition-opacity ${of.isPlaceholderData ? 'opacity-50' : ''}`
   if (figures?.titles === 0 && !of.isPlaceholderData)
     return (
@@ -58,7 +63,7 @@ export function Library({ of, asked, search, set }: { of: UseInfiniteQueryResult
     )
   return (
     <>
-      {!(of.isError && !first) && <InFigures figures={figures} search={search} days={asked.days ?? 0} className={fade} />}
+      {!(of.isError && !first) && <InFigures figures={figures} shown={shown} search={search} onShow={setWent} className={fade} />}
 
       <div className="mt-[22px] flex flex-wrap items-center gap-2">
         <SearchBox label="Search these titles" value={q} says="Search titles" onSearch={(q) => set({ q })} />
@@ -70,20 +75,22 @@ export function Library({ of, asked, search, set }: { of: UseInfiniteQueryResult
         </div>
         {/* Each list has an order of its own, so choosing another starts it in that one. */}
         <FilterChip name="Show" value={TITLE_FILTERS.find(([f]) => f === filter)?.[1]} set={filter !== 'watched'} items={choices(TITLE_FILTERS, filter, (f) => set({ filter: f === 'watched' ? undefined : f, sort: undefined, direction: undefined }))} />
-        {(narrowed || !!library || filter !== 'watched') && <ClearFilters onClear={() => set({ ...AFRESH, library: undefined })} />}
+        {(kind || q || library || filter !== 'watched') && <ClearFilters onClear={() => set({ ...AFRESH, library: undefined })} />}
         <div className="ml-auto">
-          <MoreMenu label="More" look="more" align="right" items={[{ label: 'Export as CSV', href: titlesCSV(asked) }]} />
+          <MoreMenu label="More" look="more" align="right" items={[{ label: 'Export as CSV', href: titlesCSV(shown) }]} />
         </div>
       </div>
 
       {!of.isFetchNextPageError && <Failed of={of} />}
-      {of.isSuccess && !rows.length && !of.isPlaceholderData && <Nothing>{emptyList(asked)}</Nothing>}
+      {of.isSuccess && !rows.length && !of.isPlaceholderData && <Nothing>{emptyList(shown)}</Nothing>}
 
       {rows.length > 0 && (
         <div className={fade}>
-          <p className="mb-3 mt-4 text-sm text-neutral-300">{listLead(asked, first.total, bytes, orderWords(sort, way))}</p>
+          <p ref={start} tabIndex={-1} className="mb-3 mt-4 text-sm text-neutral-300">
+            {listLead(shown, first.total, bytes, orderWords(shown.sort, shown.order))}
+          </p>
           <div className="panel @container overflow-x-auto">
-            <PlainTable label="Titles" columns={columns({ search, now, set })} rows={rows} rowKey={(r) => titleKey(r.line)} />
+            <PlainTable label="Titles" columns={columns({ shown, search, now, set })} rows={rows} rowKey={(r) => titleKey(r.line)} />
           </div>
           <ListFoot words={showingWords(rows.length, first.total, false, titlesWords)} rest="more titles" of={of} onMore={more} />
           <p className="mt-6 max-w-[760px] text-[13px] text-neutral-400">{countsNote(first.knownFrom, rows.some((r) => r.twice), now)} This is a list to read and export: nothing on it changes or deletes a file.</p>
@@ -93,12 +100,17 @@ export function Library({ of, asked, search, set }: { of: UseInfiniteQueryResult
   )
 }
 
-/** The library in four figures, each with the way to the titles it counts, whatever the list is kept to. */
-function InFigures({ figures: f, search, days, className }: { figures: TitleList['figures']; search: StatsSearch; days: number; className: string }) {
-  const { filter = 'watched', kind, q } = search
+/** Whether a list has only some of the titles its figure counts: those of one kind, or that match a search. */
+const isPart = ({ kind, q }: TitlesAsked) => !!(kind || q)
+/** Whether it is all of the titles one figure counts. */
+const isWhole = (asked: TitlesAsked, of: TitleFilter | undefined) => (asked.filter ?? 'watched') === of && !isPart(asked)
+
+/** The library in four figures, each with the way to the titles it counts, whatever the list is kept to. That goes once they are what is listed, so `onShow` hears which was pressed. */
+function InFigures({ figures: f, shown, search, onShow, className }: { figures: TitleList['figures']; shown: TitlesAsked; search: StatsSearch; onShow: (of: TitleFilter) => void; className: string }) {
+  const { days, library } = shown
   const showThem = (to: TitleFilter, n: number, what: string) =>
-    (to !== filter || kind || q) && n > 0 ? (
-      <Link to="/activity/stats" search={{ ...search, ...AFRESH, filter: to === 'watched' ? undefined : to }} className={quietLink}>
+    !isWhole(shown, to) && n > 0 ? (
+      <Link to="/activity/stats" search={{ ...search, ...AFRESH, days: daysSaid(days), library, filter: to === 'watched' ? undefined : to }} onClick={() => onShow(to)} className={quietLink}>
         Show {n === 1 ? 'it' : 'them'}
         <span className="sr-only">, {what}</span>
       </Link>
@@ -132,10 +144,10 @@ const number = 'text-right tabular-nums'
 const FIRST_TO_GO = '@max-[920px]:hidden'
 
 /** The columns, each sorted by a press on its heading: its own way round first, and the other on the next press. */
-function columns({ search, now, set }: { search: StatsSearch; now: Date; set: Set }): Column<Row>[] {
-  const { sort, way } = titleOrder(search)
-  const counted = (l: TitleLine, these: HistorySearch = {}) => inHistory({ days: search.days ?? 30, library: search.library }, { ...onlyTitle(l), ...these })
-  const by = (s: typeof sort): Column<Row>['sort'] => ({ on: s === sort ? way : undefined, ask: () => set(sortedBy(s, search)) })
+function columns({ shown, search, now, set }: { shown: TitlesAsked; search: StatsSearch; now: Date; set: Set }): Column<Row>[] {
+  const { days, library } = shown
+  const counted = (l: TitleLine, these: HistorySearch = {}) => inHistory({ days, library }, { ...onlyTitle(l), ...these })
+  const by = (s: typeof shown.sort): Column<Row>['sort'] => ({ on: s === shown.sort ? shown.order : undefined, ask: () => set(sortedBy(s, search)) })
   return [
     {
       head: 'Title',
@@ -145,13 +157,14 @@ function columns({ search, now, set }: { search: StatsSearch; now: Date; set: Se
         <div className="flex items-center gap-3">
           <Poster path={l.posterPath} size="w92" alt="" className="w-[34px]! shrink-0 rounded @max-[920px]:hidden" />
           <div className="min-w-0">
-            <Link to="/activity/stats/titles/$kind/$id" params={{ kind: l.kind, id: String(l.id) }} className="font-semibold hover:text-accent">
+            {/* Its page keeps the list's choices, for the way back. */}
+            <Link to="/activity/stats/titles/$kind/$id" params={{ kind: l.kind, id: String(l.id) }} search={{ ...search, view: undefined }} className="font-semibold hover:text-accent">
               {l.title}
             </Link>
             <span className={quiet}>{lineWords(l, twice)}</span>
             {/* Narrow, what has no column of its own goes under its name. */}
             <span className="hidden text-[12.5px] text-neutral-400 @max-[720px]:block">
-              {l.lastAt ? `Last watched ${midSentence(lastWatched(l, now))}` : lastWatched(l, now)}
+              {lastWatchedAlone(l, now)}
               {l.reason && (
                 <>
                   <br />

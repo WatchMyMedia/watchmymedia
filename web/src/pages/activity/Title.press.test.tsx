@@ -14,11 +14,12 @@ type Episode = TitleDetail['seasons'][number]['episodes'][number]
 const episode = (season: number, number: number, people: number, over: Partial<Episode> = {}): Episode => ({ id: 600 + (season - 1) * 20 + number, number, title: `Part ${number}`, people, finished: people, viewings: people, troubled: 0, ...over })
 const show = titlePage(kitesLine({ episodes: 5, people: 3 }), {
   knownFrom: '2026-10-30',
+  // Who watched last comes first, which is no order of the viewings, the time or the names: the page draws them as they come.
   watchers: [
     watcher(sam, { viewings: 19, playedMs: 850 * MIN, lastAt: ago(60), furthest: { seasonNumber: 2, episodeNumber: 1, place: 4, finished: true }, episodes: 4 }),
-    watcher(robin, { viewings: 9, playedMs: 410 * MIN, lastAt: ago(21 * DAY), furthest: { seasonNumber: 1, episodeNumber: 2, place: 2, finished: false }, episodes: 1 }),
     // Someone whose account is gone has no page to open, and no history of their own.
     watcher({ id: 0, name: 'Leo' }, { viewings: 1, playedMs: 90 * MIN, furthest: { seasonNumber: 1, episodeNumber: 1, place: 1, finished: true }, episodes: 1 }),
+    watcher(robin, { viewings: 9, playedMs: 410 * MIN, lastAt: ago(21 * DAY), furthest: { seasonNumber: 1, episodeNumber: 2, place: 2, finished: false }, episodes: 1 }),
   ],
   seasons: [
     { number: 1, episodes: [episode(1, 1, 3, { viewings: 4 }), episode(1, 2, 2, { finished: 1, troubled: 1 }), episode(1, 3, 1, { gone: true, troubled: 1 })] },
@@ -32,8 +33,8 @@ const show = titlePage(kitesLine({ episodes: 5, people: 3 }), {
 const movie = titlePage(titleLine({ viewings: 12, original: 0, soundConverted: 11, pictureConverted: 1, finished: 10 }), {
   knownFrom: '2026-10-30',
   watchers: [
+    watcher(leo, { viewings: 2, playedMs: 58 * MIN, lastAt: ago(60), stopped: { positionMs: 58 * MIN, durationMs: 121 * MIN } }),
     watcher(sam, { viewings: 10, playedMs: 480 * MIN, finished: true }),
-    watcher(leo, { viewings: 2, playedMs: 58 * MIN, lastAt: ago(9 * DAY), stopped: { positionMs: 58 * MIN, durationMs: 121 * MIN } }),
     watcher(robin, { viewings: 0, playedMs: 0, lastAt: undefined, finished: true }),
   ],
   conversions: { plays: 12, reasons: [{ reason: 'audio-format', plays: 11, mostly: { kind: 'device', device: bedroom, plays: 10 } }, { reason: 'subtitles', plays: 1 }] },
@@ -85,10 +86,10 @@ describe('A show', () => {
     await draw(<Title kind="show" id={61} />)
     expect(linesOf('h-who')).toEqual([
       expect.stringContaining('SamS2 E1, episode 4 of 5Today · 14 h 10 min · 19 viewings'),
-      expect.stringContaining('RobinS1 E2, episode 2 of 5December 2 · 6 h 50 min · 9 viewings'),
       expect.stringContaining('Leo (deleted)S1 E1, episode 1 of 5Yesterday · 1 h 30 min'),
+      expect.stringContaining('RobinS1 E2, episode 2 of 5December 2 · 6 h 50 min · 9 viewings'),
     ])
-    expect(widths('h-who')).toEqual(['80%', '30%', '20%'])
+    expect(widths('h-who')).toEqual(['80%', '20%', '30%'])
     expect(links('h-who')).toEqual([
       ['SSam', '/activity/users/2', {}],
       ['19 viewings', '/activity/history', { user: '2', show: '61' }],
@@ -131,6 +132,23 @@ describe('A show', () => {
     expect(links('h-episodes')).toEqual([])
   })
 
+  it('has a line for every episode as they come, though some have no id and share a number', async () => {
+    const complained = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // The last one's id is the number of those before it.
+    const extras = [episode(0, 9, 1, { title: 'Bloopers' }), episode(0, 2, 1, { id: undefined, title: 'The making of' }), episode(0, 2, 2, { id: undefined, title: 'On the beach' }), episode(0, 1, 1, { id: 2, title: 'Pilot' })]
+    answer(server, { '/api/stats/titles/show/61': { ...show, seasons: [{ number: 0, name: 'Specials', episodes: extras }, show.seasons[0]] } })
+    const p = await draw(<Title kind="show" id={61} />)
+    await press(p.button('Specials'))
+    const drawn = () => cells('Specials, episode by episode').map(([name]) => name)
+    expect(drawn()).toEqual(['E9 · Bloopers', 'E2 · The making of', 'E2 · On the beach', 'E1 · Pilot'])
+    // Nor is one left behind by going to another season and back.
+    await press(p.button('Season 1'))
+    await press(p.button('Specials'))
+    expect(drawn()).toHaveLength(4)
+    expect(complained.mock.calls).toEqual([])
+    complained.mockRestore()
+  })
+
   it('says how it played, why, and who each reason mostly came from', async () => {
     const p = await draw(<Title kind="show" id={61} />)
     expect(part('h-how')?.textContent).toContain('How it played29 viewings')
@@ -166,8 +184,8 @@ describe('A movie', () => {
     expect(document.querySelector('h1')?.textContent).toBe('The Glass Coast 2024')
     expect(p.words()).toContain('Movie · 38 GB')
     expect(linesOf('h-who')).toEqual([
+      expect.stringContaining('LeoStopped at 58 min of 2 h 1 minToday · 58 min · 2 viewings'),
       expect.stringContaining('SamFinishedYesterday · 8 h · 10 viewings'),
-      expect.stringContaining('LeoStopped at 58 min of 2 h 1 minDecember 14 · 58 min · 2 viewings'),
       // Known only from a mark: no day and no viewing to open.
       expect.stringMatching(/RobinFinishedMarked as watched$/),
     ])
@@ -268,6 +286,31 @@ describe('Whose page it is', () => {
     await vi.waitFor(() => expect(document.querySelector('h1')?.textContent).toBe('Paper Kites 2023'))
     expect(p.path()).toBe('/activity/stats/titles/show/61')
     expect(document.querySelector('nav[aria-label="Activity"]')).toBeNull()
+  })
+
+  it('goes back up to the list it was opened from as it was, whichever way the page was reached', async () => {
+    answer(server, { '/api/stats/titles': { items: [kitesLine()], total: 1 } })
+    const chosen = 'days=90&library=4&kind=show&filter=left&q=kites&sort=last&direction=asc'
+    const p = await draw(router.routeTree, { path: `/activity/stats?view=library&${chosen}` })
+    await vi.waitFor(() => expect(p.maybeButton('Paper Kites')).toBeDefined())
+    const list = p.router.state.location.search
+    await press(p.button('Paper Kites'))
+    await vi.waitFor(() => expect(document.querySelector('h1')).not.toBeNull())
+    // Its own page is of all time, and asks for nothing the list was narrowed to.
+    expect(server.to('GET', '/api/stats/titles/show/61').map((s) => s.query)).toEqual([undefined])
+    await press(p.button('Stats'))
+    await vi.waitFor(() => expect(p.maybeButton('Paper Kites')).toBeDefined())
+    expect(p.path()).toBe('/activity/stats')
+    expect(p.router.state.location.search).toEqual(list)
+    expect(p.button(/^Show [A-Z]/).textContent).toContain('Started and left')
+    // Reloaded, still being read or not there, it has the same way back.
+    server.on('GET', '/api/stats/titles/show/61', () => new Promise(() => {}))
+    server.on('GET', '/api/stats/titles/show/99', () => ({ status: 404, body: { title: 'Not Found', status: 404, detail: 'title not found' } }))
+    for (const title of ['show/61', 'show/99', 'person/3']) {
+      const at = await draw(router.routeTree, { path: `/activity/stats/titles/${title}?${chosen}` })
+      await vi.waitFor(() => expect(at.maybeButton('Stats')).toBeDefined())
+      expect(goes(at.button('Stats')), title).toEqual(['/activity/stats', { days: '90', library: '4', kind: 'show', filter: 'left', q: 'kites', sort: 'last', direction: 'asc', view: 'library' }])
+    }
   })
 
   it('is not a member’s: the page says so, and nothing is asked', async () => {

@@ -10,7 +10,7 @@ import { thumb } from '../../components/thumb'
 import { periodLength, periodWords, titlesWords, viewingsWords, watchedWords } from '../../lib/activityWords'
 import { keptWords, nothingWords } from '../../lib/statsWords'
 import { titlesAsked, viewingsKept } from '../../lib/titlesWords'
-import { columnsOf, PERIODS, useActivityAdmin, type StatsSearch } from './shared'
+import { columnsOf, daysSaid, PERIODS, useActivityAdmin, type StatsSearch } from './shared'
 import { Library } from './stats/Library'
 import { Playback } from './stats/Playback'
 import { Watching } from './stats/Watching'
@@ -70,7 +70,7 @@ export function Stats({ search }: { search: StatsSearch }) {
       <div className="mt-3.5 flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Period">
           {PERIODS.map((d) => (
-            <button key={d} type="button" aria-pressed={days === d} onClick={() => set({ days: d === 30 ? undefined : d })} className={`chip ${thumb}`}>
+            <button key={d} type="button" aria-pressed={days === d} onClick={() => set({ days: daysSaid(d) })} className={`chip ${thumb}`}>
               {d ? periodLength(d) : 'All time'}
             </button>
           ))}

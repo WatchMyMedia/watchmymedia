@@ -1,7 +1,8 @@
+import { defaultParseSearch, defaultStringifySearch } from '@tanstack/react-router'
 import { describe, expect, it } from 'vitest'
 import { PARTS } from '../../lib/logWords'
 import { REASONS } from '../../lib/reasons'
-import { columnsOf, inHistory, onlyTitle, positive, titleKind, validateHistorySearch, validateLogSearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './shared'
+import { columnsOf, daysSaid, inHistory, onlyTitle, PERIODS, positive, titleKind, validateHistorySearch, validateLogSearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './shared'
 
 describe('Activity’s addresses', () => {
   it('reads an id or a number of days only where there is one', () => {
@@ -70,6 +71,24 @@ describe('Activity’s addresses', () => {
     expect(set({ q: 'x'.repeat(300) }).q).toBe('x'.repeat(200))
     // By letters, as the server counts, and never through the middle of one.
     expect(set({ q: '🎬'.repeat(201) }).q).toBe('🎬'.repeat(200))
+  })
+
+  it('takes a search for the words typed, though they look like something else', () => {
+    // As the app's router hands them on from an address: a value it can read as one is no longer a string.
+    const read = (address: string) => defaultParseSearch(address)
+    expect(read('?q=1917')).toEqual({ q: 1917 })
+    for (const typed of ['1917', '0', '-1', 'true', 'false', 'null', '[1,2]', '007', 'kites 2', '"kites']) {
+      const address = read(`?q=${encodeURIComponent(typed)}`)
+      expect([validateHistorySearch, validatePlexSearch, validateStatsSearch].map((v) => v(address).q), typed).toEqual([typed, typed, typed])
+    }
+    expect([read('?q='), read('?')].map((s) => validateHistorySearch(s).q)).toEqual([undefined, undefined])
+    // Written back by the app itself, it stays what it is.
+    expect(validateStatsSearch(read(defaultStringifySearch({ q: '1917' }))).q).toBe('1917')
+  })
+
+  it('leaves out of Stats’ address the period it shows unasked', () => {
+    expect(PERIODS.map(daysSaid)).toEqual([7, undefined, 90, 365, 0])
+    expect(PERIODS.map((d) => validateStatsSearch({ days: daysSaid(d) }).days ?? 30)).toEqual([...PERIODS])
   })
 
   it('narrows the log to every part there is a chip for, or to one found thing alone', () => {

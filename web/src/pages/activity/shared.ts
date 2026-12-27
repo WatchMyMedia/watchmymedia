@@ -28,8 +28,11 @@ export function positive(v: unknown): number | undefined {
   return Number.isSafeInteger(n) && n > 0 ? n : undefined
 }
 
-/** A search as typed, as much of it as the server takes. */
-const words = (v: unknown) => (typeof v === 'string' && v !== '' ? [...v].slice(0, LONGEST_SEARCH).join('') : undefined)
+/** A search as typed, as much of it as the server takes. The router makes a number or another value of one that looks like it, such as "1917", so that is written out again. */
+function words(v: unknown): string | undefined {
+  const typed = typeof v === 'string' ? v : JSON.stringify(v)
+  return typed ? [...typed].slice(0, LONGEST_SEARCH).join('') : undefined
+}
 
 /** A day of the calendar as "2026-12-01". Anything else says nothing, as the 31st of February does: it is read as some other day. */
 function day(v: unknown): string | undefined {
@@ -102,6 +105,8 @@ export function validateLogSearch(s: Record<string, unknown>): LogSearch {
 
 /** The periods Stats has, in days; 0 is all time. */
 export const PERIODS: readonly number[] = [7, 30, 90, 365, 0]
+/** A period as Stats' address has it: the 30 days it shows unless told otherwise are left out. */
+export const daysSaid = (days: number): number | undefined => (days === 30 ? undefined : days)
 
 /** The viewings a part of Stats counted, in History: of the same days, person and library, unless `these` say which days. */
 export function inHistory({ days, user, library }: Which, these: HistorySearch): HistorySearch {

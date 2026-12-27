@@ -58,11 +58,12 @@ export const playbackQuery = (p: Which) =>
   })
 
 type TitlesQuery = NonNullable<operations['listStatsTitles']['parameters']['query']>
-/** Which of the library's titles, and their order: the same for the list, its pages and its CSV. */
-export type TitlesAsked = Omit<TitlesQuery, 'cursor' | 'limit'>
+/** Which of the library's titles, and their order: the same for the list, its pages and its CSV. The period and the order are always said. */
+export type TitlesAsked = Omit<TitlesQuery, 'cursor' | 'limit'> & { days: number; sort: TitleSort; order: 'asc' | 'desc' }
 export type TitleFilter = NonNullable<TitlesQuery['filter']>
 export type TitleSort = NonNullable<TitlesQuery['sort']>
-export type TitleList = components['schemas']['ActivityTitleList']
+/** A page of the list, with what it was asked for, as the last ones stay drawn too. */
+export type TitleList = components['schemas']['ActivityTitleList'] & { asked: TitlesAsked }
 export type TitleLine = components['schemas']['ActivityTitleLine']
 export type TitleDetail = components['schemas']['ActivityTitleDetail']
 export type TitleKind = TitleLine['kind']
@@ -71,7 +72,7 @@ export type TitleKind = TitleLine['kind']
 export const titlesQuery = (asked: TitlesAsked) =>
   infiniteQueryOptions({
     queryKey: ['activity', 'titles', asked],
-    queryFn: async ({ pageParam, signal }) => unwrap(await api.GET('/api/stats/titles', { params: { query: { ...asked, cursor: pageParam || undefined } }, signal })),
+    queryFn: async ({ pageParam, signal }): Promise<TitleList> => ({ ...unwrap(await api.GET('/api/stats/titles', { params: { query: { ...asked, cursor: pageParam || undefined } }, signal })), asked }),
     initialPageParam: '',
     getNextPageParam: (last) => last.nextCursor || undefined,
     placeholderData: keepPreviousData,

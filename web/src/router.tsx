@@ -414,13 +414,14 @@ const statsRoute = createRoute({
     return <Stats search={statsRoute.useSearch()} />
   }, Stats),
 })
-// One of the library's titles, a page inside Stats.
+// One of the library's titles, a page inside Stats. Its address keeps the list it was opened from.
 const activityTitleRoute = createRoute({
   getParentRoute: () => activityRoute,
   path: '/stats/titles/$kind/$id',
+  validateSearch: validateStatsSearch,
   component: rendering(function ActivityTitleRoute() {
     const { kind, id } = activityTitleRoute.useParams()
-    return <Title key={`${kind}/${id}`} kind={titleKind(kind)} id={positive(id)} />
+    return <Title key={`${kind}/${id}`} kind={titleKind(kind)} id={positive(id)} search={activityTitleRoute.useSearch()} />
   }, Title),
 })
 const activityUsersRoute = createRoute({ getParentRoute: () => activityRoute, path: '/users', component: People })

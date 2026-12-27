@@ -18,21 +18,21 @@ import { sizeAndRate } from '../../lib/titlePage'
 import { episodeLink, itemLink } from '../../lib/titles'
 import { episodeName, episodesNote, fileEpisodes, filesBySeason, filesTogether, formatWords, gotTo, knownWords, noFiles, openSeason, outOf, seasonName, sentLines, titleFacts, titleSentence, viewingsKept, watchersNote, watcherWhen, whyConverted } from '../../lib/titlesWords'
 import { AdminsOnly } from './AdminsOnly'
-import { onlyTitle } from './shared'
+import { onlyTitle, type StatsSearch } from './shared'
 
 type Season = TitleDetail['seasons'][number]
 type Episode = Season['episodes'][number]
 type File = TitleDetail['files'][number]
 
-/** One of the library's titles (admins): who watched it and how far each got, how it played, and its files. It changes none of them. */
-export function Title({ kind, id }: { kind: TitleKind | undefined; id: number | undefined }) {
+/** One of the library's titles (admins): who watched it and how far each got, how it played, and its files. It changes none of them. `search` is the list it was opened from, which the trail goes back to. */
+export function Title({ kind, id, search = {} }: { kind: TitleKind | undefined; id: number | undefined; search?: StatsSearch }) {
   return (
     <AdminsOnly what="everyone’s activity">
       {kind && id ? (
-        <One kind={kind} id={id} />
+        <One kind={kind} id={id} search={search} />
       ) : (
         <>
-          <Up here="A title" />
+          <Up search={search} here="A title" />
           <Nothing>{GONE}</Nothing>
         </>
       )}
@@ -40,17 +40,17 @@ export function Title({ kind, id }: { kind: TitleKind | undefined; id: number | 
   )
 }
 
-const Up = ({ here }: { here: string }) => <Trail up={{ to: '/activity/stats', search: { view: 'library' }, label: 'Stats' }} here={here} />
+const Up = ({ search, here }: { search: StatsSearch; here: string }) => <Trail up={{ to: '/activity/stats', search: { ...search, view: 'library' }, label: 'Stats' }} here={here} />
 
 const GONE = 'This title isn’t in the library, and nothing in the history is of it.'
 
-function One({ kind, id }: { kind: TitleKind; id: number }) {
+function One({ kind, id, search }: { kind: TitleKind; id: number; search: StatsSearch }) {
   const title = useQuery(titleQuery(kind, id))
   const now = new Date(useNow(60_000))
   if (!title.data)
     return (
       <>
-        <Up here={kind === 'movie' ? 'A movie' : 'A show'} />
+        <Up search={search} here={kind === 'movie' ? 'A movie' : 'A show'} />
         {title.isPending && <p className="mt-6 text-neutral-400">Loading…</p>}
         <Failed of={title} gone={GONE} />
       </>
@@ -59,7 +59,7 @@ function One({ kind, id }: { kind: TitleKind; id: number }) {
   const known = knownWords(d.knownFrom, now)
   return (
     <>
-      <Up here={d.title} />
+      <Up search={search} here={d.title} />
       <header className="flex flex-wrap items-start gap-x-[18px] gap-y-3.5 pt-6">
         <Poster path={d.posterPath} size="w185" alt="" className="w-[72px]! shrink-0" />
         <div className="min-w-0 flex-[1_1_320px] max-md:flex-[1_1_200px]">
@@ -176,7 +176,7 @@ function Episodes({ title: d }: { title: TitleDetail }) {
         )}
       </Heading>
       <div className="panel @container mt-3.5 overflow-x-auto">
-        <PlainTable label={`${seasonName(season)}, episode by episode`} columns={cols} rows={season.episodes} rowKey={(e) => e.id ?? `${e.number}`} />
+        <PlainTable label={`${seasonName(season)}, episode by episode`} columns={cols} rows={season.episodes} rowKey={(e, i) => e.id || `at ${i}`} />
       </div>
     </section>
   )

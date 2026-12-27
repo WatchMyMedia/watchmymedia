@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TitleDetail } from '../api/stats'
 import { ago as minutesAgo, kitesLine, leo, MIN, NOW, sam, titleFile as file, titleLine as line, titlePage, watcher } from '../testing/household'
-import { countsNote, emptyLibrary, emptyList, episodeName, episodesNote, fileEpisodes, filesBySeason, filesTogether, formatWords, gotTo, knownWords, lastWatched, lineWords, listLead, noFiles, openSeason, orderWords, outOf, seasonName, sentLine, sentLines, sortedBy, TITLE_SORTS, titleFacts, titleKey, titleLines, titleOrder, titlesAsked, titleSentence, viewingsKept, watchersNote, watcherWhen, whyConverted } from './titlesWords'
+import { countsNote, emptyLibrary, emptyList, episodeName, episodesNote, fileEpisodes, filesBySeason, filesTogether, formatWords, gotTo, knownWords, lastWatched, lastWatchedAlone, lineWords, listLead, noFiles, openSeason, orderWords, outOf, seasonName, sentLine, sentLines, sortedBy, TITLE_SORTS, titleFacts, titleKey, titleLines, titleOrder, titlesAsked, titleSentence, viewingsKept, watchersNote, watcherWhen, whyConverted } from './titlesWords'
 
 const ago = (hours: number) => minutesAgo(hours * 60)
 const GB = 1024 ** 3
@@ -93,6 +93,11 @@ describe('a title of the list', () => {
   it('says when it was watched last, that nobody has, or that nobody knows when', () => {
     const last = (lastAt?: string, everWatched = true) => lastWatched({ lastAt, everWatched }, NOW, 'en-US')
     expect([last(ago(1)), last(ago(24)), last(ago(24 * 21)), last(), last(undefined, false)]).toEqual(['Today', 'Yesterday', 'December 2', 'Not known when', 'Never'])
+  })
+
+  it('says the same whole where no heading says what it is', () => {
+    const alone = (lastAt?: string, everWatched = true) => lastWatchedAlone({ lastAt, everWatched }, NOW, 'en-US')
+    expect([alone(ago(1)), alone(ago(24)), alone(ago(24 * 21)), alone(), alone(undefined, false)]).toEqual(['Last watched today', 'Last watched yesterday', 'Last watched December 2', 'Watched, not known when', 'Never watched'])
   })
 
   it('is one line however many pages have it, and two where it is in two libraries', () => {

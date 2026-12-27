@@ -8,20 +8,24 @@ import { choose, draw, fakeServer, menuItems, person, press, settle, type } from
 import { Stats } from '../Stats'
 import { validateStatsSearch } from '../shared'
 
-const TB = 1024 ** 4
+const GB = 1024 ** 3
+const TB = 1024 * GB
 const figures = { titles: 3940, watched: 64, never: 1480, neverBytes: 4.6 * TB, notInYear: 310, notInYearBytes: 1.1 * TB, convertedEveryTime: 1 }
 const bedroom = { id: 22, name: 'Bedroom TV' }
 const coast = titleLine({ viewings: 12, original: 0, soundConverted: 12, finished: 10, reason: { reason: 'audio-format', plays: 12, mostly: { kind: 'device', device: bedroom, plays: 11 } } })
-const weekend = titleLine({ id: 52, title: 'The Long Weekend', year: 2021, viewings: 3, original: 3, soundConverted: 0, finished: 0, lastAt: ago(9 * 24 * 60) })
+const weekend = titleLine({ id: 52, title: 'The Long Weekend', year: 2021, bytes: 44 * GB, viewings: 3, original: 3, soundConverted: 0, finished: 1, lastAt: ago(9 * 24 * 60) })
 const unseen = titleLine({ id: 53, title: 'Tin Lantern', year: 2017, viewings: 0, people: 0, playedMs: 0, finished: 0, original: 0, soundConverted: 0, everWatched: false, lastAt: undefined })
 const list = (items: TitleLine[], over: object = {}) => ({ items, total: items.length, figures, knownFrom: '2026-10-30', ...over })
+/** The first of 64 titles, in an order no column puts them in and of every kind and library, whatever is asked for: a page that sorted or filtered them itself would show others, or in another order. */
+const sent = [kitesLine(), coast, unseen, weekend]
+const SENT = sent.map((l) => l.title)
 
 let server: ReturnType<typeof fakeServer>
 beforeEach(() => {
   holdClock()
   server = fakeServer()
   answer(server, {
-    '/api/stats/titles': list([kitesLine(), coast, weekend]),
+    '/api/stats/titles': list(sent, { total: figures.watched }),
     '/api/libraries': { items: [{ id: 4, name: 'TV Shows', type: 'tv' }, { id: 5, name: 'Movies', type: 'movie' }] },
     '/api/activity/users': { items: [] },
     '/api/stats/cards': { plays: 0, playedMs: 0 },
@@ -53,6 +57,18 @@ async function search(p: Awaited<ReturnType<typeof at>>, text: string) {
   await act(async () => { await new Promise((r) => setTimeout(r, 170)) })
   await settle()
 }
+/** Holds the next reply until it is let go, as a slow server does. */
+function hold(body: object) {
+  let go = () => {}
+  server.on('GET', '/api/stats/titles', () => new Promise((resolve) => { go = () => resolve({ status: 200, body }) }))
+  return async () => {
+    await act(async () => go())
+    await settle()
+  }
+}
+const lead = () => document.querySelector('p[tabindex="-1"]')
+const figure = (n: number) => document.querySelectorAll('section[aria-label="The library in figures"] dl > div')[n].textContent
+const sorted = () => [...document.querySelectorAll('th[aria-sort]')].map((th) => [th.textContent, th.getAttribute('aria-sort')])
 const views = () => [...document.querySelectorAll('nav[aria-label="Which stats"] a')].map((a) => a.textContent)
 
 describe('The library in Stats', () => {
@@ -67,13 +83,15 @@ describe('The library in Stats', () => {
       'Not watched in a year310 titles1.1 TB · Show them, the titles not watched in a year',
       'Converted every time1 titlein the last 30 days · Show it, the titles converted every time',
     ])
-    expect(p.words()).toContain('3 titles watched in the last 30 days. Most viewings first.')
+    // How many there are is the server's count, not the lines read so far.
+    expect(lead()?.textContent).toBe('64 titles watched in the last 30 days. Most viewings first.')
+    expect(p.words()).toContain('Showing 4 of 64 titles')
     expect([...document.querySelectorAll('table[aria-label="Titles"] th')].map((th) => th.textContent)).toEqual(['Title', 'Viewings', 'People', 'Watched', 'Last watched', 'Finished', 'How it played', 'Size'])
-    const [kites, glass, long] = rows()
+    const [kites, glass, , long] = rows()
     expect(kites.slice(1)).toEqual(['29 of Paper Kites in History', '3', '22 h 30 min', 'Today', '27 of 29', 'Converted 2 of 29 · video', '61 GB'])
     expect(kites[0]).toMatch(/^Paper KitesShow · 24 episodes/)
     expect(glass[0]).toMatch(/^The Glass CoastMovie · 2024/)
-    expect(long.slice(5, 7)).toEqual(['None of 3', 'As the file is'])
+    expect(long.slice(5, 7)).toEqual(['1 of 3', 'As the file is'])
     // One request for all of it: neither of the other views' are made, nor the people's, whom this list doesn't choose among.
     expect(server.sent.map((s) => s.path)).toEqual(['/api/stats/titles'])
     expect(asked()).toEqual({ days: '30', sort: 'viewings', order: 'desc' })
@@ -95,7 +113,7 @@ describe('The library in Stats', () => {
     const p = await at('&days=90&library=4')
     expect(goes(p.button(/^29 of Paper Kites/))).toEqual(['/activity/history', { library: '4', days: '90', show: '61' }])
     expect(goes(p.button(/^12 of The Glass Coast/))).toEqual(['/activity/history', { library: '4', days: '90', movie: '51' }])
-    expect(goes(p.button('The Glass Coast'))).toEqual(['/activity/stats/titles/movie/51', {}])
+    expect(goes(p.button('The Glass Coast'))).toEqual(['/activity/stats/titles/movie/51', { days: '90', library: '4' }])
     await press(p.button('Paper Kites'))
     expect(p.path()).toBe('/activity/stats/titles/show/61')
   })
@@ -106,6 +124,12 @@ describe('The library in Stats', () => {
     expect(rows()[0].slice(1)).toEqual(['0', '', '', 'Never', '', '', '38 GB'])
     expect(p.words()).toContain('1 title that nobody has watched, here or in Plex. It takes 4.6 TB. Largest first.')
     expect(p.words()).toContain('This server knows of every viewing from October 30 on.')
+  })
+
+  it('says whole under a title, where a narrow table has no heading for it, when it was watched last', async () => {
+    answer(server, { '/api/stats/titles': list([unseen, { ...unseen, id: 54, everWatched: true }, coast]) })
+    await at('&filter=never')
+    expect(rows().map(([name]) => name)).toEqual(['Tin LanternMovie · 2017Never watched', 'Tin LanternMovie · 2017Watched, not known when', expect.stringMatching(/^The Glass CoastMovie · 2024Last watched yesterday/)])
   })
 
   it('keeps a title in two libraries to two lines, each with its own viewings', async () => {
@@ -137,13 +161,14 @@ describe('The list’s filters', () => {
       expect(p.button(SHOW).textContent).toContain(name)
       expect(asked()).toEqual({ days: '30', library: '5', kind: 'movie', filter, sort, order: 'desc' })
       expect(chosen(p)).toEqual({ view: 'library', kind: 'movie', library: 5, filter })
+      expect(names()).toEqual(SENT)
     }
     await press(p.button(SHOW))
     await choose('All watched')
     expect(chosen(p)).toEqual({ view: 'library', kind: 'movie', library: 5 })
     await press(p.button('Clear filters'))
     expect(chosen(p)).toEqual({ view: 'library' })
-    expect(p.words()).toContain('3 titles watched in the last 30 days.')
+    expect(p.words()).toContain('64 titles watched in the last 30 days.')
     expect(p.maybeButton('Clear filters')).toBeUndefined()
   })
 
@@ -151,7 +176,7 @@ describe('The list’s filters', () => {
     const p = await at('&filter=left')
     await press(p.button('12 months'))
     expect(asked()).toMatchObject({ days: '365', filter: 'left' })
-    expect(p.words()).toContain('3 titles with three viewings or more in the last 12 months that nobody has ever finished, or marked as watched.')
+    expect(p.words()).toContain('64 titles with three viewings or more in the last 12 months that nobody has ever finished, or marked as watched.')
     await press(p.button('All time'))
     expect(asked()).toMatchObject({ days: '0' })
     expect(chosen(p)).toEqual({ view: 'library', days: 0, filter: 'left' })
@@ -164,13 +189,18 @@ describe('The list’s filters', () => {
     await search(p, 'glass ')
     expect(asked()).toEqual({ days: '30', q: 'glass', sort: 'viewings', order: 'desc' })
     expect(chosen(p)).toEqual({ view: 'library', q: 'glass' })
-    expect(p.words()).toContain('3 titles match. Most viewings first.')
+    expect(p.words()).toContain('64 titles match. Most viewings first.')
+    // Which match is the server's to say.
+    expect(names()).toEqual(SENT)
     await search(p, '')
     expect(chosen(p)).toEqual({ view: 'library' })
-    expect(p.words()).toContain('3 titles watched in the last 30 days.')
+    expect(p.words()).toContain('64 titles watched in the last 30 days.')
     // An address that brings one shows it in the box.
     expect((await at('&q=kites')).input('Search these titles').value).toBe('kites')
     expect(asked()).toMatchObject({ q: 'kites' })
+    // Typed there by hand, one that looks like a number is still a search.
+    expect((await at('&q=1917')).input('Search these titles').value).toBe('1917')
+    expect(asked()).toMatchObject({ q: '1917' })
   })
 
   it('goes from a figure to the titles it counts, whatever the list was kept to', async () => {
@@ -184,7 +214,82 @@ describe('The list’s filters', () => {
     expect(chosen(p)).toEqual({ view: 'library', days: 90, library: 5 })
     // A search narrows the list and not the figures, so the way to all of them stays.
     expect((await at('&filter=never&q=coast')).button(/^Show them, the titles never watched/)).toBeDefined()
-    expect(document.body.textContent).toContain('3 titles match.')
+    expect(document.body.textContent).toContain('64 titles match.')
+  })
+
+  it('hands focus from a figure’s link, which goes with the press, to where its titles start', async () => {
+    const p = await at('&kind=movie')
+    const next = hold(list([unseen], { total: figures.never }))
+    const link = p.button(/^Show them, the titles never watched/)
+    link.focus()
+    await press(link)
+    // The list of before is still there, and so is the link.
+    expect(document.activeElement).toBe(link)
+    await next()
+    expect(link.isConnected).toBe(false)
+    expect(document.activeElement).toBe(lead())
+    expect(lead()?.textContent).toMatch(/^1,480 titles that nobody has watched/)
+    // The list is the same but for its kind: its link goes just as well.
+    await press(p.button(/^What/))
+    await choose('Movies')
+    await next()
+    const again = p.button(/^Show them, the titles never watched/)
+    again.focus()
+    await press(again)
+    expect(document.activeElement).toBe(lead())
+  })
+})
+
+describe('While another choice is read', () => {
+  /** What the page says of the list on screen, and where its links go. */
+  const said = (p: Awaited<ReturnType<typeof at>>) => ({
+    lead: lead()?.textContent,
+    figures: [0, 1, 2, 3].map(figure),
+    names: names(),
+    sorted: sorted(),
+    links: [/^29 of Paper Kites/, 'The device can’t play the sound’s format', /^Show them, the titles not watched/].map((name) => goes(p.button(name))),
+  })
+  const before = {
+    lead: '64 titles watched in the last 90 days. Most viewings first.',
+    figures: ['Watched in the last 90 days64 titlesof 3,940', 'Never watched1,480 titles4.6 TB · Show them, the titles never watched', 'Not watched in a year310 titles1.1 TB · Show them, the titles not watched in a year', 'Converted every time1 titlein the last 90 days · Show it, the titles converted every time'],
+    names: SENT,
+    sorted: [['Viewings', 'descending']],
+    links: [['/activity/history', { days: '90', library: '4', show: '61' }], ['/activity/history', { days: '90', library: '4', movie: '51', reason: 'audio-format' }], ['/activity/stats', { view: 'library', days: '90', library: '4', filter: 'year' }]],
+  }
+
+  it('says of the titles still on screen what they are, not what was chosen since', async () => {
+    const p = await at('&days=90&library=4')
+    expect(said(p)).toEqual(before)
+    const next = hold(list([unseen], { total: figures.never }))
+    await press(p.button(SHOW))
+    await choose('Never watched')
+    expect(asked()).toMatchObject({ filter: 'never' })
+    expect(said(p)).toEqual(before)
+    // The chip says what was chosen, and the export is of what is listed.
+    expect(p.button(SHOW).textContent).toContain('Never watched')
+    await press(p.button('More'))
+    expect(goes(p.button('Export as CSV'))[1]).toEqual({ days: '90', library: '4', sort: 'viewings', order: 'desc' })
+    await next()
+    expect(lead()?.textContent).toBe('1,480 titles that nobody has watched, here or in Plex. They take 4.6 TB. Largest first.')
+    expect([names(), sorted()]).toEqual([['Tin Lantern'], [['Size', 'descending']]])
+  })
+
+  it.each([
+    ['another period', () => '7 days', { days: '7' }, 'the last 7 days', { days: '7', library: '4' }],
+    ['every library', async (p: Awaited<ReturnType<typeof at>>) => { await press(p.button(/^Library \S/)); return 'All' }, {}, 'the last 90 days', { days: '90' }],
+    ['another order', () => 'Size', { sort: 'size' }, 'the last 90 days', { days: '90', library: '4' }],
+  ])('keeps the figures and the links to the period and library they were counted in: %s', async (_, open, sends, period, then) => {
+    const p = await at('&days=90&library=4')
+    const next = hold(list(sent, { total: 12, figures: { ...figures, watched: 12 } }))
+    const name = await open(p)
+    await (name === 'All' ? choose(name) : press(p.button(name)))
+    expect(server.to('GET', '/api/stats/titles')).toHaveLength(2)
+    expect(asked()).toMatchObject(sends)
+    expect(said(p)).toEqual(before)
+    await next()
+    expect(lead()?.textContent).toMatch(new RegExp(`^12 titles watched in ${period}\\.`))
+    expect(figure(0)).toBe(`Watched in ${period}12 titlesof 3,940`)
+    expect(goes(p.button(/^29 of Paper Kites/))[1]).toEqual({ ...then, show: '61' })
   })
 })
 
@@ -192,7 +297,6 @@ describe('The list’s order', () => {
   it('sorts by every column, its own way round first and the other on the next press', async () => {
     await at('&direction=asc')
     const columns = [['Title', 'title', 'asc'], ['People', 'people', 'desc'], ['Watched', 'time', 'desc'], ['Last watched', 'last', 'desc'], ['Finished', 'finished', 'desc'], ['How it played', 'played', 'desc'], ['Size', 'size', 'desc'], ['Viewings', 'viewings', 'desc']] as const
-    const sorted = () => [...document.querySelectorAll('th[aria-sort]')].map((th) => [th.textContent, th.getAttribute('aria-sort')])
     for (const [head, sort, order] of columns) {
       const other = order === 'asc' ? 'desc' : 'asc'
       await press(heading(head).querySelector('button')!)
@@ -200,11 +304,22 @@ describe('The list’s order', () => {
       expect(asked()).toEqual({ days: '30', sort, order })
       await press(heading(head).querySelector('button')!)
       expect(sorted()).toEqual([[head, `${other}ending`]])
+      // The page draws the server's order and never its own.
+      expect(names()).toEqual(SENT)
     }
     // Every column was asked for both ways round, and each only once: the one it opened in is not read again.
     expect(server.to('GET', '/api/stats/titles').map((s) => `${s.query!.sort} ${s.query!.order}`).sort()).toEqual(columns.flatMap(([, sort]) => [`${sort} asc`, `${sort} desc`]).sort())
-    // The page draws the server's order and never its own.
-    expect(names()).toEqual(['Paper Kites', 'The Glass Coast', 'The Long Weekend'])
+  })
+
+  it('is told from any order the page could put the titles in itself', () => {
+    const converted = (l: TitleLine) => l.soundConverted + l.pictureConverted
+    const share = (n: number, l: TitleLine) => (l.viewings ? n / l.viewings : 0)
+    const by: ((l: TitleLine) => string | number)[] = [(l) => l.title, (l) => l.title.replace(/^The /, ''), (l) => l.viewings, (l) => l.people, (l) => l.playedMs, (l) => l.lastAt ?? '', (l) => l.finished, (l) => share(l.finished, l), converted, (l) => share(converted(l), l), (l) => l.bytes]
+    for (const of of by) {
+      const up = [...sent].sort((a, b) => (of(a) < of(b) ? -1 : of(a) > of(b) ? 1 : 0))
+      const down = [...sent].sort((a, b) => (of(a) > of(b) ? -1 : of(a) < of(b) ? 1 : 0))
+      expect([up, down].map((l) => l.map((t) => t.title)), String(of)).not.toContainEqual(SENT)
+    }
   })
 
   it('leaves the list’s own order out of the address, and reads any other from it', async () => {
@@ -236,22 +351,26 @@ describe('The list’s order', () => {
 
 describe('The rest of the list', () => {
   const pages: Record<string, object> = {
-    '': list([kitesLine(), coast], { total: 3, nextCursor: 'two' }),
+    '': list([weekend, kitesLine()], { total: 3, nextCursor: 'two' }),
     // A viewing between the two pages moved a title onto the second as well.
-    two: { items: [{ ...coast, viewings: 13 }, weekend], total: 3 },
+    two: { items: [{ ...weekend, viewings: 4 }, coast], total: 3 },
   }
 
   it('is read a page at a time to the end, with no title twice', async () => {
     answer(server, { '/api/stats/titles': (req: { query: Record<string, string> }) => pages[req.query.cursor ?? ''] })
     const p = await at('&filter=left&sort=title')
     expect(p.words()).toContain('Showing 2 of 3 titles')
+    const before = [lead()?.textContent, ...[0, 1, 2, 3].map(figure)]
+    expect(before[0]).toMatch(/^3 titles with three viewings or more/)
     await press(p.button('Show more titles'))
     expect(asked()).toEqual({ days: '30', filter: 'left', sort: 'title', order: 'asc', cursor: 'two' })
-    expect(names()).toEqual(['Paper Kites', 'The Glass Coast', 'The Long Weekend'])
+    expect(names()).toEqual(['The Long Weekend', 'Paper Kites', 'The Glass Coast'])
+    expect(rows().map(([, viewings]) => viewings)).toEqual([expect.stringMatching(/^3 /), expect.stringMatching(/^29 /), expect.stringMatching(/^12 /)])
     expect(p.words()).toContain('All 3 titles')
     expect(p.maybeButton('Show more titles')).toBeUndefined()
     expect(document.activeElement?.textContent).toBe('All 3 titles')
-    // The figures are the first page's, and stay.
+    // The figures come with the first page alone, and stay.
+    expect([lead()?.textContent, ...[0, 1, 2, 3].map(figure)]).toEqual(before)
     expect(p.words()).toContain('3,940 titles in the library')
   })
 
@@ -291,7 +410,7 @@ describe('Between the views', () => {
     expect(document.querySelector('table[aria-label="Titles"]')).toBeNull()
     await press(p.button('Library'))
     expect(chosen(p)).toEqual({ ...all, view: 'library' })
-    expect(names()).toHaveLength(3)
+    expect(names()).toEqual(SENT)
   })
 })
 

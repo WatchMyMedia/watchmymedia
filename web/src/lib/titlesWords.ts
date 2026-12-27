@@ -2,7 +2,7 @@ import type { Reason } from '../api/activity'
 import type { TitleDetail, TitleFilter, TitleKind, TitleLine, TitleList, TitlesAsked, TitleSort } from '../api/stats'
 import type { components } from '../api/schema'
 import { peopleWords, periodWords, personName, stoppedWords, titlesWords, viewingsWords, watchedWords } from './activityWords'
-import { dateName, dayName, noonOn, onDay } from './days'
+import { dateName, dayName, midSentence, noonOn, onDay } from './days'
 import { ownTitle } from './episodeTitle'
 import { count, formatBytes, plural } from './format'
 import { episodeCode } from './newEpisodes'
@@ -73,6 +73,8 @@ export function titlesAsked({ days = 30, library, kind, filter, q, ...order }: O
   return { days, library, kind, filter, q, sort, order: way }
 }
 
+type Listed = Pick<TitlesAsked, 'filter' | 'kind' | 'days' | 'q'>
+
 const nouns = (n: number, kind: TitleKind | undefined | '') => (kind ? `${count(n)} ${kind}${n === 1 ? '' : 's'}` : titlesWords(n))
 
 /**
@@ -80,7 +82,7 @@ const nouns = (n: number, kind: TitleKind | undefined | '') => (kind ? `${count(
  * here or in Plex. They take 4.6 TB. Largest first." A search only says how
  * many match. `bytes` is what they all take, where that is known.
  */
-export function listLead({ filter = 'watched', kind, days = 0, q }: TitlesAsked, total: number, bytes: number | undefined, order: string): string {
+export function listLead({ filter = 'watched', kind, days, q }: Listed, total: number, bytes: number | undefined, order: string): string {
   const these = nouns(total, kind)
   const within = periodWords(days)
   const several = `with three viewings or more${within && ` ${within}`}`
@@ -97,7 +99,7 @@ export function listLead({ filter = 'watched', kind, days = 0, q }: TitlesAsked,
 }
 
 /** What is said in place of a list with nothing in it. */
-export function emptyList({ filter = 'watched', kind, days = 0, q }: TitlesAsked): string {
+export function emptyList({ filter = 'watched', kind, days, q }: Listed): string {
   if (q) return 'Nothing matches.'
   const one = kind || 'title'
   const within = periodWords(days) && ` ${periodWords(days)}`
@@ -162,6 +164,11 @@ export const outOf = (part: number, whole: number): string => (whole ? `${part ?
 /** When it was watched last: "Yesterday", "December 2"; "Never", or that somebody has, but not when. */
 export function lastWatched({ lastAt, everWatched }: Pick<TitleLine, 'lastAt' | 'everWatched'>, now: Date, locale?: string): string {
   return lastAt ? dayName(lastAt, now, locale) : everWatched ? 'Not known when' : 'Never'
+}
+
+/** The same where no heading says what it is: "Last watched yesterday", "Never watched". */
+export function lastWatchedAlone(line: Pick<TitleLine, 'lastAt' | 'everWatched'>, now: Date, locale?: string): string {
+  return line.lastAt ? `Last watched ${midSentence(lastWatched(line, now, locale))}` : line.everWatched ? 'Watched, not known when' : 'Never watched'
 }
 
 type Went = Pick<TitleLine, 'viewings' | 'original' | 'soundConverted' | 'pictureConverted'>
