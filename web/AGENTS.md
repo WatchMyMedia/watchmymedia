@@ -82,7 +82,12 @@ the user asks in this conversation; see Authority in the root file.
   an order, and the page never sorts, filters or adds up the lines itself.
   Stats' Library and a title's page in it (`Title.tsx`) are admins' alone,
   and only read and export: nothing on them changes a title or its files,
-  and no wording suggests it. An
+  and no wording suggests it. A title is out of the library when it has no
+  `libraryId`; `gone` says only that none of its files is found, as while a
+  drive is off. Its page is of all time, so its links to History carry no
+  period. A file's format is worded by File details' `versionTags`
+  (`src/lib/titlePage.ts`), with the sound's own kind (DTS-HD MA) where the
+  server names it. An
   IP address is always drawn by `Address` (`Address.tsx`), a button for who
   connected from it to an admin and words alone to anyone else. A list
   whose rows go by themselves (Now playing) wraps them in `AddressesHeld`,

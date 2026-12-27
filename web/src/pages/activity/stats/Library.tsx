@@ -86,7 +86,7 @@ export function Library({ of, asked, search, set }: { of: UseInfiniteQueryResult
             <PlainTable label="Titles" columns={columns({ search, now, set })} rows={rows} rowKey={(r) => titleKey(r.line)} />
           </div>
           <ListFoot words={showingWords(rows.length, first.total, false, titlesWords)} rest="more titles" of={of} onMore={more} />
-          <p className="mt-6 max-w-[760px] text-[13px] text-neutral-400">{countsNote(first.knownFrom, now)} This is a list to read and export: nothing on it changes or deletes a file.</p>
+          <p className="mt-6 max-w-[760px] text-[13px] text-neutral-400">{countsNote(first.knownFrom, rows.some((r) => r.twice), now)} This is a list to read and export: nothing on it changes or deletes a file.</p>
         </div>
       )}
     </>
@@ -134,48 +134,44 @@ const FIRST_TO_GO = '@max-[920px]:hidden'
 /** The columns, each sorted by a press on its heading: its own way round first, and the other on the next press. */
 function columns({ search, now, set }: { search: StatsSearch; now: Date; set: Set }): Column<Row>[] {
   const { sort, way } = titleOrder(search)
-  // A title in two libraries is two lines, each with its own viewings.
-  const counted = ({ line: l, twice }: Row, these: HistorySearch = {}) => inHistory({ days: search.days ?? 30, library: twice ? l.libraryId : search.library }, { ...onlyTitle(l), ...these })
+  const counted = (l: TitleLine, these: HistorySearch = {}) => inHistory({ days: search.days ?? 30, library: search.library }, { ...onlyTitle(l), ...these })
   const by = (s: typeof sort): Column<Row>['sort'] => ({ on: s === sort ? way : undefined, ask: () => set(sortedBy(s, search)) })
   return [
     {
       head: 'Title',
       sort: by('title'),
       className: 'w-[28%] @max-[720px]:w-[46%]',
-      cell: (row) => {
-        const { line: l, twice } = row
-        return (
-          <div className="flex items-center gap-3">
-            <Poster path={l.posterPath} size="w92" alt="" className="w-[34px]! shrink-0 rounded @max-[920px]:hidden" />
-            <div className="min-w-0">
-              <Link to="/activity/stats/titles/$kind/$id" params={{ kind: l.kind, id: String(l.id) }} className="font-semibold hover:text-accent">
-                {l.title}
-              </Link>
-              <span className={quiet}>{lineWords(l, twice)}</span>
-              {/* Narrow, what has no column of its own goes under its name. */}
-              <span className="hidden text-[12.5px] text-neutral-400 @max-[720px]:block">
-                {l.lastAt ? `Last watched ${midSentence(lastWatched(l, now))}` : lastWatched(l, now)}
-                {l.reason && (
-                  <>
-                    <br />
-                    <Why line={l} opens={(these) => counted(row, these)} />
-                  </>
-                )}
-              </span>
-            </div>
+      cell: ({ line: l, twice }) => (
+        <div className="flex items-center gap-3">
+          <Poster path={l.posterPath} size="w92" alt="" className="w-[34px]! shrink-0 rounded @max-[920px]:hidden" />
+          <div className="min-w-0">
+            <Link to="/activity/stats/titles/$kind/$id" params={{ kind: l.kind, id: String(l.id) }} className="font-semibold hover:text-accent">
+              {l.title}
+            </Link>
+            <span className={quiet}>{lineWords(l, twice)}</span>
+            {/* Narrow, what has no column of its own goes under its name. */}
+            <span className="hidden text-[12.5px] text-neutral-400 @max-[720px]:block">
+              {l.lastAt ? `Last watched ${midSentence(lastWatched(l, now))}` : lastWatched(l, now)}
+              {l.reason && (
+                <>
+                  <br />
+                  <Why line={l} opens={(these) => counted(l, these)} />
+                </>
+              )}
+            </span>
           </div>
-        )
-      },
+        </div>
+      ),
     },
     {
       head: 'Viewings',
       sort: by('viewings'),
       className: `w-[8%] @max-[720px]:w-[27%] ${number}`,
-      cell: (row) =>
-        row.line.viewings ? (
-          <Link to="/activity/history" search={counted(row)} className={quietLink}>
-            {count(row.line.viewings)}
-            <span className="sr-only"> of {row.line.title} in History</span>
+      cell: ({ line: l }) =>
+        l.viewings ? (
+          <Link to="/activity/history" search={counted(l)} className={quietLink}>
+            {count(l.viewings)}
+            <span className="sr-only"> of {l.title} in History</span>
           </Link>
         ) : (
           <span className="text-neutral-400">0</span>
@@ -191,13 +187,13 @@ function columns({ search, now, set }: { search: StatsSearch; now: Date; set: Se
       sort: by('played'),
       wide: true,
       className: 'w-[17%]',
-      cell: (row) =>
-        row.line.viewings > 0 && (
+      cell: ({ line: l }) =>
+        l.viewings > 0 && (
           <>
-            <span className={mostlyConverts(row.line) ? 'pill' : ''}>{sentLine(row.line)}</span>
-            {row.line.reason && (
+            <span className={mostlyConverts(l) ? 'pill' : ''}>{sentLine(l)}</span>
+            {l.reason && (
               <span className={`${quiet} mt-1`}>
-                <Why line={row.line} opens={(these) => counted(row, these)} />
+                <Why line={l} opens={(these) => counted(l, these)} />
               </span>
             )}
           </>

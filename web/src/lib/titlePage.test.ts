@@ -3,11 +3,10 @@ import {
   channelWords,
   codecName,
   episodeRowFacts,
-  spoilerHidden,
-  hasTrackChoice,
   episodeRowState,
   filesSummary,
   foldersApart,
+  hasTrackChoice,
   historyWords,
   initials,
   planWords,
@@ -17,7 +16,9 @@ import {
   seasonTabWords,
   showState,
   sizeAndRate,
+  soundName,
   soundOptions,
+  spoilerHidden,
   subtitleOptions,
   titleVersions,
   versionLabels,
@@ -119,8 +120,14 @@ describe('versions', () => {
   it('lists the technical tags and the size and rate', () => {
     expect(versionTags({ height: 2160, videoCodec: 'hevc', hdr: 'hdr10', relativePath: 'a.mkv', size: 1, probe })).toEqual(['2160p', 'HEVC', 'HDR10', 'EAC3 5.1', 'MKV'])
     expect(versionTags({ height: 720, videoCodec: 'h264', audioCodec: 'aac', relativePath: 'a.mp4', size: 1 })).toEqual(['720p', 'H.264', 'AAC', 'MP4'])
+    // Told without the probe: its first sound track, with the kind of DTS it is.
+    expect(versionTags({ audioCodec: 'dts', audioProfile: 'DTS-HD MA', audioChannels: 8, relativePath: 'a.mkv', size: 1 })).toEqual(['DTS-HD MA 7.1', 'MKV'])
     expect(sizeAndRate({ size: 21.4 * 1024 ** 3, probe })).toBe('21 GB · 24 Mb/s')
     expect(sizeAndRate({ size: 1024 ** 3, durationMs: 1_000_000 })).toBe('1.0 GB · 8.6 Mb/s')
+  })
+
+  it('names a sound by its codec, and by its profile where that is another kind of sound', () => {
+    expect([soundName('dts', 'DTS-HD MA'), soundName('dts'), soundName('truehd', 'Dolby TrueHD + Dolby Atmos'), soundName('eac3', 'Dolby Digital Plus + Dolby Atmos'), soundName('aac', 'LC'), soundName()]).toEqual(['DTS-HD MA', 'DTS', 'TrueHD Atmos', 'EAC3 Atmos', 'AAC', ''])
   })
 
   it('names the versions for the Version choice by their picture and size, telling same-named ones apart', () => {

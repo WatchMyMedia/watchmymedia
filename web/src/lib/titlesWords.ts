@@ -1,3 +1,4 @@
+import type { Reason } from '../api/activity'
 import type { TitleDetail, TitleFilter, TitleKind, TitleLine, TitleList, TitlesAsked, TitleSort } from '../api/stats'
 import type { components } from '../api/schema'
 import { peopleWords, periodWords, personName, stoppedWords, titlesWords, viewingsWords, watchedWords } from './activityWords'
@@ -82,15 +83,15 @@ const nouns = (n: number, kind: TitleKind | undefined | '') => (kind ? `${count(
 export function listLead({ filter = 'watched', kind, days = 0, q }: TitlesAsked, total: number, bytes: number | undefined, order: string): string {
   const these = nouns(total, kind)
   const within = periodWords(days)
-  const in3 = `with three viewings or more${within && ` ${within}`}`
+  const several = `with three viewings or more${within && ` ${within}`}`
   const says = q
     ? `${these} ${total === 1 ? 'matches' : 'match'}`
     : {
         watched: within ? `${these} watched ${within}` : `${these} ${total === 1 ? 'has' : 'have'} been watched`,
         never: `${these} that nobody has watched, here or in Plex`,
         year: `${these} that somebody has watched, but nobody in the last 12 months`,
-        left: `${these} ${in3}, none of them finished`,
-        converted: `${these} ${in3}, none of them played as the file is`,
+        left: `${these} ${several} that nobody has ever finished, or marked as watched`,
+        converted: `${these} ${several}, none of them played as the file is`,
       }[filter]
   return `${says}.${bytes ? ` ${total === 1 ? 'It takes' : 'They take'} ${formatBytes(bytes)}.` : ''} ${order}.`
 }
@@ -105,16 +106,16 @@ export function emptyList({ filter = 'watched', kind, days = 0, q }: TitlesAsked
     never: `Somebody has watched every ${one} here.`,
     year: `No ${one} has gone 12 months since somebody last watched it.`,
     left: `No ${one} was started three times or more${within} and never finished.`,
-    converted: `No ${one} was converted every time it played${within}.`,
+    converted: `No ${one} with three viewings or more${within} was converted every time.`,
   }[filter]
 }
 
 /** Said of a library with no title in it, or a server with none. */
 export const emptyLibrary = (one: boolean): string => (one ? 'This library has no movies or shows yet.' : 'There are no movies or shows here yet. Once a library has some, each is listed here with what was watched of it.')
 
-/** Which titles these are and how far back that is known: under the list, where a title is said never to have been watched. */
-export function countsNote(knownFrom: string | undefined, now: Date, locale?: string): string {
-  return ['A title counts as watched once anyone has played some of it or has it marked as watched, here or in Plex.', knownWords(knownFrom, now, locale)].filter(Boolean).join(' ')
+/** Which titles these are and how far back that is known: under the list, where a title is said never to have been watched. `twice` says one of them has two lines. */
+export function countsNote(knownFrom: string | undefined, twice: boolean, now: Date, locale?: string): string {
+  return ['Never watched means that nobody has played any of it, here or in Plex, or marked it as watched.', knownWords(knownFrom, now, locale), twice && 'A title in two libraries has a line for each, with its own files and viewings.'].filter(Boolean).join(' ')
 }
 
 /** From when the server knows of every viewing; nothing where nothing has been watched. */
@@ -134,19 +135,25 @@ export function lineWords({ kind, year, episodes, library }: Named & Pick<TitleL
   return [kind === 'movie' ? 'Movie' : 'Show', kind === 'movie' ? year : episodes ? plural(episodes, 'episode') : '', twice && library].filter(Boolean).join(' · ')
 }
 
-/** What tells a line from every other: a title in two libraries is two lines. */
-export const titleKey = (l: Pick<TitleLine, 'kind' | 'id' | 'libraryId'>): string => `${l.kind}/${l.id}/${l.libraryId ?? 0}`
+/** What tells a line from every other. */
+export const titleKey = (l: Pick<TitleLine, 'kind' | 'id'>): string => `${l.kind}/${l.id}`
 
-/** The pages read so far as one list. A play that ends between two pages can move a title onto the later one; it stays where it was first. */
+/**
+ * The pages read so far as one list. A play that ends between two pages can
+ * move a title onto the later one; it stays where it was first. One in two
+ * libraries is two titles to the server, each with an id of its own, and is
+ * `twice` in the list by the name and year they share.
+ */
 export function titleLines(pages: readonly Pick<TitleList, 'items'>[]): { line: TitleLine; twice: boolean }[] {
   const lines = new Map<string, TitleLine>()
-  const libraries = new Map<string, number>()
+  const libraries = new Map<string, Set<number | undefined>>()
+  const name = (l: TitleLine) => [l.kind, l.title, l.year].join('/')
   for (const line of pages.flatMap((p) => p.items)) {
     if (lines.has(titleKey(line))) continue
     lines.set(titleKey(line), line)
-    libraries.set(`${line.kind}/${line.id}`, (libraries.get(`${line.kind}/${line.id}`) ?? 0) + 1)
+    libraries.set(name(line), (libraries.get(name(line)) ?? new Set()).add(line.libraryId))
   }
-  return [...lines.values()].map((line) => ({ line, twice: libraries.get(`${line.kind}/${line.id}`) !== 1 }))
+  return [...lines.values()].map((line) => ({ line, twice: libraries.get(name(line))!.size > 1 }))
 }
 
 /** "4 of 5", "None of 3"; nothing where there is nothing to be out of. */
@@ -178,11 +185,15 @@ export const sentLines = ({ original, soundConverted, pictureConverted }: Went) 
 /** A season by the name it has, or by its number. */
 export const seasonName = ({ number, name }: Pick<Season, 'number' | 'name'>): string => name || (number ? `Season ${number}` : 'Specials')
 
-/** Under its name: "Movie · 38 GB", "Show · 2 seasons · 24 episodes · 61 GB"; or that the library has it no more. */
-export function titleFacts(d: Pick<TitleDetail, 'kind' | 'episodes' | 'seasons' | 'bytes' | 'gone'>): string {
+/** Under its name: "Movie · 38 GB", "Show · 2 seasons · 24 episodes · 61 GB"; or that the library has it no more, or none of its files. */
+export function titleFacts(d: Pick<TitleDetail, 'kind' | 'episodes' | 'seasons' | 'bytes' | 'gone' | 'libraryId'>): string {
   const seasons = d.seasons.filter((s) => s.number > 0).length
-  return [d.kind === 'movie' ? 'Movie' : 'Show', seasons > 0 && plural(seasons, 'season'), d.episodes && plural(d.episodes, 'episode'), d.gone ? 'Not in the library now' : d.bytes > 0 && formatBytes(d.bytes)].filter(Boolean).join(' · ')
+  return [d.kind === 'movie' ? 'Movie' : 'Show', seasons > 0 && plural(seasons, 'season'), d.episodes && plural(d.episodes, 'episode'), !d.libraryId ? 'Not in the library now' : d.gone ? 'No files found now' : formatBytes(d.bytes)].filter(Boolean).join(' · ')
 }
+
+/** Said in place of its files: that the library doesn't have it, or that it does and they are missing, as they are while a drive is off. */
+export const noFiles = ({ libraryId }: Pick<TitleDetail, 'libraryId'>): string =>
+  libraryId ? 'None of its files can be found now, as happens while the drive they are on is disconnected. The next scan after they are back lists them again.' : 'The library doesn’t have it any more. What is here is from the history.'
 
 /** "3 people watched it, 29 viewings, 22 h 30 min, last yesterday."; that nobody has, or that nobody can be named. */
 export function titleSentence({ watchers, everWatched, viewings, playedMs, lastAt }: Pick<TitleDetail, 'watchers' | 'everWatched' | 'viewings' | 'playedMs' | 'lastAt'>, now: Date, locale?: string): string {
@@ -192,19 +203,23 @@ export function titleSentence({ watchers, everWatched, viewings, playedMs, lastA
 }
 
 /** How far someone is in it, in words and as a part of the whole: "S2 E4, episode 14 of 24", "Stopped at 12 of 44 min", "Finished". */
-export function gotTo(w: Pick<Watcher, 'finished' | 'furthest' | 'stopped' | 'episodes'>, { kind, episodes = 0 }: Named): { words: string; share?: number } {
-  if (w.finished) return { words: kind === 'show' && episodes > 1 ? `Finished all ${count(episodes)} episodes` : 'Finished', share: 1 }
+export function gotTo(w: Pick<Watcher, 'finished' | 'furthest' | 'stopped' | 'episodes'>, { kind, episodes = 0, seasons }: Named & Pick<TitleDetail, 'seasons'>): { words: string; share?: number } {
+  const done = w.episodes ?? 0
+  // All the library has a file of is all there is to finish, though others may have been watched here before.
+  if (w.finished) return { words: kind === 'movie' || episodes === 1 ? 'Finished' : done < episodes ? `Finished ${count(done)} of ${count(episodes)} episodes, all the library has` : `Finished all ${count(episodes)} episodes`, share: 1 }
   if (kind === 'movie') {
     if (!w.stopped) return { words: 'Not finished' }
     const { positionMs, durationMs } = w.stopped
     return { words: stoppedWords(positionMs, durationMs), ...(durationMs > 0 ? { share: positionMs / durationMs } : {}) }
   }
-  if (!w.furthest) return { words: 'Only specials' }
-  const { seasonNumber, episodeNumber, place } = w.furthest
-  const done = w.episodes ?? 0
+  // Marked as watched, or a special: no episode of those the others are counted out of.
+  if (!w.furthest) return { words: seasons.some((s) => s.number === 0) ? 'Only specials, or episodes not listed here' : 'Only episodes not listed here' }
+  const { seasonNumber, episodeNumber, place, finished } = w.furthest
   // Whoever is at the fourteenth has finished thirteen, or that one too; anything less went past some.
   const past = done < place - 1 ? `, ${done ? count(done) : 'none'} finished` : ''
-  return { words: `${episodeCode({ season: seasonNumber, number: episodeNumber })}, episode ${count(place)} of ${count(episodes)}${past}`, ...(episodes ? { share: place / episodes } : {}) }
+  // Partway through the last episode is not the end of the bar.
+  const at = finished ? place : place - 0.5
+  return { words: `${episodeCode({ season: seasonNumber, number: episodeNumber })}, episode ${count(place)} of ${count(episodes)}${past}`, ...(episodes ? { share: at / episodes } : {}) }
 }
 
 /** When someone watched it last, and for how long: "Today · 14 h 10 min"; or that a mark is all there is of it. */
@@ -215,6 +230,9 @@ export function watcherWhen({ lastAt, viewings, playedMs }: Pick<Watcher, 'lastA
 /** "E4 · The Crossing", or "E4" where it has no title of its own. */
 export const episodeName = ({ number, title }: Pick<Episode, 'number' | 'title'>): string => [`E${number}`, ownTitle(title, number)].filter(Boolean).join(' · ')
 
+/** Beside who watched, what "episode 14 of 24" leaves out where there is any. */
+export const watchersNote = ({ seasons }: Pick<TitleDetail, 'seasons'>): string => `and how far each got${seasons.some((s) => s.number === 0) ? ', specials not counted' : ''}`
+
 /** Beside the episodes, what their bars are out of: everyone who has watched the show. */
 export const episodesNote = (watchers: number): string => (watchers === 1 ? 'and which of them were watched' : `and how many of the ${peopleWords(watchers)} watched each`)
 
@@ -224,7 +242,7 @@ export const openSeason = ({ watchers, seasons }: Pick<TitleDetail, 'watchers' |
   return (seasons.find((s) => s.number === at) ?? seasons[0])?.number
 }
 
-/** A file's format, as File details has it: "2160p · HEVC · HDR10 · DTS · MKV". */
+/** A file's format, as File details has it: "2160p · HEVC · HDR10 · DTS-HD MA 5.1 · MKV". */
 export const formatWords = (f: File): string => versionTags({ ...f, relativePath: f.name, size: f.bytes }).join(' · ')
 
 /** The episodes a file holds: "S1 E7", "S1 E7 and E8". */
@@ -251,6 +269,18 @@ export function filesBySeason({ files, seasons }: Pick<TitleDetail, 'files' | 's
   return [...known, ...others.map((number) => ({ number, name: undefined }))].map(({ number, name }) => ({ key: String(number), name: number === undefined ? 'Other files' : seasonName({ number, name }), files: of.get(number) ?? [] }))
 }
 
+/** What each reason has converted, where it is always the one: a sound the device can’t play is converted whatever becomes of the picture. */
+const PART: Partial<Record<Reason, 'sound' | 'video'>> = {
+  'audio-format': 'sound',
+  'audio-channels': 'sound',
+  'sound-settings': 'sound',
+  'video-format': 'video',
+  resolution: 'video',
+  bitrate: 'video',
+  smaller: 'video',
+  subtitles: 'video',
+}
+
 /** One of something the files all have, as a codec is: nothing where they differ, or it isn't known of each. */
 function shared<T>(files: readonly T[], of: (file: T) => string): string {
   const all = new Set(files.map(of))
@@ -259,8 +289,8 @@ function shared<T>(files: readonly T[], of: (file: T) => string): string {
 
 /**
  * Why a title was converted for one of its devices: "Bedroom TV can’t play
- * this file’s sound, DTS, so 4 of its 5 viewings there had the sound
- * converted." It comes in two halves, for the device between them to be a
+ * this file’s sound, DTS-HD MA 5.1, so 4 of its 5 viewings there had the
+ * sound converted." It comes in two halves, for the device between them to be a
  * link. The files’ format is named where they all have the one: which of them
  * a viewing played isn’t said. `others` are the devices beside it, and one of
  * the same name says whose it is.
@@ -270,15 +300,17 @@ export function whyConverted({ device, user, viewings, soundConverted: sound, pi
   const converted = sound + picture
   const here = '\n'
   const these = files.length === 1 ? 'this file’s' : 'its files’'
-  const tags = (f: File) => versionTags({ ...f, relativePath: '', size: 0 })
-  const format = (part: 'sound' | 'video', codec: string) => `${here} can’t play ${these} ${part}${codec && `, ${codec},`}`
+  const tags = (f: Partial<File>) => versionTags({ ...f, relativePath: '', size: 0 }).join(' ')
+  // Of files that are gone there is only the kind of reason to say.
+  const format = (part: 'sound' | 'video', codec: string) => (files.length ? `${here} can’t play ${these} ${part}${codec && `, ${codec},`}` : `${here} can’t play the ${part}’s format`)
   const why =
-    key === 'audio-format' ? format('sound', shared(files, (f) => tags({ ...f, height: 0, videoCodec: '', hdr: '' }).join(' ')))
-    : key === 'video-format' ? format('video', shared(files, (f) => tags({ ...f, height: 0, audioCodec: '' }).join(' ')))
+    key === 'audio-format' ? format('sound', shared(files, ({ audioCodec, audioProfile, audioChannels }) => tags({ audioCodec, audioProfile, audioChannels })) || shared(files, ({ audioCodec, audioProfile }) => tags({ audioCodec, audioProfile })))
+    : key === 'video-format' ? format('video', shared(files, ({ videoCodec, hdr }) => tags({ videoCodec, hdr })))
     : key ? WHY[key](here) : ''
   // Only as many as the reason was behind.
   const n = key ? Math.min(reason?.plays ?? converted, converted) : converted
-  const had = sound && picture ? (n === 1 ? 'was converted' : 'were converted') : `had the ${sound ? 'sound' : 'video'} converted`
+  const part = (key && PART[key]) ?? (sound && picture ? undefined : sound ? 'sound' : 'video')
+  const had = part ? `had the ${part} converted` : n === 1 ? 'was converted' : 'were converted'
   const at = why.includes(here) ? 'there' : `on ${here}`
   const which = n < viewings ? `${count(n)} of its ${viewingsWords(viewings)}` : viewings === 1 ? 'its one viewing' : viewings === 2 ? 'both its viewings' : `all ${count(viewings)} of its viewings`
   const said = why ? `${why}${why.endsWith(',') ? '' : ','} so ${which} ${at} ${had}.` : `${which} ${at} ${had}. The history doesn’t say why.`

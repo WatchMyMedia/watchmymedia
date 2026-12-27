@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TitleDetail } from '../api/stats'
 import { ago as minutesAgo, kitesLine, leo, MIN, NOW, sam, titleFile as file, titleLine as line, titlePage, watcher } from '../testing/household'
-import { countsNote, emptyLibrary, emptyList, episodeName, episodesNote, fileEpisodes, filesBySeason, filesTogether, formatWords, gotTo, knownWords, lastWatched, lineWords, listLead, openSeason, orderWords, outOf, seasonName, sentLine, sentLines, sortedBy, TITLE_SORTS, titleFacts, titleKey, titleLines, titleOrder, titlesAsked, titleSentence, viewingsKept, watcherWhen, whyConverted } from './titlesWords'
+import { countsNote, emptyLibrary, emptyList, episodeName, episodesNote, fileEpisodes, filesBySeason, filesTogether, formatWords, gotTo, knownWords, lastWatched, lineWords, listLead, noFiles, openSeason, orderWords, outOf, seasonName, sentLine, sentLines, sortedBy, TITLE_SORTS, titleFacts, titleKey, titleLines, titleOrder, titlesAsked, titleSentence, viewingsKept, watchersNote, watcherWhen, whyConverted } from './titlesWords'
 
 const ago = (hours: number) => minutesAgo(hours * 60)
 const GB = 1024 ** 3
@@ -48,7 +48,7 @@ describe('what a list holds', () => {
     expect(lead({ filter: 'never' }, 1480, 4.6 * 1024 * GB)).toBe('1,480 titles that nobody has watched, here or in Plex. They take 4.6 TB. Largest first.')
     expect(lead({ filter: 'never', kind: 'show' }, 1, 12 * GB)).toBe('1 show that nobody has watched, here or in Plex. It takes 12 GB. Largest first.')
     expect(lead({ filter: 'year' }, 310)).toBe('310 titles that somebody has watched, but nobody in the last 12 months. Largest first.')
-    expect(lead({ filter: 'left' }, 3)).toBe('3 titles with three viewings or more in the last 30 days, none of them finished. Largest first.')
+    expect(lead({ filter: 'left' }, 3)).toBe('3 titles with three viewings or more in the last 30 days that nobody has ever finished, or marked as watched. Largest first.')
     expect(lead({ filter: 'converted', days: 0, kind: 'movie' }, 2)).toBe('2 movies with three viewings or more, none of them played as the file is. Largest first.')
   })
 
@@ -63,15 +63,16 @@ describe('what a list holds', () => {
     expect(none({ filter: 'never', kind: 'show' })).toBe('Somebody has watched every show here.')
     expect(none({ filter: 'year' })).toBe('No title has gone 12 months since somebody last watched it.')
     expect(none({ filter: 'left' })).toBe('No title was started three times or more in the last 30 days and never finished.')
-    expect(none({ filter: 'converted', days: 0 })).toBe('No title was converted every time it played.')
+    expect(none({ filter: 'converted', days: 0 })).toBe('No title with three viewings or more was converted every time.')
     expect(none({ filter: 'never', q: 'kites' })).toBe('Nothing matches.')
     expect([emptyLibrary(true), emptyLibrary(false)].map((s) => s.split('.')[0])).toEqual(['This library has no movies or shows yet', 'There are no movies or shows here yet'])
   })
 
   it('says how far back it is known', () => {
     expect(knownWords('2026-10-30', NOW, 'en-US')).toBe('This server knows of every viewing from October 30 on. Of anything watched before that, it knows only what watched marks and Plex say.')
-    expect(countsNote('2026-10-30', NOW, 'en-US')).toMatch(/^A title counts as watched once .* or in Plex\. This server knows of every viewing from October 30 on\./)
-    expect([knownWords(undefined, NOW), countsNote(undefined, NOW)]).toEqual(['', 'A title counts as watched once anyone has played some of it or has it marked as watched, here or in Plex.'])
+    expect(countsNote('2026-10-30', false, NOW, 'en-US')).toMatch(/^Never watched means .* marked it as watched\. This server knows of every viewing from October 30 on\./)
+    expect([knownWords(undefined, NOW), countsNote(undefined, false, NOW)]).toEqual(['', 'Never watched means that nobody has played any of it, here or in Plex, or marked it as watched.'])
+    expect(countsNote(undefined, true, NOW)).toMatch(/ A title in two libraries has a line for each, with its own files and viewings\.$/)
     expect(viewingsKept('2025-12-24', NOW, 'en-US')).toBe('This server keeps plays from December 24, 2025 on, so the viewings here are only those.')
   })
 })
@@ -95,9 +96,11 @@ describe('a title of the list', () => {
   })
 
   it('is one line however many pages have it, and two where it is in two libraries', () => {
-    const [a, b, c] = [line(), line({ id: 52, title: 'The Long Weekend' }), line({ libraryId: 6, library: 'Kids' })]
+    const [a, b, c] = [line(), line({ id: 52, title: 'The Long Weekend' }), line({ id: 57, libraryId: 6, library: 'Kids' })]
     const lines = titleLines([{ items: [a, b] }, { items: [{ ...a, viewings: 6 }, c] }])
-    expect(lines.map(({ line: l, twice }) => [titleKey(l), l.viewings, twice])).toEqual([['movie/51/5', 5, true], ['movie/52/5', 5, false], ['movie/51/6', 5, true]])
+    expect(lines.map(({ line: l, twice }) => [titleKey(l), l.viewings, twice])).toEqual([['movie/51', 5, true], ['movie/52', 5, false], ['movie/57', 5, true]])
+    // Two titles of one name in one library are told apart by their years, or are two to anyone.
+    expect(titleLines([{ items: [a, line({ id: 58 }), line({ id: 59, year: 1999, libraryId: 6 })] }]).some((l) => l.twice)).toBe(false)
     expect(titleLines([])).toEqual([])
   })
 })
@@ -110,7 +113,10 @@ describe('a title’s own page', () => {
   it('says what it is', () => {
     expect(titleFacts(detail())).toBe('Show · 2 seasons · 24 episodes · 61 GB')
     expect(titleFacts(detail({ seasons: [season(1)], episodes: 1 }))).toBe('Show · 1 season · 1 episode · 61 GB')
-    expect(titleFacts(detail({ kind: 'movie', seasons: [], episodes: undefined, gone: true, bytes: 0 }))).toBe('Movie · Not in the library now')
+    expect(titleFacts(detail({ kind: 'movie', seasons: [], episodes: undefined, gone: true, bytes: 0, libraryId: undefined }))).toBe('Movie · Not in the library now')
+    // Its drive is off: the library still has it.
+    expect(titleFacts(detail({ gone: true, bytes: 0 }))).toBe('Show · 2 seasons · 24 episodes · No files found now')
+    expect([noFiles({ libraryId: 4 }), noFiles({})].map((s) => s.split('.')[0])).toEqual(['None of its files can be found now, as happens while the drive they are on is disconnected', 'The library doesn’t have it any more'])
   })
 
   it('says who watched it and how much, or that nobody has', () => {
@@ -123,16 +129,25 @@ describe('a title’s own page', () => {
   })
 
   it('says how far each person got in a show', () => {
-    const at = (over: object) => gotTo({ finished: false, ...over }, { kind: 'show', episodes: 24 })
+    const at = (over: object) => gotTo({ finished: false, ...over }, detail())
     const furthest = { seasonNumber: 2, episodeNumber: 4, place: 14, finished: false }
-    expect(at({ furthest, episodes: 13 })).toEqual({ words: 'S2 E4, episode 14 of 24', share: 14 / 24 })
+    expect(at({ furthest, episodes: 13 })).toEqual({ words: 'S2 E4, episode 14 of 24', share: 13.5 / 24 })
+    expect(at({ furthest: { ...furthest, finished: true }, episodes: 14 })).toEqual({ words: 'S2 E4, episode 14 of 24', share: 14 / 24 })
     expect([at({ furthest, episodes: 5 }).words, at({ furthest }).words]).toEqual(['S2 E4, episode 14 of 24, 5 finished', 'S2 E4, episode 14 of 24, none finished'])
-    expect([at({ finished: true }), at({})]).toEqual([{ words: 'Finished all 24 episodes', share: 1 }, { words: 'Only specials' }])
-    expect(gotTo({ finished: true }, { kind: 'show', episodes: 1 }).words).toBe('Finished')
+    expect(at({ finished: true, episodes: 24 })).toEqual({ words: 'Finished all 24 episodes', share: 1 })
+    // Two of the 24 have no file any more, so there were 22 to finish.
+    expect(at({ finished: true, episodes: 22 })).toEqual({ words: 'Finished 22 of 24 episodes, all the library has', share: 1 })
+    expect(gotTo({ finished: true, episodes: 1 }, detail({ episodes: 1 })).words).toBe('Finished')
+  })
+
+  it('says what else somebody watched who is at no episode of those counted', () => {
+    const none = (...seasons: TitleDetail['seasons']) => [gotTo({ finished: false }, detail({ seasons })), watchersNote(detail({ seasons }))]
+    expect(none(season(1), season(0))).toEqual([{ words: 'Only specials, or episodes not listed here' }, 'and how far each got, specials not counted'])
+    expect(none(season(1))).toEqual([{ words: 'Only episodes not listed here' }, 'and how far each got'])
   })
 
   it('says how far each person got in a movie', () => {
-    const at = (over: object) => gotTo({ finished: false, ...over }, { kind: 'movie' })
+    const at = (over: object) => gotTo({ finished: false, ...over }, detail({ kind: 'movie', episodes: undefined, seasons: [] }))
     expect(at({ finished: true })).toEqual({ words: 'Finished', share: 1 })
     expect(at({ stopped: { positionMs: 12 * MIN, durationMs: 44 * MIN } })).toEqual({ words: 'Stopped at 12 of 44 min', share: 12 / 44 })
     expect([at({ stopped: { positionMs: 1000, durationMs: 0 } }), at({})]).toEqual([{ words: 'Stopped in the first minute' }, { words: 'Not finished' }])
@@ -154,8 +169,8 @@ describe('a title’s own page', () => {
 
 describe('a title’s files', () => {
   it('gives each its format, and several what they have in common', () => {
-    expect([formatWords(file(1)), formatWords(file(2, { audioCodec: undefined, hdr: undefined, name: 'No type' }))]).toEqual(['2160p · HEVC · HDR10 · DTS · MKV', '2160p · HEVC'])
-    expect([filesTogether([file(1)]), filesTogether([file(1), file(2)]), filesTogether([file(1), file(2, { audioCodec: 'aac' })])]).toEqual(['1 file · 2.0 GB · 2160p · HEVC · HDR10 · DTS · MKV', '2 files · 4.0 GB · 2160p · HEVC · HDR10 · DTS · MKV', '2 files · 4.0 GB · 2 formats'])
+    expect([formatWords(file(1)), formatWords(file(2, { audioCodec: undefined, audioProfile: undefined, audioChannels: undefined, hdr: undefined, name: 'No type' }))]).toEqual(['2160p · HEVC · HDR10 · DTS-HD MA 5.1 · MKV', '2160p · HEVC'])
+    expect([filesTogether([file(1)]), filesTogether([file(1), file(2)]), filesTogether([file(1), file(2, { audioCodec: 'aac', audioProfile: 'LC' })])]).toEqual(['1 file · 2.0 GB · 2160p · HEVC · HDR10 · DTS-HD MA 5.1 · MKV', '2 files · 4.0 GB · 2160p · HEVC · HDR10 · DTS-HD MA 5.1 · MKV', '2 files · 4.0 GB · 2 formats'])
   })
 
   it('puts a show’s under the season each is of, specials last and any of none after them', () => {
@@ -175,16 +190,28 @@ describe('why its files are converted', () => {
   }
 
   it('names the format the device can’t play, where the files have the one', () => {
-    expect(says()).toBe('Bedroom TV can’t play this file’s sound, DTS, so 4 of its 5 viewings there had the sound converted.')
-    expect(says({}, [file(1), file(2)])).toBe('Bedroom TV can’t play its files’ sound, DTS, so 4 of its 5 viewings there had the sound converted.')
-    expect(says({}, [file(1), file(2, { audioCodec: 'aac' })])).toBe('Bedroom TV can’t play its files’ sound, so 4 of its 5 viewings there had the sound converted.')
+    expect(says()).toBe('Bedroom TV can’t play this file’s sound, DTS-HD MA 5.1, so 4 of its 5 viewings there had the sound converted.')
+    expect(says({}, [file(1), file(2)])).toBe('Bedroom TV can’t play its files’ sound, DTS-HD MA 5.1, so 4 of its 5 viewings there had the sound converted.')
+    // The one format with more channels in one file than in another is still one format.
+    expect(says({}, [file(1), file(2, { audioChannels: 8 })])).toContain('its files’ sound, DTS-HD MA, so')
+    expect(says({}, [file(1), file(2, { audioCodec: 'aac', audioProfile: 'LC' })])).toBe('Bedroom TV can’t play its files’ sound, so 4 of its 5 viewings there had the sound converted.')
     expect(says({ reason: { reason: 'video-format', plays: 3 }, viewings: 3, soundConverted: 0, pictureConverted: 3 })).toBe('Bedroom TV can’t play this file’s video, HEVC HDR10, so all 3 of its viewings there had the video converted.')
   })
 
   it('counts one, both, all and only those the reason was behind', () => {
     expect(says({ viewings: 1, soundConverted: 1, reason: { reason: 'audio-channels', plays: 1 } })).toBe('The sound has more channels than Bedroom TV takes, so its one viewing there had the sound converted.')
-    expect(says({ viewings: 2, soundConverted: 1, pictureConverted: 1, reason: { reason: 'bitrate', plays: 2 } })).toBe('The files need more data than Bedroom TV takes, so both its viewings there were converted.')
+    expect(says({ viewings: 2, soundConverted: 1, pictureConverted: 1, reason: { reason: 'container', plays: 2 } })).toBe('Bedroom TV can’t open the file type, so both its viewings there were converted.')
     expect(says({ reason: { reason: 'audio-format', plays: 3 } })).toContain('so 3 of its 5 viewings there')
+  })
+
+  it('says which part the reason had converted, whatever else was', () => {
+    // Another of its viewings had the picture converted, for a reason of its own.
+    expect(says({ soundConverted: 2, pictureConverted: 1, reason: { reason: 'audio-format', plays: 2 } })).toMatch(/, so 2 of its 5 viewings there had the sound converted\.$/)
+    expect(says({ soundConverted: 1, pictureConverted: 2, reason: { reason: 'bitrate', plays: 2 } })).toBe('The files need more data than Bedroom TV takes, so 2 of its 5 viewings there had the video converted.')
+  })
+
+  it('names no format of files that are gone', () => {
+    expect(says({}, [])).toBe('Bedroom TV can’t play the sound’s format, so 4 of its 5 viewings there had the sound converted.')
   })
 
   it('says what wasn’t the device’s doing without blaming it, and that a reason isn’t known', () => {

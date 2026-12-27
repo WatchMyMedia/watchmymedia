@@ -95,7 +95,7 @@ export const kitesLine = (over: Partial<Schemas['ActivityTitleLine']> = {}) => t
 /** Someone's place in a title: an hour of it watched yesterday, and not to the end, unless told otherwise. */
 export const watcher = (user: { id: number; name: string }, over: Partial<Schemas['ActivityTitleWatcher']> = {}): Schemas['ActivityTitleWatcher'] => ({ user, viewings: 1, playedMs: 60 * MIN, lastAt: ago(24 * 60), finished: false, ...over })
 /** One of a title's files. */
-export const titleFile = (id: number, over: Partial<Schemas['ActivityTitleFile']> = {}): Schemas['ActivityTitleFile'] => ({ id, name: `Paper Kites ${id}.mkv`, videoCodec: 'hevc', audioCodec: 'dts', width: 3840, height: 2160, hdr: 'hdr10', bytes: 2 * GB, ...over })
+export const titleFile = (id: number, over: Partial<Schemas['ActivityTitleFile']> = {}): Schemas['ActivityTitleFile'] => ({ id, name: `Paper Kites ${id}.mkv`, videoCodec: 'hevc', audioCodec: 'dts', audioProfile: 'DTS-HD MA', audioChannels: 6, width: 3840, height: 2160, hdr: 'hdr10', bytes: 2 * GB, ...over })
 /** A title's own page, of one of the lines above, with nobody and nothing on it but what is said. */
 export const titlePage = (line: Schemas['ActivityTitleLine'], over: Partial<Schemas['ActivityTitleDetail']> = {}): Schemas['ActivityTitleDetail'] => ({ ...line, watchers: [], seasons: [], conversions: { plays: 0, reasons: [] }, devices: [], files: [], ...over })
 

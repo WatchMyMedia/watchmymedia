@@ -109,10 +109,11 @@ describe('The library in Stats', () => {
   })
 
   it('keeps a title in two libraries to two lines, each with its own viewings', async () => {
-    answer(server, { '/api/stats/titles': list([coast, { ...coast, libraryId: 6, library: 'Kids', viewings: 2 }]) })
+    answer(server, { '/api/stats/titles': list([coast, { ...coast, id: 57, libraryId: 6, library: 'Kids', viewings: 2 }]) })
     const p = await at()
     expect(rows().map(([name]) => name.slice(0, 40))).toEqual([expect.stringContaining('Movie · 2024 · Movies'), expect.stringContaining('Movie · 2024 · Kids')])
-    expect([/^12 of/, /^2 of/].map((n) => goes(p.button(n))[1])).toEqual([{ library: '5', days: '30', movie: '51' }, { library: '6', days: '30', movie: '51' }])
+    expect([/^12 of/, /^2 of/].map((n) => goes(p.button(n))[1])).toEqual([{ days: '30', movie: '51' }, { days: '30', movie: '57' }])
+    expect(p.words()).toContain('A title in two libraries has a line for each, with its own files and viewings.')
   })
 })
 
@@ -150,7 +151,7 @@ describe('The list’s filters', () => {
     const p = await at('&filter=left')
     await press(p.button('12 months'))
     expect(asked()).toMatchObject({ days: '365', filter: 'left' })
-    expect(p.words()).toContain('3 titles with three viewings or more in the last 12 months, none of them finished.')
+    expect(p.words()).toContain('3 titles with three viewings or more in the last 12 months that nobody has ever finished, or marked as watched.')
     await press(p.button('All time'))
     expect(asked()).toMatchObject({ days: '0' })
     expect(chosen(p)).toEqual({ view: 'library', days: 0, filter: 'left' })

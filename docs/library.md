@@ -245,18 +245,23 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   the period, a line says from which day.
 - **Stats › Library**, for admins: what is watched of everything the library has. It counts the
   titles watched in the period, those nobody has ever watched and those nobody has watched in a
-  year, with the space their files take, and those converted every time they played. Under that is
-  a list of the titles: viewings, people, time watched, when each was watched last, how many
-  viewings were finished, how it played and its size. The list can be searched, kept to movies or
-  shows, to one library, and to the titles never watched, not watched in a year, started three
-  times or more and never finished, or converted every time; it sorts by any column and exports as
-  CSV. A title counts as watched once anyone has played some of it or has it marked as watched,
-  here or in Plex. A line under the list says from which day the server knows of every viewing.
-- **A title**, for admins, opens from that list: who watched it and how far each person got, for a
-  show each episode with how many people watched it and which had trouble, how it played and why it
-  was converted, and its files, with the device that can't play them where there is one. Its
-  viewings, the reasons and the trouble open those viewings in History. Neither page changes or
-  deletes anything: they are there to read, and what to do about a title is up to you.
+  year, with the space their files take, and those converted every time of three viewings or more.
+  Under that is a list of the titles: viewings, people, time watched, when each was watched last,
+  how many viewings were finished, how it played and its size. The list can be searched, kept to
+  movies or shows, to one library, and to the titles never watched, not watched in a year, started
+  three times or more and never finished by anyone, or converted every time; it sorts by any column
+  and exports as CSV. Never watched means that nobody has played any of it, here or in Plex, or
+  marked it as watched. A mark doesn't say when, so a title with nothing but a mark is in the list
+  for all time and in no shorter one. A title in two libraries has a line for each. A line under
+  the list says from which day the server knows of every viewing.
+- **A title**, for admins, opens from that list: everyone who has watched it and how far each got,
+  for a show each episode with how many people watched it and which had trouble, how it played, why
+  it was converted and how many of its viewings had trouble, and its files with their formats, and
+  the device that can't play them where there is one. All of it is over all time, and its viewings,
+  the reasons and the trouble open those viewings in History. Specials are not counted in how far
+  someone is. A title the library no longer has keeps its page while History has viewings of it,
+  and one whose files can't be found, as while a drive is disconnected, says so. Neither page
+  changes or deletes anything: they are there to read, and what to do about a title is up to you.
 - **People**: a table of who watched last, what, and how much, which titles and mostly on what in
   the last 30 days, with whoever hasn't watched, and whoever's history is off, folded into a line
   under it. A person's page has how much they watch, what they watched lately and watch most, their

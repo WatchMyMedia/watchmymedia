@@ -16,7 +16,7 @@ import { count, formatBytes, plural } from '../../lib/format'
 import { playShares } from '../../lib/statsWords'
 import { sizeAndRate } from '../../lib/titlePage'
 import { episodeLink, itemLink } from '../../lib/titles'
-import { episodeName, episodesNote, fileEpisodes, filesBySeason, filesTogether, formatWords, gotTo, knownWords, openSeason, outOf, seasonName, sentLines, titleFacts, titleSentence, viewingsKept, watcherWhen, whyConverted } from '../../lib/titlesWords'
+import { episodeName, episodesNote, fileEpisodes, filesBySeason, filesTogether, formatWords, gotTo, knownWords, noFiles, openSeason, outOf, seasonName, sentLines, titleFacts, titleSentence, viewingsKept, watchersNote, watcherWhen, whyConverted } from '../../lib/titlesWords'
 import { AdminsOnly } from './AdminsOnly'
 import { onlyTitle } from './shared'
 
@@ -71,7 +71,7 @@ function One({ kind, id }: { kind: TitleKind; id: number }) {
           <p className="mt-2.5 text-[15px]">{titleSentence(d, now)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!d.gone && (
+          {!!d.libraryId && (
             <Link {...itemLink({ type: kind, ...(kind === 'movie' ? { movieId: id } : { showId: id }) })!} className={smallButton}>
               Open the {kind}
             </Link>
@@ -80,7 +80,7 @@ function One({ kind, id }: { kind: TitleKind; id: number }) {
         </div>
       </header>
 
-      {d.keptFrom && <KeptLine>{viewingsKept(d.keptFrom, now)}</KeptLine>}
+      {d.keptFrom && d.watchers.length > 0 && <KeptLine>{viewingsKept(d.keptFrom, now)}</KeptLine>}
       {/* What nobody is known to have watched may have been, before the server kept count. */}
       {!d.watchers.length && known && <p className="mt-3.5 text-[13px] text-neutral-400">{known}</p>}
 
@@ -95,6 +95,13 @@ function One({ kind, id }: { kind: TitleKind; id: number }) {
             <Heading id="h-how" title="How it played" note={viewingsWords(d.viewings)} />
             <div className="panel mt-3.5 p-[18px]">
               <HowPlayed shares={playShares(sentLines(d))} conversions={d.conversions} opens={(these) => ({ ...onlyTitle(d), ...these })} />
+              {!!d.troubled && (
+                <p className="mt-[18px]">
+                  <Link to="/activity/history" search={{ ...onlyTitle(d), trouble: true }} className="pill pill-warn hover:bg-warn/25">
+                    {viewingsWords(d.troubled)} had trouble
+                  </Link>
+                </p>
+              )}
             </div>
           </aside>
         )}
@@ -107,23 +114,23 @@ function One({ kind, id }: { kind: TitleKind; id: number }) {
 function WhoWatched({ title: d, now }: { title: TitleDetail; now: Date }) {
   return (
     <section aria-labelledby="h-who">
-      <Heading id="h-who" title="Who watched" note="and how far each got" />
+      <Heading id="h-who" title="Who watched" note={watchersNote(d)} />
       <ul className={`mt-3.5 ${rowsPanel}`}>
         {d.watchers.map((w) => {
           const { words, share } = gotTo(w, d)
           return (
             <li key={w.user.id || w.user.name} className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-4 py-3 text-[13.5px]">
-              <PersonLink person={w.user} className="flex-[1_1_140px] font-semibold @max-[560px]:min-w-[90px] @max-[560px]:basis-0" />
-              <span className="flex-[3_1_240px] @max-[560px]:order-last @max-[560px]:basis-full">
+              <PersonLink person={w.user} className="flex-[1_1_140px] font-semibold @max-[680px]:min-w-[90px] @max-[680px]:basis-0" />
+              <span className="flex-[2_1_220px] @max-[680px]:order-last @max-[680px]:basis-full">
                 {words}
                 {share !== undefined && <Bar share={share} className="mt-1.5" />}
               </span>
-              <span className="flex-[1_1_200px] text-right text-neutral-400 @max-[560px]:flex-none">
+              <span className="flex-[1.5_1_250px] text-right text-neutral-400 @max-[680px]:basis-full @max-[680px]:text-left">
                 {watcherWhen(w, now)}
                 {w.viewings > 0 && w.user.id > 0 && (
                   <>
                     {' · '}
-                    <Link to="/activity/history" search={{ user: w.user.id, ...onlyTitle(d) }} className={quietLink}>
+                    <Link to="/activity/history" search={{ user: w.user.id, ...onlyTitle(d) }} className={`${quietLink} whitespace-nowrap`}>
                       {viewingsWords(w.viewings)}
                     </Link>
                   </>
@@ -187,7 +194,7 @@ function EpisodeLink({ show, season, episode: e }: { show: number; season: numbe
       ) : (
         <span className="font-medium">{episodeName(e)}</span>
       )}
-      {e.gone && <span className="block text-[12.5px] text-neutral-400">Not in the library now</span>}
+      {e.gone && <span className="block text-[12.5px] text-neutral-400">No file of it now</span>}
     </>
   )
 }
@@ -237,14 +244,14 @@ function Files({ title: d }: { title: TitleDetail }) {
         </ul>
       )}
       {!d.files.length ? (
-        <p className="mt-3 text-sm text-neutral-400">The library has no file of it any more. What is here is from the history.</p>
+        <p className="mt-3 max-w-[760px] text-sm text-neutral-400">{noFiles(d)}</p>
       ) : d.kind === 'movie' ? (
         <div className="panel @container mt-3.5 overflow-x-auto">
           <FileTable files={d.files} />
         </div>
       ) : (
         bySeason.map((s) => (
-          <Disclosure key={s.key} name={s.name} hint={<span className="hint">{filesTogether(s.files)}</span>} opened={bySeason.length === 1}>
+          <Disclosure key={s.key} name={s.name} hint={<span className="hint min-w-0 flex-[1_1_8rem]">{filesTogether(s.files)}</span>} opened={bySeason.length === 1}>
             <div className="@container overflow-x-auto">
               <FileTable files={s.files} />
             </div>
@@ -258,7 +265,7 @@ function Files({ title: d }: { title: TitleDetail }) {
 const FILE_COLUMNS: Column<File>[] = [
   {
     head: 'File',
-    className: 'w-[52%] @max-[720px]:w-[48%]',
+    className: 'w-[46%] @max-[720px]:w-[48%]',
     cell: (f) => (
       <>
         {f.episodes && <b className="font-semibold">{fileEpisodes(f)} </b>}
@@ -267,7 +274,7 @@ const FILE_COLUMNS: Column<File>[] = [
     ),
   },
   { head: 'Format', className: '@max-[720px]:w-[28%]', cell: formatWords },
-  { head: 'Size', className: 'text-right tabular-nums @max-[720px]:w-[24%]', cell: (f) => sizeAndRate({ size: f.bytes, durationMs: f.durationMs }) },
+  { head: 'Size', className: 'w-[21%] text-right tabular-nums @max-[720px]:w-[24%]', cell: (f) => sizeAndRate({ size: f.bytes, durationMs: f.durationMs }) },
 ]
 
 const FileTable = ({ files }: { files: readonly File[] }) => <PlainTable label="Files" columns={FILE_COLUMNS} rows={files} rowKey={(f) => f.id} />

@@ -21,9 +21,9 @@ const show = titlePage(kitesLine({ episodes: 5, people: 3 }), {
     watcher({ id: 0, name: 'Leo' }, { viewings: 1, playedMs: 90 * MIN, furthest: { seasonNumber: 1, episodeNumber: 1, place: 1, finished: true }, episodes: 1 }),
   ],
   seasons: [
-    { number: 1, episodes: [episode(1, 1, 3, { viewings: 4 }), episode(1, 2, 2, { finished: 1, troubled: 1 }), episode(1, 3, 1, { gone: true })] },
+    { number: 1, episodes: [episode(1, 1, 3, { viewings: 4 }), episode(1, 2, 2, { finished: 1, troubled: 1 }), episode(1, 3, 1, { gone: true, troubled: 1 })] },
     { number: 2, episodes: [episode(2, 1, 1), episode(2, 2, 0)] },
-    { number: 0, name: 'Specials', episodes: [{ ...episode(1, 1, 0), id: undefined }] },
+    { number: 0, name: 'Specials', episodes: [{ ...episode(1, 1, 1, { viewings: 2, troubled: 1, gone: true }), id: undefined }] },
   ],
   conversions: { plays: 2, reasons: [{ reason: 'smaller', plays: 2, mostly: { kind: 'user', user: robin, plays: 2 } }] },
   devices: [{ device: { id: 23, name: 'Robin’s phone' }, user: robin, viewings: 9, soundConverted: 0, pictureConverted: 2, reason: { reason: 'smaller', plays: 2 } }],
@@ -88,7 +88,7 @@ describe('A show', () => {
       expect.stringContaining('RobinS1 E2, episode 2 of 5December 2 · 6 h 50 min · 9 viewings'),
       expect.stringContaining('Leo (deleted)S1 E1, episode 1 of 5Yesterday · 1 h 30 min'),
     ])
-    expect(widths('h-who')).toEqual(['80%', '40%', '20%'])
+    expect(widths('h-who')).toEqual(['80%', '30%', '20%'])
     expect(links('h-who')).toEqual([
       ['SSam', '/activity/users/2', {}],
       ['19 viewings', '/activity/history', { user: '2', show: '61' }],
@@ -99,6 +99,7 @@ describe('A show', () => {
 
   it('has each episode of a season with how many watched it, from the season whoever watched last is in', async () => {
     const p = await draw(<Title kind="show" id={61} />)
+    expect(part('h-who')?.textContent).toMatch(/^Who watchedand how far each got, specials not counted/)
     expect(part('h-episodes')?.textContent).toMatch(/^Episodesand how many of the 3 people watched each/)
     expect(heads('Season 2, episode by episode')).toEqual(['Episode', 'Watched by', 'Finished', 'Viewings'])
     expect(cells('Season 2, episode by episode')).toEqual([
@@ -111,7 +112,7 @@ describe('A show', () => {
     expect(cells('Season 1, episode by episode')).toEqual([
       ['E1 · Part 1', '3 people', '3 of 3', '4 viewings', ''],
       ['E2 · Part 2', '2 people', '1 of 2', '2 viewings', '1 viewing had trouble'],
-      ['E3 · Part 3Not in the library now', '1 person', '1 of 1', '1 viewing', ''],
+      ['E3 · Part 3No file of it now', '1 person', '1 of 1', '1 viewing', '1 viewing had trouble'],
     ])
     expect(widths('h-episodes').map((w) => Math.round(parseFloat(w)))).toEqual([100, 67, 33])
     expect(links('h-episodes').map(([, ...to]) => to)).toEqual([
@@ -120,11 +121,14 @@ describe('A show', () => {
       ['/shows/61/seasons/1/episodes/602', {}],
       ['/activity/history', { episode: '602' }],
       ['/activity/history', { episode: '602', trouble: 'true' }],
-      // One the library no longer has keeps its viewings, and has no page.
+      // One with no file keeps its viewings, and has no page.
       ['/activity/history', { episode: '603' }],
+      ['/activity/history', { episode: '603', trouble: 'true' }],
     ])
+    // One the library doesn't list is only a name in the history, which has nothing to narrow its list to.
     await press(p.button('Specials'))
-    expect(cells('Specials, episode by episode')).toEqual([['E1 · Part 1', 'Nobody', '', '0']])
+    expect(cells('Specials, episode by episode')).toEqual([['E1 · Part 1No file of it now', '1 person', '1 of 1', '2 viewings', '1 viewing had trouble']])
+    expect(links('h-episodes')).toEqual([])
   })
 
   it('says how it played, why, and who each reason mostly came from', async () => {
@@ -136,15 +140,23 @@ describe('A show', () => {
     expect(links('h-how').at(-1)).toEqual(['Robin', '/activity/users/1', {}])
   })
 
+  it('says how many of its viewings had trouble, of all there are, and opens those', async () => {
+    answer(server, { '/api/stats/titles/show/61': { ...show, troubled: 3 }, '/api/stats/titles/movie/51': { ...movie, troubled: 1 } })
+    const p = await draw(<Title kind="show" id={61} />)
+    expect(goes(p.button('3 viewings had trouble'))).toEqual(['/activity/history', { show: '61', trouble: 'true' }])
+    const film = await draw(<Title kind="movie" id={51} />)
+    expect(goes(film.button('1 viewing had trouble'))).toEqual(['/activity/history', { movie: '51', trouble: 'true' }])
+  })
+
   it('has its files by season, closed until asked for, and why any are converted', async () => {
     await draw(<Title kind="show" id={61} />)
     expect(part('h-files')?.textContent).toMatch(/^The files3 files · 61 GB/)
     expect(linesOf('h-files')).toEqual(['A smaller picture was chosen, or the connection needed one, so 2 of its 9 viewings on Robin’s phone had the video converted.'])
     expect(links('h-files')).toEqual([['Robin’s phone', '/activity/devices/23', {}]])
-    expect(panel(/^Season 1/)?.querySelector('summary')?.textContent).toContain('2 files · 4.0 GB · 2160p · HEVC · HDR10 · DTS · MKV')
+    expect(panel(/^Season 1/)?.querySelector('summary')?.textContent).toContain('2 files · 4.0 GB · 2160p · HEVC · HDR10 · DTS-HD MA 5.1 · MKV')
     expect([panel(/^Season 1/)?.open, panel(/^Season 2/)?.open]).toEqual([false, false])
     await openPanel(/^Season 1/)
-    expect(cells('Files').slice(0, 2)).toEqual([['S1 E1 Paper Kites 1.mkv', '2160p · HEVC · HDR10 · DTS · MKV', '2.0 GB'], ['S1 E2 Paper Kites 2.mkv', '2160p · HEVC · HDR10 · DTS · MKV', '2.0 GB']])
+    expect(cells('Files').slice(0, 2)).toEqual([['S1 E1 Paper Kites 1.mkv', '2160p · HEVC · HDR10 · DTS-HD MA 5.1 · MKV', '2.0 GB'], ['S1 E2 Paper Kites 2.mkv', '2160p · HEVC · HDR10 · DTS-HD MA 5.1 · MKV', '2.0 GB']])
   })
 })
 
@@ -168,9 +180,9 @@ describe('A movie', () => {
 
   it('says which device can’t play its file, and opens the device and those viewings', async () => {
     const p = await draw(<Title kind="movie" id={51} />)
-    expect(linesOf('h-files')).toEqual(['Bedroom TV can’t play this file’s sound, DTS, so all 10 of its viewings there had the sound converted.'])
+    expect(linesOf('h-files')).toEqual(['Bedroom TV can’t play this file’s sound, DTS-HD MA 5.1, so all 10 of its viewings there had the sound converted.'])
     expect(links('h-files')).toEqual([['Bedroom TV', '/activity/devices/22', {}]])
-    expect(cells('Files')).toEqual([['The Glass Coast.mkv', '2160p · HEVC · HDR10 · DTS · MKV', '38 GB · 45 Mb/s']])
+    expect(cells('Files')).toEqual([['The Glass Coast.mkv', '2160p · HEVC · HDR10 · DTS-HD MA 5.1 · MKV', '38 GB · 45 Mb/s']])
     expect(part('h-how')?.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Sound converted 92%, Video converted 8%')
     expect(part('h-how')?.textContent).toContain('Mostly Bedroom TV, 10 of them')
     expect(goes(p.button('The device can’t play the sound’s format'))).toEqual(['/activity/history', { movie: '51', reason: 'audio-format' }])
@@ -190,12 +202,20 @@ describe('A title there is less to say of', () => {
     expect((await draw(<Title kind="show" id={61} />)).words()).not.toContain('This server knows of every viewing')
   })
 
-  it('says the library has it no more, and keeps what the history has', async () => {
+  it('says none of its files are found, while the library still has it', async () => {
     answer(server, { '/api/stats/titles/movie/51': { ...movie, gone: true, bytes: 0, fileCount: 0, files: [] } })
+    const p = await draw(<Title kind="movie" id={51} />)
+    expect(p.words()).toContain('Movie · No files found now')
+    expect(goes(p.button('Open the movie'))).toEqual(['/movies/51', {}])
+    expect(part('h-files')?.textContent).toContain('None of its files can be found now, as happens while the drive they are on is disconnected.')
+  })
+
+  it('says the library has it no more, and keeps what the history has', async () => {
+    answer(server, { '/api/stats/titles/movie/51': { ...movie, gone: true, bytes: 0, fileCount: 0, files: [], libraryId: undefined, library: undefined } })
     const p = await draw(<Title kind="movie" id={51} />)
     expect(p.words()).toContain('Movie · Not in the library now')
     expect(p.maybeButton('Open the movie')).toBeUndefined()
-    expect(part('h-files')?.textContent).toContain('The library has no file of it any more. What is here is from the history.')
+    expect(part('h-files')?.textContent).toContain('The library doesn’t have it any more. What is here is from the history.')
     expect(linesOf('h-who')).toHaveLength(3)
   })
 
@@ -204,6 +224,9 @@ describe('A title there is less to say of', () => {
     const p = await draw(<Title kind="movie" id={51} />)
     expect(p.words()).toContain('This server keeps plays from October 30 on, so the viewings here are only those. History settings')
     expect(goes(p.button('History settings'))).toEqual(['/settings/history', {}])
+    // Of one with no viewings it would say nothing.
+    answer(server, { '/api/stats/titles/show/61': { ...show, watchers: [], viewings: 0, keptFrom: '2026-10-30' } })
+    expect((await draw(<Title kind="show" id={61} />)).words()).not.toContain('This server keeps plays')
   })
 
   it('says it isn’t there, and reads nothing for an address that names no title', async () => {
