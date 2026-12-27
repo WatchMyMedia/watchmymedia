@@ -163,7 +163,7 @@ updates:
   enabled: true
   url: https://downloads.watchmy.media/releases.json
 places:
-  # Where addresses are (Settings › History): an admin can turn on looking up
+  # Where addresses are (Settings › Watch history): an admin can turn on looking up
   # roughly where an address in Activity is and which provider it belongs to.
   # The server then fetches two databases of DB-IP's from url, asks once a day
   # whether there are newer ones, and looks addresses up in them on its own

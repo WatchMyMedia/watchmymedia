@@ -325,10 +325,11 @@ turns it on, in Settings › Watch history or from an address's panel in Activit
 - **No address leaves the server.** It looks each address up in those files, on its own disk, as
   a page is opened, and doesn't keep the place with the history. "Open Leeds in a map", in an
   address's panel, searches OpenStreetMap for the town by its name, and gives it no address.
-- **The place is the provider's.** It is where the provider registers the address, never finer
-  than a town, and whoever used it can be a town or more away. A phone on mobile data can be
-  further. Some addresses are in neither database, and the panel says so. The databases hold
-  coordinates and postal codes as well; the server doesn't read them.
+- **The place is the provider's.** It is where the provider registers the address, and whoever
+  used it can be a town or more away. A phone on mobile data can be further. It is a town, or the
+  part of a large city the database names, and nothing finer: the databases hold coordinates and
+  postal codes as well, and the server doesn't read them. Some addresses are in neither database,
+  and the panel says so.
 - **An address at home or on your tailnet** isn't looked up, and nor is the server's own. Where
   people away from home show with the server's own address, a proxy in front of it isn't passing
   theirs on: see [Public access with a reverse proxy](remote-access.md#public-access-with-a-reverse-proxy).
@@ -348,8 +349,8 @@ a free MaxMind account:
 3. In Settings › Watch history, under Use MaxMind's database, choose **Set up**, paste the
    Account ID and the license key, and save.
 
-The server checks the key with MaxMind before it keeps it, and DB-IP's databases are used until
-MaxMind's are in place. The key is never shown again, only that one is kept and for which Account
+The server checks the key with MaxMind before it keeps it, and DB-IP's databases are used, and
+kept new, until MaxMind's are in place. The key is never shown again, only that one is kept and for which Account
 ID: it is in the server's database and its backups, and in no reply or log. MaxMind's terms give
 30 days to delete a database once a newer one is out, so one that MaxMind hasn't confirmed as its
 newest for 30 days is deleted. **Remove** deletes the key and MaxMind's databases from the server,

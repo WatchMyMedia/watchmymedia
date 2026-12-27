@@ -215,8 +215,9 @@ func (d *database) place(a netip.Addr, p *Place) (bool, error) {
 
 // townOnly is a town's name without the part of the town DB-IP adds to one
 // name in five: "Stuttgart (Untertürkheim)", "Seoul (Toegye-ro)". That part
-// is a district, a neighborhood or a road, which is finer than a town, and
-// nothing finer than a town is said of an address.
+// is a district, a neighborhood or a road. Some large cities' parts come
+// with no brackets, as a town's own name ("Mong Kok"): nothing tells those
+// from a town, so they are said.
 func townOnly(name string) string {
 	if i := strings.Index(name, " ("); i > 0 && strings.HasSuffix(name, ")") {
 		return name[:i]
