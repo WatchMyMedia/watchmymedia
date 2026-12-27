@@ -1663,6 +1663,15 @@ requests with `doJSON`, and keep package globals out of tests. A test that
 waits on timers runs in a synctest bubble on an in-memory server
 (`startTestEnv` with `httptest.NewTestServer`).
 
+- A cleanup that holds a test's server goes through `sync.OnceFunc`
+  (`t.Cleanup(sync.OnceFunc(env.Close))`), which lets go of it once it has
+  run. Go keeps every parallel test that has ended, with its cleanups, until
+  the package's last test ends, and a server is about 7 MB: the API package
+  held 4.6 GB by its end and 15 GB under the race detector, and the race
+  job's 16 GB runner was shut down part way with nothing in its log.
+  `TestServersOfEndedTestsAreLetGo` checks the two shared helpers. To see
+  what a package still holds when its tests end, run it with `-memprofile`
+  and read `go tool pprof -sample_index=inuse_space -top -cum`.
 - Open a test database with `dbtest.Open(t)` (`internal/db/dbtest`), or
   `dbtest.OpenPath` where the test needs the file's path. Each is a copy of
   one database the test binary migrated as the server does: migrating takes

@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -85,7 +86,8 @@ func newLogServer(t testing.TB, more ...func(*Deps)) *logEnv {
 		for _, change := range more {
 			change(d)
 		}
-		t.Cleanup(func() { cancel(); <-done; <-e.kept.Done() })
+		// OnceFunc, as the server's own close: e holds the server.
+		t.Cleanup(sync.OnceFunc(func() { cancel(); <-done; <-e.kept.Done() }))
 	})
 	return e
 }
