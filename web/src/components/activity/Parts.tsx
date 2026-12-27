@@ -75,6 +75,18 @@ export type Column<T> = {
   /** Left out when the table is narrow. */
   wide?: boolean
   className?: string
+  /** Its heading sorts the table: which way round it does now, where it is the one, and what a press asks for. */
+  sort?: { on?: 'asc' | 'desc'; ask: () => void }
+}
+
+/** A heading that sorts: a button, with which way round the rows are beside the one they go by. */
+function SortHead({ head, sort: { on, ask } }: { head: string; sort: NonNullable<Column<never>['sort']> }) {
+  return (
+    <button type="button" onClick={ask} className={`inline-flex items-center gap-1 text-left [letter-spacing:inherit] [text-transform:inherit] hover:text-neutral-100 max-md:min-h-11 ${on ? 'text-neutral-100' : ''}`}>
+      {head}
+      {on && <Icon name={on === 'asc' ? 'chev-up' : 'chev-down'} size={13} className="shrink-0" />}
+    </button>
+  )
 }
 
 /** A plain table. When it is narrow it keeps to its width, wraps its words, and drops the columns marked `wide`. `focused` is the row that takes focus as it comes. */
@@ -85,8 +97,8 @@ export function PlainTable<T>({ label, columns, rows, rowKey, focused }: { label
       <thead>
         <tr>
           {columns.map((c) => (
-            <th key={c.head} scope="col" className={`px-3.5 @max-[720px]:whitespace-normal @max-[720px]:px-2.5 ${at(c)}`}>
-              {c.said ? <span className="sr-only">{c.head}</span> : c.head}
+            <th key={c.head} scope="col" aria-sort={c.sort?.on && (c.sort.on === 'asc' ? 'ascending' : 'descending')} className={`px-3.5 @max-[720px]:whitespace-normal @max-[720px]:px-2.5 ${at(c)}`}>
+              {c.said ? <span className="sr-only">{c.head}</span> : c.sort ? <SortHead head={c.head} sort={c.sort} /> : c.head}
             </th>
           ))}
         </tr>

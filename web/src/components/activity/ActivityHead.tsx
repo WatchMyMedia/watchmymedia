@@ -36,8 +36,8 @@ export function ActivityHead({ tabs, note }: { tabs: readonly ActivityTab[]; not
   )
 }
 
-/** A page inside a tab has a trail back to it in place of the head: "Activity › History › Paper Kites, S1 E7". It starts with the name the head has. */
-export function Trail({ up, here }: { up: { to: LinkProps['to']; label: string }; here: ReactNode }) {
+/** A page inside a tab has a trail back to it in place of the head: "Activity › History › Paper Kites, S1 E7". It starts with the name the head has, and `search` says which of the tab's views it goes back to. */
+export function Trail({ up, here }: { up: Pick<LinkProps, 'to' | 'search'> & { label: string }; here: ReactNode }) {
   const name = useSectionName()
   const sep = <span aria-hidden="true" className="text-dim">›</span>
   return (
@@ -46,7 +46,7 @@ export function Trail({ up, here }: { up: { to: LinkProps['to']; label: string }
         {name}
       </Link>
       {sep}
-      <Link to={up.to} className="text-neutral-300 hover:text-accent">
+      <Link to={up.to} search={up.search} className="text-neutral-300 hover:text-accent">
         {up.label}
       </Link>
       {sep}

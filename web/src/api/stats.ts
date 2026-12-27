@@ -1,9 +1,11 @@
-// What Stats and a person's page ask for. Apart from the rest of Activity's
-// requests, which other pages use, so that only those two pages load it.
+// What Stats, a title's page in it and a person's page ask for. Apart from the
+// rest of Activity's requests, which other pages use, so that only those pages
+// load it.
 
-import { keepPreviousData, queryOptions } from '@tanstack/react-query'
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query'
+import { csvAddress } from './activity'
 import { api, unwrap } from './client'
-import type { components } from './schema'
+import type { components, operations } from './schema'
 
 export type StatItem = components['schemas']['ActivityStatItem']
 export type Cards = components['schemas']['ActivityCards']
@@ -53,4 +55,34 @@ export const playbackQuery = (p: Which) =>
     queryKey: ['activity', 'playback', p],
     queryFn: async (): Promise<Playback> => ({ ...unwrap(await api.GET('/api/stats/playback', { params: { query: p } })), period: p.days }),
     placeholderData: keepPreviousData,
+  })
+
+type TitlesQuery = NonNullable<operations['listStatsTitles']['parameters']['query']>
+/** Which of the library's titles, and their order: the same for the list, its pages and its CSV. */
+export type TitlesAsked = Omit<TitlesQuery, 'cursor' | 'limit'>
+export type TitleFilter = NonNullable<TitlesQuery['filter']>
+export type TitleSort = NonNullable<TitlesQuery['sort']>
+export type TitleList = components['schemas']['ActivityTitleList']
+export type TitleLine = components['schemas']['ActivityTitleLine']
+export type TitleDetail = components['schemas']['ActivityTitleDetail']
+export type TitleKind = TitleLine['kind']
+
+/** The library's movies and shows with what was watched of each, a page at a time (admins). A search typed on drops the one under way. */
+export const titlesQuery = (asked: TitlesAsked) =>
+  infiniteQueryOptions({
+    queryKey: ['activity', 'titles', asked],
+    queryFn: async ({ pageParam, signal }) => unwrap(await api.GET('/api/stats/titles', { params: { query: { ...asked, cursor: pageParam || undefined } }, signal })),
+    initialPageParam: '',
+    getNextPageParam: (last) => last.nextCursor || undefined,
+    placeholderData: keepPreviousData,
+  })
+
+/** Where the same titles in the same order are downloaded as CSV. */
+export const titlesCSV = (asked: TitlesAsked): string => csvAddress('/api/stats/titles.csv', asked)
+
+/** One movie or show: who watched it, how it played and its files (admins). */
+export const titleQuery = (kind: TitleKind, id: number) =>
+  queryOptions({
+    queryKey: ['activity', 'title', kind, id],
+    queryFn: async () => unwrap(await api.GET('/api/stats/titles/{kind}/{id}', { params: { path: { kind, id } } })),
   })

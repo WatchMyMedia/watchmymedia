@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PARTS } from '../../lib/logWords'
 import { REASONS } from '../../lib/reasons'
-import { columnsOf, inHistory, positive, validateHistorySearch, validateLogSearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './shared'
+import { columnsOf, inHistory, onlyTitle, positive, titleKind, validateHistorySearch, validateLogSearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './shared'
 
 describe('Activity’s addresses', () => {
   it('reads an id or a number of days only where there is one', () => {
@@ -28,6 +28,9 @@ describe('Activity’s addresses', () => {
     const stats = (s: Record<string, unknown>) => said(validateStatsSearch(s))
     expect(stats({ view: 'playback', by: 'plays', order: 'people', user: '2', library: '4', days: '90' })).toEqual({ view: 'playback', by: 'plays', order: 'people', user: 2, library: 4, days: 90 })
     expect(stats({ view: 'watching', by: 'time', order: 'most', user: 'me', library: 'all', days: '' })).toEqual({})
+    // Which of the library's titles, and their order: those watched, in the list's own order, are what it shows unasked.
+    expect(stats({ view: 'library', kind: 'show', filter: 'never', q: 'kites', sort: 'last', direction: 'asc' })).toEqual({ view: 'library', kind: 'show', filter: 'never', q: 'kites', sort: 'last', direction: 'asc' })
+    expect(stats({ view: 'titles', kind: 'episode', filter: 'watched', q: '', sort: 'year', direction: 'up' })).toEqual({})
     expect([0, 7, 90, 365].map(columnsOf)).toEqual(['month', 'day', 'day', 'month'])
   })
 
@@ -37,6 +40,8 @@ describe('Activity’s addresses', () => {
     // A day has its own dates, and all time none.
     expect(inHistory(which, { from: '2026-12-22', to: '2026-12-22' })).toEqual({ user: 2, library: 4, from: '2026-12-22', to: '2026-12-22' })
     expect(inHistory({ days: 0 }, {})).toEqual({})
+    expect([onlyTitle({ kind: 'movie', id: 51 }), onlyTitle({ kind: 'show', id: 61 })]).toEqual([{ movie: 51 }, { show: 61 }])
+    expect(['movie', 'show', 'episode', undefined].map(titleKind)).toEqual(['movie', 'show', undefined, undefined])
     expect(set(inHistory(which, { trouble: true }))).toEqual({ user: 2, library: 4, days: 7, trouble: true })
   })
 

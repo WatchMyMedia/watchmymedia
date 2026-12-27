@@ -1,5 +1,5 @@
 import type { HistoryFilters, Reason } from '../../api/activity'
-import type { Which } from '../../api/stats'
+import type { TitleFilter, TitleKind, TitleSort, Which } from '../../api/stats'
 import { PART_NAMES, type LogPart } from '../../lib/logParts'
 import { useAuth } from '../../authContext'
 
@@ -108,24 +108,51 @@ export function inHistory({ days, user, library }: Which, these: HistorySearch):
   return { ...(user ? { user } : {}), ...(library ? { library } : {}), ...(days && !these.from ? { days } : {}), ...these }
 }
 
+/** One title's viewings in History: a movie's, or all of a show's. */
+export const onlyTitle = ({ kind, id }: { kind: TitleKind; id: number }): HistorySearch => (kind === 'movie' ? { movie: id } : { show: id })
+
 /** What a chart of a period has a column for: past three months, days are too many to tell apart. */
 export const columnsOf = (days: number): 'day' | 'month' => (days === 0 || days > 90 ? 'month' : 'day')
 
 /**
  * Stats' choices in the address. Watching, time watched and the most time first are what it shows unless told
  * otherwise, so each names only the other: how things played, viewings, and the most people first.
+ *
+ * Its Library view adds which titles are listed: `kind`, `filter` (those watched, unless it says), `q`, and the
+ * column they are sorted by with its `direction`, each left out where it is the list's own. A view keeps what only
+ * another one uses, so going there and back changes nothing.
  */
-export type StatsSearch = { view?: 'playback'; days?: number; by?: 'plays'; order?: 'people'; user?: number; library?: number }
+export type StatsSearch = {
+  view?: 'playback' | 'library'
+  days?: number
+  by?: 'plays'
+  order?: 'people'
+  user?: number
+  library?: number
+  kind?: TitleKind
+  filter?: Exclude<TitleFilter, 'watched'>
+  q?: string
+  sort?: TitleSort
+  direction?: 'asc' | 'desc'
+}
+
+/** A movie or a show, as an address names one; anything else says nothing. */
+export const titleKind = (v: unknown): TitleKind | undefined => oneOf(v, ['movie', 'show'] as const)
 
 export function validateStatsSearch(s: Record<string, unknown>): StatsSearch {
   const days = Number(s.days)
   return {
-    view: oneOf(s.view, ['playback'] as const),
+    view: oneOf(s.view, ['playback', 'library'] as const),
     days: PERIODS.includes(days) && s.days !== undefined && s.days !== '' ? days : undefined,
     by: oneOf(s.by, ['plays'] as const),
     order: oneOf(s.order, ['people'] as const),
     user: positive(s.user),
     library: positive(s.library),
+    kind: titleKind(s.kind),
+    filter: oneOf(s.filter, ['never', 'year', 'left', 'converted'] as const),
+    q: words(s.q),
+    sort: oneOf(s.sort, ['title', 'viewings', 'people', 'time', 'last', 'finished', 'played', 'size'] as const),
+    direction: oneOf(s.direction, ['asc', 'desc'] as const),
   }
 }
 

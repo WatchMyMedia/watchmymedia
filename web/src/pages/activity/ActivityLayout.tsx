@@ -17,8 +17,10 @@ const TABS: readonly { to: ActivityTab['to']; label: string; under?: readonly st
   { to: '/activity/log', label: 'Log', under: ['/activity/log'], manage: true },
 ]
 
-/** One viewing, one person and one device are pages inside a tab, with a trail of their own in place of the tabs; the last two are only an admin's to open. */
-const inside = (path: string, admin: boolean) => (admin ? /^\/activity\/(history|users|devices)\/[^/]/ : /^\/activity\/history\/[^/]/).test(path)
+/** One title of the library's, in Stats, which is everyone's too though its tab is a member's. */
+const TITLE = /^\/activity\/stats\/titles\/[^/]/
+/** One viewing, one person, one device and one title are pages inside a tab, with a trail of their own in place of the tabs; all but the first are only an admin's to open. */
+const inside = (path: string, admin: boolean) => /^\/activity\/history\/[^/]/.test(path) || (admin && (/^\/activity\/(users|devices)\/[^/]/.test(path) || TITLE.test(path)))
 
 /** Activity: Now playing, History, Stats, and for admins People, Devices, Downloads and the server's Log, each its own route under one head. */
 export function ActivityLayout() {
@@ -40,7 +42,8 @@ function SectionHead({ path, admin }: { path: string; admin: boolean }) {
   const tabs = TABS.filter((t) => (admin || !t.admins) && (manage || !t.manage)).map((t) => ({
     to: t.to,
     label: t.label,
-    on: t.under ? t.under.some((u) => path.startsWith(u)) : path.replace(/\/$/, '') === t.to,
+    // A member at a title's address is in none of their own tabs.
+    on: t.under ? t.under.some((u) => path.startsWith(u)) && !TITLE.test(path) : path.replace(/\/$/, '') === t.to,
     count: t.under ? undefined : watching,
   }))
   // Said of a member's own pages. Not of Now playing, which a setting only admins are told of can show the

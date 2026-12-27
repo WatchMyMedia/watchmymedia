@@ -129,7 +129,8 @@ sortable grid, and for a movie library its collections), `/search`, `/shows/:id`
 pages, `/movies/:id`, `/people/:personId` (a cast member's movies and shows in the library),
 and `/play/:fileId` for the player. `/activity` is Now playing, with History, Stats, People,
 Devices, Downloads and Log beside it, a page for every viewing (`/activity/history/:id`), one for each person
-(`/activity/users/:id`) and one for each device (`/activity/devices/:id`); see Activity below. `/settings` is Settings, a tab per page: Playback and Account & devices for
+(`/activity/users/:id`), one for each device (`/activity/devices/:id`) and one for each movie and
+show (`/activity/stats/titles/movie/:id`, `/activity/stats/titles/show/:id`); see Activity below. `/settings` is Settings, a tab per page: Playback and Account & devices for
 everyone, then General, Libraries, Users, Watch history, Transcoding, Security and
 Backups for admins (`/admin` redirects there), and
 `/libraries/:id/files` is the diagnostics view with scan/match controls and the fix-match
@@ -231,7 +232,7 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   Admins also see the server's own lines for it. An old link to a play's log opens its viewing at
   those lines.
 - **Stats**: for 7, 30 or 90 days, 12 months or all time, and for admins one person or one
-  library, seen two ways, and for admins a third. **Watching**, by time watched or by viewings, has the figures beside
+  library, seen two ways, and by admins a third, Library. **Watching**, by time watched or by viewings, has the figures beside
   those of the period before, each day by movies and episodes, how things played and why some were
   converted, with the device or the person's setting a reason mostly came from, a weekday-by-hour
   heatmap, the devices used most, and the shows, movies and people watched most, the titles by
@@ -240,17 +241,22 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   what, from where and by how it was sent; how long plays take to start on each device; and for
   admins the most streams at once each day, what the server sent, how much of it away from home,
   and which machines converted. A reason, a day's trouble or a line of where it was opens those
-  viewings in History. **Library**, for admins, sets what was watched beside what is on disk: how
-  many titles were watched in the period, how many never were and how many not in a year, with the
-  space those take, and how many were converted every time. Under that is a line for each movie and
-  each show, with its viewings, people, time, when it was last watched, how many viewings were
-  finished, how it played and its size. It can be sorted by any of those, searched, kept to movies,
-  shows, one library or one of those groups, and saved as a CSV file. It lists; it deletes nothing.
-  Each chart can be read as a table. Where history is kept for less long than the period, a line
-  says from which day.
-- **A title** has a page there too: who watched it and how far they are, for a show how many people
-  got to each episode and which had trouble, how it was played and why it was converted, and its
-  files, with the devices they were converted for.
+  viewings in History. Each chart can be read as a table. Where history is kept for less long than
+  the period, a line says from which day.
+- **Stats › Library**, for admins: what is watched of everything the library has. It counts the
+  titles watched in the period, those nobody has ever watched and those nobody has watched in a
+  year, with the space their files take, and those converted every time they played. Under that is
+  a list of the titles: viewings, people, time watched, when each was watched last, how many
+  viewings were finished, how it played and its size. The list can be searched, kept to movies or
+  shows, to one library, and to the titles never watched, not watched in a year, started three
+  times or more and never finished, or converted every time; it sorts by any column and exports as
+  CSV. A title counts as watched once anyone has played some of it or has it marked as watched,
+  here or in Plex. A line under the list says from which day the server knows of every viewing.
+- **A title**, for admins, opens from that list: who watched it and how far each person got, for a
+  show each episode with how many people watched it and which had trouble, how it played and why it
+  was converted, and its files, with the device that can't play them where there is one. Its
+  viewings, the reasons and the trouble open those viewings in History. Neither page changes or
+  deletes anything: they are there to read, and what to do about a title is up to you.
 - **People**: a table of who watched last, what, and how much, which titles and mostly on what in
   the last 30 days, with whoever hasn't watched, and whoever's history is off, folded into a line
   under it. A person's page has how much they watch, what they watched lately and watch most, their

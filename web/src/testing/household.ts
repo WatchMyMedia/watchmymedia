@@ -87,6 +87,18 @@ export function deviceEntry(id: number, name: string, user: { id: number; name: 
   return { device: { id, name, product: 'WatchMyMedia for Android TV', platform: 'Android TV 14', version: '3.5.1' }, user, firstSeenAt: ago(60 * 24 * 54), lastPlayedAt: ago(60), lastIp: '192.0.2.7', network: 'local', viewings: last30Days.viewings + 4, last30Days, ...over }
 }
 
+const GB = 1024 ** 3
+/** A title as Stats lists the library's: a movie everyone finished but one, its sound converted most of the time. */
+export const titleLine = (over: Partial<Schemas['ActivityTitleLine']> = {}): Schemas['ActivityTitleLine'] => ({ kind: 'movie', id: 51, title: 'The Glass Coast', year: 2024, libraryId: 5, library: 'Movies', fileCount: 1, bytes: 38 * GB, viewings: 5, people: 4, playedMs: 474 * MIN, lastAt: ago(24 * 60), finished: 4, original: 1, soundConverted: 4, pictureConverted: 0, everWatched: true, ...over })
+/** The show as a line of the same list: most of it watched as the files are. */
+export const kitesLine = (over: Partial<Schemas['ActivityTitleLine']> = {}) => titleLine({ kind: 'show', id: 61, title: 'Paper Kites', year: 2023, libraryId: 4, library: 'TV Shows', episodes: 24, fileCount: 24, bytes: 61 * GB, viewings: 29, people: 3, playedMs: 1350 * MIN, lastAt: ago(60), finished: 27, original: 27, soundConverted: 0, pictureConverted: 2, ...over })
+/** Someone's place in a title: an hour of it watched yesterday, and not to the end, unless told otherwise. */
+export const watcher = (user: { id: number; name: string }, over: Partial<Schemas['ActivityTitleWatcher']> = {}): Schemas['ActivityTitleWatcher'] => ({ user, viewings: 1, playedMs: 60 * MIN, lastAt: ago(24 * 60), finished: false, ...over })
+/** One of a title's files. */
+export const titleFile = (id: number, over: Partial<Schemas['ActivityTitleFile']> = {}): Schemas['ActivityTitleFile'] => ({ id, name: `Paper Kites ${id}.mkv`, videoCodec: 'hevc', audioCodec: 'dts', width: 3840, height: 2160, hdr: 'hdr10', bytes: 2 * GB, ...over })
+/** A title's own page, of one of the lines above, with nobody and nothing on it but what is said. */
+export const titlePage = (line: Schemas['ActivityTitleLine'], over: Partial<Schemas['ActivityTitleDetail']> = {}): Schemas['ActivityTitleDetail'] => ({ ...line, watchers: [], seasons: [], conversions: { plays: 0, reasons: [] }, devices: [], files: [], ...over })
+
 export const historyPage = (items: Row[], over: Partial<Schemas['ActivityPage']> = {}): Schemas['ActivityPage'] => ({ items, total: items.length, totalCapped: false, playedMs: items.reduce((n, r) => n + r.playedMs, 0), ...over })
 
 /** Answers a page's reads from these, each by its path; what isn't here answers 404, so a page asking for more than it should is seen. */

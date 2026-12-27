@@ -7,7 +7,7 @@ import { LibraryBrowse } from './pages/LibraryBrowse'
 import { Movie } from './pages/Movie'
 import { Search } from './pages/Search'
 import { ShowPage } from './pages/ShowPage'
-import { positive, validateHistorySearch, validateLogSearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './pages/activity/shared'
+import { positive, titleKind, validateHistorySearch, validateLogSearch, validatePersonSearch, validatePlexSearch, validateStatsSearch } from './pages/activity/shared'
 import { episodeRedirect, validateBrowseSearch, validateEditSearch, validateGuideSearch, validateListSearch, validateNewListSearch, validatePlaySearch, validateSeasonSearch, type BrowseSearch } from './lib/routeSearch'
 import { validateSetupSearch } from './lib/setupRules'
 import { settingsRedirect } from './lib/settingsRoutes'
@@ -59,6 +59,7 @@ const ActivityLayout = lazyRouteComponent(() => import('./pages/activity/Activit
 const NowPlaying = lazyRouteComponent(() => import('./pages/activity/NowPlaying'), 'NowPlaying')
 const History = lazyRouteComponent(() => import('./pages/activity/History'), 'History')
 const Stats = lazyRouteComponent(() => import('./pages/activity/Stats'), 'Stats')
+const Title = lazyRouteComponent(() => import('./pages/activity/Title'), 'Title')
 const People = lazyRouteComponent(() => import('./pages/activity/People'), 'People')
 const Person = lazyRouteComponent(() => import('./pages/activity/Person'), 'Person')
 const Devices = lazyRouteComponent(() => import('./pages/activity/Devices'), 'Devices')
@@ -413,6 +414,15 @@ const statsRoute = createRoute({
     return <Stats search={statsRoute.useSearch()} />
   }, Stats),
 })
+// One of the library's titles, a page inside Stats.
+const activityTitleRoute = createRoute({
+  getParentRoute: () => activityRoute,
+  path: '/stats/titles/$kind/$id',
+  component: rendering(function ActivityTitleRoute() {
+    const { kind, id } = activityTitleRoute.useParams()
+    return <Title key={`${kind}/${id}`} kind={titleKind(kind)} id={positive(id)} />
+  }, Title),
+})
 const activityUsersRoute = createRoute({ getParentRoute: () => activityRoute, path: '/users', component: People })
 const activityDevicesRoute = createRoute({ getParentRoute: () => activityRoute, path: '/devices', component: Devices })
 const activityDownloadsRoute = createRoute({
@@ -529,7 +539,7 @@ const routeTree = rootRoute.addChildren([
   recordingPlayerRoute,
   linkRoute,
   connectRoute,
-  activityRoute.addChildren([nowPlayingRoute, historyRoute, viewingRoute, viewingLogRoute, plexHistoryRoute, statsRoute, activityUsersRoute, activityUserRoute, activityDevicesRoute, activityDeviceRoute, activityDownloadsRoute, activityLogRoute]),
+  activityRoute.addChildren([nowPlayingRoute, historyRoute, viewingRoute, viewingLogRoute, plexHistoryRoute, statsRoute, activityTitleRoute, activityUsersRoute, activityUserRoute, activityDevicesRoute, activityDeviceRoute, activityDownloadsRoute, activityLogRoute]),
 ])
 
 // The query cache decides what is fresh, so the router runs loaders on
