@@ -598,6 +598,41 @@ finished at home is found at both. They read `plays_ip_idx`, which holds
 every play. `q` finds addresses by how they start, among each viewing's
 newest sitting only. Neither says where in the world an address is.
 
+**The library's titles.** `Titles` (`titles.go`) lists every movie and show
+that has a present file, with what was watched of each, and `Title`
+(`title.go`) is one title's page. Both are an admin's, and only read. A
+show is one title: its episodes' viewings, and their files, each once
+though it holds two episodes. A film in two libraries is two titles, one in
+two folders of a library is one. An unmatched file is none.
+
+- Whether a title was watched is `known`'s to say, and nothing else's. The
+  history is trimmed, can be deleted from, and misses what was watched from
+  a download, so people's watch states and Plex's own history count too.
+  Never watched means none of them says anything. Not watched in a year
+  means every one of them that does is older than that, a mark's time
+  included, which may be of something watched on Plex. That can leave a
+  title out; it must never list one somebody watched, as people clear out
+  what it lists. A new place that keeps what someone watched belongs in
+  `known`.
+- `lastAt` is the newest viewing's start and, without a viewing, when a play
+  last left someone's place. A mark alone gives none: it doesn't say when.
+- `knownFrom` is the first day all of whose viewings are in the history:
+  when the server began, or as far back as plays are kept.
+- Someone whose history isn't recorded makes a title watched, and is neither
+  named nor dated. People whose accounts are gone are told apart by the name
+  their plays kept; deleting an account now takes its plays and marks along.
+- What comes from plays is kept until the history changes, like the other
+  statistics (`cached`): one pass over `plays_stats_idx` for a period, which
+  is why that index holds `completed`, and one look per title for its newest
+  viewing. What comes from the library, the watch states and Plex is read
+  for every request, since nothing tells the statistics when it changes.
+  Moving folders between libraries changes which title a play is of, so it
+  calls `TitlesMoved`. Lines are sorted in memory; there are as many as
+  titles.
+- `titleViewings` goes from titles to their own viewings, for a page and for
+  the reasons of the lines that were converted every time. Reasons are
+  counted by `reasonCount` and named by `sources`, as the cards' are.
+
 **Searching names and titles.** Fold both sides with `db.Fold`, in SQL the
 function `fold` (`internal/db/fold.go`): SQLite's `lower()` and `LIKE` know
 no capitals but the English alphabet's. The same goes for it as for

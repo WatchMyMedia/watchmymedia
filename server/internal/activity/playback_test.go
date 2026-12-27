@@ -29,6 +29,8 @@ type sitting struct {
 	// link is the player's own estimate of its link, 0 for none.
 	link int64
 	from time.Duration
+	// watched is how far in counts as watched to the end; 0 is nowhere.
+	watched time.Duration
 }
 
 func watch(t *testing.T, tr *Tracker, c *clock, s sitting) string {
@@ -45,7 +47,7 @@ func watch(t *testing.T, tr *Tracker, c *clock, s sitting) string {
 		s.stream.Mode = "direct"
 	}
 	id, err := tr.Begin(ctx, Start{UserID: s.user, UserName: names[s.user], RecordHistory: true, Device: DeviceFrom(s.device, s.name, s.product, "", "", ""),
-		IP: mustAddr(s.ip), Item: s.item, DurationMs: (2 * time.Hour).Milliseconds(), PositionMs: s.from.Milliseconds(), Stream: s.stream})
+		IP: mustAddr(s.ip), Item: s.item, DurationMs: (2 * time.Hour).Milliseconds(), PositionMs: s.from.Milliseconds(), WatchedAtMs: s.watched.Milliseconds(), Stream: s.stream})
 	if err != nil {
 		t.Fatal(err)
 	}

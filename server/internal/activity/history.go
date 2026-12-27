@@ -412,13 +412,16 @@ func (t *Tracker) DayRange(from, to string, days int) (start, end string) {
 	return max(start, t.since(days)), end
 }
 
+// cursor is the last row of a page: where it stands in the list's order, as
+// the text the list sorts by (when a play started, for the history), and
+// which row it is.
 type cursor struct {
-	started string
-	id      int64
+	place string
+	id    int64
 }
 
 func encodeCursor(c cursor) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(c.started + "|" + strconv.FormatInt(c.id, 10)))
+	return base64.RawURLEncoding.EncodeToString([]byte(c.place + "|" + strconv.FormatInt(c.id, 10)))
 }
 
 func decodeCursor(s string) (cursor, bool) {
@@ -426,12 +429,12 @@ func decodeCursor(s string) (cursor, bool) {
 	if err != nil {
 		return cursor{}, false
 	}
-	started, id, ok := strings.Cut(string(b), "|")
-	if !ok {
+	at := strings.LastIndexByte(string(b), '|')
+	if at < 0 {
 		return cursor{}, false
 	}
-	n, err := strconv.ParseInt(id, 10, 64)
-	return cursor{started: started, id: n}, err == nil
+	n, err := strconv.ParseInt(string(b[at+1:]), 10, 64)
+	return cursor{place: string(b[:at]), id: n}, err == nil
 }
 
 // ErrBadCursor is returned for a cursor this server did not make.
@@ -652,7 +655,7 @@ func (t *Tracker) History(ctx context.Context, f Filter) (Page, error) {
 	pick, pargs := `SELECT p.id FROM `+m.from+` WHERE `+m.where, slices.Clone(m.args)
 	if f.Cursor != "" {
 		pick += " AND (p.started_at, p.id) < (?, ?)"
-		pargs = append(pargs, c.started, c.id)
+		pargs = append(pargs, c.place, c.id)
 	}
 	rows, err := t.rowsPicked(ctx, !f.Ungrouped, pick+` ORDER BY p.started_at DESC, p.id DESC LIMIT ?`, append(pargs, f.Limit+1)...)
 	if err != nil {
@@ -662,7 +665,7 @@ func (t *Tracker) History(ctx context.Context, f Filter) (Page, error) {
 	if len(page.Items) > f.Limit {
 		page.Items = page.Items[:f.Limit]
 		last := page.Items[len(page.Items)-1]
-		page.NextCursor = encodeCursor(cursor{started: db.FormatTime(last.StartedAt), id: last.ID})
+		page.NextCursor = encodeCursor(cursor{place: db.FormatTime(last.StartedAt), id: last.ID})
 	}
 	if f.DayTotals && len(page.Items) > 0 {
 		if page.Days, err = t.dayTotals(ctx, m, page.Items); err != nil {

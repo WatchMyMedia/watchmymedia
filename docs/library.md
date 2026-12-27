@@ -231,7 +231,7 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   Admins also see the server's own lines for it. An old link to a play's log opens its viewing at
   those lines.
 - **Stats**: for 7, 30 or 90 days, 12 months or all time, and for admins one person or one
-  library, seen two ways. **Watching**, by time watched or by viewings, has the figures beside
+  library, seen two ways, and for admins a third. **Watching**, by time watched or by viewings, has the figures beside
   those of the period before, each day by movies and episodes, how things played and why some were
   converted, with the device or the person's setting a reason mostly came from, a weekday-by-hour
   heatmap, the devices used most, and the shows, movies and people watched most, the titles by
@@ -240,8 +240,14 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   what, from where and by how it was sent; how long plays take to start on each device; and for
   admins the most streams at once each day, what the server sent, how much of it away from home,
   and which machines converted. A reason, a day's trouble or a line of where it was opens those
-  viewings in History. Each chart can be read as a table. Where history is kept for less long than
-  the period, a line says from which day.
+  viewings in History. **Library**, for admins, sets what was watched beside what is on disk: how
+  many titles were watched in the period, how many never were and how many not in a year, with the
+  space those take, and how many were converted every time. Under that is a line for each movie and
+  each show, with its viewings, people, time, when it was last watched, how many viewings were
+  finished, how it played and its size. It can be sorted by any of those, searched, kept to movies,
+  shows, one library or one of those groups, and saved as a CSV file. It lists; it deletes nothing.
+  Each chart can be read as a table. Where history is kept for less long than the period, a line
+  says from which day.
 - **People**: a table of who watched last, what, and how much, which titles and mostly on what in
   the last 30 days, with whoever hasn't watched, and whoever's history is off, folded into a line
   under it. A person's page has how much they watch, what they watched lately and watch most, their
@@ -287,6 +293,19 @@ measured its link as slower than the stream needs; or not known.
 A period counts whole days in the server's time zone: the last 30 days are today and the 29
 before it, and a play counts once it has ended. A resumed play is one viewing: History has it
 under the day it was last picked up, and by viewings the heatmap has it at the hour it began.
+
+What Stats' Library says of a title goes by more than History, which can be trimmed and starts
+when the server did. A title counts as never watched only when nobody has a viewing of it, a
+watched mark on it or a place in it further in than the shortest play kept, and Plex's own history,
+where that was brought over, has none either. One not watched in a year was watched, but every one of those is more than a year old: a
+mark made last month keeps a title out, as it may stand for something watched on Plex. What was
+watched before the day History goes back to, by someone who has since left or who has cleared
+their mark, can't be known, so the page says which day that is. Started and left means three
+viewings or more and nobody who finished it; converted every time means three or more, and none
+played as the file is. A show is one title, with all its episodes' viewings and files. A film in
+two libraries is two titles, and one with two files, or files in two folders of one library, is
+one. Files that are missing and trailers don't count, and a title with no file left is in no list.
+Someone whose history is off counts as having watched, and isn't named.
 
 The reasons plays were converted count the plays whose sound or picture was converted, not those
 only repackaged, which play the file as it is. One converted only for Boost dialogue or Reduce

@@ -1,0 +1,620 @@
+package activity
+
+import (
+	"cmp"
+	"database/sql"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"watchmymedia/server/internal/db"
+)
+
+func mustExec(t *testing.T, conn *sql.DB, q string, args ...any) {
+	t.Helper()
+	if _, err := conn.ExecContext(t.Context(), q, args...); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+}
+
+// The titles of a small library, by the names the tests below call them.
+const (
+	beacon    = "movie 1"
+	copperBay = "movie 2"
+	orchard   = "movie 3"
+	nightjar  = "movie 4"
+	beaconToo = "movie 5"
+	lanterns  = "movie 6"
+	marsh     = "movie 7"
+	harbor    = "show 1"
+	engines   = "show 2"
+	kiln      = "show 3"
+)
+
+func nameOf(kind string, id int64) string { return fmt.Sprintf("%s %d", kind, id) }
+
+// seedTitles puts seven movies and three shows in three libraries.
+//
+// The awkward ones: Clouds over Copper Bay has two files, in two folders of
+// one library, and a trailer and a missing file that count for nothing.
+// Beacon at Dawn is in two libraries. Nightjar's file is gone. Harbor Lights
+// has a special, no second season, one file that holds two episodes, and an
+// episode with no file.
+func seedTitles(t *testing.T, conn *sql.DB) {
+	t.Helper()
+	mustExec(t, conn, `INSERT INTO users (id, name, password_hash, record_history) VALUES (3, 'cam', 'x', 0)`)
+	mustExec(t, conn, `INSERT INTO libraries (id, type, name, path) VALUES (1, 'movie', 'Movies', '/movies'), (2, 'tv', 'TV', '/tv'), (3, 'movie', 'Old movies', '/old')`)
+	mustExec(t, conn, `INSERT INTO movies (id, library_id, tmdb_id, title, year) VALUES
+		(1, 1, 11, 'Beacon at Dawn', 1995), (2, 1, 12, 'Clouds over Copper Bay', 2001), (3, 1, 13, 'The Glass Orchard', 2010), (4, 1, 14, 'Nightjar', 1988),
+		(5, 3, 11, 'Beacon at Dawn', 1995), (6, 1, 16, 'Paper Lanterns', NULL), (7, 1, 17, 'Marsh Light', 2020)`)
+	mustExec(t, conn, `INSERT INTO shows (id, library_id, tmdb_id, title) VALUES (1, 2, 21, 'Harbor Lights'), (2, 2, 22, 'Quiet Engines'), (3, 2, 23, 'Old Kiln')`)
+	mustExec(t, conn, `INSERT INTO seasons (id, show_id, number, name) VALUES (1, 1, 0, 'Specials'), (2, 1, 1, 'Season 1'), (3, 1, 3, 'Season 3'), (4, 2, 1, ''), (5, 3, 1, '')`)
+	mustExec(t, conn, `INSERT INTO episodes (id, season_id, show_id, number, title) VALUES
+		(1, 1, 1, 1, 'Before the lights'), (2, 2, 1, 1, 'The lamp'), (3, 2, 1, 2, 'The oil'), (4, 2, 1, 3, 'The wick'), (5, 3, 1, 1, 'The storm'), (6, 3, 1, 2, 'The calm'),
+		(7, 4, 2, 1, 'One'), (8, 5, 3, 1, 'Ash')`)
+	mustExec(t, conn, `INSERT INTO media_files (id, library_id, path, size, mtime, movie_id, status, extra_kind, extra_of, container, video_codec, audio_codec, width, height) VALUES
+		(1, 1, '/movies/a/beacon.mkv', 100, '', 1, 'present', NULL, NULL, 'mkv', 'h264', 'ac3', 1920, 1080),
+		(2, 1, '/movies/a/clouds.mkv', 30, '', 2, 'present', NULL, NULL, 'mp4', 'h264', 'aac', 1280, 720),
+		(3, 1, '/movies/b/clouds 4k.mkv', 200, '', 2, 'present', NULL, NULL, 'mkv', 'hevc', 'truehd', 3840, 2160),
+		(4, 1, '/movies/a/clouds-trailer.mkv', 5000, '', NULL, 'present', 'trailer', 2, 'mkv', 'h264', 'aac', 1280, 720),
+		(5, 1, '/movies/a/clouds old.avi', 5000, '', 2, 'missing', NULL, NULL, 'avi', 'mpeg4', 'mp3', 640, 480),
+		(6, 1, '/movies/a/orchard.mkv', 400, '', 3, 'present', NULL, NULL, '', '', '', 0, 0),
+		(7, 1, '/movies/a/nightjar.mkv', 5000, '', 4, 'missing', NULL, NULL, 'mkv', 'h264', 'ac3', 1920, 1080),
+		(8, 3, '/old/beacon.mkv', 50, '', 5, 'present', NULL, NULL, 'mkv', 'h264', 'ac3', 1920, 1080),
+		(9, 1, '/movies/a/lanterns.mkv', 60, '', 6, 'present', NULL, NULL, 'mkv', 'hevc', 'dts', 3840, 2160),
+		(10, 1, '/movies/a/marsh.mkv', 70, '', 7, 'present', NULL, NULL, 'mkv', 'h264', 'ac3', 1920, 1080),
+		(11, 1, '/movies/a/unmatched.mkv', 5000, '', NULL, 'present', NULL, NULL, 'mkv', 'h264', 'ac3', 1920, 1080),
+		(20, 2, '/tv/h/s00e01.mkv', 1, '', NULL, 'present', NULL, NULL, 'mkv', 'h264', 'ac3', 1920, 1080),
+		(21, 2, '/tv/h/s01e01.mkv', 10, '', NULL, 'present', NULL, NULL, 'mkv', 'h264', 'ac3', 1920, 1080),
+		(22, 2, '/tv/h/s01e02e03.mkv', 20, '', NULL, 'present', NULL, NULL, 'mkv', 'h264', 'ac3', 1920, 1080),
+		(23, 2, '/tv/h/s03e01.mkv', 40, '', NULL, 'present', NULL, NULL, 'mkv', 'hevc', 'eac3', 3840, 2160),
+		(24, 2, '/tv/q/s01e01.mkv', 1000, '', NULL, 'present', NULL, NULL, 'mkv', 'h264', 'ac3', 1920, 1080),
+		(25, 2, '/tv/k/s01e01.mkv', 2000, '', NULL, 'present', NULL, NULL, 'mkv', 'h264', 'ac3', 1920, 1080)`)
+	mustExec(t, conn, `INSERT INTO episode_files (episode_id, media_file_id) VALUES (1, 20), (2, 21), (3, 22), (4, 22), (5, 23), (7, 24), (8, 25)`)
+}
+
+// titleItems are the seeded titles as plays name them.
+var titleItems = struct {
+	beacon, copperBay, orchard, nightjar, lanterns, marsh Item
+	special, lamp, oil, storm, calm                       Item
+}{
+	movie(1, "Beacon at Dawn"), movie(2, "Clouds over Copper Bay"), movie(3, "The Glass Orchard"), movie(4, "Nightjar"), movie(6, "Paper Lanterns"), movie(7, "Marsh Light"),
+	episode(1, 1, "Harbor Lights", "Before the lights", 0, 1), episode(2, 1, "Harbor Lights", "The lamp", 1, 1), episode(3, 1, "Harbor Lights", "The oil", 1, 2),
+	episode(5, 1, "Harbor Lights", "The storm", 3, 1), episode(6, 1, "Harbor Lights", "The calm", 3, 2),
+}
+
+// watchState writes what someone's own place or mark says. A file of 0 is a
+// mark made by hand, or one brought from Plex.
+func watchState(t *testing.T, conn *sql.DB, user int64, kind string, item, file int64, position time.Duration, completed bool, at time.Time) {
+	t.Helper()
+	mustExec(t, conn, `INSERT INTO watch_state (user_id, item_type, item_id, media_file_id, position_ms, duration_ms, completed, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		user, kind, item, sql.NullInt64{Int64: file, Valid: file != 0}, position.Milliseconds(), (2 * time.Hour).Milliseconds(), db.BoolInt(completed), db.FormatTime(at))
+}
+
+// finishing is a sitting of the last few minutes of a title.
+func finishing(user int64, item Item) sitting {
+	return sitting{user: user, item: item, from: 115 * time.Minute, watched: 118 * time.Minute, plays: 4 * time.Minute}
+}
+
+// watchTitles is what the household did with them, up to the end of October
+// 2026.
+func watchTitles(t *testing.T, tr *Tracker, c *clock, conn *sql.DB) {
+	t.Helper()
+	i := titleItems
+	seen := func(s sitting) {
+		t.Helper()
+		watch(t, tr, c, s)
+		c.add(10 * time.Minute)
+	}
+	picture := Stream{Mode: "transcode", Quality: "original", Reasons: []string{"client cannot decode hevc video"}}
+	sound := Stream{Mode: "audio", Quality: "original", Reasons: []string{"client cannot decode dts audio"}}
+
+	// A year and a half ago.
+	c.t = time.Date(2025, 3, 1, 20, 0, 0, 0, time.UTC)
+	seen(finishing(1, i.beacon))
+	seen(finishing(2, i.nightjar))
+	watchState(t, conn, 2, "episode", 7, 0, 0, true, c.t)
+
+	// This month.
+	c.t = time.Date(2026, 10, 10, 20, 0, 0, 0, time.UTC)
+	seen(finishing(1, i.copperBay))
+	seen(sitting{user: 2, item: i.copperBay, plays: 30 * time.Minute, stream: sound})
+	// Always converted: the picture twice, on one device, and the sound.
+	seen(sitting{user: 1, item: i.lanterns, device: "tablet", name: "Tablet", from: 115 * time.Minute, watched: 118 * time.Minute, plays: 4 * time.Minute, stream: picture})
+	seen(sitting{user: 1, item: i.lanterns, device: "tablet", name: "Tablet", plays: 20 * time.Minute, stream: picture})
+	seen(sitting{user: 2, item: i.lanterns, device: "phone", name: "Phone", plays: 10 * time.Minute, stream: sound})
+	seen(sitting{user: 2, item: i.lanterns, device: "phone", name: "Phone", plays: 10 * time.Minute, stream: picture})
+	// Begun three times, by two people, and never finished.
+	seen(sitting{user: 1, item: i.marsh, plays: 10 * time.Minute})
+	seen(sitting{user: 2, item: i.marsh, plays: 10 * time.Minute})
+	seen(sitting{user: 1, item: i.marsh, plays: 5 * time.Minute})
+	// Three episodes of a show by one person, one by another.
+	seen(finishing(1, i.lamp))
+	seen(finishing(1, i.oil))
+	seen(sitting{user: 1, item: i.storm, plays: 20 * time.Minute, waits: []time.Duration{time.Minute, time.Minute, time.Minute, time.Minute}})
+	seen(sitting{user: 2, item: i.lamp, plays: 5 * time.Minute, stream: sound})
+	// A file matched to nothing, and a movie somebody is in the middle of,
+	// are in no figure.
+	seen(sitting{user: 1, item: Item{Type: "file", ItemID: 11, Title: "unmatched"}, plays: 10 * time.Minute})
+	if _, err := tr.Begin(t.Context(), Start{UserID: 1, UserName: "ann", RecordHistory: true, Device: DeviceFrom("tablet", "Tablet", "", "", "", ""), Item: i.orchard, Stream: Stream{Mode: "direct"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Watched from a download away from home, which the history missed, and
+	// by someone whose history isn't recorded.
+	watchState(t, conn, 1, "movie", 5, 8, time.Hour, false, c.t)
+	watchState(t, conn, 3, "episode", 8, 25, time.Hour, false, c.t)
+
+	c.t = time.Date(2026, 10, 29, 20, 0, 0, 0, time.UTC)
+}
+
+func titlesTracker(t *testing.T) (*Tracker, *clock, *sql.DB) {
+	t.Helper()
+	tr, c, conn := newTracker(t, noMin())
+	seedTitles(t, conn)
+	watchTitles(t, tr, c, conn)
+	return tr, c, conn
+}
+
+func listed(t *testing.T, tr *Tracker, q TitlesQuery) (TitleList, []string) {
+	t.Helper()
+	list, err := tr.Titles(t.Context(), q)
+	if err != nil {
+		t.Fatalf("%+v: %v", q, err)
+	}
+	var names []string
+	for _, l := range list.Items {
+		names = append(names, nameOf(l.Kind, l.ID))
+	}
+	return list, names
+}
+
+func (l *TitleList) line(t *testing.T, name string) TitleLine {
+	t.Helper()
+	for _, line := range l.Items {
+		if nameOf(line.Kind, line.ID) == name {
+			return line
+		}
+	}
+	t.Fatalf("no line for %s", name)
+	return TitleLine{}
+}
+
+// The figures, counted by hand from what the household did, and each list
+// they are the total of.
+func TestTitlesAndTheirFigures(t *testing.T) {
+	t.Parallel()
+	tr, _, _ := titlesTracker(t)
+	for name, tc := range map[string]struct {
+		q       TitlesQuery
+		figures TitleFigures
+		lists   map[string][]string
+	}{
+		"30 days": {TitlesQuery{Days: 30}, TitleFigures{Titles: 9, Watched: 5, Never: 1, NeverBytes: 400, NotInYear: 2, NotInYearBytes: 1100, ConvertedEveryTime: 1}, map[string][]string{
+			TitlesWatched: {beaconToo, copperBay, harbor, marsh, lanterns}, TitlesNever: {orchard}, TitlesYear: {beacon, engines}, TitlesLeft: {marsh}, TitlesConverted: {lanterns},
+		}},
+		"all time": {TitlesQuery{}, TitleFigures{Titles: 9, Watched: 8, Never: 1, NeverBytes: 400, NotInYear: 2, NotInYearBytes: 1100, ConvertedEveryTime: 1}, map[string][]string{
+			TitlesWatched: {beacon, beaconToo, copperBay, harbor, marsh, kiln, lanterns, engines}, TitlesNever: {orchard}, TitlesYear: {beacon, engines}, TitlesLeft: {marsh}, TitlesConverted: {lanterns},
+		}},
+		"a week with nothing in it": {TitlesQuery{Days: 7}, TitleFigures{Titles: 9, Never: 1, NeverBytes: 400, NotInYear: 2, NotInYearBytes: 1100}, map[string][]string{
+			TitlesWatched: nil, TitlesNever: {orchard}, TitlesYear: {beacon, engines}, TitlesLeft: nil, TitlesConverted: nil,
+		}},
+		"the movies' library": {TitlesQuery{Days: 30, LibraryID: 1}, TitleFigures{Titles: 5, Watched: 3, Never: 1, NeverBytes: 400, NotInYear: 1, NotInYearBytes: 100, ConvertedEveryTime: 1}, map[string][]string{
+			TitlesWatched: {copperBay, marsh, lanterns}, TitlesNever: {orchard}, TitlesYear: {beacon}, TitlesLeft: {marsh}, TitlesConverted: {lanterns},
+		}},
+		"the shows' library": {TitlesQuery{Days: 30, LibraryID: 2}, TitleFigures{Titles: 3, Watched: 1, NotInYear: 1, NotInYearBytes: 1000}, map[string][]string{
+			TitlesWatched: {harbor}, TitlesNever: nil, TitlesYear: {engines}, TitlesLeft: nil, TitlesConverted: nil,
+		}},
+		"the other library with a copy of one of the movies": {TitlesQuery{Days: 30, LibraryID: 3}, TitleFigures{Titles: 1, Watched: 1}, map[string][]string{
+			TitlesWatched: {beaconToo}, TitlesNever: nil, TitlesYear: nil, TitlesLeft: nil, TitlesConverted: nil,
+		}},
+		"a library that isn't there": {TitlesQuery{LibraryID: 9}, TitleFigures{}, map[string][]string{TitlesWatched: nil, TitlesNever: nil}},
+	} {
+		for filter, want := range tc.lists {
+			q := tc.q
+			q.Filter, q.Sort = filter, "title"
+			list, got := listed(t, tr, q)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s, %s: %v, want %v", name, filter, got, want)
+			}
+			if list.Figures == nil || *list.Figures != tc.figures {
+				t.Errorf("%s, %s: figures %+v, want %+v", name, filter, list.Figures, tc.figures)
+			}
+			var bytes int64
+			for _, l := range list.Items {
+				bytes += l.Bytes
+				if (l.Reason != nil) != (filter == TitlesConverted || slices.Contains(tc.lists[TitlesConverted], nameOf(l.Kind, l.ID))) {
+					t.Errorf("%s, %s: %s has reason %+v", name, filter, l.Title, l.Reason)
+				}
+			}
+			if list.Total != int64(len(want)) {
+				t.Errorf("%s, %s: total %d, want %d", name, filter, list.Total, len(want))
+			}
+			if of := map[string]int64{TitlesNever: tc.figures.NeverBytes, TitlesYear: tc.figures.NotInYearBytes}; of[filter] != 0 && of[filter] != bytes {
+				t.Errorf("%s, %s: the lines take %d, the figure says %d", name, filter, bytes, of[filter])
+			}
+		}
+	}
+}
+
+func TestATitlesLine(t *testing.T) {
+	t.Parallel()
+	tr, _, _ := titlesTracker(t)
+	list, _ := listed(t, tr, TitlesQuery{Days: 30})
+	minutes := func(m int64) int64 { return m * 60_000 }
+	for name, want := range map[string]TitleLine{
+		// Two files in two folders are one title: a trailer and a missing
+		// file are no part of what it takes.
+		copperBay: {Kind: "movie", ID: 2, Title: "Clouds over Copper Bay", Year: 2001, LibraryID: 1, Library: "Movies", FileCount: 2, Bytes: 230,
+			Viewings: 2, People: 2, PlayedMs: minutes(34), Finished: 1, Original: 1, SoundConverted: 1, EverWatched: true},
+		// A show is one line: all its episodes' viewings and files. The
+		// file with two episodes is one, and the special is a file but no
+		// episode.
+		harbor: {Kind: "show", ID: 1, Title: "Harbor Lights", LibraryID: 2, Library: "TV", Episodes: 4, FileCount: 4, Bytes: 71,
+			Viewings: 4, People: 2, PlayedMs: minutes(33) + 40_000, Finished: 2, Original: 3, SoundConverted: 1, EverWatched: true},
+		// Known from someone's own place alone.
+		beaconToo: {Kind: "movie", ID: 5, Title: "Beacon at Dawn", Year: 1995, LibraryID: 3, Library: "Old movies", FileCount: 1, Bytes: 50, EverWatched: true},
+	} {
+		got := list.line(t, name)
+		if got.LastAt == nil || got.LastAt.Format("2006-01") != "2026-10" {
+			t.Errorf("%s was last watched %v", name, got.LastAt)
+		}
+		if got.LastAt = nil; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n%+v\nwant\n%+v", name, got, want)
+		}
+	}
+	// The picture was converted for three of the four, on the tablet twice:
+	// it is the main reason, and mostly the tablet's.
+	converted := list.line(t, lanterns)
+	if converted.Viewings != 4 || converted.Original != 0 || converted.PictureConverted != 3 || converted.SoundConverted != 1 || converted.Finished != 1 {
+		t.Errorf("converted every time: %+v", converted.TitlePlays)
+	}
+	if r := converted.Reason; r == nil || r.Reason != "video-format" || r.Plays != 3 || r.Mostly == nil || r.Mostly.Device == nil || r.Mostly.Device.Name != "Tablet" || r.Mostly.Plays != 2 {
+		t.Errorf("why: %s", jsonText(r))
+	}
+	// Someone whose history isn't recorded watched it, which says that it
+	// was and nothing else.
+	list, _ = listed(t, tr, TitlesQuery{})
+	if l := list.line(t, kiln); !l.EverWatched || l.LastAt != nil || l.Viewings != 0 || l.People != 0 {
+		t.Errorf("watched by someone not recorded: %+v", l)
+	}
+	if l := list.line(t, engines); !l.EverWatched || l.LastAt != nil {
+		t.Errorf("marked as watched: %+v", l)
+	}
+}
+
+// Every sort goes both ways, with the titles that have nothing to go by last
+// in each, and turning its pages gives each title once.
+func TestTitlesSortAndPage(t *testing.T) {
+	t.Parallel()
+	tr, _, conn := titlesTracker(t)
+	// Many alike, so that the order between them has to hold too.
+	for i := range 30 {
+		mustExec(t, conn, `INSERT INTO movies (id, library_id, tmdb_id, title) VALUES (?1, 1, ?1, ?2)`, 100+i, fmt.Sprintf("Alike %d", i%5))
+		mustExec(t, conn, `INSERT INTO media_files (library_id, path, size, mtime, movie_id) VALUES (1, ?, ?, '', ?)`, fmt.Sprintf("/movies/alike-%d.mkv", i), 10*(i%3), 100+i)
+		watchState(t, conn, 1+int64(i%2), "movie", int64(100+i), 0, 0, true, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	}
+	share := func(n, of int64) (float64, bool) { return float64(n) / float64(max(of, 1)), of > 0 }
+	by := map[string]func(TitleLine) (float64, bool){
+		"viewings": func(l TitleLine) (float64, bool) { return float64(l.Viewings), true },
+		"people":   func(l TitleLine) (float64, bool) { return float64(l.People), true },
+		"time":     func(l TitleLine) (float64, bool) { return float64(l.PlayedMs), true },
+		"size":     func(l TitleLine) (float64, bool) { return float64(l.Bytes), true },
+		"finished": func(l TitleLine) (float64, bool) { return share(l.Finished, l.Viewings) },
+		"played":   func(l TitleLine) (float64, bool) { return share(l.Viewings-l.Original, l.Viewings) },
+		"last": func(l TitleLine) (float64, bool) {
+			if l.LastAt == nil {
+				return 0, false
+			}
+			return float64(l.LastAt.UnixMilli()), true
+		},
+		"title": nil,
+	}
+	for sort, value := range by {
+		for _, order := range []string{"asc", "desc"} {
+			q := TitlesQuery{Sort: sort, Order: order}
+			whole, all := listed(t, tr, q)
+			if whole.Total != 38 || len(all) != 38 || whole.NextCursor != "" {
+				t.Fatalf("%s %s: %d lines of %d", sort, order, len(all), whole.Total)
+			}
+			for i := 1; i < len(whole.Items); i++ {
+				a, b := whole.Items[i-1], whole.Items[i]
+				want, got := 0, strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
+				if value != nil {
+					va, oka := value(a)
+					vb, okb := value(b)
+					if !oka && okb {
+						t.Errorf("%s %s: %s, with nothing to go by, comes before %s", sort, order, a.Title, b.Title)
+					}
+					if oka != okb {
+						continue
+					}
+					got = cmp.Compare(va, vb)
+				}
+				if want = -1; order == "desc" {
+					want = 1
+				}
+				if got == -want {
+					t.Errorf("%s %s: %s comes before %s", sort, order, a.Title, b.Title)
+				}
+			}
+			for _, limit := range []int{1, 7, 38} {
+				var paged []string
+				q := q
+				q.Limit = limit
+				for page := 0; ; page++ {
+					list, names := listed(t, tr, q)
+					paged = append(paged, names...)
+					if (list.Figures != nil) != (page == 0) || list.Total != 38 {
+						t.Errorf("%s %s: page %d has figures %v and total %d", sort, order, page, list.Figures, list.Total)
+					}
+					if q.Cursor = list.NextCursor; q.Cursor == "" {
+						break
+					}
+				}
+				if !slices.Equal(paged, all) {
+					t.Errorf("%s %s, %d at a time:\n%v\nwant\n%v", sort, order, limit, paged, all)
+				}
+			}
+			var each []string
+			if err := tr.EachTitle(t.Context(), q, func(l TitleLine) error { each = append(each, nameOf(l.Kind, l.ID)); return nil }); err != nil || !slices.Equal(each, all) {
+				t.Errorf("%s %s, all at once: %v (%v)", sort, order, each, err)
+			}
+		}
+	}
+	// Without an order, a title goes from A and everything else from the most.
+	for sort, order := range map[string]string{"": "desc", "size": "desc", "title": "asc"} {
+		_, plain := listed(t, tr, TitlesQuery{Sort: sort})
+		if _, told := listed(t, tr, TitlesQuery{Sort: cmp.Or(sort, "viewings"), Order: order}); !slices.Equal(plain, told) {
+			t.Errorf("sorted by %q alone: %v, want %v", sort, plain, told)
+		}
+	}
+}
+
+// A page starts after the last line of the one before, whatever has become
+// of that title since.
+func TestAPageOfTitlesAfterOneIsGone(t *testing.T) {
+	t.Parallel()
+	tr, _, conn := titlesTracker(t)
+	_, all := listed(t, tr, TitlesQuery{Sort: "title"})
+	first, _ := listed(t, tr, TitlesQuery{Sort: "title", Limit: 3})
+	last := first.Items[2]
+	mustExec(t, conn, `UPDATE media_files SET status = 'missing' WHERE id IN (SELECT media_file_id FROM episode_files) OR movie_id = ?`, last.ID)
+	_, rest := listed(t, tr, TitlesQuery{Sort: "title", Cursor: first.NextCursor})
+	want := slices.DeleteFunc(slices.Clone(all[3:]), func(n string) bool { return strings.HasPrefix(n, "show") })
+	if !slices.Equal(rest, want) {
+		t.Errorf("after %s went: %v, want %v", last.Title, rest, want)
+	}
+	for name, q := range map[string]TitlesQuery{
+		"another sort's":  {Sort: "size", Cursor: first.NextCursor},
+		"the other way's": {Sort: "title", Order: "desc", Cursor: first.NextCursor},
+		"the history's":   {Sort: "title", Cursor: encodeCursor(cursor{place: "2026-10-01T00:00:00.000Z", id: 4})},
+		"made up":         {Sort: "title", Cursor: "zzz"},
+	} {
+		if _, err := tr.Titles(t.Context(), q); !errors.Is(err, ErrBadCursor) {
+			t.Errorf("a cursor that is %s: %v", name, err)
+		}
+	}
+}
+
+// A title of any length, in any letters, makes a cursor an address can hold.
+func TestACursorFromALongTitle(t *testing.T) {
+	t.Parallel()
+	tr, _, conn := newTracker(t, noMin())
+	seedTitles(t, conn)
+	long := strings.Repeat("é|", 600)
+	for i := range 3 {
+		mustExec(t, conn, `UPDATE movies SET title = ? WHERE id = ?`, fmt.Sprintf("%s%d", long, 9-i), []int{1, 3, 7}[i])
+	}
+	q := TitlesQuery{Filter: TitlesNever, Kind: "movie", LibraryID: 1, Sort: "title", Limit: 1}
+	var got []string
+	for {
+		list, names := listed(t, tr, q)
+		got = append(got, names...)
+		if q.Cursor = list.NextCursor; q.Cursor == "" {
+			break
+		}
+		if len(q.Cursor) > 2000 {
+			t.Fatalf("a cursor of %d characters", len(q.Cursor))
+		}
+	}
+	if want := []string{copperBay, lanterns, beacon, orchard, marsh}; !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+func TestTitlesByNameAndKind(t *testing.T) {
+	t.Parallel()
+	tr, _, conn := titlesTracker(t)
+	mustExec(t, conn, `UPDATE movies SET title = 'Café Nocturne' WHERE id = 6`)
+	for name, tc := range map[string]struct {
+		q    TitlesQuery
+		want []string
+	}{
+		"a word":                         {TitlesQuery{Q: "beacon"}, []string{beacon, beaconToo}},
+		"words in any order, and parts":  {TitlesQuery{Q: " BAY  cloud "}, []string{copperBay}},
+		"letters with accents":           {TitlesQuery{Q: "cafe"}, []string{lanterns}},
+		"signs a database reads as more": {TitlesQuery{Q: "%"}, nil},
+		"movies":                         {TitlesQuery{Kind: "movie"}, []string{beacon, beaconToo, lanterns, copperBay, marsh}},
+		"shows":                          {TitlesQuery{Kind: "show"}, []string{harbor, kiln, engines}},
+		"shows of the movies' library":   {TitlesQuery{Kind: "show", LibraryID: 1}, nil},
+		"a word, among those left":       {TitlesQuery{Q: "light", Filter: TitlesLeft}, []string{marsh}},
+	} {
+		tc.q.Sort = "title"
+		list, got := listed(t, tr, tc.q)
+		if !slices.Equal(got, tc.want) || list.Total != int64(len(tc.want)) {
+			t.Errorf("%s: %v of %d, want %v", name, got, list.Total, tc.want)
+		}
+		// The figures are the library's, whatever the list is kept to.
+		if tc.q.LibraryID == 0 && list.Figures.Titles != 9 {
+			t.Errorf("%s: figures of %d titles", name, list.Figures.Titles)
+		}
+	}
+	// The order by title is the one the library's own pages have.
+	_, got := listed(t, tr, TitlesQuery{Sort: "title", Kind: "show", Name: func(_ string, id int64, _ string) string { return fmt.Sprint(9 - id) }})
+	if want := []string{kiln, engines, harbor}; !slices.Equal(got, want) {
+		t.Errorf("by the names given: %v, want %v", got, want)
+	}
+}
+
+// A history that is trimmed doesn't turn what it had into titles nobody
+// watched: people's own places and marks still say, and so does what was
+// brought from Plex. Only where all of those are silent is a title one the
+// server can't know of, and the reply says from when it does.
+func TestTitlesWhoseHistoryIsTrimmed(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := newTracker(t, noMin())
+	seedTitles(t, conn)
+	if list, _ := listed(t, tr, TitlesQuery{Filter: TitlesNever}); list.KnownFrom != "" || list.KeptFrom != "" || list.Total != 9 {
+		t.Errorf("with no history: %d never watched, known from %q", list.Total, list.KnownFrom)
+	}
+	old := time.Date(2024, 10, 5, 20, 0, 0, 0, time.UTC)
+	for _, it := range []Item{titleItems.beacon, titleItems.copperBay, titleItems.orchard, titleItems.marsh, titleItems.lamp} {
+		c.t = old
+		watch(t, tr, c, finishing(1, it))
+	}
+	watchState(t, conn, 1, "movie", 1, 1, 0, true, old.Add(5*time.Minute)) // the play's own finish
+	mustExec(t, conn, `INSERT INTO plex_history_events (machine_identifier, source_epoch, user_id, plex_user_id, source_key, fingerprint, item_type, item_id, title, viewed_at, imported_at)
+		VALUES ('m', 'e', 1, 1, 'k', 'f', 'movie', 2, 'x', '2024-02-01T20:00:00.000Z', '2026-10-01T00:00:00.000Z')`)
+	watchState(t, conn, 2, "movie", 7, 0, 0, true, old.AddDate(0, 1, 0))
+	watchState(t, conn, 2, "episode", 2, 21, time.Second, false, old) // a glance is no viewing
+	c.t = time.Date(2026, 10, 29, 20, 0, 0, 0, time.UTC)
+	watch(t, tr, c, sitting{user: 2, item: titleItems.lanterns, plays: time.Minute})
+
+	list, never := listed(t, tr, TitlesQuery{Filter: TitlesNever, Sort: "title"})
+	if want := []string{beaconToo, kiln, engines}; !slices.Equal(never, want) || list.KnownFrom != "2024-10-05" || list.KeptFrom != "" {
+		t.Errorf("before: never watched %v, known from %q, kept from %q; want %v", never, list.KnownFrom, list.KeptFrom, want)
+	}
+
+	cfg := noMin()
+	cfg.RetentionDays, cfg.MinPlay = 90, 2*time.Minute
+	tr.SetConfig(cfg)
+	if n, err := tr.Trim(t.Context()); err != nil || n != 5 {
+		t.Fatalf("trimmed %d plays: %v", n, err)
+	}
+	list, never = listed(t, tr, TitlesQuery{Filter: TitlesNever, Sort: "title"})
+	if want := []string{beaconToo, harbor, kiln, engines, orchard}; !slices.Equal(never, want) {
+		t.Errorf("after: never watched %v, want %v", never, want)
+	}
+	if list.KnownFrom != "2026-07-31" || list.KeptFrom != "2026-07-31" {
+		t.Errorf("known from %q, kept from %q", list.KnownFrom, list.KeptFrom)
+	}
+	if list, _ := listed(t, tr, TitlesQuery{Days: 30}); list.KnownFrom != "2026-07-31" || list.KeptFrom != "" {
+		t.Errorf("30 days: known from %q, kept from %q", list.KnownFrom, list.KeptFrom)
+	}
+	list, year := listed(t, tr, TitlesQuery{Filter: TitlesYear, Sort: "title"})
+	if want := []string{beacon, copperBay, marsh}; !slices.Equal(year, want) {
+		t.Errorf("not in a year: %v, want %v", year, want)
+	}
+	for name, want := range map[string]string{beacon: "2024-10-05T20:05:00.000Z", copperBay: "2024-02-01T20:00:00.000Z", marsh: ""} {
+		got := ""
+		if l := list.line(t, name); l.LastAt != nil {
+			got = db.FormatTime(*l.LastAt)
+		}
+		if got != want {
+			t.Errorf("%s was last watched %q, want %q", name, got, want)
+		}
+	}
+	// All that was watched and all that never was are all there is.
+	list, _ = listed(t, tr, TitlesQuery{})
+	if f := list.Figures; f.Watched+f.Never != f.Titles {
+		t.Errorf("figures %+v", f)
+	}
+}
+
+// What keeps a title out of a list people clear out from: any sign that
+// someone watched it this year, and anyone having finished it.
+func TestTitlesNotInAYearOrLeft(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := titlesTracker(t)
+	is := func(filter, name string) bool {
+		t.Helper()
+		_, names := listed(t, tr, TitlesQuery{Filter: filter})
+		return slices.Contains(names, name)
+	}
+	day := func(ago int) time.Time { return c.t.AddDate(0, 0, -ago) }
+	for name, tc := range map[string]struct {
+		user, file int64
+		ago        int
+		want       bool
+	}{
+		"a mark made this year":                         {2, 0, 300, false},
+		"an older mark":                                 {2, 0, 366, true},
+		"a play this year the history missed":           {2, 1, 300, false},
+		"one by someone whose history isn't recorded":   {3, 1, 300, false},
+		"an older one by someone who isn't recorded":    {3, 1, 366, true},
+		"the first day of the year that ends today":     {2, 1, 364, false},
+		"the last day before the year that ends today ": {2, 1, 365, true},
+	} {
+		mustExec(t, conn, `DELETE FROM watch_state WHERE item_type = 'movie' AND item_id = 1`)
+		watchState(t, conn, tc.user, "movie", 1, tc.file, time.Hour, tc.file == 0, day(tc.ago))
+		if got := is(TitlesYear, beacon); got != tc.want {
+			t.Errorf("%s: not watched in a year is %v", name, got)
+		}
+	}
+	if !is(TitlesLeft, marsh) {
+		t.Error("three viewings and none finished is not one left")
+	}
+	watchState(t, conn, 3, "movie", 7, 0, 0, true, c.t)
+	if is(TitlesLeft, marsh) {
+		t.Error("one somebody marked as watched is still one left")
+	}
+	// In a period with two of its three viewings it has too few.
+	mustExec(t, conn, `DELETE FROM watch_state WHERE item_type = 'movie' AND item_id = 7`)
+	mustExec(t, conn, `UPDATE plays SET started_at = '2026-08-01T00:00:00.000Z' WHERE id = (SELECT MIN(id) FROM plays WHERE history_item_id = (SELECT id FROM history_items WHERE movie_id = 7))`)
+	tr.TitlesMoved()
+	if _, names := listed(t, tr, TitlesQuery{Days: 30, Filter: TitlesLeft}); names != nil {
+		t.Errorf("left, of 30 days: %v", names)
+	}
+	if !is(TitlesLeft, marsh) {
+		t.Error("nor is it one left for all time")
+	}
+}
+
+// People whose accounts are gone are told apart by the name their plays
+// kept, and an account that is deleted takes what it watched with it.
+func TestTitlesOfPeopleWhoAreGone(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := titlesTracker(t)
+	for _, name := range []string{"dee", "eli"} {
+		id := watch(t, tr, c, finishing(1, titleItems.copperBay))
+		mustExec(t, conn, `UPDATE plays SET user_id = NULL, user_name = ? WHERE public_id = ?`, name, id)
+	}
+	tr.TitlesMoved()
+	list, _ := listed(t, tr, TitlesQuery{Days: 30})
+	if l := list.line(t, copperBay); l.People != 4 || l.Viewings != 4 {
+		t.Errorf("the line: %+v", l)
+	}
+
+	mustExec(t, conn, `UPDATE users SET is_admin = 1 WHERE id = 2`)
+	mustExec(t, conn, `DELETE FROM users WHERE id = 1`)
+	tr.ForgetUser(1)
+	if _, never := listed(t, tr, TitlesQuery{Filter: TitlesNever, Sort: "title"}); !slices.Equal(never, []string{beacon, beaconToo, orchard}) {
+		t.Errorf("never watched once ann is gone: %v", never)
+	}
+}
+
+// Folders that move into another library bring their titles: two of one film
+// become one, with the viewings of both, though nothing was played since.
+func TestTitlesOfCombinedLibraries(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := titlesTracker(t)
+	watch(t, tr, c, finishing(2, movie(5, "Beacon at Dawn")))
+	list, _ := listed(t, tr, TitlesQuery{})
+	if one, two := list.line(t, beacon), list.line(t, beaconToo); one.Viewings != 1 || two.Viewings != 1 || one.Library != "Movies" || two.Library != "Old movies" {
+		t.Errorf("in two libraries: %+v and %+v", one, two)
+	}
+	// What combining them does to the two rows.
+	mustExec(t, conn, `UPDATE media_files SET library_id = 1, movie_id = 1 WHERE movie_id = 5`)
+	mustExec(t, conn, `UPDATE plays SET history_item_id = (SELECT id FROM history_items WHERE movie_id = 1) WHERE history_item_id = (SELECT id FROM history_items WHERE movie_id = 5)`)
+	mustExec(t, conn, `DELETE FROM history_items WHERE movie_id = 5`)
+	mustExec(t, conn, `DELETE FROM movies WHERE id = 5`)
+	tr.TitlesMoved()
+	list, _ = listed(t, tr, TitlesQuery{})
+	if one := list.line(t, beacon); one.Viewings != 2 || one.People != 2 || one.FileCount != 2 || one.Bytes != 150 || list.Figures.Titles != 8 {
+		t.Errorf("combined: %+v of %d", one, list.Figures.Titles)
+	}
+}
