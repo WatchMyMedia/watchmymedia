@@ -74,10 +74,21 @@ the user asks in this conversation; see Authority in the root file.
   Stats as Watching or Playback) starts with `TopLine.tsx`: a link to each
   view, with the view in the address, and what the one shown adds up to. An
   IP address is always drawn by `Address` (`Address.tsx`), a button for who
-  connected from it to an admin and words alone to anyone else. A row that
-  has a network is worded from the whole row, `placeWords(row)`,
-  `networkWords(row)` or `onNetwork(row)`, never from its `network` alone, so
-  that it says the town (`near`) where the server sent one. A list
+  connected from it to an admin and words alone to anyone else. Its panel
+  also says roughly where the address is and whose network it is on
+  (`AddressPlace.tsx`), which the server looks up on its own disk once an
+  admin turns that on, in Settings › Watch history or from the panel. The
+  place is asked for only as the panel opens (`useAddressPlace` in
+  `src/api/places.ts`), and again while the server fetches its databases. It
+  is a town at most, said as "near" and as where the provider registers the
+  address, never as where a person is. The one link out is a map's search for
+  the town by its name (`placeOnMap`): no page shows, stores or links with
+  coordinates, a postal code or the address outside the app. Wherever a place
+  comes from the database, the panel's foot has the credit it asks for, word
+  for word (`PLACES_CREDIT`). A row that has a network is worded from the
+  whole row, `placeWords(row)`, `networkWords(row)` or `onNetwork(row)`, never
+  from its `network` alone, so that it says the town (`near`) where the
+  server sent one. A list
   whose rows go by themselves (Now playing) wraps them in `AddressesHeld`,
   so the panel outlives its row. The device a viewing was on, in the
   history, Stats or an address's panel, is drawn by `DeviceLink`

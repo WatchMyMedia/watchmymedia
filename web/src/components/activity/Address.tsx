@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { activityAddressQuery } from '../../api/activity'
+import { useAddressPlace } from '../../api/places'
 import { inHistoryWords, newestOnly, onNetwork, seenWords, viewingsLast } from '../../lib/addressWords'
 import { useActivityAdmin } from '../../pages/activity/shared'
 import { Dialog } from '../Dialog'
 import { useNow } from '../useNow'
+import { AddressPlace, PanelPart, PlacesCredit } from './AddressPlace'
 import { Failed } from './Parts'
 import { DeviceLink, PersonLink } from './links'
 import { smallButton } from './styles'
@@ -70,9 +72,10 @@ export function AddressesHeld({ back, children }: { back: () => void; children: 
   )
 }
 
-/** An address: the kind of network it is on, when it was seen, and who connected from it. */
+/** An address: the kind of network it is on, when it was seen, roughly where it is and whose network that is, and who connected from it. */
 function AddressPanel({ ip, network, onClose }: { ip: string; network?: string; onClose: () => void }) {
   const address = useQuery(activityAddressQuery(ip))
+  const place = useAddressPlace(ip)
   const now = new Date(useNow(60_000))
   // A play going on now is in the history once it ends, and until then its address may be in none.
   const none = address.data === null
@@ -81,11 +84,18 @@ function AddressPanel({ ip, network, onClose }: { ip: string; network?: string; 
   const leaving = (e: MouseEvent) => {
     if (e.defaultPrevented) onClose()
   }
-  const footer = a && (
-    <div onClick={leaving} className="border-t border-line px-6 py-4">
-      <Link to="/activity/history" search={{ ip: a.ip }} className={smallButton}>
-        {inHistoryWords(a.viewings)}
-      </Link>
+  const known = a?.network ?? network
+  // Whoever has the server's own address may be anywhere: the panel says what it is instead.
+  const where = place.data?.own ? '' : onNetwork({ network: known })
+  const credit = place.data?.place && place.data.source
+  const footer = (a || credit) && (
+    <div onClick={leaving} className="space-y-3 border-t border-line px-6 py-4">
+      {a && (
+        <Link to="/activity/history" search={{ ip: a.ip }} className={smallButton}>
+          {inHistoryWords(a.viewings)}
+        </Link>
+      )}
+      {credit && <PlacesCredit source={credit} />}
     </div>
   )
   return (
@@ -93,34 +103,34 @@ function AddressPanel({ ip, network, onClose }: { ip: string; network?: string; 
       side="right"
       width="max-w-[26rem]"
       title={<span className="break-all tabular-nums">{ip}</span>}
-      subtitle={[onNetwork({ network: a?.network ?? network }), a && seenWords(a.firstAt, a.lastAt, now)].filter(Boolean).join(' · ')}
+      subtitle={[where, a && seenWords(a.firstAt, a.lastAt, now)].filter(Boolean).join(' · ')}
       onClose={onClose}
       footer={footer}
     >
-      <section aria-labelledby="h-connected" onClick={leaving} className="px-6 pb-5 pt-3">
-        <h3 id="h-connected" className="text-xs font-semibold uppercase tracking-[.04em] text-dim">
-          Who connected from it
-        </h3>
-        {address.isPending && <p className="mt-3 text-sm text-neutral-400">Loading…</p>}
-        {none && <p className="mt-3 text-sm text-neutral-300">No viewing in History came from this address.</p>}
-        <Failed of={address} />
-        {a && (
-          <ul className="mt-1.5 divide-y divide-line">
-            {a.seen.map((s) => (
-              <li key={`${s.user.id}/${s.user.name}/${s.device?.id}`} className="flex items-baseline gap-3 py-2.5">
-                <span className="min-w-0 flex-1">
-                  <PersonLink person={s.user} className="max-w-full text-sm font-semibold" />
-                  <span className="block break-words pl-[34px] text-[12.5px] text-neutral-400">
-                    <DeviceLink device={s.device} />
+      <div onClick={leaving}>
+        <AddressPlace of={place} network={known} now={now} />
+        <PanelPart title="Who connected from it">
+          {address.isPending && <p className="mt-3 text-sm text-neutral-400">Loading…</p>}
+          {none && <p className="mt-3 text-sm text-neutral-300">No viewing in History came from this address.</p>}
+          <Failed of={address} />
+          {a && (
+            <ul className="mt-1.5 divide-y divide-line">
+              {a.seen.map((s) => (
+                <li key={`${s.user.id}/${s.user.name}/${s.device?.id}`} className="flex items-baseline gap-3 py-2.5">
+                  <span className="min-w-0 flex-1">
+                    <PersonLink person={s.user} className="max-w-full text-sm font-semibold" />
+                    <span className="block break-words pl-[34px] text-[12.5px] text-neutral-400">
+                      <DeviceLink device={s.device} />
+                    </span>
                   </span>
-                </span>
-                <span className="shrink-0 text-[13px] tabular-nums text-neutral-400">{viewingsLast(s, now)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {a && newestOnly(a.seen) && <p className="mt-2 text-[13px] text-neutral-400">{newestOnly(a.seen)}</p>}
-      </section>
+                  <span className="shrink-0 text-[13px] tabular-nums text-neutral-400">{viewingsLast(s, now)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {a && newestOnly(a.seen) && <p className="mt-2 text-[13px] text-neutral-400">{newestOnly(a.seen)}</p>}
+        </PanelPart>
+      </div>
     </Dialog>
   )
 }
