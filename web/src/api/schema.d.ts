@@ -7422,7 +7422,7 @@ export interface components {
              * @description A show's episodes: those the library has a file of and, on the show's own page, any other someone has watched. Specials are not counted.
              */
             episodes?: number;
-            /** @description Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when only a mark says so, or someone whose history isn't recorded. */
+            /** @description Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when all that says so is a mark, someone whose history isn't recorded, or a play of one of its files from before the file was matched to it. */
             everWatched: boolean;
             /**
              * Format: int64
@@ -7436,7 +7436,7 @@ export interface components {
              * @description Of viewings, those watched to the end.
              */
             finished: number;
-            /** @description The library has no file of it any more. What is here is from the history. */
+            /** @description The library has no file of it now: it is gone, or still listed with none of its files found, as when a drive is off. What is here is from the history. */
             gone?: boolean;
             /**
              * Format: int64
@@ -7636,7 +7636,7 @@ export interface components {
              * @description A show's episodes: those the library has a file of and, on the show's own page, any other someone has watched. Specials are not counted.
              */
             episodes?: number;
-            /** @description Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when only a mark says so, or someone whose history isn't recorded. */
+            /** @description Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when all that says so is a mark, someone whose history isn't recorded, or a play of one of its files from before the file was matched to it. */
             everWatched: boolean;
             /**
              * Format: int64
@@ -29190,7 +29190,7 @@ export interface operations {
                 library?: number;
                 /** @description Only movies or only shows. */
                 kind?: "" | "movie" | "show";
-                /** @description watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, none of them finished, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. */
+                /** @description watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. */
                 filter?: "watched" | "never" | "year" | "left" | "converted";
                 /** @description Titles with every one of these words, or parts of words, in them. */
                 q?: string;
@@ -29237,7 +29237,7 @@ export interface operations {
                 library?: number;
                 /** @description Only movies or only shows. */
                 kind?: "" | "movie" | "show";
-                /** @description watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, none of them finished, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. */
+                /** @description watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. */
                 filter?: "watched" | "never" | "year" | "left" | "converted";
                 /** @description Titles with every one of these words, or parts of words, in them. */
                 q?: string;

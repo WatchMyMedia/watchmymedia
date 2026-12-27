@@ -102,7 +102,7 @@ type TitleDetail struct {
 	LibraryTitle
 	TitlePlays
 	Troubled    int64          `json:"troubled" required:"false" doc:"Of viewings, the ones that had trouble, as the history marks them."`
-	Gone        bool           `json:"gone,omitempty" required:"false" doc:"The library has no file of it any more. What is here is from the history."`
+	Gone        bool           `json:"gone,omitempty" required:"false" doc:"The library has no file of it now: it is gone, or still listed with none of its files found, as when a drive is off. What is here is from the history."`
 	Watchers    []TitleWatcher `json:"watchers" nullable:"false" doc:"Everyone who has watched it, who did last first, and last those only a watched mark says did. Someone whose history isn't recorded is named only for viewings the history has from before."`
 	Seasons     []TitleSeason  `json:"seasons" nullable:"false" doc:"A show's seasons that have an episode to list, in order, with specials last. Empty for a movie."`
 	Conversions Conversions    `json:"conversions" doc:"Why its viewings had their sound or picture converted, and what each reason mostly came from, as the statistics' cards have it for a period."`
@@ -216,11 +216,12 @@ func (p *titlePage) library(ctx context.Context) error {
 		return err
 	}
 	const file = `f.id, f.path, COALESCE(f.container, ''), COALESCE(f.video_codec, ''), COALESCE(f.audio_codec, ''), COALESCE(f.width, 0), COALESCE(f.height, 0),
-		f.hdr, COALESCE(f.duration_ms, 0), f.size, COALESCE(f.probe, '')`
+		f.hdr, COALESCE(f.duration_ms, 0), f.size, COALESCE(f.probe, ''), ` + filePlay + ` IS NOT NULL`
 	scan := func(rows *sql.Rows, f *TitleFile, more ...any) error {
 		var path, probed string
-		err := rows.Scan(append(more, &f.ID, &path, &f.Container, &f.VideoCodec, &f.AudioCodec, &f.Width, &f.Height, &f.HDR, &f.DurationMs, &f.Bytes, &probed)...)
-		f.Name = filepath.Base(path)
+		var played bool
+		err := rows.Scan(append(more, &f.ID, &path, &f.Container, &f.VideoCodec, &f.AudioCodec, &f.Width, &f.Height, &f.HDR, &f.DurationMs, &f.Bytes, &probed, &played)...)
+		f.Name, p.all.filed = filepath.Base(path), p.all.filed || played
 		// The first track's, whose codec the row has too.
 		if info, bad := probe.Parse(probed); bad == nil && len(info.Audio) > 0 {
 			f.AudioProfile, f.AudioChannels = info.Audio[0].Profile, info.Audio[0].Channels

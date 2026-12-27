@@ -241,6 +241,7 @@ func seedLibrary(tb testing.TB, conn *sql.DB) {
 		`INSERT INTO media_files (id, library_id, path, size, mtime, probe, container, video_codec, audio_codec, width, height)
 			SELECT 10000 + id, 2, '/tv/' || id || '.mkv', 1000000000 + id, '', ?, 'mkv', 'h264', 'ac3', 1920, 1080 FROM episodes`,
 		`INSERT INTO episode_files (episode_id, media_file_id) SELECT id, 10000 + id FROM episodes`,
+		`UPDATE plays SET media_file_id = (SELECT CASE WHEN h.item_type = 'movie' THEN h.item_id ELSE 10000 + h.item_id END FROM history_items h WHERE h.id = plays.history_item_id)`,
 		`INSERT INTO watch_state (user_id, item_type, item_id, media_file_id, position_ms, duration_ms, completed, updated_at)
 			SELECT u.id, i.type, i.id, CASE WHEN (i.id + u.id) % 4 THEN i.file END, CASE WHEN (i.id + u.id) % 9 THEN 0 ELSE 600000 END, 1800000, (i.id + u.id) % 9 != 0,
 				strftime('%Y-%m-%dT%H:%M:%fZ', '2026-10-01', '-' || ((i.id * 7 + u.id) % 1500) || ' days')
@@ -421,6 +422,8 @@ func TestHistorySpeed(t *testing.T) {
 		{"titles, 30 days", 150 * time.Millisecond, fresh(titles(TitlesQuery{Days: 30}))},
 		{"titles, 365 days", 200 * time.Millisecond, fresh(titles(TitlesQuery{Days: 365}))},
 		{"titles, all time", 300 * time.Millisecond, fresh(titles(TitlesQuery{}))},
+		// Whether anybody ever finished a title takes all time's too.
+		{"titles started and left, 30 days", 350 * time.Millisecond, fresh(titles(TitlesQuery{Days: 30, Filter: TitlesLeft}))},
 		// What the next page, another filter or another order takes. The
 		// library and what people's own places and marks say are read each
 		// time, since nothing tells the statistics when those change: 20,000

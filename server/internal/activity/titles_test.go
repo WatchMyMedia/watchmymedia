@@ -609,6 +609,112 @@ func TestTitlesNotInAYearOrLeft(t *testing.T) {
 	}
 }
 
+// Nobody ever finished what is started and left, in the period or before
+// it: someone who did, and began it again since, has a place that says they
+// have not.
+func TestATitleFinishedBeforeThePeriodIsNotLeft(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := titlesTracker(t)
+	now := c.t
+	watchState(t, conn, 1, "movie", 7, 10, 5*time.Minute, false, now)
+	left := func(days int) bool {
+		t.Helper()
+		_, names := listed(t, tr, TitlesQuery{Days: days, Filter: TitlesLeft})
+		return slices.Contains(names, marsh)
+	}
+	if !left(30) || !left(0) {
+		t.Fatal("begun three times by two people and never finished, and it is not one left")
+	}
+	c.t = time.Date(2026, 8, 1, 20, 0, 0, 0, time.UTC)
+	watch(t, tr, c, finishing(1, titleItems.marsh))
+	c.t = now
+	if left(30) || left(0) {
+		t.Errorf("finished in August: left in the last 30 days %v, of all time %v", left(30), left(0))
+	}
+	list, _ := listed(t, tr, TitlesQuery{Days: 30})
+	if l := list.line(t, marsh); l.Viewings != 3 || l.Finished != 0 {
+		t.Errorf("its line for the period: %+v", l)
+	}
+}
+
+// A file played before anyone matched it has its plays under the file, and
+// leaves nobody a place. Once it is a title's, that title was watched, though
+// the history has it under another name and nothing says when.
+func TestATitleWatchedBeforeItsFileWasMatched(t *testing.T) {
+	t.Parallel()
+	tr, c, conn := newTracker(t, noMin())
+	seedTitles(t, conn)
+	now := c.t
+	unmatched := func(file int64) sitting {
+		s := finishing(2, Item{Type: "file", ItemID: file, Title: fmt.Sprint("file ", file)})
+		s.file = file
+		return s
+	}
+	never := func() []string {
+		t.Helper()
+		_, names := listed(t, tr, TitlesQuery{Filter: TitlesNever, Sort: "title"})
+		return names
+	}
+	// A film's, a year and a half ago.
+	c.t = time.Date(2025, 3, 1, 20, 0, 0, 0, time.UTC)
+	watch(t, tr, c, unmatched(6))
+	// Another's, an episode's, and one of a film's that is still going on.
+	c.t = now
+	watch(t, tr, c, unmatched(11))
+	watch(t, tr, c, unmatched(25))
+	running := unmatched(8)
+	running.running = true
+	watch(t, tr, c, running)
+	if got, want := never(), []string{beacon, beaconToo, copperBay, harbor, marsh, lanterns, engines}; !slices.Equal(got, want) {
+		t.Errorf("never watched: %v, want %v", got, want)
+	}
+	mustExec(t, conn, `INSERT INTO movies (id, library_id, tmdb_id, title) VALUES (8, 1, 18, 'Found at Last')`)
+	mustExec(t, conn, `UPDATE media_files SET movie_id = 8 WHERE id = 11`)
+	list, all := listed(t, tr, TitlesQuery{Sort: "title"})
+	if slices.Contains(never(), "movie 8") || list.Figures.Never != 7 || !slices.Contains(all, "movie 8") {
+		t.Fatalf("once matched: never watched %v, watched %v", never(), all)
+	}
+	if l := list.line(t, "movie 8"); !l.EverWatched || l.LastAt != nil || l.Viewings != 0 || l.People != 0 {
+		t.Errorf("its line: %+v", l)
+	}
+	page, err := tr.Title(t.Context(), "movie", 8)
+	if err != nil || !page.EverWatched || page.LastAt != nil || page.Viewings != 0 || len(page.Watchers) != 0 {
+		t.Errorf("its page: %s (%v)", jsonText(page), err)
+	}
+	if page, err := tr.Title(t.Context(), "show", 3); err != nil || !page.EverWatched {
+		t.Errorf("the show's page: %s (%v)", jsonText(page), err)
+	}
+	if _, names := listed(t, tr, TitlesQuery{Days: 30}); slices.Contains(names, "movie 8") {
+		t.Errorf("in a period it has no viewing in: %v", names)
+	}
+	// It is nothing to clear out until the play is a year old, either.
+	if _, year := listed(t, tr, TitlesQuery{Filter: TitlesYear, Sort: "title"}); !slices.Equal(year, []string{orchard}) {
+		t.Errorf("not in a year: %v", year)
+	}
+}
+
+// A play that ends between the two reads a list is made of is in both or in
+// neither: the count is kept until the history changes, and one that missed
+// it would go on saying nobody watched the title.
+func TestATitleFirstWatchedBetweenTwoReads(t *testing.T) {
+	t.Parallel()
+	tr, c, _ := titlesTracker(t)
+	if _, err := tr.titleHistory(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	watch(t, tr, c, finishing(1, movie(5, "Beacon at Dawn")))
+	counts, err := tr.titlePlays(t.Context(), 30)
+	if key := (titleID{id: 5}); err != nil || counts.plays[key].Viewings != 1 || counts.last[key] == "" {
+		t.Errorf("counted %+v, last watched %q (%v)", counts.plays[key], counts.last[key], err)
+	}
+	for range 2 {
+		list, _ := listed(t, tr, TitlesQuery{Days: 30})
+		if l := list.line(t, beaconToo); l.Viewings != 1 || l.People != 1 || l.Finished != 1 || l.LastAt == nil {
+			t.Errorf("the list after: %+v", l)
+		}
+	}
+}
+
 // People whose accounts are gone are told apart by the name their plays
 // kept, and an account that is deleted takes what it watched with it.
 func TestTitlesOfPeopleWhoAreGone(t *testing.T) {

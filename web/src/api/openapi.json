@@ -2894,7 +2894,7 @@
             "type": "integer"
           },
           "everWatched": {
-            "description": "Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when only a mark says so, or someone whose history isn't recorded.",
+            "description": "Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when all that says so is a mark, someone whose history isn't recorded, or a play of one of its files from before the file was matched to it.",
             "type": "boolean"
           },
           "fileCount": {
@@ -2915,7 +2915,7 @@
             "type": "integer"
           },
           "gone": {
-            "description": "The library has no file of it any more. What is here is from the history.",
+            "description": "The library has no file of it now: it is gone, or still listed with none of its files found, as when a drive is off. What is here is from the history.",
             "type": "boolean"
           },
           "id": {
@@ -3252,7 +3252,7 @@
             "type": "integer"
           },
           "everWatched": {
-            "description": "Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when only a mark says so, or someone whose history isn't recorded.",
+            "description": "Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when all that says so is a mark, someone whose history isn't recorded, or a play of one of its files from before the file was matched to it.",
             "type": "boolean"
           },
           "fileCount": {
@@ -44336,13 +44336,13 @@
             }
           },
           {
-            "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, none of them finished, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
+            "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
             "explode": false,
             "in": "query",
             "name": "filter",
             "schema": {
               "default": "watched",
-              "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, none of them finished, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
+              "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
               "enum": [
                 "watched",
                 "never",
@@ -44498,13 +44498,13 @@
             }
           },
           {
-            "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, none of them finished, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
+            "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
             "explode": false,
             "in": "query",
             "name": "filter",
             "schema": {
               "default": "watched",
-              "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, none of them finished, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
+              "description": "watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is.",
               "enum": [
                 "watched",
                 "never",

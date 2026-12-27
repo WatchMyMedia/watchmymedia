@@ -26,7 +26,8 @@ const (
 	TitlesNever = "never"
 	// TitlesYear are the ones watched once, but not in the last year.
 	TitlesYear = "year"
-	// TitlesLeft are the ones begun several times that nobody finished.
+	// TitlesLeft are the ones begun several times in the period that nobody
+	// ever finished.
 	TitlesLeft = "left"
 	// TitlesConverted are the ones converted every time.
 	TitlesConverted = "converted"
@@ -76,7 +77,7 @@ type TitlePlays struct {
 	SoundConverted   int64      `json:"soundConverted" doc:"Of viewings, those with only the sound converted."`
 	PictureConverted int64      `json:"pictureConverted" doc:"Of viewings, those with the picture converted."`
 	LastAt           *time.Time `json:"lastAt,omitempty" required:"false" doc:"When it was last watched, whatever the period: when its newest viewing started, in the history or brought from Plex, or without one when a play last left someone's place or finish. Absent when that isn't known."`
-	EverWatched      bool       `json:"everWatched" doc:"Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when only a mark says so, or someone whose history isn't recorded."`
+	EverWatched      bool       `json:"everWatched" doc:"Someone is known to have watched at least some of it, ever: a viewing, a place in it or a watched mark, theirs or brought from Plex. True without lastAt when all that says so is a mark, someone whose history isn't recorded, or a play of one of its files from before the file was matched to it."`
 }
 
 // TitleLine is one title of the list.
@@ -133,13 +134,14 @@ func (l *LibraryTitle) key() titleID { return titleID{show: l.Kind == "show", id
 // person having watched it: the newest time each thing that can say so has,
 // or "".
 //
-// The history alone can't answer. It is trimmed (Config.RetentionDays), an
-// admin can delete from it, it starts when the server did, and it has
-// neither what was watched from a download away from home nor what someone
-// whose history isn't recorded watched. Each person's watch state has all of
-// that for as long as their account and the title are there, though only the
-// last time, and Plex's own history may have been brought over. So the rules
-// are:
+// The history of a title alone can't answer. It is trimmed
+// (Config.RetentionDays), an admin can delete from it, it starts when the
+// server did, and it has neither what was watched from a download away from
+// home nor what someone whose history isn't recorded watched. Each person's
+// watch state has all of that for as long as their account and the title are
+// there, though only the last time, and Plex's own history may have been
+// brought over. And a file played before it was matched to the title has its
+// plays under the file, with no watch state at all. So the rules are:
 //
 //   - A title was never watched when none of these says anything.
 //   - It was last watched when its newest viewing started, in the history or
@@ -165,6 +167,10 @@ type known struct {
 	// marked is when a watched mark was made that no play here made: by hand,
 	// or brought from Plex. A play's own becomes one when its file goes.
 	marked string
+	// filed says that a file it has now was played, whatever the file was
+	// matched to then, and lately that this was in the last year. They count,
+	// and aren't told: the history may have that play under another name.
+	filed, lately bool
 	// finished says somebody watched it to the end, or marked it as watched.
 	finished bool
 }
@@ -192,7 +198,10 @@ func (k *known) state(played, recorded, finished bool, at string) {
 }
 
 // ever says whether anyone has watched it.
-func (k *known) ever() bool { return max(k.viewed, k.placed, k.unnamed, k.marked) != "" }
+func (k *known) ever() bool { return k.filed || k.newest() != "" }
+
+// newest is the newest time anything that has one says it was watched.
+func (k *known) newest() string { return max(k.viewed, k.placed, k.unnamed, k.marked) }
 
 // last is when it was last watched, or "" when that isn't known.
 func (k *known) last() string { return cmp.Or(k.viewed, k.placed) }
@@ -205,12 +214,9 @@ func (k *known) lastAt() *time.Time {
 	return nil
 }
 
-// before says whether it was watched, and all that says so is older than a
-// time.
-func (k *known) before(at string) bool {
-	newest := max(k.viewed, k.placed, k.unnamed, k.marked)
-	return newest != "" && newest < at
-}
+// notSince says whether it was watched, and all that says so is older than
+// the start of the last year.
+func (k *known) notSince(year string) bool { return k.ever() && !k.lately && k.newest() < year }
 
 // knownFrom is the first day whose viewings are all in the history, or ""
 // while it has none: from when the server began to keep it, or as far back as
@@ -237,18 +243,29 @@ func watcherOf(id sql.NullInt64, name string) watcher {
 	return watcher{name: name}
 }
 
-// titleHistory is which title each item of the history is of, and when each
-// title's newest viewing started. Shared once cached: to be read only.
+// titleHistory is which title each item of the history is of, when each
+// title's newest viewing started, and the files that have been played, with
+// whether they were in the last year. Shared once cached: to be read only.
 type titleHistory struct {
-	of   map[int64]titleID
-	last map[titleID]string
+	of    map[int64]titleID
+	last  map[titleID]string
+	files map[int64]bool
 }
 
-// titleHistory reads the newest viewing of every item there is, a look at an
-// index for each: what it costs goes by the titles, not the years of plays.
+// filePlay is the newest play of a media file (f) that has ended. Its id is
+// all there is to have without opening the play's row, of which every file
+// would need one; and as plays are added when they start, of two the later
+// has the higher.
+const filePlay = `(SELECT p.id FROM plays p INDEXED BY plays_media_file_idx
+	WHERE p.media_file_id = f.id AND p.id NOT IN (SELECT r.id FROM plays r INDEXED BY plays_open_idx WHERE r.stopped_at IS NULL)
+	ORDER BY p.id DESC LIMIT 1)`
+
+// titleHistory reads the newest viewing of every item of the history, and
+// the newest play of every file, a look at an index for each: what it costs
+// goes by what has been watched and the files, not the years of plays.
 func (t *Tracker) titleHistory(ctx context.Context) (titleHistory, error) {
 	return cached(t, "titles", func() (titleHistory, error) {
-		out := titleHistory{of: map[int64]titleID{}, last: map[titleID]string{}}
+		out := titleHistory{of: map[int64]titleID{}, last: map[titleID]string{}, files: map[int64]bool{}}
 		type item struct {
 			id          int64
 			movie, show sql.NullInt64
@@ -258,11 +275,27 @@ func (t *Tracker) titleHistory(ctx context.Context) (titleHistory, error) {
 			SELECT h.id, h.movie_id, h.show_id,
 				(SELECT MAX(p.started_at) FROM plays p INDEXED BY plays_latest_item_idx WHERE p.history_item_id = h.id AND p.group_latest = 1)
 			FROM history_items h WHERE h.movie_id IS NOT NULL OR h.show_id IS NOT NULL`)
+		if err != nil {
+			return out, err
+		}
 		for _, i := range items {
 			key := titleID{show: i.show.Valid, id: cmp.Or(i.show.Int64, i.movie.Int64)}
 			out.of[i.id] = key
 			if i.last.Valid {
 				out.last[key] = max(out.last[key], i.last.String)
+			}
+		}
+		type file struct {
+			id     int64
+			lately sql.NullBool
+		}
+		files, err := readAll(ctx, t.db, func(rows *sql.Rows, f *file) error { return rows.Scan(&f.id, &f.lately) }, `
+			WITH year AS MATERIALIZED (SELECT COALESCE((SELECT y.id FROM plays y INDEXED BY plays_started_idx
+				WHERE y.started_at >= ? ORDER BY y.started_at, y.id LIMIT 1), 9223372036854775807) AS first)
+			SELECT f.id, `+filePlay+` >= year.first FROM year CROSS JOIN media_files f INDEXED BY media_files_trickplay_idx`, t.since(yearDays))
+		for _, f := range files {
+			if f.lately.Valid {
+				out.files[f.id] = f.lately.Bool
 			}
 		}
 		return out, err
@@ -285,18 +318,34 @@ func (p *TitlePlays) viewing(mode string, finished bool) {
 	}
 }
 
+// titleCounts are each title's viewings of a period, with the history they
+// were counted by. Shared once cached: to be read only.
+type titleCounts struct {
+	titleHistory
+	plays map[titleID]TitlePlays
+}
+
 // titlePlays counts each title's viewings of a period, as the cards count
 // theirs, in one pass over the index those are read from. A play's row is
 // opened only when the account it was on is gone, for the name.
-func (t *Tracker) titlePlays(ctx context.Context, days int, of map[int64]titleID) (map[titleID]TitlePlays, error) {
-	return cached(t, fmt.Sprintf("titles:%d", days), func() (map[titleID]TitlePlays, error) {
+//
+// It reads which title each item is of itself, and hands that on: counted by
+// a history read before the last play ended, a title first watched then
+// would have no viewings for as long as the count is kept.
+func (t *Tracker) titlePlays(ctx context.Context, days int) (titleCounts, error) {
+	return cached(t, fmt.Sprintf("titles:%d", days), func() (titleCounts, error) {
+		var out titleCounts
+		var err error
+		if out.titleHistory, err = t.titleHistory(ctx); err != nil {
+			return out, err
+		}
 		where, args := scope(StatsQuery{}, t.since(days), "")
 		//nolint:gosec // G202: the clauses joined in are fixed text; every value is a bound argument.
 		rows, err := t.db.QueryContext(ctx, `
 			SELECT p.user_id, CASE WHEN p.user_id IS NULL THEN p.user_name ELSE '' END, p.history_item_id, p.mode, p.completed, p.played_ms, p.group_latest
 			FROM plays p INDEXED BY plays_stats_idx WHERE `+where+` AND `+finished, args...)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
 		defer func() { _ = rows.Close() }()
 		type part struct {
@@ -312,9 +361,9 @@ func (t *Tracker) titlePlays(ctx context.Context, days int, of map[int64]titleID
 				completed, latest bool
 			)
 			if err := rows.Scan(&user, &name, &item, &mode, &completed, &played, &latest); err != nil {
-				return nil, err
+				return out, err
 			}
-			key, ok := of[item]
+			key, ok := out.of[item]
 			if !ok { // a file matched to nothing is no title
 				continue
 			}
@@ -329,10 +378,10 @@ func (t *Tracker) titlePlays(ctx context.Context, days int, of map[int64]titleID
 				p.viewing(mode, completed)
 			}
 		}
-		out := make(map[titleID]TitlePlays, len(parts))
+		out.plays = make(map[titleID]TitlePlays, len(parts))
 		for key, p := range parts {
 			p.People = int64(len(p.people))
-			out[key] = p.TitlePlays
+			out.plays[key] = p.TitlePlays
 		}
 		return out, rows.Err()
 	})
@@ -343,12 +392,15 @@ func (t *Tracker) titlePlays(ctx context.Context, days int, of map[int64]titleID
 // time: history's cache doesn't know when a scan or a deletion changes it.
 type library struct {
 	titles []LibraryTitle
+	// played are the titles with a file that has been played, and whether one
+	// was in the last year.
+	played map[titleID]bool
 	// showOf is the show of every episode, with a file or not.
 	showOf map[int64]int64
 }
 
-func (t *Tracker) library(ctx context.Context, id int64) (library, error) {
-	lib := library{showOf: map[int64]int64{}}
+func (t *Tracker) library(ctx context.Context, id int64, played map[int64]bool) (library, error) {
+	lib := library{played: map[titleID]bool{}, showOf: map[int64]int64{}}
 	type pair struct{ a, b int64 }
 	scan := func(rows *sql.Rows, p *pair) error { return rows.Scan(&p.a, &p.b) }
 	present, err := readAll(ctx, t.db, scan, `
@@ -365,6 +417,9 @@ func (t *Tracker) library(ctx context.Context, id int64) (library, error) {
 		if size, ok := sizes[file]; ok && l != nil {
 			l.FileCount++
 			l.Bytes += size
+			if lately, ok := played[file]; ok {
+				lib.played[l.key()] = lib.played[l.key()] || lately
+			}
 		}
 	}
 	titles, err := readAll(ctx, t.db, func(rows *sql.Rows, l *LibraryTitle) error {
@@ -431,23 +486,29 @@ func (t *Tracker) library(ctx context.Context, id int64) (library, error) {
 
 // known reads what says each title has been watched, beside the history.
 // People's watch states and Plex's history are each read whole, once.
-func (t *Tracker) known(ctx context.Context, showOf map[int64]int64, viewed map[titleID]string) (map[titleID]*known, error) {
+func (t *Tracker) known(ctx context.Context, lib library, viewed map[titleID]string) (map[titleID]*known, error) {
 	out := make(map[titleID]*known, len(viewed))
-	for key, at := range viewed {
-		out[key] = &known{viewed: at}
-	}
-	of := func(episode bool, item int64) *known {
-		key := titleID{show: episode, id: item}
-		if episode {
-			var ok bool
-			if key.id, ok = showOf[item]; !ok {
-				return &known{}
-			}
-		}
+	title := func(key titleID) *known {
 		if out[key] == nil {
 			out[key] = &known{}
 		}
 		return out[key]
+	}
+	for key, at := range viewed {
+		title(key).viewed = at
+	}
+	for key, lately := range lib.played {
+		k := title(key)
+		k.filed, k.lately = true, lately
+	}
+	of := func(episode bool, item int64) *known {
+		if !episode {
+			return title(titleID{id: item})
+		}
+		if show, ok := lib.showOf[item]; ok {
+			return title(titleID{show: true, id: show})
+		}
+		return &known{}
 	}
 	states, err := t.db.QueryContext(ctx, `
 		SELECT w.item_type = 'episode', w.item_id, w.media_file_id IS NOT NULL, w.completed,
@@ -510,36 +571,41 @@ func (t *Tracker) titleList(ctx context.Context, q TitlesQuery) (titleList, erro
 		return out, err
 	}
 	out.kept = TitleKept{KeptFrom: t.keptFrom(q.Days), KnownFrom: first}
-	history, err := t.titleHistory(ctx)
+	counts, err := t.titlePlays(ctx, q.Days)
 	if err != nil {
 		return out, err
 	}
-	plays, err := t.titlePlays(ctx, q.Days, history.of)
+	filter, words := cmp.Or(q.Filter, TitlesWatched), strings.Fields(db.Fold(q.Q))
+	// Somebody may have finished a title before the period, and begun it
+	// again since, which leaves their own place saying they have not.
+	var ever titleCounts
+	if filter == TitlesLeft {
+		if ever, err = t.titlePlays(ctx, 0); err != nil {
+			return out, err
+		}
+	}
+	lib, err := t.library(ctx, q.LibraryID, counts.files)
 	if err != nil {
 		return out, err
 	}
-	lib, err := t.library(ctx, q.LibraryID)
-	if err != nil {
-		return out, err
-	}
-	known, err := t.known(ctx, lib.showOf, history.last)
+	known, err := t.known(ctx, lib, counts.last)
 	if err != nil {
 		return out, err
 	}
 	yearAgo := t.since(yearDays)
-	filter, words := cmp.Or(q.Filter, TitlesWatched), strings.Fields(db.Fold(q.Q))
 	for _, title := range lib.titles {
 		key := title.key()
 		k := cmp.Or(known[key], &unwatched)
-		l := TitleLine{LibraryTitle: title, TitlePlays: plays[key]}
-		l.LastAt, l.EverWatched = k.lastAt(), k.ever()
+		l := TitleLine{LibraryTitle: title, TitlePlays: counts.plays[key]}
+		// A viewing that ended between the two reads is one all the same.
+		l.LastAt, l.EverWatched = k.lastAt(), k.ever() || l.Viewings > 0
 		is := titleIs{
 			// It has a viewing in the period, or was last watched in it
 			// where the history doesn't see.
 			watched:   l.Viewings > 0 || l.EverWatched && (out.since == "" || k.last() >= out.since),
 			never:     !l.EverWatched,
-			year:      k.before(yearAgo),
-			left:      l.Viewings >= severalViewings && l.Finished == 0 && !k.finished,
+			year:      k.notSince(yearAgo),
+			left:      l.Viewings >= severalViewings && ever.plays[key].Finished == 0 && !k.finished,
 			converted: l.Viewings >= severalViewings && l.Original == 0,
 		}
 		out.figures.count(&l, is)
@@ -551,7 +617,8 @@ func (t *Tracker) titleList(ctx context.Context, q TitlesQuery) (titleList, erro
 	return out, nil
 }
 
-// titleIs says which of the filters a title is in.
+// titleIs says which of the filters a title is in; left only when that is
+// the list's.
 type titleIs struct{ watched, never, year, left, converted bool }
 
 func (is titleIs) in(filter string) bool {

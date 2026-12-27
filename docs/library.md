@@ -249,11 +249,12 @@ download also work over HTTPS while remote admin is on, or from `network.admin_n
   Under that is a list of the titles: viewings, people, time watched, when each was watched last,
   how many viewings were finished, how it played and its size. The list can be searched, kept to
   movies or shows, to one library, and to the titles never watched, not watched in a year, started
-  three times or more and never finished by anyone, or converted every time; it sorts by any column
-  and exports as CSV. Never watched means that nobody has played any of it, here or in Plex, or
-  marked it as watched. A mark doesn't say when, so a title with nothing but a mark is in the list
-  for all time and in no shorter one. A title in two libraries has a line for each. A line under
-  the list says from which day the server knows of every viewing.
+  three times or more in the period and never finished by anyone, in it or before, or converted
+  every time; it sorts by any column and exports as CSV. Never watched means that nobody has played
+  any of it, here or in Plex, or marked it as watched; a film played before the server knew which
+  film it was counts as watched. A mark doesn't say when, so a title with nothing but a mark is in
+  the list for all time and in no shorter one. A title in two libraries has a line for each. A line
+  under the list says from which day the server knows of every viewing.
 - **A title**, for admins, opens from that list: everyone who has watched it and how far each got,
   for a show each episode with how many people watched it and which had trouble, how it played, why
   it was converted and how many of its viewings had trouble, and its files with their formats, and
@@ -308,19 +309,20 @@ A period counts whole days in the server's time zone: the last 30 days are today
 before it, and a play counts once it has ended. A resumed play is one viewing: History has it
 under the day it was last picked up, and by viewings the heatmap has it at the hour it began.
 
-What Stats' Library says of a title goes by more than History, which can be trimmed and starts
-when the server did. A title counts as never watched only when nobody has a viewing of it, a
-watched mark on it or a place in it further in than the shortest play kept, and Plex's own history,
-where that was brought over, has none either. One not watched in a year was watched, but every one of those is more than a year old: a
-mark made last month keeps a title out, as it may stand for something watched on Plex. What was
-watched before the day History goes back to, by someone who has since left or who has cleared
-their mark, can't be known, so the page says which day that is. Started and left means three
-viewings or more and nobody who finished it; converted every time means three or more, and none
-played as the file is. A show is one title, with all its episodes' viewings and files. A film in
-two libraries is two titles, and one with two files, or files in two folders of one library, is
-one. Files that are missing and trailers don't count, and a title with no file left is in no list,
-though its page stays while History has a viewing of it. Someone whose history is off counts as
-having watched, and isn't named.
+What Stats' Library says of a title goes by more than History, which can be trimmed and starts when
+the server did. A title counts as never watched only when nobody has a viewing of it, a watched mark
+on it or a place in it further in than the shortest play kept, none of its files was played before
+it was matched, and Plex's own history, where that was brought over, has none either. One not
+watched in a year was watched, but every one of those is more than a year old: a mark made last
+month keeps a title out, as it may stand for something watched on Plex. What was watched before the
+day History goes back to, by someone who has since left or who has cleared their mark, can't be
+known, so the page says which day that is. Started and left means three viewings or more in the
+period and nobody who ever finished it, in the period or before; converted every time means three or
+more, and none played as the file is. A show is one title, with all its episodes' viewings and
+files. A film in two libraries is two titles, and one with two files, or files in two folders of one
+library, is one. Files that are missing and trailers don't count, and a title with no file left is
+in no list, though its page stays while History has a viewing of it. Someone whose history is off
+counts as having watched, and isn't named.
 
 The reasons plays were converted count the plays whose sound or picture was converted, not those
 only repackaged, which play the file as it is. One converted only for Boost dialogue or Reduce

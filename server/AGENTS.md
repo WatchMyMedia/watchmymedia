@@ -607,15 +607,20 @@ two folders of a library is one. An unmatched file is none.
 
 - Whether a title was watched is `known`'s to say, and nothing else's. The
   history is trimmed, can be deleted from, and misses what was watched from
-  a download, so people's watch states and Plex's own history count too.
-  Never watched means none of them says anything. Not watched in a year
-  means every one of them that does is older than that, a mark's time
-  included, which may be of something watched on Plex. That can leave a
-  title out; it must never list one somebody watched, as people clear out
-  what it lists. A new place that keeps what someone watched belongs in
-  `known`.
+  a download, so people's watch states and Plex's own history count too. A
+  file played before it was matched has its plays under the file, so a play
+  of one of a title's files counts as well, whatever the file was then; it
+  gives the title no date and no person. Never watched means none of them
+  says anything. Not watched in a year means every one of them that does is
+  older than that, a mark's time included, which may be of something watched
+  on Plex. That can leave a title out; it must never list one somebody
+  watched, as people clear out what it lists. A new place that keeps what
+  someone watched belongs in `known`.
 - `lastAt` is the newest viewing's start and, without a viewing, when a play
   last left someone's place. A mark alone gives none: it doesn't say when.
+- Started and left goes by the period for what was begun, and by all there
+  is for whether anybody finished it: someone who did, and began it again,
+  has a place that says they have not.
 - `knownFrom` is the first day all of whose viewings are in the history:
   when the server began, or as far back as plays are kept.
 - Someone whose history isn't recorded makes a title watched, and is neither
@@ -623,12 +628,14 @@ two folders of a library is one. An unmatched file is none.
   their plays kept; deleting an account now takes its plays and marks along.
 - What comes from plays is kept until the history changes, like the other
   statistics (`cached`): one pass over `plays_stats_idx` for a period, which
-  is why that index holds `completed`, and one look per title for its newest
-  viewing. What comes from the library, the watch states and Plex is read
-  for every request, since nothing tells the statistics when it changes.
-  Moving folders between libraries changes which title a play is of, so it
-  calls `TitlesMoved`. Lines are sorted in memory; there are as many as
-  titles.
+  is why that index holds `completed`, and one look for each item of the
+  history (a movie or an episode) for its newest viewing, and for each media
+  file for its newest play. The pass reads the looks itself (`titlePlays`),
+  so that what is kept of the two is always of one history. What comes from
+  the library, the watch states and Plex is read for every request, since
+  nothing tells the statistics when it changes. Moving folders between
+  libraries changes which title a play is of, so it calls `TitlesMoved`.
+  Lines are sorted in memory; there are as many as titles.
 - `titleViewings` goes from titles to their own viewings, for a page and for
   the reasons of the lines that were converted every time. Reasons are
   counted by `reasonCount` and named by `sources`, as the cards' are.

@@ -31,12 +31,16 @@ type sitting struct {
 	from time.Duration
 	// watched is how far in counts as watched to the end; 0 is nowhere.
 	watched time.Duration
+	// file is the media file played; 0 doesn't say.
+	file int64
+	// running leaves it going on.
+	running bool
 }
 
 func watch(t *testing.T, tr *Tracker, c *clock, s sitting) string {
 	t.Helper()
 	ctx := t.Context()
-	names := map[int64]string{1: "ann", 2: "bob"}
+	names := map[int64]string{1: "ann", 2: "bob", 4: "dee"}
 	if s.ip == "" {
 		s.ip = "192.168.1.20"
 	}
@@ -47,14 +51,14 @@ func watch(t *testing.T, tr *Tracker, c *clock, s sitting) string {
 		s.stream.Mode = "direct"
 	}
 	id, err := tr.Begin(ctx, Start{UserID: s.user, UserName: names[s.user], RecordHistory: true, Device: DeviceFrom(s.device, s.name, s.product, "", "", ""),
-		IP: mustAddr(s.ip), Item: s.item, DurationMs: (2 * time.Hour).Milliseconds(), PositionMs: s.from.Milliseconds(), WatchedAtMs: s.watched.Milliseconds(), Stream: s.stream})
+		IP: mustAddr(s.ip), FileID: s.file, Item: s.item, DurationMs: (2 * time.Hour).Milliseconds(), PositionMs: s.from.Milliseconds(), WatchedAtMs: s.watched.Milliseconds(), Stream: s.stream})
 	if err != nil {
 		t.Fatal(err)
 	}
 	pos := s.from
 	beat := func(state string) {
 		t.Helper()
-		if _, err := tr.Heartbeat(ctx, id, s.user, 0, Report{PositionMs: pos.Milliseconds(), State: state, Stalls: -1, StartupMs: s.startup.Milliseconds(), ThroughputBps: s.link}); err != nil {
+		if _, err := tr.Heartbeat(ctx, id, s.user, s.file, Report{PositionMs: pos.Milliseconds(), State: state, Stalls: -1, StartupMs: s.startup.Milliseconds(), ThroughputBps: s.link}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -81,7 +85,9 @@ func watch(t *testing.T, tr *Tracker, c *clock, s sitting) string {
 		beat(StatePlaying)
 		playing(10 * time.Second)
 	}
-	beat(StateStopped)
+	if !s.running {
+		beat(StateStopped)
+	}
 	return id
 }
 
