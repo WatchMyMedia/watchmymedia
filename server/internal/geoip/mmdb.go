@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -178,6 +179,7 @@ func (d *database) place(a netip.Addr, p *Place) (bool, error) {
 		switch key {
 		case "city":
 			p.Town, err = c.name(at)
+			p.Town = townOnly(p.Town)
 		case "subdivisions":
 			if at, err = c.first(at); err == nil && at >= 0 {
 				p.Region, err = c.name(at)
@@ -209,6 +211,17 @@ func (d *database) place(a netip.Addr, p *Place) (bool, error) {
 		}
 		return err
 	})
+}
+
+// townOnly is a town's name without the part of the town DB-IP adds to one
+// name in five: "Stuttgart (Untertürkheim)", "Seoul (Toegye-ro)". That part
+// is a district, a neighborhood or a road, which is finer than a town, and
+// nothing finer than a town is said of an address.
+func townOnly(name string) string {
+	if i := strings.Index(name, " ("); i > 0 && strings.HasSuffix(name, ")") {
+		return name[:i]
+	}
+	return name
 }
 
 // The kinds of value in a record that are read or stepped over. A kind above

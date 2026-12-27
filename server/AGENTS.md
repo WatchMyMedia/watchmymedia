@@ -603,7 +603,9 @@ newest sitting only.
 the `near` beside an admin's networks are the API's (`places.go`), from
 `geoip`'s databases on this disk. No address goes into a request, and
 nothing finer than a town leaves `geoip`: its reader steps over the
-coordinates and postal codes, and `Place` has no field for them. A place is
+coordinates and postal codes, `Place` has no field for them, and a town's
+name loses the district or road DB-IP puts after one in five
+("Stuttgart (Untertürkheim)", `townOnly`). A place is
 looked up as it is read; don't store one with a play or log one. `near` is
 filled in on a copy where the tracker keeps the list (`nearer.devices`),
 costs nothing while the lookup is off, and has a second for a whole reply.

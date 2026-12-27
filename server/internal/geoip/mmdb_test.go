@@ -106,6 +106,25 @@ func TestReadsBothProvidersFiles(t *testing.T) {
 	}
 }
 
+// DB-IP names a part of the town after some towns. A place stops at the town.
+func TestATownIsSaidWithoutItsDistrict(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"Fernhill (Old Quarter)":     "Fernhill",
+		"Fernhill (Station Road)":    "Fernhill",
+		"Fernhill":                   "Fernhill",
+		"Fernhill (East) Junction":   "Fernhill (East) Junction",
+		"(Old Quarter)":              "(Old Quarter)",
+		"Fernhill (Old Quarter) (2)": "Fernhill",
+	} {
+		d := open(t, geoiptest.Database{Type: "DBIP-City-Lite", IPVersion: 4, Records: map[string]geoiptest.Record{
+			"203.0.113.0/24": geoiptest.City(name, geoiptest.Region, geoiptest.Country, geoiptest.CountryCode)}}.Bytes())
+		if p, ok := placeOf(t, d, geoiptest.InTown); !ok || p.Town != want {
+			t.Errorf("%q is said as %q, want %q", name, p.Town, want)
+		}
+	}
+}
+
 // What is finer than a town is in every record and in no answer.
 func TestNothingFinerThanATownIsRead(t *testing.T) {
 	t.Parallel()
