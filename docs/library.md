@@ -358,4 +358,5 @@ which goes back to DB-IP's.
 The places are [IP Geolocation by DB-IP](https://db-ip.com), under the
 [Creative Commons Attribution 4.0 license](https://creativecommons.org/licenses/by/4.0/). With a
 MaxMind key: This product includes GeoLite Data created by MaxMind, available from
-<https://www.maxmind.com>.
+<https://www.maxmind.com>. A page of Activity that says a town has the credit of the database it's
+from at its foot, and so does an address's panel.

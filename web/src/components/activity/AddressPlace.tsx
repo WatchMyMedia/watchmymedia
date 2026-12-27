@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { placesSettingQuery, type useAddressPlace } from '../../api/places'
 import { useUpdateSettings } from '../../api/settings'
 import { visibleConfirmationError } from '../../api/withConfirm'
-import { FAILED_WORDS, fetchingWords, NO_PLACE, offWords, OWN_ADDRESS, placeOnMap, PLACES_CREDIT, PLACES_SETTING_AT, REGISTERED, roughlyWhere, UNAVAILABLE, type Place, type PlacesSource } from '../../lib/addressWords'
+import { FAILED_WORDS, fetchingWords, NO_PLACE, offWords, OWN_ADDRESS, placeOnMap, PLACES_SETTING_AT, REGISTERED, roughlyWhere, UNAVAILABLE, type Place } from '../../lib/addressWords'
 import { adminAwayWording } from '../../lib/adminAway'
 import { useActivityManage } from '../../pages/activity/shared'
 import { useSettingsAccess } from '../../pages/settings/shared'
@@ -123,20 +123,5 @@ function NotYet({ lookup, asking, onTurnedOn }: { lookup: 'off' | 'fetching' | '
       )}
       {refused && <p role="alert" className="mt-2 text-sm text-red-400">{errorText(update.error)}</p>}
     </div>
-  )
-}
-
-/** The credit a place's database asks for, wherever its places are shown. */
-export function PlacesCredit({ source }: { source: PlacesSource }) {
-  const { before, link, href, after } = PLACES_CREDIT[source]
-  return (
-    <p className="text-xs leading-relaxed text-dim">
-      Looked up on this server. The address was sent nowhere.
-      <span className="block">
-        {before}
-        <a href={href} target="_blank" rel="noreferrer" className={quietLink}>{link}</a>
-        {after}
-      </span>
-    </p>
   )
 }

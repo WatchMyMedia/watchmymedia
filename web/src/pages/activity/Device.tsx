@@ -6,6 +6,7 @@ import { useAuth } from '../../authContext'
 import { Trail } from '../../components/activity/ActivityHead'
 import { Address } from '../../components/activity/Address'
 import { Disclosure, Failed, Figures, Heading, Nothing, Ranked, type Asked } from '../../components/activity/Parts'
+import { TownsCredit } from '../../components/activity/PlacesCredit'
 import { EntryRow, OpenLink } from '../../components/activity/ViewingRow'
 import { WatchingNowLine } from '../../components/activity/WatchingNowLine'
 import { PersonLink } from '../../components/activity/links'
@@ -90,6 +91,7 @@ function One({ deviceId }: { deviceId: number }) {
           </aside>
         )}
       </div>
+      <TownsCredit rows={[d, ...d.addresses]} />
     </>
   )
 }

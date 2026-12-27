@@ -8,8 +8,9 @@ import { inHistoryWords, newestOnly, onNetwork, seenWords, viewingsLast } from '
 import { useActivityAdmin } from '../../pages/activity/shared'
 import { Dialog } from '../Dialog'
 import { useNow } from '../useNow'
-import { AddressPlace, PanelPart, PlacesCredit } from './AddressPlace'
+import { AddressPlace, PanelPart } from './AddressPlace'
 import { Failed } from './Parts'
+import { PlacesCredit } from './PlacesCredit'
 import { DeviceLink, PersonLink } from './links'
 import { smallButton } from './styles'
 
@@ -95,7 +96,7 @@ function AddressPanel({ ip, network, onClose }: { ip: string; network?: string; 
           {inHistoryWords(a.viewings)}
         </Link>
       )}
-      {credit && <PlacesCredit source={credit} />}
+      {credit && <PlacesCredit source={credit}>Looked up on this server. The address was sent nowhere.</PlacesCredit>}
     </div>
   )
   return (

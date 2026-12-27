@@ -83,9 +83,11 @@ the user asks in this conversation; see Authority in the root file.
   is a town at most, said as "near" and as where the provider registers the
   address, never as where a person is. The one link out is a map's search for
   the town by its name (`placeOnMap`): no page shows, stores or links with
-  coordinates, a postal code or the address outside the app. Wherever a place
-  comes from the database, the panel's foot has the credit it asks for, word
-  for word (`PLACES_CREDIT`). A row that has a network is worded from the
+  coordinates, a postal code or the address outside the app. A place is never
+  shown without the credit its database's terms ask for, word for word
+  (`PLACES_CREDIT`): the panel has it at its foot, and a page with a town on
+  any of its rows gives those rows to `TownsCredit` (`PlacesCredit.tsx`),
+  which draws it once under them. A row that has a network is worded from the
   whole row, `placeWords(row)`, `networkWords(row)` or `onNetwork(row)`, never
   from its `network` alone, so that it says the town (`near`) where the
   server sent one. A list

@@ -35,6 +35,17 @@ export function useAddressPlace(address: string) {
   return place
 }
 
+/**
+ * Whether addresses are looked up now, and in whose databases (admins): whose
+ * credit a page that says a town owes. Under Activity's own key, so it is read
+ * again with the page's rows, as the lookup is turned on or off or its
+ * databases come in.
+ */
+export const placesInUseQuery = queryOptions({
+  queryKey: ['activity', 'places'],
+  queryFn: async () => unwrap(await api.GET('/api/activity/places')),
+})
+
 /** The lookup as Settings has it, for whoever may open server settings; undefined on a server without one. */
 export const placesSettingQuery = queryOptions({ ...settingsQuery, select: (s) => s.places })
 
