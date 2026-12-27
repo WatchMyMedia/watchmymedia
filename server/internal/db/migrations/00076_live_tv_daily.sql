@@ -1,8 +1,8 @@
 -- +goose Up
 -- What is watched live, as one total for each channel and day: which channels
 -- are used, and whether there are tuners enough. Who watched and which
--- programs were on are never written, here or anywhere: a Live TV session is
--- dropped when it ends, and the history has nothing of it.
+-- programs were on aren't kept with it, and the history has nothing of it: a
+-- Live TV session is dropped when it ends.
 --
 -- viewings are those as long as the shortest play the history keeps, and
 -- played_ms is their time, on the day it was watched. refused is how often

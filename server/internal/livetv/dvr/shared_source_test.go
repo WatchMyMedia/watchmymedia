@@ -11,11 +11,44 @@ import (
 	"testing"
 	"time"
 
+	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
 	"watchmymedia/server/internal/playback"
 )
+
+// counted is what sessions had counted.
+type counted struct {
+	mu  sync.Mutex
+	got []activity.LiveCount
+}
+
+func (c *counted) add(n activity.LiveCount) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.got = append(c.got, n)
+}
+
+func (c *counted) want(t *testing.T, viewings, refused int, atMost time.Duration) {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var v, r int
+	var watched time.Duration
+	for _, n := range c.got {
+		if n.Viewing {
+			v++
+		}
+		if n.Refused {
+			r++
+		}
+		watched += n.Watched
+	}
+	if v != viewings || r != refused || (watched > 0) != (viewings > 0) || watched > atMost {
+		t.Errorf("counted %d viewings of %v and %d refused, want %d of up to %v and %d", v, watched, r, viewings, atMost, refused)
+	}
+}
 
 func TestSharedSessionStartsUseOneSource(t *testing.T) {
 	t.Parallel()
@@ -23,12 +56,19 @@ func TestSharedSessionStartsUseOneSource(t *testing.T) {
 	pm := playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 3, slog.New(slog.DiscardHandler))
 	t.Cleanup(pm.StopAll)
 	owner := livetv.Owner{UserID: f.actor.UserID, SignInID: "fictional-viewer", Name: f.actor.Name, Admin: true}
-	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), ShareSources: true,
+	other := owner
+	other.SignInID = "fictional-tv"
+	var count counted
+	began := time.Now()
+	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), ShareSources: true, Count: count.add,
 		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
-			if id != owner.SignInID {
-				return livetv.Owner{}, livetv.ErrSignedOut
+			switch id {
+			case owner.SignInID:
+				return owner, nil
+			case other.SignInID:
+				return other, nil
 			}
-			return owner, nil
+			return livetv.Owner{}, livetv.ErrSignedOut
 		}})
 	t.Cleanup(sessions.Close)
 	sessions.SetSharedSourceInput(f.s.JoinLive)
@@ -42,11 +82,11 @@ func TestSharedSessionStartsUseOneSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := sessions.Start(ctx, owner, f.channels[0].ID, "720", "second", "TV")
+	second, err := sessions.Start(ctx, other, f.channels[0].ID, "720", "second", "TV")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{first.ID, second.ID} {
+	for id, owner := range map[string]livetv.Owner{first.ID: owner, second.ID: other} {
 		ready, err := sessions.WaitReady(ctx, owner, id)
 		if err != nil || ready.State != "playing" {
 			t.Fatalf("shared viewer %s did not play: %+v %v", id, ready, err)
@@ -64,9 +104,11 @@ func TestSharedSessionStartsUseOneSource(t *testing.T) {
 	if active, _, _ := f.fake.Counts(); active != 1 {
 		t.Fatal("stopping one viewer stopped the other's source")
 	}
-	if err := sessions.Stop(owner, second.ID); err != nil {
+	if err := sessions.Stop(other, second.ID); err != nil {
 		t.Fatal(err)
 	}
+	// Each is watched, and nobody watches the outputs they are fed from.
+	count.want(t, 2, 0, 2*time.Since(began))
 }
 
 func TestAutomaticLiveKeepsOneLogicalViewerAndTuner(t *testing.T) {
@@ -75,7 +117,9 @@ func TestAutomaticLiveKeepsOneLogicalViewerAndTuner(t *testing.T) {
 	pm := playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 2, slog.New(slog.DiscardHandler))
 	t.Cleanup(pm.StopAll)
 	owner := livetv.Owner{UserID: f.actor.UserID, SignInID: "fictional-auto-viewer", Name: f.actor.Name, Admin: true}
-	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), ShareSources: true,
+	var count counted
+	began := time.Now()
+	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), ShareSources: true, Count: count.add,
 		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
 			if id != owner.SignInID {
 				return livetv.Owner{}, livetv.ErrSignedOut
@@ -110,9 +154,113 @@ func TestAutomaticLiveKeepsOneLogicalViewerAndTuner(t *testing.T) {
 	if err := sessions.Stop(owner, started.ID); err != nil {
 		t.Fatal(err)
 	}
+	count.want(t, 1, 0, time.Since(began))
 	waitFictionalTunerIdle(t, ctx, f.fake)
 	if active, _, _ := f.fake.Counts(); active != 0 || pm.Running() != 0 {
 		t.Fatalf("automatic stop kept tuner or process: active %d running %d", active, pm.Running())
+	}
+}
+
+// The device can have no tuner free though this server uses none, as when
+// another app has them all. Whoever waits for a first picture is told so at
+// once, however the channel is played, and it is counted once.
+func TestSharedViewersAreToldEveryTunerIsInUse(t *testing.T) {
+	t.Parallel()
+	f := setup(t, hdhrtest.Broadcast("ffmpeg"))
+	f.fake.SetError("805 All Tuners In Use")
+	pm := playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 3, slog.New(slog.DiscardHandler))
+	t.Cleanup(pm.StopAll)
+	var count counted
+	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), ShareSources: true, Count: count.add,
+		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
+			return livetv.Owner{UserID: f.actor.UserID, SignInID: id, Name: f.actor.Name, Admin: true}, nil
+		}})
+	t.Cleanup(sessions.Close)
+	sessions.SetSharedSourceInput(f.s.JoinLive)
+	sessions.SetRecordingInput(f.s.sharing, f.s.LiveInput)
+	f.s.sessions = sessions
+	profile := &livetv.LiveProfile{SegmentFormats: []string{"mpegts"}, VideoCodecs: []string{"mpeg2video"},
+		AudioCodecs: []string{"ac3"}, Interlaced: true, MaxHeight: 1080, MaxBitrate: 8_000_000}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	refused := func(owner livetv.Owner, v livetv.SessionView, err error) {
+		t.Helper()
+		if err == nil {
+			v, err = sessions.WaitReady(ctx, owner, v.ID)
+		}
+		if ctx.Err() != nil || !errors.Is(err, hdhomerun.Busy) && v.Reason != string(hdhomerun.Busy) {
+			t.Fatalf("with every tuner in use: %+v %v", v, err)
+		}
+	}
+	tv := livetv.Owner{UserID: f.actor.UserID, SignInID: "tv", Name: f.actor.Name, Admin: true}
+	v, err := sessions.StartWithProfile(ctx, tv, f.channels[0].ID, "1080", "plain", "TV", profile)
+	refused(tv, v, err)
+	waitCounted(t, ctx, &count, 1)
+	phone := tv
+	phone.SignInID = "phone"
+	v, err = sessions.StartAutomatic(ctx, phone, f.channels[0].ID, "automatic", "Phone", profile, 50_000_000, false)
+	refused(phone, v, err)
+	waitCounted(t, ctx, &count, 2)
+	tablet := tv
+	tablet.SignInID = "tablet"
+	v, err = sessions.StartSharedOutput(ctx, tablet, f.channels[0].ID, "720", "output", "Tablet",
+		&livetv.LiveProfile{SegmentFormats: []string{"fmp4"}, VideoCodecs: []string{"h264"}, AudioCodecs: []string{"aac"}, MaxHeight: 720})
+	refused(tablet, v, err)
+	waitCounted(t, ctx, &count, 3)
+	count.want(t, 0, 3, 0)
+}
+
+// Whoever joins a capture that found no tuner has it ask again at once, so a
+// tuner freed since is used, not waited for.
+func TestJoiningAsksForATunerAgain(t *testing.T) {
+	t.Parallel()
+	f := setup(t, hdhrtest.Broadcast("ffmpeg"))
+	f.fake.SetError("805 All Tuners In Use")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	join := func() io.ReadCloser {
+		t.Helper()
+		r, err := f.s.JoinLive(ctx, f.channels[0].SourceID, f.channels[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close() })
+		return r
+	}
+	first, second := join(), join()
+	for _, r := range []io.Reader{first, second} {
+		if n, err := r.Read(make([]byte, 188)); n != 0 || !errors.Is(err, hdhomerun.Busy) {
+			t.Fatalf("read %d bytes and %v with every tuner in use", n, err)
+		}
+	}
+	if fork, err := first.(*liveReader).Fork(ctx); fork != nil || !errors.Is(err, hdhomerun.Busy) {
+		t.Fatalf("an output was fed from a refused reader: %v", err)
+	}
+	f.fake.SetError("")
+	third := join()
+	if n, err := third.Read(make([]byte, 188)); n == 0 || err != nil {
+		t.Fatalf("read %d bytes and %v with a tuner free", n, err)
+	}
+	if _, generation := third.(*liveReader).CaptureIdentity(); generation != 1 {
+		t.Errorf("the first stream is generation %d", generation)
+	}
+}
+
+// waitCounted waits for n things to be counted, which is as sessions end.
+func waitCounted(t *testing.T, ctx context.Context, c *counted, n int) {
+	t.Helper()
+	for {
+		c.mu.Lock()
+		got := len(c.got)
+		c.mu.Unlock()
+		if got >= n {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("%d things were counted, want %d", got, n)
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }
 

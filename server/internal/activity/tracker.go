@@ -627,8 +627,10 @@ const (
 	// After that the row stays open until the next start.
 	finishTries = 5
 	finishPause = 3 * time.Second
-	// flushWithin is how long the server, stopping, gives those writes.
+	// flushWithin is how long the server, stopping, gives those writes, and
+	// closeWithin how long it then gives what was watched live.
 	flushWithin = 10 * time.Second
+	closeWithin = 2 * time.Second
 )
 
 // finishOr finishes a play, or leaves it to be tried again. One that is gone
@@ -704,11 +706,10 @@ func (t *Tracker) watch(ctx context.Context) {
 
 // flush writes what only memory has as the server stops: the plays not
 // finished yet, and what happened in the running ones since their last
-// write, with how they have waited.
+// write, with how they have waited. What was watched live is Close's.
 func (t *Tracker) flush(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, flushWithin)
 	defer cancel()
-	t.saveLiveLogged(ctx)
 	t.finishAgain(ctx)
 	var running []values
 	t.mu.Lock()

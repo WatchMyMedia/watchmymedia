@@ -27,8 +27,12 @@ func newCounting() *counting {
 
 // plays is a session of channel that has just started playing.
 func (c *counting) plays(signIn, channel string) *session {
-	s := &session{owner: Owner{SignInID: signIn}, ready: make(chan struct{})}
-	s.view = SessionView{Channel: Channel{ID: channel, Number: "7.1", Name: "Harbor 7"}, State: "starting", LastSeenAt: c.at}
+	return c.starts(Owner{SignInID: signIn}, channel, false)
+}
+
+func (c *counting) starts(owner Owner, channel string, paused bool) *session {
+	s := &session{owner: owner, ready: make(chan struct{})}
+	s.view = SessionView{Channel: Channel{ID: channel, Number: "7.1", Name: "Harbor 7"}, State: "starting", LastSeenAt: c.at, Paused: paused}
 	c.playingNowLocked(s, c.at)
 	return s
 }
@@ -41,14 +45,10 @@ func (c *counting) beats(s *session, d time.Duration, paused bool) {
 	}
 }
 
-// ends stops s now, or at its last report when its player went quiet.
+// ends has s over now, for reason.
 func (c *counting) ends(s *session, reason string) {
 	s.view.Reason = reason
-	until := c.at
-	if reason == "lease_expired" {
-		until = s.view.LastSeenAt
-	}
-	c.watchedLocked(s, until, false)
+	c.overLocked(s, c.at)
 }
 
 // totals adds up what was counted, and clears it.
@@ -104,6 +104,96 @@ func TestPausedAndQuietTimeIsNotWatched(t *testing.T) {
 	c.at = c.at.Add(Lease + 5*time.Second)
 	c.ends(s, "lease_expired")
 	c.want(t, "a player that went quiet", 0, 0)
+}
+
+func TestSilenceCountsForTwoReportsAtMost(t *testing.T) {
+	c := newCounting()
+	s := c.plays("tv", "seven")
+	c.beats(s, 2*time.Minute, false)
+	c.want(t, "two minutes", 1, 2*time.Minute)
+	c.at = c.at.Add(59 * time.Second)
+	c.heardLocked(s, c.at, true, false)
+	c.want(t, "a report after 59 seconds without one", 0, quietAfter)
+	c.beats(s, 10*time.Second, false)
+	c.want(t, "playing again", 0, 0)
+	// It read its media for hours and never said it was there.
+	c.at = c.at.Add(3 * time.Hour)
+	s.view.LastSeenAt = c.at
+	c.ends(s, "lease_expired")
+	c.want(t, "hours of reading alone", 0, quietAfter)
+}
+
+func TestAPauseBeforeTheChannelIsReadyIsNotWatched(t *testing.T) {
+	c := newCounting()
+	s := c.starts(Owner{SignInID: "tv"}, "seven", true)
+	c.beats(s, time.Minute, true)
+	c.beats(s, 130*time.Second, false)
+	c.want(t, "a minute paused from the start, then playing", 1, 2*time.Minute)
+}
+
+// A change of quality keeps the old session playing until the new one is
+// read, and a person can have the channel in two tabs.
+func TestTwoSessionsAtOnceAreWatchedOnce(t *testing.T) {
+	c := newCounting()
+	old := c.plays("tv", "seven")
+	c.beats(old, time.Minute, false)
+	c.at = c.at.Add(5 * time.Second)
+	next := c.plays("tv", "seven")
+	for range 6 {
+		c.at = c.at.Add(5 * time.Second)
+		c.heardLocked(old, c.at, false, false)
+		c.at = c.at.Add(5 * time.Second)
+		c.heardLocked(next, c.at, false, false)
+	}
+	c.want(t, "two minutes and five seconds of clock, less than two of sessions added up", 1, 125*time.Second)
+	// One pausing leaves the other playing, and one ending too.
+	c.at = c.at.Add(5 * time.Second)
+	c.heardLocked(old, c.at, true, false)
+	c.beats(next, 20*time.Second, false)
+	c.ends(old, "replaced")
+	c.beats(next, 20*time.Second, false)
+	c.want(t, "the one left playing", 0, 45*time.Second)
+	c.heardLocked(next, c.at, true, false)
+	c.at = c.at.Add(time.Minute)
+	c.ends(next, "stopped")
+	c.want(t, "nothing playing", 0, 0)
+
+	short := newCounting()
+	a, b := short.plays("tv", "seven"), short.plays("tv", "seven")
+	for range 6 {
+		short.at = short.at.Add(10 * time.Second)
+		short.heardLocked(a, short.at, false, false)
+		short.heardLocked(b, short.at, false, false)
+	}
+	short.want(t, "a minute in two tabs isn't two minutes", 0, 0)
+}
+
+func TestViewingsAreForgotten(t *testing.T) {
+	c := newCounting()
+	s := c.plays("tv", "seven")
+	c.beats(s, 2*time.Minute, false)
+	c.refusedLocked(Owner{SignInID: "phone"}, Channel{ID: "nine"}, c.at)
+	c.totals()
+	// A session that is still there keeps its viewing, however quiet.
+	c.at = c.at.Add(terminalRetention + time.Second)
+	c.sweep(c.at)
+	if len(c.viewings) != 1 {
+		t.Fatalf("%d viewings are remembered, want the one still going", len(c.viewings))
+	}
+	next := c.plays("tv", "seven")
+	c.beats(next, time.Minute, false)
+	// Its first report is the first of the viewing since the silence.
+	c.want(t, "another session of it", 0, quietAfter+50*time.Second)
+	c.ends(s, "stopped")
+	c.ends(next, "stopped")
+	c.sweep(c.at.Add(terminalRetention))
+	if len(c.viewings) != 1 {
+		t.Fatal("forgotten while the person could still come back to it")
+	}
+	c.sweep(c.at.Add(terminalRetention + time.Second))
+	if len(c.viewings) != 0 {
+		t.Errorf("%d viewings are remembered after all are over", len(c.viewings))
+	}
 }
 
 func TestAnotherSessionGoesOnWithTheSameViewing(t *testing.T) {
@@ -168,9 +258,27 @@ func TestTryingAgainIsOneRefusal(t *testing.T) {
 	refused(tv, seven, 1)
 }
 
-// TestSessionsCountWhatTheyPlay is the same on real sessions: each of the
-// kinds a session runs as counts one viewing, and a channel started while
-// every tuner is in use is refused.
+// A session that ends for want of a tuner is a refusal if it never played.
+func TestASessionThatFindsNoTunerIsRefused(t *testing.T) {
+	c := newCounting()
+	busy := func(s *session) { c.ends(s, string(hdhomerun.Busy)) }
+	waiting := func(owner Owner) *session {
+		return &session{owner: owner, view: SessionView{Channel: Channel{ID: "seven"}, State: "starting"}, ready: make(chan struct{})}
+	}
+	busy(waiting(Owner{SignInID: "tv"}))
+	if v, r, w := c.totals(); v != 0 || r != 1 || w != 0 {
+		t.Errorf("%d viewings of %v and %d refused, want one refused", v, w, r)
+	}
+	busy(waiting(Owner{SignInID: "phone", Unrecorded: true}))
+	child := waiting(Owner{SignInID: "tablet"})
+	child.parentID = "automatic"
+	busy(child)
+	busy(c.plays("laptop", "seven"))
+	c.want(t, "someone not recorded, an output of a session, and one that had played", 0, 0)
+}
+
+// TestSessionsCountWhatTheyPlay is the same on a real session. Those fed
+// from a shared source, and Automatic, are in the recorder's tests.
 func TestSessionsCountWhatTheyPlay(t *testing.T) {
 	t.Parallel()
 	counted := make(chan activity.LiveCount, 100)
@@ -204,10 +312,5 @@ func TestSessionsCountWhatTheyPlay(t *testing.T) {
 		return n.ChannelID != ch.ID || n.Name != ch.Name || n.Number != ch.Number || n.Refused || n.At.IsZero()
 	}) {
 		t.Errorf("counted %+v on %+v", got, ch)
-	}
-
-	m.fail(&session{owner: e.owner, view: SessionView{State: "starting", Channel: ch}, cancel: func() {}}, string(hdhomerun.Busy))
-	if n := <-counted; !n.Refused || n.ChannelID != ch.ID || n.Viewing || n.Watched != 0 {
-		t.Errorf("a session that found every tuner in use counted %+v", n)
 	}
 }

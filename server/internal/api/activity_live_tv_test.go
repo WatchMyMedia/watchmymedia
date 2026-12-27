@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,11 +20,12 @@ import (
 
 // newLiveHistoryEnv is a server with a tuner of two that never gets as far
 // as a picture, so whoever starts a channel holds one of them.
-func newLiveHistoryEnv(t *testing.T) *historyEnv {
+func newLiveHistoryEnv(t *testing.T, log *slog.Logger) *historyEnv {
 	t.Helper()
 	tuner := httptest.NewServer(hdhrtest.New(nil))
 	t.Cleanup(tuner.Close)
 	e := newHistoryEnv(t, activity.Config{}, func(d *Deps) {
+		d.Log = log
 		d.LiveTV = livetv.New(d.Queries, d.Settings, func(a string) (*hdhomerun.Client, error) { return hdhomerun.New(a, hdhrtest.Transport(tuner.URL)) })
 		d.Playback = playback.NewManager("ffmpeg", t.TempDir(), playback.Capabilities{Encoder: "libx264"}, time.Minute, 4, slog.New(slog.DiscardHandler))
 		sessions := livetv.NewSessions(d.LiveTV, d.Playback, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: t.TempDir(), Validate: LiveSignIn(d.Auth),
@@ -72,7 +75,8 @@ func TestLiveTVStatsAreAnAdmins(t *testing.T) {
 // unless their history isn't recorded.
 func TestLiveTVStatsCountARefusedChannel(t *testing.T) {
 	t.Parallel()
-	e := newLiveHistoryEnv(t)
+	var log syncBuffer
+	e := newLiveHistoryEnv(t, slog.New(slog.NewTextHandler(&log, nil)))
 	var channels struct {
 		Items []livetv.Channel `json:"items"`
 	}
@@ -101,5 +105,15 @@ func TestLiveTVStatsCountARefusedChannel(t *testing.T) {
 	if len(got.Channels) != 1 || got.Channels[0].Name != channels.Items[0].Name || got.Channels[0].Number != channels.Items[0].Number ||
 		got.Refused != 2 || got.Viewings != 0 || got.PlayedMs != 0 || got.Recordings == nil || got.Recordings.Reasons == nil {
 		t.Errorf("after two refusals of %s: %+v", channels.Items[0].Name, got)
+	}
+	// The log says it each time, and who only where that is recorded.
+	var told []bool
+	for line := range strings.Lines(log.String()) {
+		if strings.Contains(line, livetv.EveryTunerBusy) {
+			told = append(told, strings.Contains(line, "user_id="))
+		}
+	}
+	if !slices.Equal(told, []bool{true, true, false}) {
+		t.Errorf("the log named someone %v, in:\n%s", told, log.String())
 	}
 }

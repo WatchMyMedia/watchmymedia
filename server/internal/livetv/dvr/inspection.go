@@ -29,6 +29,14 @@ func (r *liveReader) InspectFresh(ctx context.Context, ffprobe string) (livetv.S
 }
 
 func (r *liveReader) inspect(ctx context.Context, ffprobe string, since time.Time) (livetv.SourceInfo, error) {
+	info, err := r.inspectSource(ctx, ffprobe, since)
+	if err != nil {
+		err = r.ended(err)
+	}
+	return info, err
+}
+
+func (r *liveReader) inspectSource(ctx context.Context, ffprobe string, since time.Time) (livetv.SourceInfo, error) {
 	p := r.source
 	if p == nil {
 		return livetv.SourceInfo{}, livetv.ErrSourceUnknown

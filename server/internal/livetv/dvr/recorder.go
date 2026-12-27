@@ -83,6 +83,10 @@ type pipeline struct {
 	subscribers map[*liveReader]bool
 	// closed is set under mu when the copy loop ends; nothing joins it then.
 	closed bool
+	// busy is set under mu while there is no tuner for it, and again wakes
+	// the copy loop from waiting for one.
+	busy  bool
+	again chan struct{}
 	// attempt ends the current tuner stream without ending the pipeline,
 	// and reopen skips the retry wait: a changed address is tried at once.
 	attempt atomic.Pointer[context.CancelFunc]
@@ -107,6 +111,7 @@ type liveReader struct {
 	once        sync.Once
 	active      atomic.Bool
 	last        atomic.Bool
+	fed         bool // pipeline.mu; it has had something to read
 	done        <-chan struct{}
 	source      *pipeline
 }
@@ -119,7 +124,7 @@ func (r *liveReader) CaptureIdentity() (string, int64) {
 
 func (r *liveReader) Fork(ctx context.Context) (io.ReadCloser, error) {
 	if r.ctx.Err() != nil {
-		return nil, ErrMissing
+		return nil, r.ended(ErrMissing)
 	}
 	return r.source.subscribeChunks(ctx, true)
 }
@@ -177,6 +182,14 @@ func (p *pipeline) subscribeChunks(ctx context.Context, coalesce bool) (io.ReadC
 	if p.ctx.Err() != nil || ctx.Err() != nil || p.closed {
 		return nil, ErrMissing
 	}
+	if p.busy {
+		// Somebody is waiting now: ask the device again at once, and refuse
+		// them if it still has none.
+		select {
+		case p.again <- struct{}{}:
+		default:
+		}
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	r := &liveReader{ctx: ctx, cancel: func() { cancel(context.Canceled) }, cancelCause: cancel,
 		chunks: make(chan []byte, 64), source: p, coalesce: coalesce}
@@ -193,6 +206,29 @@ func (p *pipeline) subscribeChunks(ctx context.Context, coalesce bool) (io.ReadC
 	}
 	p.subscribers[r] = true
 	return r, nil
+}
+
+// refuse tells whoever waits for a first picture that the device has no tuner
+// free, as when another app has them all, rather than leaving them to wait
+// until they give up. Those who have had one keep waiting for it to return,
+// as recordings do.
+func (p *pipeline) refuse() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.busy = true
+	for r := range p.subscribers {
+		if !r.fed {
+			r.cancelCause(hdhomerun.Busy)
+		}
+	}
+}
+
+// ended is why r's reading ended: that every tuner was in use, or else err.
+func (r *liveReader) ended(err error) error {
+	if errors.Is(context.Cause(r.ctx), hdhomerun.Busy) {
+		return hdhomerun.Busy
+	}
+	return err
 }
 
 // offer runs under pipeline.mu. A full queue rejects only this reader. The
@@ -262,7 +298,7 @@ func (s *Service) JoinLive(ctx context.Context, sourceID, channelID string) (io.
 			return nil, err
 		}
 		runCtx, cancel := context.WithCancel(s.ctx)
-		p := &pipeline{id: id, done: make(chan struct{}), key: key, ctx: runCtx, cancel: cancel, startedAt: time.Now(),
+		p := &pipeline{id: id, done: make(chan struct{}), again: make(chan struct{}, 1), key: key, ctx: runCtx, cancel: cancel, startedAt: time.Now(),
 			reserved: release, outputs: map[string]*output{}, subscribers: map[*liveReader]bool{}}
 		p.generation.Store(1)
 		reader, err := p.subscribe(ctx)
@@ -660,7 +696,7 @@ func (s *Service) begin(ctx context.Context, r record, resume bool) {
 			predecessor = p.done
 		}
 		runCtx, cancel := context.WithCancel(s.ctx)
-		p = &pipeline{id: "dvr:" + rand.Text(), done: make(chan struct{}), key: key, ctx: runCtx, cancel: cancel,
+		p = &pipeline{id: "dvr:" + rand.Text(), done: make(chan struct{}), again: make(chan struct{}, 1), key: key, ctx: runCtx, cancel: cancel,
 			predecessor: predecessor, outputs: map[string]*output{r.ID: out}, subscribers: map[*liveReader]bool{}}
 		p.generation.Store(1)
 		out.p = p
@@ -742,6 +778,8 @@ func (s *Service) copy(p *pipeline) {
 			return false
 		case <-timer.C:
 			return true
+		case <-p.again:
+			return true
 		}
 	}
 	release, waiting := p.reserved, false
@@ -761,9 +799,12 @@ func (s *Service) copy(p *pipeline) {
 		if err == nil {
 			break
 		}
-		if !waiting && errors.Is(err, hdhomerun.Busy) {
-			waiting = true // it asks again every 30 seconds
-			s.opts.Log.Warn(livetv.EveryTunerBusy, logline.CodeKey, logline.CodeRefused, "recording", warning.Title, "recording_id", warning.ID)
+		if errors.Is(err, hdhomerun.Busy) {
+			if !waiting {
+				waiting = true // it asks again every 30 seconds
+				s.opts.Log.Warn(livetv.EveryTunerBusy, logline.CodeKey, logline.CodeRefused, "recording", warning.Title, "recording_id", warning.ID)
+			}
+			p.refuse()
 		}
 		lost("tuners_busy")
 		if !wait() {
@@ -775,21 +816,30 @@ func (s *Service) copy(p *pipeline) {
 	}
 	defer release()
 	buffer := make([]byte, 64<<10)
-	attemptNumber := 0
+	opened := false
 	for p.ctx.Err() == nil {
-		if attemptNumber > 0 {
+		// Only a stream that was there and went leaves a new timeline: whoever
+		// joined while there was none waits for the first.
+		if opened {
 			p.generation.Add(1)
-			p.formatMu.Lock()
-			p.format = nil
-			p.formatMu.Unlock()
+			opened = false
 		}
-		attemptNumber++
+		p.formatMu.Lock()
+		p.format = nil
+		p.formatMu.Unlock()
 		// Each attempt has its own context: a tuner change ends this stream
 		// and the loop reopens it, while the pipeline and its files go on.
 		attempt, stop := context.WithCancel(p.ctx)
 		p.attempt.Store(&stop)
 		body, err := s.live.OpenTuner(attempt, p.key.source, p.key.channel)
+		if errors.Is(err, hdhomerun.Busy) {
+			p.refuse()
+		}
 		if err == nil {
+			opened = true
+			p.mu.Lock()
+			p.busy = false
+			p.mu.Unlock()
 			for {
 				n, readErr := body.Read(buffer)
 				if n > 0 {
@@ -809,6 +859,7 @@ func (s *Service) copy(p *pipeline) {
 						out.mu.Unlock()
 					}
 					for reader := range p.subscribers {
+						reader.fed = true
 						if !reader.active.Load() {
 							continue
 						}

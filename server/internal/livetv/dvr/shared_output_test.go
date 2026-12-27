@@ -28,6 +28,8 @@ func TestSharedOutputViewerIsolation(t *testing.T) {
 	dir := t.TempDir()
 	var revoked atomic.Bool
 	var admits, ends atomic.Int64
+	var count counted
+	began := time.Now()
 	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: "ffmpeg", Dir: dir, ShareSources: true,
 		Validate: func(_ context.Context, id string) (livetv.Owner, error) {
 			if id == "viewer-0" && revoked.Load() {
@@ -37,6 +39,7 @@ func TestSharedOutputViewerIsolation(t *testing.T) {
 		},
 		OnAdmit: func(context.Context, string, string) error { admits.Add(1); return nil },
 		OnEnd:   func(string) { ends.Add(1) },
+		Count:   count.add,
 	})
 	t.Cleanup(sessions.Close)
 	sessions.SetSharedSourceInput(f.s.JoinLive)
@@ -145,6 +148,8 @@ func TestSharedOutputViewerIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Each viewer watched, and not the output they share.
+	count.want(t, viewers, 0, viewers*time.Since(began))
 	if pm.Claimed() != 0 || ends.Load() != viewers+2 {
 		t.Fatalf("leaked claims/reservations: %d %d", pm.Claimed(), ends.Load())
 	}

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/playback"
 )
 
@@ -162,7 +163,7 @@ func (m *Sessions) runSharedViewer(s *session) {
 			m.opts.OnEnd(s.view.ID)
 		}
 		m.mu.Lock()
-		m.overLocked(s)
+		m.overLocked(s, time.Now())
 		if s.output != nil {
 			output := s.output.producer
 			s.view.Mode, s.view.ModeReason = output.view.Mode, output.view.ModeReason
@@ -179,6 +180,10 @@ func (m *Sessions) runSharedViewer(s *session) {
 		return
 	}
 	output, err := m.acquireOutput(s)
+	if errors.Is(err, hdhomerun.Busy) {
+		m.fail(s, string(hdhomerun.Busy))
+		return
+	}
 	if err != nil {
 		m.fail(s, "source_unsupported")
 		return

@@ -120,7 +120,7 @@ func (t *Tracker) saveLiveLogged(ctx context.Context) {
 // Close writes what Live TV sessions counted as they stopped, which as the
 // server closes is after Run made its last writes. Call it once both are over.
 func (t *Tracker) Close() {
-	ctx, cancel := context.WithTimeout(context.Background(), flushWithin)
+	ctx, cancel := context.WithTimeout(context.Background(), closeWithin)
 	defer cancel()
 	t.saveLiveLogged(ctx)
 }

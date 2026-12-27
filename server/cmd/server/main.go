@@ -429,8 +429,7 @@ func serve(parent context.Context) error {
 			return uploadLimiter.Available(playID) >= bitrate+bitrate*2/5
 		},
 	})
-	stopTracker := running(ctx, tracker.Run)
-	last.plays = func() { stopTracker(); tracker.Close() }
+	last.plays = runTracker(ctx, tracker)
 	subtitles := playback.NewSubtitles(cfg.FFmpeg.FFmpeg, filepath.Join(cfg.DataDir, "subtitles"))
 	osKey := openSubtitlesKey
 	if cfg.OpenSubtitles.APIKey != "" {

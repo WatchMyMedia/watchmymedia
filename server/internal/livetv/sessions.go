@@ -131,10 +131,10 @@ type session struct {
 	replacing  *session
 	read       chan struct{}
 	changeRead bool
-	// viewing is what s adds the time it is watched to, up to watchedTo,
-	// which is zero while it is paused (watched.go).
-	viewing   *viewing
-	watchedTo time.Time
+	// viewing is what s adds the time it is watched to, once it has played,
+	// and watching whether it plays now (watched.go).
+	viewing  *viewing
+	watching bool
 }
 type SessionOptions struct {
 	FFmpeg, FFprobe, Dir string
@@ -783,6 +783,7 @@ func (m *Sessions) Run(ctx context.Context) {
 }
 func (m *Sessions) sweep(now time.Time) {
 	m.mu.Lock()
+	m.forgetLocked(now)
 	var items []*session
 	for id, s := range m.items {
 		if !s.endedAt.IsZero() {
@@ -848,9 +849,6 @@ func (m *Sessions) fail(s *session, reason string) {
 	if failed {
 		s.view.State = "failed"
 		s.view.Reason = reason
-		if reason == string(hdhomerun.Busy) && m.counts(s) {
-			m.refusedLocked(s.owner, s.view.Channel, time.Now())
-		}
 	}
 	session, channel := s.view.ID, s.view.Channel.Name
 	s.cancel()
@@ -953,7 +951,7 @@ func (m *Sessions) run(s *session) {
 		}
 		s.cancel()
 		m.mu.Lock()
-		m.overLocked(s)
+		m.overLocked(s, time.Now())
 		if s.producer {
 			// Publish the terminal cause before closing the producer's done channel.
 			// A caller stopping its viewer after storage cleanup must not race the
@@ -1035,7 +1033,12 @@ func (m *Sessions) run(s *session) {
 		if inspector, ok := body.(interface {
 			Inspect(context.Context, string) (SourceInfo, error)
 		}); ok {
-			if source, err := inspector.Inspect(s.ctx, m.opts.FFprobe); err == nil {
+			source, err := inspector.Inspect(s.ctx, m.opts.FFprobe)
+			if errors.Is(err, hdhomerun.Busy) {
+				m.fail(s, string(hdhomerun.Busy)) // a shared source, which opens its tuner after this joined it
+				return
+			}
+			if err == nil {
 				inspected = source
 				plan = chooseLivePlan(s.profile, source, s.view.Quality)
 			}
