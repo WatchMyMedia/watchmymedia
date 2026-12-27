@@ -98,10 +98,11 @@ func (s *Service) due() bool {
 }
 
 // dueLocked is whether a day has passed since the last check, or there was
-// none, or what it left in place is gone. mu is held.
+// none, or what it left in place is gone, or has reached its time: the check
+// then renews it, or deletes it. mu is held.
 func (s *Service) dueLocked() bool {
 	since := s.now().Sub(s.CheckedAt)
-	return since < 0 || since >= checkEvery || s.Error == "" && (s.using == nil || s.using.provider == nil)
+	return since < 0 || since >= checkEvery || s.Error == "" && (s.using == nil || s.using.provider == nil) || slices.ContainsFunc(s.Files, s.expired)
 }
 
 // check asks the source for newer databases and fetches them. Whatever goes

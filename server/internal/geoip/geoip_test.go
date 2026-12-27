@@ -735,12 +735,15 @@ func TestAMaxMindDatabaseIsNotKeptPastItsTime(t *testing.T) {
 	}
 	b.mm.Answer("/GeoLite2-City/download", geoiptest.Status(500))
 	b.mm.Answer("/GeoLite2-ASN/download", geoiptest.Status(500))
+	confirmed := b.clock
 	for range 29 {
-		b.clock = b.clock.Add(24 * time.Hour)
+		b.clock = b.clock.Add(24*time.Hour + 10*time.Minute)
 		b.tick()
 		b.wantPlace(SourceMaxMind, b.maxMindPlace())
 	}
-	b.clock = b.clock.Add(25 * time.Hour)
+	// Its time is up within the day after a check, and the job looks every
+	// hour, so it isn't left until the next.
+	b.clock = confirmed.Add(maxMindLasts)
 	b.tick()
 	b.want(Failed, "MaxMind answered 500 Internal Server Error")
 	b.wantFiles()

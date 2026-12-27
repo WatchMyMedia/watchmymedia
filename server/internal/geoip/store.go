@@ -78,6 +78,11 @@ func (k *kept) find(source, kind string) *file {
 	return &k.Files[i]
 }
 
+// expired reports whether a file is MaxMind's and past its time.
+func (s *Service) expired(f file) bool {
+	return f.Source == SourceMaxMind && s.now().Sub(f.Current) >= maxMindLasts
+}
+
 // settle makes the folder, the open databases and the settings agree with
 // what is turned on: a file whose place is taken or gone is closed and
 // deleted, and one that is new is opened and used. work is held.
@@ -88,7 +93,7 @@ func (s *Service) settle(ctx context.Context) error {
 	for _, f := range s.Files {
 		switch {
 		case !s.on, f.Source == SourceMaxMind && s.key == "":
-		case f.Source == SourceMaxMind && s.now().Sub(f.Current) > maxMindLasts:
+		case s.expired(f):
 			s.opts.Log.Info("deleting a database of MaxMind's that could not be replaced in time", "database", f.Kind, "current_at", f.Current)
 		case s.open[f.Name] != nil:
 			files[f.Name] = &openFile{file: f, database: s.open[f.Name].database, src: s.open[f.Name].src}
