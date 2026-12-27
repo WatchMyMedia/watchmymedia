@@ -7,10 +7,10 @@ import { bucketTick, bucketTitle, timeScale } from '../../../components/charts/f
 import { GOLD } from '../../../components/charts/palette'
 import { StackedColumns } from '../../../components/charts/StackedColumns'
 import { PageChevron } from '../../../components/Icon'
-import { useNow } from '../../../components/useNow'
 import { periodWords, watchedWords } from '../../../lib/activityWords'
 import { count, plural } from '../../../lib/format'
-import { anythingLive, channelName, countedFrom, fullDays, lastOn, liveBuckets, liveFigures, nothingLive, recordingsWords, timesWords, type LiveChannel } from '../../../lib/liveStatsWords'
+import { anyLive, channelName, countedFrom, fullDays, lastOn, liveBuckets, liveFigures, nothingLive, recordingsWords, serverToday, type LiveChannel } from '../../../lib/liveStatsWords'
+import { timesWords } from '../../../lib/wording'
 import { columnsOf } from '../shared'
 
 type Of = UseQueryResult<LiveStats>
@@ -26,26 +26,24 @@ const CHANNELS_SHOWN = 12
  * server keeps a total for each channel and day, and nothing else.
  */
 export function LiveTV({ of }: { of: Of }) {
-  const now = new Date(useNow(60_000))
   const s = of.data
   if (!s) return <Failed of={of} />
-  const kept = <p className={`mt-[22px] max-w-[760px] ${quiet}`}>The server keeps one total for each channel and day, with nobody’s name and no programs. Anyone whose history isn’t recorded isn’t counted, and History lists nothing watched live.</p>
-  if (!anythingLive(s))
-    return (
-      <div className={fade(of)}>
-        <Nothing>{nothingLive(s)}</Nothing>
-        {kept}
-      </div>
-    )
+  const now = serverToday(s)
   const from = countedFrom(s, now)
   const full = fullDays(s.days, now)
   const recordings = recordingsWords(s.recordings)
   return (
     <>
       {from && <p className={`mt-3.5 ${quiet}`}>{from}</p>}
-      <section aria-label={s.period ? `Live TV ${periodWords(s.period)}, in figures` : 'Live TV for all time, in figures'} className={`panel mt-[18px] ${fade(of)}`}>
-        <Figures items={liveFigures(s)} />
-      </section>
+      {anyLive(s) ? (
+        <section aria-label={s.period ? `Live TV ${periodWords(s.period)}, in figures` : 'Live TV for all time, in figures'} className={`panel mt-[18px] ${fade(of)}`}>
+          <Figures items={liveFigures(s)} />
+        </section>
+      ) : (
+        <div className={fade(of)}>
+          <Nothing>{nothingLive(s)}</Nothing>
+        </div>
+      )}
 
       {s.playedMs > 0 && <EachDay of={of} s={s} />}
       {s.channels.length > 0 && <Channels channels={s.channels} now={now} className={fade(of)} />}
@@ -57,7 +55,7 @@ export function LiveTV({ of }: { of: Of }) {
               <Heading id="h-full" title="When no tuner was free" />
               <div className="panel mt-3.5 px-[18px] pb-3.5 pt-1.5">
                 <Ranked places={false} items={full.lines} />
-                <p className={`border-t border-line pt-2.5 ${quiet}`}>{full.rest} Someone chose a channel while every tuner was in use. A recording that found none is counted with the recordings.</p>
+                <p className={`border-t border-line pt-2.5 ${quiet}`}>{[full.rest, 'Someone chose a channel while every tuner was in use.', recordings && 'A recording that found none is counted with the recordings.'].filter(Boolean).join(' ')}</p>
               </div>
             </section>
           )}
@@ -82,7 +80,7 @@ export function LiveTV({ of }: { of: Of }) {
           )}
         </div>
       )}
-      {kept}
+      <p className={`mt-[22px] max-w-[760px] ${quiet}`}>The server keeps one total for each channel and day, with nobody’s name and no programs. Anyone whose history isn’t recorded isn’t counted, and History lists nothing watched live.</p>
     </>
   )
 }
@@ -92,7 +90,7 @@ const fade = (of: Of) => `transition-opacity ${of.isPlaceholderData ? 'opacity-5
 /** The time watched live in each day's column, or each month's. */
 function EachDay({ of, s }: { of: Of; s: LiveStats }) {
   const by = columnsOf(s.period)
-  const columns = liveBuckets(s.days, by)
+  const columns = liveBuckets(s, by)
   const { per, unit } = timeScale(Math.max(...columns.map((c) => c.playedMs)))
   return (
     <ChartSection
@@ -139,13 +137,13 @@ function Channels({ channels, now, className }: { channels: LiveChannel[]; now: 
           {c.playedMs > 0 ? watchedWords(c.playedMs) : 'Not watched'}
           {c.playedMs > 0 && <Bar share={c.playedMs / most} className="mt-1.5" />}
           {/* A narrow table has no room for the column that says this. */}
-          {c.refused > 0 && <span className="mt-1 block text-[12.5px] text-neutral-400 @min-[720px]:hidden">No tuner free {timesWords(c.refused).toLowerCase()}</span>}
+          {c.refused > 0 && <span className="mt-1 block text-[12.5px] text-neutral-400 @min-[720px]:hidden">No tuner free {timesWords(c.refused)}</span>}
         </>
       ),
     },
     { head: 'Viewings', className: 'text-right! tabular-nums', cell: (c) => count(c.viewings) },
     { head: 'No tuner free', wide: true, className: 'text-right! tabular-nums', cell: (c) => (c.refused ? count(c.refused) : <span className="sr-only">Never</span>) },
-    { head: 'Last watched', wide: true, cell: (c) => lastOn(c, now) },
+    { head: 'Last watched', wide: true, cell: (c) => lastOn(c, now) || <span className="sr-only">Never</span> },
   ]
   const table = (label: string, rows: LiveChannel[]) => <PlainTable label={label} columns={columns} rows={rows} rowKey={(c) => `${c.number} ${c.name}`} />
   const rest = channels.slice(CHANNELS_SHOWN)

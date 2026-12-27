@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LiveStats } from '../api/stats'
-import { anythingLive, channelName, countedFrom, fullDays, lastOn, liveBuckets, liveFigures, nothingLive, recordingsWords, timesWords, type LiveChannel } from './liveStatsWords'
+import { anyLive, channelName, countedFrom, fullDays, lastOn, liveBuckets, liveFigures, nothingLive, recordingsWords, serverToday, type LiveChannel } from './liveStatsWords'
 
 const NOW = new Date(2026, 11, 23, 18, 0)
 const MIN = 60_000
@@ -41,18 +41,38 @@ describe('Live TV in figures', () => {
     expect(last(undefined)).toEqual([])
   })
 
-  it('says a number of times as people do', () => {
-    expect([0, 1, 2, 1200].map(timesWords)).toEqual(['Never', 'Once', '2 times', '1,200 times'])
+  it('names a channel that has no name by its number, alone or the most watched', () => {
+    const watched = (...channels: LiveChannel[]) => said(stats({ viewings: 1, playedMs: H, channels }))[1][2]
+    expect(watched(channel('7.1', '', 1, 60))).toBe('Channel 7.1')
+    expect(watched(channel('7.1', '', 1, 60), channel('4.1', 'Metro News', 1, 30))).toBe('Channel 7.1 the most, 1 h')
+  })
+
+  it('doesn’t say no viewings of time that is the rest of one from the day before', () => {
+    expect(said(stats({ playedMs: 40 * MIN, channels: [channel('7.1', 'Harbor 7', 0, 40)] }))[0].slice(1, 3)).toEqual(['40 min', undefined])
+    expect(said(stats({ refused: 1 }))[0].slice(1, 3)).toEqual(['0 min', '0 viewings'])
   })
 })
 
 describe('Live TV by day', () => {
   it('has the days as columns, or their months', () => {
     const days = [day('2026-11-30', 2, 60, 1), day('2026-12-01', 1, 30), day('2026-12-02', 3, 90, 2)]
-    expect(liveBuckets(days, 'day').map((b) => [b.bucket, b.viewings, b.playedMs / MIN, b.refused])).toEqual([['2026-11-30', 2, 60, 1], ['2026-12-01', 1, 30, 0], ['2026-12-02', 3, 90, 2]])
-    expect(liveBuckets(days, 'month')).toEqual([{ bucket: '2026-11', viewings: 2, playedMs: 60 * MIN, refused: 1 }, { bucket: '2026-12', viewings: 4, playedMs: 120 * MIN, refused: 2 }])
+    expect(liveBuckets({ days }, 'day').map((b) => [b.bucket, b.viewings, b.playedMs / MIN, b.refused])).toEqual([['2026-11-30', 2, 60, 1], ['2026-12-01', 1, 30, 0], ['2026-12-02', 3, 90, 2]])
+    expect(liveBuckets({ days }, 'month')).toEqual([{ bucket: '2026-11', viewings: 2, playedMs: 60 * MIN, refused: 1 }, { bucket: '2026-12', viewings: 4, playedMs: 120 * MIN, refused: 2 }])
     // The days themselves are the reply's, and stay as they came.
     expect(days[1].playedMs).toBe(30 * MIN)
+  })
+
+  it('leaves out the days before the first total, which nothing is known of', () => {
+    const days = [day('2026-10-31'), day('2026-11-30'), day('2026-12-01', 1, 30), day('2026-12-02')]
+    const from = (by: 'day' | 'month') => liveBuckets({ days, knownFrom: '2026-12-01' }, by).map((b) => b.bucket)
+    // A day since with nothing watched is known, and stays.
+    expect([from('day'), from('month')]).toEqual([['2026-12-01', '2026-12-02'], ['2026-12']])
+  })
+
+  it('goes by the server’s today, the last day it sent', () => {
+    const today = serverToday({ days: [day('2026-12-21'), day('2026-12-22')] })
+    expect([today.getFullYear(), today.getMonth(), today.getDate()]).toEqual([2026, 11, 22])
+    expect(serverToday({ days: [] })).toBeInstanceOf(Date)
   })
 
   it('names the days no tuner was free on, newest first, and adds up the rest', () => {
@@ -62,19 +82,20 @@ describe('Live TV by day', () => {
     })
     const every = Array.from({ length: 10 }, (_, i) => day(`2026-12-${String(i + 1).padStart(2, '0')}`, 0, 0, 1))
     const { lines, rest } = fullDays(every, NOW, 'en-US')
-    expect([lines.length, lines[0].key, lines[7].key, rest]).toEqual([8, '2026-12-10', '2026-12-03', 'And 2 times on 2 earlier days.'])
+    expect([lines.length, lines[0].key, lines[7].key, rest]).toEqual([8, '2026-12-10', '2026-12-03', 'And twice on 2 earlier days.'])
     expect(fullDays(every.slice(0, 9), NOW, 'en-US').rest).toBe('And once on 1 earlier day.')
   })
 
   it('says from when anything is known, where that is within the period', () => {
     const days = [day('2026-11-24'), day('2026-11-25')]
     const from = (over: Partial<LiveStats>) => countedFrom(stats({ days, ...over }), NOW, 'en-US')
-    expect(from({ knownFrom: '2026-12-10' })).toBe('Nothing watched live is known from before December 10.')
+    const said = 'What was watched live is counted from December 10 on. Nothing is known of before that.'
+    expect(from({ knownFrom: '2026-12-10' })).toBe(said)
     expect(from({ knownFrom: '2026-11-24' })).toBe('')
     expect(from({ knownFrom: '2026-10-01' })).toBe('')
     expect(from({})).toBe('')
-    // All time starts where the totals do.
-    expect(from({ period: 0, knownFrom: '2026-12-10' })).toBe('')
+    // All time starts where the totals do, and the recordings beside them may be older.
+    expect(from({ period: 0, days: [day('2026-12-10')], knownFrom: '2026-12-10' })).toBe(said)
   })
 })
 
@@ -90,11 +111,10 @@ describe('a channel', () => {
 
 describe('how recordings came out', () => {
   it('has each outcome, why some didn’t record, and the room they take', () => {
-    const r = recordingsWords(outcomes({ recorded: 29, deleted: 6, partial: 2, failed: 3, reasons: [{ reason: 'tuners_busy', items: 2 }, { reason: '', items: 1 }], keptBytes: 412 * 1024 ** 3 }))!
+    const r = recordingsWords(outcomes({ recorded: 29, deleted: 6, partial: 2, failed: 3, reasons: [{ reason: 'tuners_busy', items: 2 }, { reason: 'no_tuners', items: 1 }, { reason: '', items: 1 }], keptBytes: 412 * 1024 ** 3 }))!
     expect(r.figures.map((f) => [f.label, f.value, f.note])).toEqual([['Recorded', '29', '6 since deleted'], ['Part recorded', '2', undefined], ['Didn’t record', '3', undefined]])
-    expect(r.reasons.map((x) => x.amount)).toEqual(['2', '1'])
-    expect(r.reasons[0].name).toMatch(/tuner/)
-    expect(r.reasons[1].name).toBe('Why isn’t known')
+    // Each as what happened, not as what is to come.
+    expect(r.reasons.map((x) => [x.name, x.amount])).toEqual([['The tuners were busy', '2'], ['No tuner was free for recordings', '1'], ['Why isn’t known', '1']])
     expect(r.kept).toBe('Recordings kept now take 412 GB.')
   })
 
@@ -106,12 +126,13 @@ describe('how recordings came out', () => {
 })
 
 describe('with nothing watched live', () => {
-  it('says so of the period, or of all there has been', () => {
+  it('says so of the period, and before the first total only that nothing is counted', () => {
     expect(nothingLive({ period: 7, knownFrom: '2026-10-01' })).toBe('Nothing was watched live in the last 7 days.')
-    expect(nothingLive({ period: 7 })).toMatch(/^Nothing has been watched live yet\. /)
+    expect(nothingLive({ period: 7 })).toMatch(/^Nothing watched live has been counted yet\. /)
+    expect(nothingLive({ period: 0 })).toMatch(/^Nothing watched live has been counted yet\. /)
   })
 
-  it('still has something to show where a channel couldn’t start or something recorded', () => {
-    expect([stats(), stats({ refused: 1 }), stats({ recordings: outcomes({ failed: 1 }) }), stats({ recordings: outcomes() }), stats({ viewings: 1 })].map(anythingLive)).toEqual([false, true, true, false, true])
+  it('is so only where no channel was watched or chosen in vain', () => {
+    expect([stats(), stats({ recordings: outcomes({ failed: 1 }) }), stats({ refused: 1 }), stats({ viewings: 1 }), stats({ playedMs: MIN })].map(anyLive)).toEqual([false, false, true, true, true])
   })
 })

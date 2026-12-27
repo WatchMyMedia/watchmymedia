@@ -3,7 +3,7 @@ import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { components } from '../../../api/schema'
 import { answer, holdClock, itsOwn, MIN, noTuner } from '../../../testing/household'
-import { draw, fakeServer, json, person, press } from '../../../testing/press'
+import { draw, fakeServer, json, person, press, settle } from '../../../testing/press'
 import { validateStatsSearch } from '../shared'
 import { Stats } from '../Stats'
 
@@ -49,9 +49,9 @@ describe('Live TV in Stats', () => {
     expect(rows('Channels')).toEqual([
       ['Harbor 77.1', '3 h 30 minNo tuner free once', '3', '1', 'Yesterday'],
       ['Metro News4.1', '2 h', '2', 'Never', 'Monday'],
-      ['Sports 2424.1', 'Not watchedNo tuner free 2 times', '0', '2', ''],
+      ['Sports 2424.1', 'Not watchedNo tuner free twice', '0', '2', 'Never'],
     ])
-    expect(section('When no tuner was free')!.textContent).toMatch(/Today.*Once.*Yesterday.*2 times/)
+    expect(section('When no tuner was free')!.textContent).toMatch(/Today.*Once.*Yesterday.*Twice.*A recording that found none/)
     expect(section('Recordings')!.textContent).toContain('Recorded62 since deletedPart recorded1Didn’t record1')
     expect(section('Recordings')!.textContent).toContain('Recordings kept now take 12 GB.')
     expect(p.button(/^Open Recordings/).getAttribute('href')).toBe('/live-tv/recordings')
@@ -95,14 +95,70 @@ describe('Live TV in Stats', () => {
     expect(section('When no tuner was free')).toBeUndefined()
     expect(section('Recordings')).toBeUndefined()
     expect(p.words()).toContain('No tuner was freeNever')
+    // With no recordings beside it, nothing points at them.
+    answer(server, { '/api/stats/live-tv': { ...month, recordings: undefined } })
+    await draw(<Stats search={{ view: 'live' }} />)
+    expect(section('When no tuner was free')!.textContent).not.toContain('recording')
   })
 
-  it('says when nothing was watched live, and from when it is known', async () => {
+  it('has the months of a long period, from the first total on', async () => {
+    const days = [day('2026-10-31', 0, 0), day('2026-11-20', 1, 60), day('2026-11-21', 1, 60), day('2026-12-23', 1, 30)]
+    answer(server, { '/api/stats/live-tv': { ...month, days, knownFrom: '2026-11-20' } })
+    const p = await draw(<Stats search={{ view: 'live', days: 365 }} />)
+    expect(p.words()).toContain('What was watched live is counted from November 20 on.')
+    await press([...section('Each month')!.querySelectorAll('button')].find((b) => b.textContent === 'See these as a table')!)
+    expect([...section('Each month')!.querySelectorAll('table tr')].map((r) => [...r.children].slice(0, 3).map((c) => c.textContent))).toEqual([
+      ['Month', 'Watched live', 'Viewings'],
+      ['December 2026', '30 min', '1'],
+      ['November 2026', '2 h', '2'],
+    ])
+  })
+
+  it('adds up the days no tuner was free past those named', async () => {
+    answer(server, { '/api/stats/live-tv': { ...month, days: Array.from({ length: 10 }, (_, i) => day(`2026-12-${String(i + 10)}`, 1, 60, 1)) } })
+    await draw(<Stats search={{ view: 'live' }} />)
+    expect(section('When no tuner was free')!.textContent).toContain('And twice on 2 earlier days.')
+  })
+
+  it('keeps the last period drawn, faded and in its own words, until the next is read', async () => {
+    let letGo = () => {}
+    const held = new Promise<void>((done) => { letGo = done })
+    server.on('GET', '/api/stats/live-tv', async ({ query }) => {
+      if (query?.days === '7') await held
+      return json(200, query?.days === '7' ? { ...month, viewings: 1, playedMs: 60 * MIN } : month)
+    })
+    function AtAddress() {
+      return <Stats search={validateStatsSearch(useSearch({ strict: false }))} />
+    }
+    const p = await draw(<AtAddress />, { path: '/activity/stats?view=live' })
+    const figures = () => document.querySelector('section[aria-label$="in figures"]')!
+    expect(figures().className).not.toContain('opacity-50')
+    await press(p.button('7 days'))
+    expect(figures().getAttribute('aria-label')).toBe('Live TV in the last 30 days, in figures')
+    expect(figures().textContent).toContain('1 h in the 30 days before')
+    expect(figures().className).toContain('opacity-50')
+    letGo()
+    await settle()
+    expect(figures().getAttribute('aria-label')).toBe('Live TV in the last 7 days, in figures')
+    expect(figures().textContent).toContain('1 h in the 7 days before')
+    expect(figures().className).not.toContain('opacity-50')
+  })
+
+  it('says when nothing was watched live, and from when it is counted', async () => {
     const none = { viewings: 0, playedMs: 0, refused: 0, days: [day('2026-12-23', 0, 0)], channels: [] }
-    answer(server, { '/api/stats/live-tv': none })
-    expect((await draw(<Stats search={{ view: 'live' }} />)).words()).toContain('Nothing has been watched live yet.')
+    answer(server, { '/api/stats/live-tv': { ...none, knownFrom: '2026-10-01' } })
+    expect((await draw(<Stats search={{ view: 'live' }} />)).words()).toContain('Nothing was watched live in the last 30 days.')
     answer(server, { '/api/stats/live-tv': { ...month, knownFrom: '2026-12-22' } })
-    expect((await draw(<Stats search={{ view: 'live' }} />)).words()).toContain('Nothing watched live is known from before December 22.')
+    expect((await draw(<Stats search={{ view: 'live' }} />)).words()).toContain('What was watched live is counted from December 22 on.')
+  })
+
+  it('doesn’t call what it hasn’t counted nothing, as after an update, and still has the recordings', async () => {
+    answer(server, { '/api/stats/live-tv': { viewings: 0, playedMs: 0, refused: 0, days: [day('2026-12-23', 0, 0)], channels: [], recordings: month.recordings } })
+    const p = await draw(<Stats search={{ view: 'live' }} />)
+    expect(p.words()).toContain('Nothing watched live has been counted yet.')
+    expect(document.querySelector('section[aria-label$="in figures"]')).toBeNull()
+    expect(p.words()).not.toMatch(/0 min|0 viewings/)
+    expect(section('Recordings')!.textContent).toContain('Recorded6')
   })
 
   it('says when it couldn’t be read, and asks again', async () => {
@@ -126,5 +182,11 @@ describe('Live TV in Stats', () => {
     expect(views()).toEqual(['Watching', 'Playback'])
     expect(server.to('GET', '/api/stats/live-tv')).toHaveLength(0)
     expect(member.words()).not.toContain('Watched live')
+  })
+
+  it('keeps its own button while the server hasn’t yet said it has Live TV', async () => {
+    server.on('GET', '/api/live-tv/capabilities', () => new Promise(() => {}))
+    await draw(<Stats search={{ view: 'live' }} />)
+    expect(views()).toEqual(['Watching', 'Playback', 'Library', 'Live TV'])
   })
 })

@@ -74,7 +74,8 @@ the user asks in this conversation; see Authority in the root file.
   why, a period's or one title's, is `HowPlayed.tsx`; the line that says how
   far back plays are kept is `KeptLine.tsx`; the devices, everyone's or one
   person's, are `DevicesTable.tsx`. A tab seen more than one way (History by
-  its source, Stats as Watching, Playback or, for admins, Library) starts
+  its source, Stats as Watching, Playback or, for admins, Library and, on a
+  server with Live TV, Live TV) starts
   with `TopLine.tsx`: a link to each view, with the view in the address, and
   what the one shown adds up to. A view keeps in the address what only
   another one uses, so going there and back changes nothing. A table the
@@ -125,7 +126,7 @@ the user asks in this conversation; see Authority in the root file.
   until that play is in the history. The pages' words are in
   `src/lib/activityWords.ts`, `viewings.ts` (rows), `oneViewing.ts`,
   `statsWords.ts`, `playbackWords.ts`, `titlesWords.ts` (Stats' Library and
-  a title's page), `reasons.ts`, `peopleWords.ts`,
+  a title's page), `liveStatsWords.ts` (Stats' Live TV), `reasons.ts`, `peopleWords.ts`,
   `deviceWords.ts`, `addressWords.ts`, `logWords.ts` (with
   `logTail.ts`, the lines the Log keeps, and `logParts.ts`, the names a
   viewing's page and the URL need too) and `days.ts`: one module

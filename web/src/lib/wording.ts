@@ -12,13 +12,15 @@ export function inWords(n: number): string {
   return SMALL[n] ?? n.toLocaleString('en-US')
 }
 
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
+
 /** The same, starting a sentence: "Two", "Ten", "12". */
-export function inWordsFirst(n: number): string {
-  const word = inWords(n)
-  return word.charAt(0).toUpperCase() + word.slice(1)
-}
+export const inWordsFirst = (n: number): string => capital(inWords(n))
 
 /** "once", "twice", "3 times". */
 export function timesWords(n: number): string {
   return n === 1 ? 'once' : n === 2 ? 'twice' : `${n.toLocaleString('en-US')} times`
 }
+
+/** The same alone, as a figure is: "Never", "Once", "Twice", "3 times". */
+export const timesAlone = (n: number): string => (n === 0 ? 'Never' : capital(timesWords(n)))
