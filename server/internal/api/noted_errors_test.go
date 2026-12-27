@@ -339,7 +339,7 @@ func TestTakesItsTime(t *testing.T) {
 			// A stream, or a long poll.
 			"GET /api/events", "GET /api/log",
 			// Files.
-			"GET /api/log/download", "GET /api/history.csv", "GET /api/backups/download",
+			"GET /api/log/download", "GET /api/history.csv", "GET /api/stats/titles.csv", "GET /api/backups/download",
 			"GET /api/files/{id}/stream", "HEAD /api/files/{id}/stream", "GET /api/files/{id}/subtitles/{track}", "GET /api/playback/{session}/{name}",
 			"GET /api/offline/{id}/stream", "HEAD /api/offline/{id}/stream", "GET /api/offline/{id}/hls/{name}", "GET /api/offline/{id}/subtitles/{track}",
 			"GET /api/live-tv/sessions/{id}/hls/{name}", "HEAD /api/live-tv/sessions/{id}/hls/{name}",
