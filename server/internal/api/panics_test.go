@@ -22,7 +22,8 @@ func TestPanicsAreLoggedAsErrors(t *testing.T) {
 		panic(errors.New("divide by zero"))
 	})
 	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/panics/7?token=hidden", nil))
+	// A word no checkout's path holds: the stack names the source files by path.
+	r.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/panics/7?token=keep-0ut-of-the-log", nil))
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status %d, want 500", rec.Code)
 	}
@@ -46,7 +47,7 @@ func TestPanicsAreLoggedAsErrors(t *testing.T) {
 	if stack, _ := e["stack"].(string); !strings.Contains(stack, "panics_test.go") {
 		t.Errorf("the stack doesn't say where the panic was:\n%v", e["stack"])
 	}
-	if strings.Contains(buf.String(), "hidden") {
+	if strings.Contains(buf.String(), "keep-0ut-of-the-log") {
 		t.Errorf("the query string is in the log:\n%s", buf.String())
 	}
 }
