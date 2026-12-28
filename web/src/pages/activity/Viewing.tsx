@@ -5,7 +5,7 @@ import { historyGroupQuery, historyQuery } from '../../api/activity'
 import { explainPlay, playLogQuery, type PlayExplained } from '../../api/ai'
 import { useAuth } from '../../authContext'
 import { Trail } from '../../components/activity/ActivityHead'
-import { Address } from '../../components/activity/Address'
+import { Address, NoAddress } from '../../components/activity/Address'
 import { DeleteViewings } from '../../components/activity/DeleteViewings'
 import { Choice, Disclosure, Failed, Figures, Heading, Nothing, PlainTable, type Column, type Fact } from '../../components/activity/Parts'
 import { TownsCredit } from '../../components/activity/PlacesCredit'
@@ -277,7 +277,8 @@ function Streamed({ sitting: s, detail, which, admin }: { sitting: Sitting; deta
     ...(s.waits === undefined && waited(s) ? [['Waiting for the picture', waitWords(detail.bufferingMs)] as const] : []),
     ...(deviceWords(s.device) ? [['App', deviceWords(s.device)] as const] : []),
     ['Network', networkWords(s)],
-    ...(admin || s.ip ? [['Address', s.ip && <Address ip={s.ip} network={s.network} />, 'font-mono text-xs'] as const] : []),
+    // To an admin a play with no address says so, and why: nothing else on the page can.
+    ...(s.ip ? [['Address', <Address ip={s.ip} network={s.network} />, 'font-mono text-xs'] as const] : admin ? [['Address', <NoAddress network={s.network} />] as const] : []),
   ]
   return (
     <Disclosure name="Stream details" hint={<StreamHint source={stream.source} stream={stream.stream} sitting={which} />} className="tech mt-7">

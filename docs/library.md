@@ -371,7 +371,12 @@ turns it on, in Settings › Watch history or from an address's panel in Activit
   and the panel says so.
 - **An address at home or on your tailnet** isn't looked up, and nor is the server's own. Where
   people away from home show with the server's own address, a proxy in front of it isn't passing
-  theirs on: see [Public access with a reverse proxy](remote-access.md#public-access-with-a-reverse-proxy).
+  theirs on.
+- **Behind a proxy** the server has a viewer's address only when the proxy knows it, passes it on
+  and is trusted by the server. When one of those fails, what people watch through it is kept with
+  no address: there is none to open and nothing to look up, and Stream details say **Not known**.
+  Settings › Watch history then names the proxy, under Where addresses are, and says what to
+  check. See [Viewers' addresses behind a proxy](remote-access.md#viewers-addresses-behind-a-proxy).
 - **A server told never to reach the internet** (`updates.enabled: false`) can't turn it on, and
   fetches none of these, MaxMind's included. `places.url` in the config file
   (`WATCHMYMEDIA_PLACES_URL`) is the folder DB-IP's databases are fetched from; with it empty the

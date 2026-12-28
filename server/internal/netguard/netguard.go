@@ -150,6 +150,7 @@ type Guard struct {
 	log    *slog.Logger // nil is slog.Default()
 	mu     sync.Mutex
 	warned map[netip.Addr]bool // untrusted proxies already logged
+	hides  map[netip.Addr]bool // the relays that left a client unknown, and whether each is trusted (Hiding)
 }
 
 // New builds a guard from parsed prefixes. adminExcluded wins over
@@ -451,10 +452,11 @@ func forwardedClient(r *http.Request) netip.Addr {
 	return netip.Addr{}
 }
 
-// maxWarned bounds the untrusted proxies warned about, one line each.
+// maxWarned bounds the untrusted proxies warned about, one line each, and
+// the proxies Hiding lists.
 const maxWarned = 8
 
-// Warnings about proxies, logged once per proxy address (warnProxy).
+// Warnings about proxies, logged once per proxy address (unknownThrough).
 const (
 	untrustedWarning = "a proxy on this machine forwarded a request but is not trusted, so its clients count as unknown internet clients: no first-run setup, admin as away from home (HTTPS, remote admin on, the password asked again), and no client address in history; " +
 		"if it is your reverse proxy, add it to network.trusted_proxies (WATCHMYMEDIA_TRUSTED_PROXIES)"
@@ -462,24 +464,63 @@ const (
 		"check the proxy's X-Forwarded-For setting"
 )
 
-// warnProxy logs the first request from each proxy that leaves its client
-// unknown, saying what to do.
-func (g *Guard) warnProxy(proxy netip.Addr, msg string) {
+// Hides is a proxy in front of the server whose clients it could not name.
+// Each of them is an unknown internet client, so what they play is kept with
+// no address.
+type Hides struct {
+	Proxy netip.Addr
+	// Unnamed is true for a trusted proxy whose X-Forwarded-For named no
+	// client. Otherwise the proxy is not in trusted proxies, and what it
+	// says of its clients is not believed.
+	Unnamed bool
+}
+
+// Hiding lists the proxies that have left a client unknown since the guard
+// was made, by address: the ones this server's clients plausibly come
+// through (Info.Relay), and so not a peer on the internet that sends
+// forwarding headers of its own. It holds no more than maxWarned of them. A
+// proxy that stops, or one put right in the configuration, leaves the list
+// when the server next starts.
+func (g *Guard) Hiding() []Hides {
 	g.mu.Lock()
-	if g.warned[proxy] || len(g.warned) >= maxWarned {
-		g.mu.Unlock()
+	out := make([]Hides, 0, len(g.hides))
+	for proxy, unnamed := range g.hides {
+		out = append(out, Hides{Proxy: proxy, Unnamed: unnamed})
+	}
+	g.mu.Unlock()
+	slices.SortFunc(out, func(a, b Hides) int { return a.Proxy.Compare(b.Proxy) })
+	return out
+}
+
+// unknownThrough notes a request whose client a proxy left unknown: the
+// proxy is kept for Hiding when it is a relay, and the first request from
+// each proxy is logged, saying what to do. Every such request comes here, so
+// both are settled under one lock.
+func (g *Guard) unknownThrough(i Info, msg string) {
+	relay := i.Relay()
+	g.mu.Lock()
+	if _, kept := g.hides[relay]; relay.IsValid() && !kept && len(g.hides) < maxWarned {
+		if g.hides == nil {
+			g.hides = map[netip.Addr]bool{}
+		}
+		g.hides[relay] = i.unnamed
+	}
+	warn := !g.warned[i.IP] && len(g.warned) < maxWarned
+	if warn {
+		if g.warned == nil {
+			g.warned = map[netip.Addr]bool{}
+		}
+		g.warned[i.IP] = true
+	}
+	g.mu.Unlock()
+	if !warn {
 		return
 	}
-	if g.warned == nil {
-		g.warned = map[netip.Addr]bool{}
-	}
-	g.warned[proxy] = true
-	g.mu.Unlock()
 	log := g.log
 	if log == nil {
 		log = slog.Default()
 	}
-	log.Warn(msg, "proxy", proxy.String())
+	log.Warn(msg, "proxy", i.IP.String())
 }
 
 // Middleware stores Info on every request's context.
@@ -493,10 +534,10 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 			// every address admit it.
 			info.Proxied, info.Trusted = true, g.adminAll
 			info.Forwarded = forwardedClient(r)
-			g.warnProxy(ip, untrustedWarning)
+			g.unknownThrough(info, untrustedWarning)
 		case !named:
 			info.Proxied, info.unnamed, info.Trusted = true, true, g.adminAll
-			g.warnProxy(ip, unnamedWarning)
+			g.unknownThrough(info, unnamedWarning)
 		}
 		info.RemoteAdmin = g.RemoteAdmin()
 		info.Home = info.Trusted && !g.adminAll

@@ -4133,6 +4133,28 @@
         },
         "type": "object"
       },
+      "AddressesHiddenBy": {
+        "additionalProperties": false,
+        "properties": {
+          "proxy": {
+            "description": "The proxy's own address, as the server sees it.",
+            "type": "string"
+          },
+          "why": {
+            "description": "untrusted: the proxy is not in network.trusted_proxies, so the server does not believe what it says of its clients. unnamed: it is trusted, and its X-Forwarded-For named no client.",
+            "enum": [
+              "untrusted",
+              "unnamed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "proxy",
+          "why"
+        ],
+        "type": "object"
+      },
       "ApplyMatchInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -16218,6 +16240,14 @@
           "error": {
             "description": "Why the last check or fetch failed, in plain words; absent when it didn't. The last good database stays in place.",
             "type": "string"
+          },
+          "hiddenBy": {
+            "description": "The proxies in front of this server that have left it without a client's address since it started. What comes through one is kept with no address, so Activity has none to show or to look up for it. Absent when there is none.",
+            "items": {
+              "$ref": "#/components/schemas/AddressesHiddenBy"
+            },
+            "nullable": true,
+            "type": "array"
           },
           "maxmindAccountId": {
             "description": "The MaxMind Account ID kept with a license key.",

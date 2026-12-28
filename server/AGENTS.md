@@ -619,6 +619,15 @@ admin an address and its network gets its `near` from the same `nearer`, and
 a page that shows one owes the database its credit, which `GET
 /api/activity/places` says whose it is.
 
+**A play with no address.** What comes through a proxy the server can't name
+the client of (`netguard`: an untrusted one, or a trusted one whose
+`X-Forwarded-For` names nobody) is kept with no address and as `remote`, so
+there is nothing in Activity to open or look up. `Guard.Hiding` remembers
+those proxies since the start, the ones clients plausibly come through
+(`Info.Relay`) and no more than eight, and the lookup's settings carry them
+as `hiddenBy` (`places.go`) for the web to say so. It is told to admins only,
+in the settings: keep a proxy's address out of replies members read.
+
 **The library's titles.** `Titles` (`titles.go`) lists every movie and show
 that has a present file, with what was watched of each, and `Title`
 (`title.go`) is one title's page. Both are an admin's, and only read. A

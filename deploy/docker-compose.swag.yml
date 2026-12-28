@@ -17,11 +17,14 @@ services:
       WATCHMYMEDIA_TRUSTED_PROXIES: "${WATCHMYMEDIA_SWAG_PROXY_IP:?Set WATCHMYMEDIA_SWAG_PROXY_IP to SWAG's exact address in deploy/.env}"
       WATCHMYMEDIA_AUTH_SECURE_COOKIES: "true"
       # Docker Desktop (macOS, Windows) shows every client of a published
-      # port, SWAG's included, as 192.168.65.1, so SWAG cannot tell the
-      # internet from your LAN. Excluding that range keeps first-run setup
-      # and password-free admin off SWAG; remote admin works over HTTPS and
-      # sensitive actions ask for the password again. Harmless on Linux
-      # unless your LAN is 192.168.65.x.
+      # port, SWAG's included, as one address of its own, so SWAG cannot tell
+      # the internet from your LAN. Excluding that address keeps first-run
+      # setup and password-free admin off SWAG; remote admin works over HTTPS
+      # and sensitive actions ask for the password again. This default covers
+      # 192.168.65.1 only. Where SWAG's access log shows another address for
+      # everyone, such as its Docker network's gateway, 172.19.0.1, add it in
+      # deploy/.env: WATCHMYMEDIA_ADMIN_NETWORKS=local,!192.168.65.0/24,!172.19.0.1
+      # Harmless on Linux unless your LAN is 192.168.65.x.
       WATCHMYMEDIA_ADMIN_NETWORKS: "${WATCHMYMEDIA_ADMIN_NETWORKS:-local,!192.168.65.0/24}"
 
 networks:

@@ -63,6 +63,16 @@ describe('Now playing', () => {
     expect(member.maybeButton('198.51.100.4')).toBeUndefined()
   })
 
+  it('tells an admin why a play from away has no address, and a member nothing', async () => {
+    answer(server, { '/api/activity': live([livePlay({ network: 'remote' })]) })
+    const p = await draw(<NowPlaying />)
+    await openPanel(/^Stream details/)
+    expect(p.words()).toContain('AddressNot known. A proxy in front of the server didn’t pass it on. What to do')
+    const member = await draw(<NowPlaying />, { auth: person(false) })
+    await openPanel(/^Stream details/)
+    expect(member.words()).not.toContain('Address')
+  })
+
   it('keeps the address open when its play ends, and closed, hands focus to the list', async () => {
     holdClock(NOW, true)
     const p = await draw(<NowPlaying />)

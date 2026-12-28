@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -374,5 +375,62 @@ func TestUntrustedProxyWarning(t *testing.T) {
 	}
 	if n := strings.Count(buf.String(), "\n"); n != maxWarned-2 { // two were warned about above
 		t.Errorf("%d warnings, want at most %d", n, maxWarned)
+	}
+}
+
+// TestHiding is which proxies the guard says leave their clients unknown:
+// the ones a server's own clients come through, each once, and never a peer
+// on the internet that sends forwarding headers itself.
+func TestHiding(t *testing.T) {
+	trusted, _ := Parse([]string{"10.9.0.1"})
+	g := New(trusted, localPrefixes)
+	g.log = slog.New(slog.DiscardHandler)
+	h := g.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	send := func(remote, xff string) {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		r.RemoteAddr = remote
+		if xff != "" {
+			r.Header.Set("X-Forwarded-For", xff)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	if got := g.Hiding(); len(got) != 0 {
+		t.Fatalf("before any request: %v", got)
+	}
+	// Nothing hides a client that comes by itself, or one a trusted proxy names.
+	send("192.168.1.20:1", "")
+	send("127.0.0.1:1", "")
+	send("10.9.0.1:1", "203.0.113.9")
+	// A peer on the internet that names a client is nobody's proxy here.
+	send("198.51.100.7:1", "203.0.113.9")
+	if got := g.Hiding(); len(got) != 0 {
+		t.Fatalf("with every client known, or the peer a stranger: %v", got)
+	}
+
+	// A proxy on this machine that isn't trusted, twice, and a trusted one
+	// whose header names nobody.
+	send("127.0.0.1:1", "203.0.113.9")
+	send("127.0.0.1:2", "203.0.113.10")
+	send("10.9.0.1:1", "not-an-ip")
+	want := []Hides{
+		{Proxy: netip.MustParseAddr("10.9.0.1"), Unnamed: true},
+		{Proxy: netip.MustParseAddr("127.0.0.1")},
+	}
+	if got := g.Hiding(); !slices.Equal(got, want) {
+		t.Errorf("Hiding() = %v, want %v", got, want)
+	}
+
+	// No more than maxWarned are kept, and the ones kept stay.
+	for i := range 2 * maxWarned {
+		send(fmt.Sprintf("192.168.7.%d:1", i+1), "203.0.113.9")
+	}
+	got := g.Hiding()
+	if len(got) != maxWarned {
+		t.Fatalf("%d kept, want %d", len(got), maxWarned)
+	}
+	for _, w := range want {
+		if !slices.Contains(got, w) {
+			t.Errorf("%v was dropped from %v", w, got)
+		}
 	}
 }

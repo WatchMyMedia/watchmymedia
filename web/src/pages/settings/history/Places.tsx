@@ -10,7 +10,7 @@ import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, Field, ItemRow, Message, Pill, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useInstantSave } from '../../../components/settings/hooks'
 import { useNow } from '../../../components/useNow'
-import { databasesWords, isAccountId, MAXMIND_ADDS, MAXMIND_SIGN_UP, MAXMIND_TERMS, maxMindRefusal, maxMindRemoved, maxMindSaved, PLACES_DETAIL, removeMaxMindWords, turnOffWords, UNAVAILABLE, WHAT_IS_FETCHED, type PlacesSetting } from '../../../lib/addressWords'
+import { databasesWords, hiddenByWords, isAccountId, MAXMIND_ADDS, MAXMIND_SIGN_UP, MAXMIND_TERMS, maxMindRefusal, maxMindRemoved, maxMindSaved, PLACES_DETAIL, PROXY_ADDRESSES_GUIDE, PROXY_ADDRESSES_GUIDE_LABEL, removeMaxMindWords, turnOffWords, UNAVAILABLE, WHAT_IS_FETCHED, type PlacesSetting } from '../../../lib/addressWords'
 
 /** How long to watch for what a check for newer databases found, when the server hasn't said. */
 const CHECK_MS = 60_000
@@ -47,11 +47,35 @@ export function PlacesSection() {
         {p.enabled && <DatabasesRow p={p} words={words} checking={checking} onAsked={setAsked} />}
         <MaxMindRow p={p} />
       </Card>
+      <HiddenByProxy hidden={p.hiddenBy} />
       {/* Here before the row is, so that turning the lookup on, and all that comes of it, is told to a screen reader. When they were checked is left out: that changes by itself. */}
       <p role="status" className="sr-only">
         {p.enabled && (checking && p.state === 'ready' ? 'Asking for newer databases…' : `Databases: ${[words.line, words.trouble].filter(Boolean).join(' ')}`)}
       </p>
     </Section>
+  )
+}
+
+/**
+ * That a proxy in front of the server keeps its viewers' addresses from it,
+ * and what to do: said whether the lookup is on or not, as nothing in Activity
+ * can say it. A play with no address has none to open.
+ */
+function HiddenByProxy({ hidden }: { hidden: PlacesSetting['hiddenBy'] }) {
+  const words = hiddenByWords(hidden)
+  if (!words) return null
+  return (
+    <Message tone="warn" title={words.title} className="mt-3">
+      {words.parts.map((part) => (
+        <div key={part.what} className="space-y-1.5 [&+div]:mt-3">
+          <p>{part.what}</p>
+          <p>{part.todo}</p>
+        </div>
+      ))}
+      <p className="mt-2.5">
+        <a href={PROXY_ADDRESSES_GUIDE} target="_blank" rel="noreferrer">{PROXY_ADDRESSES_GUIDE_LABEL}<OpensElsewhere /></a>
+      </p>
+    </Message>
   )
 }
 

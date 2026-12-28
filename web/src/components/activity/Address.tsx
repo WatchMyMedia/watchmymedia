@@ -4,15 +4,16 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { activityAddressQuery } from '../../api/activity'
 import { useAddressPlace } from '../../api/places'
-import { inHistoryWords, newestOnly, onNetwork, seenWords, viewingsLast } from '../../lib/addressWords'
+import { inHistoryWords, newestOnly, NO_ADDRESS, NO_ADDRESS_WHY, onNetwork, PROXY_ADDRESSES_GUIDE, seenWords, viewingsLast } from '../../lib/addressWords'
 import { useActivityAdmin } from '../../pages/activity/shared'
 import { Dialog } from '../Dialog'
+import { OpensElsewhere } from '../Icon'
 import { useNow } from '../useNow'
 import { AddressPlace, PanelPart } from './AddressPlace'
 import { Failed } from './Parts'
 import { PlacesCredit } from './PlacesCredit'
 import { DeviceLink, PersonLink } from './links'
-import { smallButton } from './styles'
+import { quietLink, smallButton } from './styles'
 
 /**
  * An address a play came from. To an admin it is a button, for who else
@@ -43,6 +44,24 @@ export function Address({ ip, network }: { ip: string; network?: string }) {
       </button>
       {/* Over the page and not in the panel the address is in, some of which hold what is fixed inside them. */}
       {own && createPortal(<AddressPanel ip={ip} network={network} onClose={() => setOwn(false)} />, document.body)}
+    </>
+  )
+}
+
+/**
+ * Where an admin would read a play's address and the server never learned
+ * one. A play from away has none only when a proxy brought it and the server
+ * couldn't tell who for, so that is said, with the way to what to do.
+ */
+export function NoAddress({ network }: { network?: string }) {
+  if (network !== 'remote') return NO_ADDRESS
+  return (
+    <>
+      {NO_ADDRESS}. {NO_ADDRESS_WHY}{' '}
+      <a href={PROXY_ADDRESSES_GUIDE} target="_blank" rel="noreferrer" className={quietLink}>
+        What to do
+        <OpensElsewhere />
+      </a>
     </>
   )
 }

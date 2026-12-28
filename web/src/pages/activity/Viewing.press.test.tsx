@@ -190,6 +190,24 @@ describe('A viewing', () => {
     expect(p.words()).toContain('NetworkAway · near Leeds')
   })
 
+  it('tells an admin why a viewing from away has no address, and a member nothing', async () => {
+    const through = (network: string) => answer(server, { '/api/history/{groupId}': { items: sittings.map((s) => ({ ...s, network, ip: undefined })) } })
+    through('remote')
+    const p = await draw(<Viewing groupId={9} />)
+    await openPanel(/^Stream details/)
+    expect(p.words()).toContain('AddressNot known. A proxy in front of the server didn’t pass it on. What to do')
+    expect(document.querySelector('a[href$="#viewers-addresses-behind-a-proxy"]')?.textContent).toContain('What to do')
+    const member = await draw(<Viewing groupId={9} />, { auth: person(false) })
+    await openPanel(/^Stream details/)
+    expect(member.words()).not.toContain('Address')
+    // Only a play from away is short of one for that reason.
+    through('local')
+    const home = await draw(<Viewing groupId={9} />)
+    await openPanel(/^Stream details/)
+    expect(home.words()).toContain('AddressNot known')
+    expect(home.words()).not.toContain('A proxy in front')
+  })
+
   it('opens an admin its device and its address, and shows a member both as words', async () => {
     const p = await draw(<Viewing groupId={9} />)
     expect(document.querySelector('header a[href^="/activity/devices/"]')?.getAttribute('href')).toBe('/activity/devices/22')

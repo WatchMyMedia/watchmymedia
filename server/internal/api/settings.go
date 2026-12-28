@@ -833,7 +833,7 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 			s.ListsMDBListKeyRefused = deps.Lists.MDBList().Refused()
 		}
 	}
-	s.Places = placesSettings(deps.Places.Status())
+	s.Places = placesSettings(deps)
 	s.Cast = CastSettings{Enabled: deps.Cast.Enabled, AppID: deps.Cast.AppID, URL: deps.Cast.URL,
 		ReceiverOrigins: append([]string{}, deps.Cast.ReceiverOrigins...), URLs: castURLs(requestFrom(ctx), deps)}
 	if deps.Playback != nil {

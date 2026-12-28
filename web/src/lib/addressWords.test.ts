@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import { errorText } from '../components/settings/hooks'
-import { addressesWords, databasesWords, fetchingWords, inHistoryWords, isAccountId, maxMindRefusal, maxMindSaved, newestOnly, maxMindRemoved, offWords, onNetwork, placeNews, placeOnMap, PLACES_CREDIT, PLACES_DETAIL, removeMaxMindWords, roughlyWhere, seenWords, turnOffWords, viewingsLast, type Place, type PlacesSetting } from './addressWords'
+import { addressesWords, databasesWords, fetchingWords, hiddenByWords, inHistoryWords, isAccountId, maxMindRefusal, maxMindSaved, newestOnly, maxMindRemoved, offWords, onNetwork, placeNews, placeOnMap, PLACES_CREDIT, PLACES_DETAIL, removeMaxMindWords, roughlyWhere, seenWords, turnOffWords, viewingsLast, type Place, type PlacesSetting } from './addressWords'
 
 const now = new Date(2026, 11, 23, 18, 0)
 const at = (month: number, day: number, hour = 12) => new Date(2026, month - 1, day, hour).toISOString()
@@ -132,6 +132,25 @@ describe('looking places up, in words', () => {
     expect(removeMaxMindWords(false)).toEqual({ title: 'Remove the MaxMind key?', deleted: ['Your MaxMind Account ID and license key, from this server. Your MaxMind account stays as it is.'] })
     expect([maxMindRemoved(true), maxMindRemoved(false)]).toEqual(['Removed. The server uses DB-IP’s databases.', 'Removed.'])
     expect([maxMindSaved(true), maxMindSaved(false)].map((w) => w.includes('from now on'))).toEqual([true, false])
+  })
+
+  it('says which proxies keep viewers’ addresses from the server, and what to check before trusting one', () => {
+    expect([hiddenByWords(undefined), hiddenByWords(null), hiddenByWords([])]).toEqual([undefined, undefined, undefined])
+    const one = hiddenByWords([{ proxy: '127.0.0.1', why: 'untrusted' }])!
+    expect(one.title).toBe('Activity has no address for people who come through your proxy')
+    expect(one.parts).toEqual([{
+      what: 'A proxy at 127.0.0.1 passes people on to this server, and the server isn’t set to believe what it says of who those people are. What they watch is kept with no address, so there is none to show and nothing to look up.',
+      todo: 'First see what the proxy knows: its own log should have a different address for each viewer. If it does, add 127.0.0.1 to trusted_proxies in config.yaml and restart the server. If it has one address for everyone, as a proxy in Docker Desktop does, don’t: the server would count everyone as at home.',
+    }])
+    // Several are named together, and a trusted one that names nobody has advice of its own.
+    const both = hiddenByWords([{ proxy: '10.0.0.2', why: 'untrusted' }, { proxy: '10.9.0.1', why: 'unnamed' }, { proxy: '::1', why: 'untrusted' }, { proxy: '10.0.0.3', why: 'untrusted' }])!
+    expect(both.parts.map((p) => p.what.split(',')[0])).toEqual(['Proxies at 10.0.0.2', 'A proxy at 10.9.0.1 is trusted'])
+    expect(both.parts[0]).toMatchObject({ what: expect.stringMatching(/^Proxies at 10\.0\.0\.2, ::1 and 10\.0\.0\.3 pass people on to this server, and the server isn’t set to believe what they say /), todo: expect.stringContaining('add 10.0.0.2, ::1 and 10.0.0.3 to trusted_proxies') })
+    expect(both.parts[1]).toEqual({
+      what: 'A proxy at 10.9.0.1 is trusted, but passed people on without saying who they were: its X-Forwarded-For named no address. What those people watch is kept with no address.',
+      todo: 'Have the proxy send each viewer’s address in X-Forwarded-For.',
+    })
+    expect(hiddenByWords([{ proxy: '10.9.0.1', why: 'unnamed' }, { proxy: '10.9.0.2', why: 'unnamed' }])!.parts[0].what).toMatch(/^Proxies at 10\.9\.0\.1 and 10\.9\.0\.2 are trusted, but passed people on without saying who they were: their X-Forwarded-For /)
   })
 
   it('knows an Account ID', () => {

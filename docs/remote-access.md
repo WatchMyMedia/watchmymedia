@@ -236,9 +236,10 @@ network:
 
 or as `WATCHMYMEDIA_TRUSTED_PROXIES=127.0.0.1,::1` and
 `WATCHMYMEDIA_ADMIN_NETWORKS=local,!192.168.65.0/24` in its environment. The
-exclusion is for Docker Desktop (next paragraph). Until the server trusts SWAG, it
-counts everyone SWAG forwards as an internet client and logs a warning that names
-the address to add.
+exclusion is for Docker Desktop: read **SWAG in Docker Desktop** below before you
+trust SWAG there, because the address to exclude may be another one. Until the server
+trusts SWAG, it counts everyone SWAG forwards as an internet client, keeps no address
+for what they watch, and logs a warning that names the address to add.
 
 Keep the native server's port off the public internet; expose SWAG's HTTPS port
 only. Run the server as a dedicated unprivileged account with read-only access to
@@ -289,11 +290,64 @@ sends HEAD, which the server answers with 404.
    loopback.
 
 **SWAG in Docker Desktop (macOS, Windows).** Docker Desktop shows every client of a
-published port as `192.168.65.1`, so SWAG cannot tell the internet from your LAN. The
-SWAG file therefore sets admin networks to `local,!192.168.65.0/24`: anyone who comes
+published port as one address of Docker's own, so SWAG cannot tell the internet from
+your LAN. Which address depends on the machine: `192.168.65.1`, or the gateway of the
+Docker network SWAG is on, such as `172.19.0.1`. SWAG's access log has it, as the first
+thing on every line:
+
+```bash
+docker exec swag tail -n 20 /config/log/nginx/access.log
+```
+
+The SWAG file sets admin networks to `local,!192.168.65.0/24`: anyone who comes
 through SWAG, at home or not, needs HTTPS and password confirmation for sensitive admin
-actions. The exclusion keeps first-run setup and password-free admin off SWAG. Use
-Tailscale or the Mac itself (`http://localhost:27587`) to administer as a trusted client. For the same reason, a
+actions. The exclusion keeps first-run setup and password-free admin off SWAG, and it
+only does so when it covers the address in that log. If yours shows another one, add it
+in `deploy/.env`, here with `172.19.0.1`:
+
+```bash
+WATCHMYMEDIA_ADMIN_NETWORKS=local,!192.168.65.0/24,!172.19.0.1
+```
+
+With a server outside Docker, put the same list in `admin_networks`. Without it, the
+server takes that one private address for everybody's, and counts people on the
+internet as on your home network. Use Tailscale or the Mac itself
+(`http://localhost:27587`) to administer as a trusted client. For the same reason, a
 fail2ban ban in SWAG on Docker Desktop bans that one address, which is everyone; watch
 for it if sign-ins start failing for all users. If you changed Docker Desktop's subnet
-(Settings, Resources, Network), set `WATCHMYMEDIA_ADMIN_NETWORKS` to match.
+(Settings, Resources, Network), set `WATCHMYMEDIA_ADMIN_NETWORKS` to match. SWAG there
+has no viewer's own address to pass on, so Activity has none either: see
+[Viewers' addresses behind a proxy](#viewers-addresses-behind-a-proxy).
+
+### Viewers' addresses behind a proxy
+
+Activity shows the address each play came from, and
+[Where addresses are](library.md#where-addresses-are) can say roughly where an address
+away from home is. Behind a proxy the server learns a viewer's address only from the
+proxy, and three things have to hold:
+
+1. **The proxy knows it.** Its own access log shows what it knows: a different address
+   for each viewer is right. One address for everyone means something in front of the
+   proxy replaced them, and nothing set in the proxy or in the server brings them back.
+   Docker Desktop (macOS, Windows) does this to every published port, so a proxy in a
+   Docker Desktop container never knows who it is serving. Run the proxy on the machine
+   itself instead; [On macOS](#on-macos) has the steps for a Mac.
+2. **The proxy passes it on**, in `X-Forwarded-For`. Caddy's `reverse_proxy` and the
+   SWAG conf sample both do.
+3. **The server trusts the proxy**: its address is in `network.trusted_proxies`
+   (`WATCHMYMEDIA_TRUSTED_PROXIES`). The compose files for Caddy and SWAG set it. A
+   server outside Docker, such as the menu bar app, starts with none: for a proxy on
+   the same machine, set `trusted_proxies: [127.0.0.1, "::1"]` in `config.yaml` and
+   restart the server.
+
+Until all three hold, the server counts everyone the proxy forwards as an internet
+client and keeps what they watch with no address. A viewing's Stream details then say
+**Not known** where an admin would read the address, and Settings › Watch history ›
+Where addresses are names the proxy and says which of these it is. The server's log has
+the same, once for each proxy, when the first request comes through it.
+
+Check the first before the third. Trusting a proxy that has one address for everyone
+makes the server take that address for each viewer's. It is a private address, so
+everybody would count as on your home network: the limits for people away from home
+stop applying, and admin needs no second password unless `admin_networks` excludes that
+address (see **SWAG in Docker Desktop** above).

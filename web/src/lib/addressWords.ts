@@ -114,6 +114,56 @@ export const PLACES_CREDIT: Record<PlacesSource, { before?: string; link: string
   maxmind: { before: 'This product includes GeoLite Data created by MaxMind, available from ', link: 'https://www.maxmind.com', href: 'https://www.maxmind.com', after: '.' },
 }
 
+// ---------------------------------------------------------------- when a proxy keeps the addresses
+
+/** A proxy the server has no client's address from, as the lookup's setting names it. */
+export type HiddenBy = NonNullable<PlacesSetting['hiddenBy']>[number]
+
+/** Where the guide says how a proxy passes viewers' addresses on, and what to check before it is trusted. */
+export const PROXY_ADDRESSES_GUIDE = 'https://github.com/WatchMyMedia/watchmymedia/blob/main/docs/remote-access.md#viewers-addresses-behind-a-proxy'
+export const PROXY_ADDRESSES_GUIDE_LABEL = 'Viewers’ addresses behind a proxy, in the guide'
+
+/** In place of an address the server never learned, where an admin would have read one. */
+export const NO_ADDRESS = 'Not known'
+/** Why, for a play from away: only a proxy leaves the server without one. */
+export const NO_ADDRESS_WHY = 'A proxy in front of the server didn’t pass it on.'
+
+/** "127.0.0.1", "127.0.0.1 and ::1", "10.0.0.2, 10.0.0.3 and ::1". */
+const listWords = (names: readonly string[]) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
+
+const proxiesAt = (hidden: readonly HiddenBy[]) => `${hidden.length === 1 ? 'A proxy' : 'Proxies'} at ${listWords(hidden.map((h) => h.proxy))}`
+
+/**
+ * Why Activity has no address for the people a proxy brings, and what to do
+ * about it: a paragraph for the proxies the server doesn't trust and one for
+ * those it trusts that named nobody. Nothing where no proxy keeps them.
+ * Trusting a proxy that sees one address for everyone, as one in Docker
+ * Desktop does, would count everyone as at home, so that is said before it.
+ */
+export function hiddenByWords(hidden: readonly HiddenBy[] | null | undefined): { title: string; parts: { what: string; todo: string }[] } | undefined {
+  if (!hidden?.length) return undefined
+  const untrusted = hidden.filter((h) => h.why === 'untrusted')
+  const unnamed = hidden.filter((h) => h.why !== 'untrusted')
+  const one = (of: readonly HiddenBy[]) => of.length === 1
+  return {
+    title: 'Activity has no address for people who come through your proxy',
+    parts: [
+      ...(untrusted.length
+        ? [{
+            what: `${proxiesAt(untrusted)} ${one(untrusted) ? 'passes' : 'pass'} people on to this server, and the server isn’t set to believe what ${one(untrusted) ? 'it says' : 'they say'} of who those people are. What they watch is kept with no address, so there is none to show and nothing to look up.`,
+            todo: `First see what the proxy knows: its own log should have a different address for each viewer. If it does, add ${listWords(untrusted.map((h) => h.proxy))} to trusted_proxies in config.yaml and restart the server. If it has one address for everyone, as a proxy in Docker Desktop does, don’t: the server would count everyone as at home.`,
+          }]
+        : []),
+      ...(unnamed.length
+        ? [{
+            what: `${proxiesAt(unnamed)} ${one(unnamed) ? 'is' : 'are'} trusted, but passed people on without saying who they were: ${one(unnamed) ? 'its' : 'their'} X-Forwarded-For named no address. What those people watch is kept with no address.`,
+            todo: 'Have the proxy send each viewer’s address in X-Forwarded-For.',
+          }]
+        : []),
+    ],
+  }
+}
+
 // ---------------------------------------------------------------- looking places up
 
 export const UNAVAILABLE = 'This server is told never to reach the internet, so it can’t fetch the databases it would look addresses up in.'
