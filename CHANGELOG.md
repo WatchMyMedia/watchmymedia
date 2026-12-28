@@ -5,6 +5,167 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.5.2
+
+Activity now says how well plays went, on which devices, and what of the library is watched, and
+an admin can have it say roughly where an address away from home is. Stats has three more views
+beside Watching: Playback, with how soon plays start and where the trouble was; Library, with
+the titles nobody has watched and who watched each one; and Live TV, with totals by channel and
+day. Devices is a new tab, with a page for each device. An address opens a panel of who
+connected from it and, with Where addresses are turned on, the town and the provider, looked up
+in databases on the server's own disk, so no address is sent anywhere. All of it is in the web
+app. This release changes only the server, with the web app it serves, so only the server was
+built: the apps stay at 3.5.1, and the Cast receiver has no changes. None of it has been read
+against a real household's plays yet; "What was tested", at the end, says what has run where.
+
+- This release changes the server's database. Back up before updating: Settings › Backups ›
+  Back up now, or `watchmymedia backup`. Going back to 3.5.1 afterwards needs that backup. The
+  first start builds new indexes over the history: a few seconds for 2 million plays on an SSD,
+  and not timed on a slow disk.
+- The server stays at API level 51. What is new is read by the web app alone, so the apps work
+  the same with a 3.5.1 and a 3.5.2 server.
+- Workers follow their server as before: change the tag to 3.5.2 in a worker's `docker run`,
+  Compose or Kubernetes file when you update the server.
+
+**Where addresses are**
+
+- Activity can say roughly where an address away from home is: the town, its region and
+  country, and the provider whose network it's on. Only admins see it. It is off until an admin
+  turns it on, in Settings › Watch history or from an address's panel in Activity.
+- Turning it on has the server fetch two free databases by [DB-IP](https://db-ip.com) from
+  `downloads.watchmy.media`, with no account and no key: about 65 MB to download and 135 MB on
+  disk, kept outside backups. It asks for newer ones once a day, sending only its version, and
+  they change once a month. When a fetch doesn't work it goes on using the ones it has.
+  Settings shows the databases' date and size, and why a fetch didn't work, with Fetch again.
+  Turning it off deletes them.
+- No address leaves the server. It looks each address up in those files, on its own disk, as a
+  page is opened, and doesn't keep the place with the history. "Open Leeds in a map", in an
+  address's panel, searches OpenStreetMap for the town by its name and gives it no address.
+- The place is where the provider registers the address, so whoever used it can be a town or
+  more away, and a phone on mobile data further. It is a town, or the part of a large city the
+  database names, and nothing finer. Some addresses are in neither database, and the panel says
+  so.
+- An address at home or on your tailnet isn't looked up, and nor is the server's own.
+- With it on, Now playing, History, a viewing, Devices, a device's page and a person's page say
+  "Away · near Leeds" where they said only that something was away from home. A page that names
+  a town has the credit of the database it's from at its foot.
+- **Use MaxMind's database**, under the switch, has the server fetch MaxMind's GeoLite
+  databases in place of DB-IP's, with the Account ID and license key of a free MaxMind account.
+  They also say how far off the town may be and the time there. The server checks the key with
+  MaxMind before it keeps it and never shows it again, deletes a database MaxMind hasn't
+  confirmed as its newest for 30 days, as MaxMind's terms ask, and goes back to DB-IP's when
+  you choose Remove.
+- A server told never to reach the internet (`updates.enabled: false`) can't turn this on.
+  `places.url` in the config file (`WATCHMYMEDIA_PLACES_URL`) is the folder DB-IP's databases
+  come from, and an empty one turns off this alone.
+
+**Addresses and devices**
+
+- An address is a button for an admin wherever Activity shows one: on a play, a viewing, a
+  person and a device. It opens a panel that says whether the address is on your home network,
+  over your tailnet or away from home, when it was first and last seen, and each person and
+  device that connected from it, with a way to those viewings in History. A viewing counts at
+  every address a sitting of it came from, so one begun away and finished at home is at both.
+- **Devices** is a new tab for admins: every device that played something History kept, whose
+  it is, when and where it was used last, and how its last 30 days went: how much was watched,
+  the share played as the file is, how soon a play starts and how many viewings had trouble. A
+  person's browsers of one kind share a line that opens to each of them, and devices not used
+  in the last 30 days fold into a line under the table.
+- A device has a page, opened from its name anywhere in Activity: its figures, why it converts,
+  with a way to those viewings, what it played lately and the addresses it played from. A
+  device no play points at, not seen for 90 days, is removed from the list.
+
+**Stats**
+
+- Stats is seen two ways by everyone, Watching and Playback, and two more by admins: Library
+  and, on a server with Live TV, Live TV. The period, the person and the library carry from one
+  view to the next, and admins can keep Stats to one library.
+- **Playback** has how soon plays started, how many viewings had trouble and how long they
+  waited, beside the period before; the trouble each day, on which devices, from where and by
+  how the play was sent; and how long plays take to start on each device. Admins also get the
+  most streams at once each day, what the server sent, how much of it away from home, and which
+  machines converted. A day's trouble or a line of where it was opens those viewings in
+  History. Someone who isn't an admin has their own plays, without the server's part.
+- **Watching**, the page as it was, says under each reason plays were converted what it mostly
+  comes from, a device or a person's setting, which opens that device or person. Most watched
+  goes by time or by how many people watched. Where history is kept for less long than the
+  period, a line says from which day the lists are.
+- **Library**, for admins, counts the titles watched in the period, those nobody has ever
+  watched and those nobody has watched in a year, with the space their files take, and those
+  converted every time of three viewings or more. Under that is a list of every title: its
+  viewings, people, time watched, when it was watched last, how many viewings were finished,
+  how it played and its size. The list can be searched, kept to movies or shows, to one library
+  or to one of those counts, sorted by any column and exported as CSV.
+- Never watched means that nobody has played any of it, here or in Plex, or marked it as
+  watched. The list is there to help decide what to clear out, so it errs toward saying
+  watched, and a line under it says from which day the server knows of every viewing. The page
+  changes and deletes nothing.
+- **A title** has a page for admins, opened from that list: everyone who has watched it and how
+  far each got, for a show each episode with how many people watched it and which had trouble,
+  how it played, why it was converted and on which devices, and its files with their formats.
+- **Live TV**, for admins, has totals for each channel and day: how many times it was watched,
+  for how long, how often every tuner was in use when someone chose a channel, and how the
+  recordings came out. The server keeps no names and no programs with them, counts nothing for
+  people whose history isn't recorded, and still lists nothing watched live in History. A
+  viewing counts once it has lasted as long as a play must to be kept in History, so flipping
+  past a channel leaves nothing. The totals start with this release.
+
+**What counts as trouble**
+
+- A stutter in the first ten seconds after the picture came is part of the start, while such
+  stutters come to under five seconds: it adds to how long the play took to start, and no
+  longer marks the viewing as having had trouble. A longer stall there is still a wait. This
+  holds from this release on, and changes no viewing already kept.
+- A play's log has a line for the first picture, "first picture after 1.8 s, at 0:00", which is
+  no longer a warning.
+- With each wait the server keeps what it could tell of the cause: this server, when it was
+  still making the stream and the player had caught up with it; the connection, when the player
+  had just measured its link as slower than the stream needs; or not known. No page says the
+  cause yet: it is to be compared with real plays first.
+- The machine that converted a play, the server or one of its workers, is kept with the play
+  for admins.
+
+**Fixes**
+
+- **A deleted title's viewings showing under another title.** A new movie, show or episode
+  could take the number of one deleted before it, as after the newest title was deleted or a
+  library removed and added again, and history went on naming that number: the new title then
+  showed the old one's viewings and named its watchers. Now, when a number is taken again, the
+  old viewings stay in History by name and count for no title. Viewings that had passed to
+  another title before this release stay as they are: nothing says whose they were.
+- **The heatmap by time watched** counts time in the hours it was watched in. It put a whole
+  sitting on the hour it began.
+- **Live TV with shared sources** (`live_tv.share_sources`, off unless you turned it on):
+  someone who chose a channel while every tuner was in use waited 20 seconds and was told the
+  picture stalled. They are now told at once that every tuner is in use, and choosing a channel
+  asks the tuner again, so one freed since is used.
+- A search that is a number, such as 1917, is no longer dropped from a link to History or to
+  the Plex history.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.5.2. Earlier Mac and Windows apps offer the update under Check for updates.
+- The Android app (phone, tablet, Android TV and Fire TV on Fire OS), the iPhone and iPad app,
+  the Apple TV app, the Samsung and LG TV app and the Fire TV app for Vega OS stay at 3.5.1.
+  The Cast receiver has no changes.
+- What was tested. Every figure was read against made-up plays: the server's tests count them
+  by hand, and the pages were looked at in a browser, at a desktop's and a phone's width, as an
+  admin and as a member, against throwaway servers with a made-up household's history. The
+  server's reader of the address databases agrees with MaxMind's own reader on a month's real
+  DB-IP files for 47,599 addresses, and the lookup was turned on, used, turned off and
+  restarted on a throwaway server, with the files served from a local folder and then from
+  `downloads.watchmy.media`. Fetching was tried against stand-ins for both sources: a wrong
+  checksum, downloads cut short or too large, low disk space, a refused sign-in and a redirect
+  to another host. Live TV's totals were counted from real sessions on a stand-in tuner. Each
+  new query is inside its time at 250,000 plays on a Mac, and the server's and the web app's
+  test suites passed. Not tried yet: a real household's plays, so how often a wait's cause is
+  known, and whether the trouble figures read true, isn't known; a real library with years of
+  history; MaxMind itself, whose addresses, redirect and answers to a bad key were stand-ins;
+  a real tuner; a play converted by a real worker; the update's new indexes on a small NAS or a
+  slow disk; a tablet's width, Safari, Firefox and a screen reader; and Windows and Linux
+  beyond their tests.
+
 ## 3.5.1
 
 WatchMyMedia now has apps for Amazon's Fire TVs, and every app's words are in US English. A Fire
