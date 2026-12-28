@@ -195,7 +195,7 @@ describe('A viewing', () => {
     through('remote')
     const p = await draw(<Viewing groupId={9} />)
     await openPanel(/^Stream details/)
-    expect(p.words()).toContain('AddressNot known. A proxy in front of the server didn’t pass it on. What to do')
+    expect(p.words()).toContain('AddressNot known. It came through a proxy the server couldn’t take an address from. What to do')
     expect(document.querySelector('a[href$="#viewers-addresses-behind-a-proxy"]')?.textContent).toContain('What to do')
     const member = await draw(<Viewing groupId={9} />, { auth: person(false) })
     await openPanel(/^Stream details/)
@@ -205,7 +205,7 @@ describe('A viewing', () => {
     const home = await draw(<Viewing groupId={9} />)
     await openPanel(/^Stream details/)
     expect(home.words()).toContain('AddressNot known')
-    expect(home.words()).not.toContain('A proxy in front')
+    expect(home.words()).not.toContain('came through a proxy')
   })
 
   it('opens an admin its device and its address, and shows a member both as words', async () => {

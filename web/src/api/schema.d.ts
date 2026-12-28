@@ -8169,10 +8169,10 @@ export interface components {
             /** @description The proxy's own address, as the server sees it. */
             proxy: string;
             /**
-             * @description untrusted: the proxy is not in network.trusted_proxies, so the server does not believe what it says of its clients. unnamed: it is trusted, and its X-Forwarded-For named no client.
+             * @description untrusted: the proxy is not in network.trusted_proxies, so the server does not believe what it says of its clients. no-forwarded-for: it is not trusted either, and has forwarded a request with no client in X-Forwarded-For, the only header the server reads one from; listed as trusted as it is, everyone it forwards would count as the proxy's own machine. unnamed: it is trusted, and its X-Forwarded-For named no client.
              * @enum {string}
              */
-            why: "untrusted" | "unnamed";
+            why: "untrusted" | "no-forwarded-for" | "unnamed";
         };
         ApplyMatchInputBody: {
             /** @description Episode numbers; default to what the file name says. */

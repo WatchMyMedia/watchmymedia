@@ -72,6 +72,9 @@ function HiddenByProxy({ hidden }: { hidden: PlacesSetting['hiddenBy'] }) {
           <p>{part.todo}</p>
         </div>
       ))}
+      {words.notes.map((note) => (
+        <p key={note} className="mt-2.5">{note}</p>
+      ))}
       <p className="mt-2.5">
         <a href={PROXY_ADDRESSES_GUIDE} target="_blank" rel="noreferrer">{PROXY_ADDRESSES_GUIDE_LABEL}<OpensElsewhere /></a>
       </p>

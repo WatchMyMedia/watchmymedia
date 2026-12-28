@@ -51,7 +51,8 @@ export function Address({ ip, network }: { ip: string; network?: string }) {
 /**
  * Where an admin would read a play's address and the server never learned
  * one. A play from away has none only when a proxy brought it and the server
- * couldn't tell who for, so that is said, with the way to what to do.
+ * couldn't tell who for, so that is said, with the way to what to do. Whose
+ * proxy it was isn't known here, so nothing says it was the admin's.
  */
 export function NoAddress({ network }: { network?: string }) {
   if (network !== 'remote') return NO_ADDRESS

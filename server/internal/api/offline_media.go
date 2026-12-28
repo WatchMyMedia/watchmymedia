@@ -78,15 +78,10 @@ func offlineFetch(w http.ResponseWriter, r *http.Request, deps Deps) (offlineMed
 
 // transferInfo describes the fetch for Activity › Downloads.
 func transferInfo(r *http.Request, m offlineMedia, s *playback.Session) offline.Info {
-	network, ip := netguard.NetRemote, ""
-	if n, ok := netguard.From(r.Context()); ok {
-		if !n.Proxied {
-			network = netguard.Classify(n.IP)
-		}
-		if n.IP.IsValid() {
-			ip = n.IP.String()
-		}
-	}
+	// A client a proxy left unknown is away, with no address: the address
+	// the request came from is the proxy's.
+	n, _ := netguard.From(r.Context())
+	network, ip := netguard.Classify(n.Client()), netguard.ClientIP(r.Context())
 	info := offline.Info{Record: m.rec.PublicID, UserID: m.user.ID, UserName: m.user.Name, DeviceName: m.rec.DeviceName, FileID: m.file.ID,
 		Item: m.rec.Item, Quality: m.rec.Quality, Mode: m.rec.Mode, Network: network, IP: ip, SizeBytes: m.rec.SizeBytes,
 		Estimated: m.rec.Mode != string(playback.ModeDirect)}

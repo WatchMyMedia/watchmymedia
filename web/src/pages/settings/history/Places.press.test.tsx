@@ -38,16 +38,25 @@ afterEach(() => vi.useRealTimers())
 
 describe('Settings › Watch history: where addresses are', () => {
   it('says when a proxy keeps viewers’ addresses from the server, on or off, and nothing when none does', async () => {
-    const notice = () => [...box()!.querySelectorAll('[role="status"]')].find((m) => m.textContent?.includes('through your proxy'))
+    const notice = () => [...box()!.querySelectorAll('[role="status"]')].find((m) => m.textContent?.includes('through a proxy'))
     await page(ready)
     expect(notice()).toBeUndefined()
     for (const places of [off, ready]) {
       await page({ ...places, hiddenBy: [{ proxy: '127.0.0.1', why: 'untrusted' }] })
-      expect(said(notice())).toMatch(/^Activity has no address for people who come through your proxyA proxy at 127\.0\.0\.1 passes people on to this server/)
+      expect(said(notice())).toMatch(/^Activity has no address for people who come through a proxyA proxy at 127\.0\.0\.1 passes people on to this server/)
       // What to check comes before what to change: a proxy that sees one address for everyone mustn't be trusted.
       expect(said(notice())).toContain('If it has one address for everyone, as a proxy in Docker Desktop does, don’t: the server would count everyone as at home.')
+      expect(said(notice())).toContain('127.0.0.1 is this machine itself: listing it trusts every proxy that runs here, so check each one.')
       expect(notice()!.querySelector('a')?.getAttribute('href')).toBe('https://github.com/WatchMyMedia/watchmymedia/blob/main/docs/remote-access.md#viewers-addresses-behind-a-proxy')
     }
+  })
+
+  it('tells an admin not to trust a proxy that sends no X-Forwarded-For', async () => {
+    await page({ ...ready, hiddenBy: [{ proxy: '127.0.0.1', why: 'no-forwarded-for' }] })
+    const notice = said([...box()!.querySelectorAll('[role="status"]')].find((m) => m.textContent?.includes('through a proxy')))
+    expect(notice).toContain('without their address in X-Forwarded-For, the one header the server reads it from')
+    expect(notice).toContain('Don’t list it in network.trusted_proxies')
+    expect(notice).not.toContain('If it does, list')
   })
 
   it('says what it does and fetches before it is turned on, and that no address leaves the server', async () => {

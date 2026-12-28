@@ -67,7 +67,7 @@ describe('Now playing', () => {
     answer(server, { '/api/activity': live([livePlay({ network: 'remote' })]) })
     const p = await draw(<NowPlaying />)
     await openPanel(/^Stream details/)
-    expect(p.words()).toContain('AddressNot known. A proxy in front of the server didn’t pass it on. What to do')
+    expect(p.words()).toContain('AddressNot known. It came through a proxy the server couldn’t take an address from. What to do')
     const member = await draw(<NowPlaying />, { auth: person(false) })
     await openPanel(/^Stream details/)
     expect(member.words()).not.toContain('Address')

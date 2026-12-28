@@ -125,41 +125,70 @@ export const PROXY_ADDRESSES_GUIDE_LABEL = 'Viewers’ addresses behind a proxy,
 
 /** In place of an address the server never learned, where an admin would have read one. */
 export const NO_ADDRESS = 'Not known'
-/** Why, for a play from away: only a proxy leaves the server without one. */
-export const NO_ADDRESS_WHY = 'A proxy in front of the server didn’t pass it on.'
+/**
+ * Why, for a play from away: it has none only when a proxy brought it and the
+ * server couldn't tell who for. The proxy may be the admin's or the viewer's
+ * own, and Settings names only one on this machine or a private network, so
+ * this says no more than that.
+ */
+export const NO_ADDRESS_WHY = 'It came through a proxy the server couldn’t take an address from.'
 
 /** "127.0.0.1", "127.0.0.1 and ::1", "10.0.0.2, 10.0.0.3 and ::1". */
 const listWords = (names: readonly string[]) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
 
 const proxiesAt = (hidden: readonly HiddenBy[]) => `${hidden.length === 1 ? 'A proxy' : 'Proxies'} at ${listWords(hidden.map((h) => h.proxy))}`
 
+/** Where the list of trusted proxies is set. How an address is written there is the guide's to say: an IPv6 one needs quotes in the file. */
+const TRUSTED_PROXIES = 'network.trusted_proxies (WATCHMYMEDIA_TRUSTED_PROXIES in the environment)'
+
 /**
  * Why Activity has no address for the people a proxy brings, and what to do
- * about it: a paragraph for the proxies the server doesn't trust and one for
- * those it trusts that named nobody. Nothing where no proxy keeps them.
- * Trusting a proxy that sees one address for everyone, as one in Docker
- * Desktop does, would count everyone as at home, so that is said before it.
+ * about it: a paragraph for the proxies the server doesn't trust, one for
+ * those that send no X-Forwarded-For, and one for those it trusts that named
+ * nobody. Nothing where no proxy keeps them.
+ *
+ * The advice is about a list that decides who counts as at home, so it says
+ * what to check before anything is added to it. A proxy that knows one
+ * address for everyone (one in Docker Desktop), or that sends no
+ * X-Forwarded-For, would have the server take everybody for one machine
+ * once trusted, with nothing left to warn of it. One address stands for every
+ * proxy at it, and what is listed need not be a proxy of the admin's at all.
  */
-export function hiddenByWords(hidden: readonly HiddenBy[] | null | undefined): { title: string; parts: { what: string; todo: string }[] } | undefined {
+export function hiddenByWords(hidden: readonly HiddenBy[] | null | undefined): { title: string; parts: { what: string; todo: string }[]; notes: string[] } | undefined {
   if (!hidden?.length) return undefined
   const untrusted = hidden.filter((h) => h.why === 'untrusted')
-  const unnamed = hidden.filter((h) => h.why !== 'untrusted')
+  const bare = hidden.filter((h) => h.why === 'no-forwarded-for')
+  const unnamed = hidden.filter((h) => h.why !== 'untrusted' && h.why !== 'no-forwarded-for')
   const one = (of: readonly HiddenBy[]) => of.length === 1
+  const addresses = (of: readonly HiddenBy[]) => listWords(of.map((h) => h.proxy))
+  // The ones nobody listed: whether to list them is the question.
+  const unlisted = [...untrusted, ...bare]
+  const own = unlisted.filter((h) => h.proxy === '127.0.0.1' || h.proxy === '::1')
   return {
-    title: 'Activity has no address for people who come through your proxy',
+    title: 'Activity has no address for people who come through a proxy',
     parts: [
       ...(untrusted.length
         ? [{
             what: `${proxiesAt(untrusted)} ${one(untrusted) ? 'passes' : 'pass'} people on to this server, and the server isn’t set to believe what ${one(untrusted) ? 'it says' : 'they say'} of who those people are. What they watch is kept with no address, so there is none to show and nothing to look up.`,
-            todo: `First see what the proxy knows: its own log should have a different address for each viewer. If it does, add ${listWords(untrusted.map((h) => h.proxy))} to trusted_proxies in config.yaml and restart the server. If it has one address for everyone, as a proxy in Docker Desktop does, don’t: the server would count everyone as at home.`,
+            todo: `Before you trust a proxy, see what it knows: its own log should have a different address for each viewer. If it does, list ${addresses(untrusted)} in ${TRUSTED_PROXIES} and restart the server. If it has one address for everyone, as a proxy in Docker Desktop does, don’t: the server would count everyone as at home.`,
+          }]
+        : []),
+      ...(bare.length
+        ? [{
+            what: `${proxiesAt(bare)} ${one(bare) ? 'passes' : 'pass'} people on to this server without their address in X-Forwarded-For, the one header the server reads it from. What they watch is kept with no address.`,
+            todo: `Have ${one(bare) ? 'the proxy' : 'each proxy'} send every viewer’s address in X-Forwarded-For first. Don’t list ${one(bare) ? 'it' : 'them'} in ${TRUSTED_PROXIES} as ${one(bare) ? 'it is' : 'they are'}: the server would count everyone ${one(bare) ? 'it forwards' : 'they forward'} as the proxy’s own machine, at home.`,
           }]
         : []),
       ...(unnamed.length
         ? [{
             what: `${proxiesAt(unnamed)} ${one(unnamed) ? 'is' : 'are'} trusted, but passed people on without saying who they were: ${one(unnamed) ? 'its' : 'their'} X-Forwarded-For named no address. What those people watch is kept with no address.`,
-            todo: 'Have the proxy send each viewer’s address in X-Forwarded-For.',
+            todo: `Have ${one(unnamed) ? 'the proxy' : 'each proxy'} send every viewer’s address in X-Forwarded-For.`,
           }]
         : []),
+    ],
+    notes: [
+      ...(own.length ? [`${addresses(own)} ${one(own) ? 'is' : 'are'} this machine itself: listing ${one(own) ? 'it' : 'them'} trusts every proxy that runs here, so check each one.`] : []),
+      ...(unlisted.length ? [`If you run no proxy at ${one(unlisted) ? 'that address' : 'one of those addresses'}, a viewer’s own proxy sent what came from it, and there is nothing to change.`] : []),
     ],
   }
 }

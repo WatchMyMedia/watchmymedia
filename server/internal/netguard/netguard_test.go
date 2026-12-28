@@ -386,11 +386,12 @@ func TestHiding(t *testing.T) {
 	g := New(trusted, localPrefixes)
 	g.log = slog.New(slog.DiscardHandler)
 	h := g.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	send := func(remote, xff string) {
+	// send makes a request with headers given as name, value pairs.
+	send := func(remote string, header ...string) {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 		r.RemoteAddr = remote
-		if xff != "" {
-			r.Header.Set("X-Forwarded-For", xff)
+		for i := 0; i+1 < len(header); i += 2 {
+			r.Header.Add(header[i], header[i+1])
 		}
 		h.ServeHTTP(httptest.NewRecorder(), r)
 	}
@@ -398,20 +399,20 @@ func TestHiding(t *testing.T) {
 		t.Fatalf("before any request: %v", got)
 	}
 	// Nothing hides a client that comes by itself, or one a trusted proxy names.
-	send("192.168.1.20:1", "")
-	send("127.0.0.1:1", "")
-	send("10.9.0.1:1", "203.0.113.9")
+	send("192.168.1.20:1")
+	send("127.0.0.1:1")
+	send("10.9.0.1:1", "X-Forwarded-For", "203.0.113.9")
 	// A peer on the internet that names a client is nobody's proxy here.
-	send("198.51.100.7:1", "203.0.113.9")
+	send("198.51.100.7:1", "X-Forwarded-For", "203.0.113.9")
 	if got := g.Hiding(); len(got) != 0 {
 		t.Fatalf("with every client known, or the peer a stranger: %v", got)
 	}
 
 	// A proxy on this machine that isn't trusted, twice, and a trusted one
 	// whose header names nobody.
-	send("127.0.0.1:1", "203.0.113.9")
-	send("127.0.0.1:2", "203.0.113.10")
-	send("10.9.0.1:1", "not-an-ip")
+	send("127.0.0.1:1", "X-Forwarded-For", "203.0.113.9")
+	send("127.0.0.1:2", "X-Forwarded-For", "203.0.113.10")
+	send("10.9.0.1:1", "X-Forwarded-For", "not-an-ip")
 	want := []Hides{
 		{Proxy: netip.MustParseAddr("10.9.0.1"), Unnamed: true},
 		{Proxy: netip.MustParseAddr("127.0.0.1")},
@@ -420,9 +421,40 @@ func TestHiding(t *testing.T) {
 		t.Errorf("Hiding() = %v, want %v", got, want)
 	}
 
+	// One that forwards with no client in X-Forwarded-For would name nobody
+	// once trusted, and is told apart: by another header alone, by the
+	// header empty, and when it sent the header before and then didn't.
+	send("192.168.1.2:1", "X-Real-Ip", "203.0.113.9")
+	send("192.168.1.3:1", "Forwarded", "for=203.0.113.9")
+	send("192.168.1.4:1", "X-Forwarded-For", " , ", "X-Real-Ip", "203.0.113.9")
+	send("127.0.0.1:3", "X-Real-Ip", "203.0.113.9")
+	// The header with a client in it since doesn't take that back.
+	send("192.168.1.2:1", "X-Forwarded-For", "203.0.113.9")
+	want = []Hides{
+		{Proxy: netip.MustParseAddr("10.9.0.1"), Unnamed: true},
+		{Proxy: netip.MustParseAddr("127.0.0.1"), NoForwardedFor: true},
+		{Proxy: netip.MustParseAddr("192.168.1.2"), NoForwardedFor: true},
+		{Proxy: netip.MustParseAddr("192.168.1.3"), NoForwardedFor: true},
+		{Proxy: netip.MustParseAddr("192.168.1.4"), NoForwardedFor: true},
+	}
+	if got := g.Hiding(); !slices.Equal(got, want) {
+		t.Errorf("Hiding() = %v, want %v", got, want)
+	}
+	// What that warns of: listed as trusted, such a proxy's clients are the
+	// proxy's own machine, known and at home.
+	careless := New([]netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, localPrefixes)
+	var as Info
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	r.RemoteAddr = "127.0.0.1:3"
+	r.Header.Set("X-Real-Ip", "203.0.113.9")
+	careless.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { as, _ = From(r.Context()) })).ServeHTTP(httptest.NewRecorder(), r)
+	if as.Proxied || !as.Trusted || as.Client() != netip.MustParseAddr("127.0.0.1") || len(careless.Hiding()) != 0 {
+		t.Errorf("a trusted proxy without X-Forwarded-For forwards as %+v, hiding %v", as, careless.Hiding())
+	}
+
 	// No more than maxWarned are kept, and the ones kept stay.
 	for i := range 2 * maxWarned {
-		send(fmt.Sprintf("192.168.7.%d:1", i+1), "203.0.113.9")
+		send(fmt.Sprintf("192.168.7.%d:1", i+1), "X-Forwarded-For", "203.0.113.9")
 	}
 	got := g.Hiding()
 	if len(got) != maxWarned {
@@ -432,5 +464,20 @@ func TestHiding(t *testing.T) {
 		if !slices.Contains(got, w) {
 			t.Errorf("%v was dropped from %v", w, got)
 		}
+	}
+}
+
+// Where something in front gives every client one private address, as
+// Docker Desktop does for a published port, a stranger who sends a
+// forwarding header is listed under it: what is listed need not be a proxy.
+func TestHidingListsWhoeverSharesAPrivateAddress(t *testing.T) {
+	g := New(nil, localPrefixes)
+	g.log = slog.New(slog.DiscardHandler)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	r.RemoteAddr = "192.168.65.1:1"
+	r.Header.Set("X-Forwarded-For", "203.0.113.9")
+	g.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(httptest.NewRecorder(), r)
+	if got, want := g.Hiding(), []Hides{{Proxy: netip.MustParseAddr("192.168.65.1")}}; !slices.Equal(got, want) {
+		t.Errorf("Hiding() = %v, want %v", got, want)
 	}
 }

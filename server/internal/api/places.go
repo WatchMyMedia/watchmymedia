@@ -47,7 +47,7 @@ type PlacesSettings struct {
 // AddressesHiddenBy is a proxy whose clients the server has no address for.
 type AddressesHiddenBy struct {
 	Proxy string `json:"proxy" doc:"The proxy's own address, as the server sees it."`
-	Why   string `json:"why" enum:"untrusted,unnamed" doc:"untrusted: the proxy is not in network.trusted_proxies, so the server does not believe what it says of its clients. unnamed: it is trusted, and its X-Forwarded-For named no client."`
+	Why   string `json:"why" enum:"untrusted,no-forwarded-for,unnamed" doc:"untrusted: the proxy is not in network.trusted_proxies, so the server does not believe what it says of its clients. no-forwarded-for: it is not trusted either, and has forwarded a request with no client in X-Forwarded-For, the only header the server reads one from; listed as trusted as it is, everyone it forwards would count as the proxy's own machine. unnamed: it is trusted, and its X-Forwarded-For named no client."`
 }
 
 // hiddenBy is the proxies that leave the server without its clients'
@@ -56,8 +56,11 @@ func hiddenBy(g *netguard.Guard) []AddressesHiddenBy {
 	var out []AddressesHiddenBy
 	for _, h := range g.Hiding() {
 		why := "untrusted"
-		if h.Unnamed {
+		switch {
+		case h.Unnamed:
 			why = "unnamed"
+		case h.NoForwardedFor:
+			why = "no-forwarded-for"
 		}
 		out = append(out, AddressesHiddenBy{Proxy: h.Proxy.String(), Why: why})
 	}
