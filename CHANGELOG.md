@@ -15,8 +15,9 @@ day. Devices is a new tab, with a page for each device. An address opens a panel
 connected from it and, with Where addresses are turned on, the town and the provider, looked up
 in databases on the server's own disk, so no address is sent anywhere. All of it is in the web
 app. This release changes only the server, with the web app it serves, so only the server was
-built: the apps stay at 3.5.1, and the Cast receiver has no changes. None of it has been read
-against a real household's plays yet; "What was tested", at the end, says what has run where.
+built: the apps stay at 3.5.1, and the Cast receiver has no changes. A beta of it ran for a day
+on one household's server; "What was tested", at the end, says what that showed and what has
+not been tried.
 
 - This release changes the server's database. Back up before updating: Settings › Backups ›
   Back up now, or `watchmymedia backup`. Going back to 3.5.1 afterwards needs that backup. The
@@ -58,6 +59,16 @@ against a real household's plays yet; "What was tested", at the end, says what h
 - A server told never to reach the internet (`updates.enabled: false`) can't turn this on.
   `places.url` in the config file (`WATCHMYMEDIA_PLACES_URL`) is the folder DB-IP's databases
   come from, and an empty one turns off this alone.
+- **Behind a reverse proxy** the server learns a viewer's address only from the proxy: the
+  proxy has to know it, send it in `X-Forwarded-For` and be in the server's trusted proxies.
+  What comes through a proxy the server doesn't trust is kept with no address, so there is none
+  to open or look up. Settings › Watch history now says when that is happening, names the proxy
+  and says what to check before trusting it, and Activity says Not known where an admin would
+  read the address. Before, only the server's log said so.
+- A proxy that has one address for everyone, as one in Docker Desktop does, or that sends no
+  `X-Forwarded-For`, must not be added to the trusted proxies: the server would count everyone
+  it forwards as at home. The guide's Remote access page has a new section, Viewers' addresses
+  behind a proxy, with what to check and what shows when something is missing.
 
 **Addresses and devices**
 
@@ -141,6 +152,16 @@ against a real household's plays yet; "What was tested", at the end, says what h
   asks the tuner again, so one freed since is used.
 - A search that is a number, such as 1917, is no longer dropped from a link to History or to
   the Plex history.
+- **SWAG in Docker Desktop: check the address it shows.** The guide said Docker Desktop shows
+  every client of a proxy as `192.168.65.1`, the address the SWAG compose file keeps out of the
+  admin networks. On some machines it is another one, such as the gateway of SWAG's Docker
+  network (`172.19.0.1`), and then everyone who comes through SWAG counts as on your home
+  network, with first-run setup and admin as open as they are at home. The guide now says how
+  to read the address in SWAG's log and how to exclude it. The compose file's own setting is
+  as it was, so a server set up that way needs the check.
+- A download fetched through a proxy the server doesn't trust was listed in Activity ›
+  Downloads with the proxy's own address, as at home. It is now listed as away, with no
+  address.
 
 **Versions**
 
@@ -149,7 +170,14 @@ against a real household's plays yet; "What was tested", at the end, says what h
 - The Android app (phone, tablet, Android TV and Fire TV on Fire OS), the iPhone and iPad app,
   the Apple TV app, the Samsung and LG TV app and the Fire TV app for Vega OS stay at 3.5.1.
   The Cast receiver has no changes.
-- What was tested. Every figure was read against made-up plays: the server's tests count them
+- What was tested. A beta of this release ran for a day on one household's server, a Mac with
+  a reverse proxy in front. The update's database changes were applied to its history; DB-IP's
+  databases and then MaxMind's were fetched, MaxMind's with a real account; an address away
+  from home was opened and looked up; History, Devices, a device's and a person's page and
+  Stats' Watching were opened; and the server's log has no error from that day. That server's
+  proxy ran in Docker Desktop and left it with no addresses at all, which is where the notice
+  in Settings and the guide's correction come from. The proxy now runs on the Mac itself, and
+  addresses arrive. Every figure was read against made-up plays: the server's tests count them
   by hand, and the pages were looked at in a browser, at a desktop's and a phone's width, as an
   admin and as a member, against throwaway servers with a made-up household's history. The
   server's reader of the address databases agrees with MaxMind's own reader on a month's real
@@ -157,14 +185,17 @@ against a real household's plays yet; "What was tested", at the end, says what h
   restarted on a throwaway server, with the files served from a local folder and then from
   `downloads.watchmy.media`. Fetching was tried against stand-ins for both sources: a wrong
   checksum, downloads cut short or too large, low disk space, a refused sign-in and a redirect
-  to another host. Live TV's totals were counted from real sessions on a stand-in tuner. Each
-  new query is inside its time at 250,000 plays on a Mac, and the server's and the web app's
-  test suites passed. Not tried yet: a real household's plays, so how often a wait's cause is
-  known, and whether the trouble figures read true, isn't known; a real library with years of
-  history; MaxMind itself, whose addresses, redirect and answers to a bad key were stand-ins;
-  a real tuner; a play converted by a real worker; the update's new indexes on a small NAS or a
-  slow disk; a tablet's width, Safari, Firefox and a screen reader; and Windows and Linux
-  beyond their tests.
+  to another host. The notice about a proxy was looked at in a browser against a throwaway
+  server with a small proxy in front, and the address Docker Desktop shows was read on two
+  Macs, which differ. Live TV's totals were counted from real sessions on a stand-in tuner.
+  Each new query is inside its time at 250,000 plays on a Mac, and the server's and the web
+  app's test suites passed. Not tried yet: whether the trouble figures read true, and how often
+  a wait's cause is known, which nobody has compared with a household's plays; Stats' Playback,
+  Library and Live TV on a real server; a real library with years of history; MaxMind's answer
+  to a bad key, which was a stand-in; the notice on a real server, and Caddy, SWAG, nginx and
+  Tailscale Serve in front of one beyond that Mac; a real tuner; a play converted by a real
+  worker; the update's new indexes on a small NAS or a slow disk; a tablet's width, Safari,
+  Firefox and a screen reader; and Windows and Linux beyond their tests.
 
 ## 3.5.1
 
