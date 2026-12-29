@@ -149,7 +149,8 @@ type Guard struct {
 
 	log    *slog.Logger // nil is slog.Default()
 	mu     sync.Mutex
-	warned map[netip.Addr]bool // untrusted proxies already logged
+	warned map[netip.Addr]bool  // untrusted proxies already logged
+	hides  map[netip.Addr]Hides // the relays that left a client unknown (Hiding)
 }
 
 // New builds a guard from parsed prefixes. adminExcluded wins over
@@ -451,10 +452,11 @@ func forwardedClient(r *http.Request) netip.Addr {
 	return netip.Addr{}
 }
 
-// maxWarned bounds the untrusted proxies warned about, one line each.
+// maxWarned bounds the untrusted proxies warned about, one line each, and
+// the proxies Hiding lists.
 const maxWarned = 8
 
-// Warnings about proxies, logged once per proxy address (warnProxy).
+// Warnings about proxies, logged once per proxy address (unknownThrough).
 const (
 	untrustedWarning = "a proxy on this machine forwarded a request but is not trusted, so its clients count as unknown internet clients: no first-run setup, admin as away from home (HTTPS, remote admin on, the password asked again), and no client address in history; " +
 		"if it is your reverse proxy, add it to network.trusted_proxies (WATCHMYMEDIA_TRUSTED_PROXIES)"
@@ -462,24 +464,96 @@ const (
 		"check the proxy's X-Forwarded-For setting"
 )
 
-// warnProxy logs the first request from each proxy that leaves its client
-// unknown, saying what to do.
-func (g *Guard) warnProxy(proxy netip.Addr, msg string) {
+// Hides is a proxy in front of the server whose clients it could not name.
+// Each of them is an unknown internet client, so what they play is kept with
+// no address.
+type Hides struct {
+	Proxy netip.Addr
+	// Unnamed is true for a trusted proxy whose X-Forwarded-For named no
+	// client. Otherwise the proxy is not in trusted proxies, and what it
+	// says of its clients is not believed.
+	Unnamed bool
+	// NoForwardedFor is true for an untrusted proxy that has forwarded a
+	// request with no client in X-Forwarded-For: it sent Forwarded or
+	// X-Real-IP alone, or the header empty. Listing that proxy as trusted
+	// would not name its clients. clientIP reads no other header, and counts
+	// a trusted proxy's request without one as the proxy's own, so everyone
+	// it forwards would be that machine: at home, and trusted if it is.
+	NoForwardedFor bool
+}
+
+// Hiding lists the proxies that have left a client unknown since the guard
+// was made, by address. Only a peer on this machine, a private network or
+// the tailnet is listed (Info.Relay): one at a public address that sends
+// forwarding headers is in the log alone, because anyone on the internet can
+// send them. What is listed need not be a proxy of the admin's. Where
+// something in front gives every client one private address, as Docker
+// Desktop does for a published port, a stranger who sends such a header is
+// listed under that address. It holds no more than maxWarned, the first to
+// come. A proxy that stops, or one put right in the configuration, leaves
+// the list when the server next starts.
+func (g *Guard) Hiding() []Hides {
 	g.mu.Lock()
-	if g.warned[proxy] || len(g.warned) >= maxWarned {
-		g.mu.Unlock()
+	out := make([]Hides, 0, len(g.hides))
+	for _, h := range g.hides {
+		out = append(out, h)
+	}
+	g.mu.Unlock()
+	slices.SortFunc(out, func(a, b Hides) int { return a.Proxy.Compare(b.Proxy) })
+	return out
+}
+
+// namesAHop reports whether the request's X-Forwarded-For holds anything at
+// all: what clientIP would read a client from, once the peer is trusted.
+func namesAHop(r *http.Request) bool {
+	for _, h := range r.Header.Values("X-Forwarded-For") {
+		for hop := range strings.SplitSeq(h, ",") {
+			if strings.TrimSpace(hop) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// unknownThrough notes a request whose client a proxy left unknown: the
+// proxy is kept for Hiding when it is a relay, and the first request from
+// each proxy is logged, saying what to do. bare is a request with no client
+// in X-Forwarded-For. Every such request comes here, so all of it is settled
+// under one lock.
+func (g *Guard) unknownThrough(i Info, bare bool, msg string) {
+	relay := i.Relay()
+	g.mu.Lock()
+	if relay.IsValid() {
+		h, kept := g.hides[relay]
+		switch {
+		case kept && bare && !h.NoForwardedFor:
+			// It sent the header before and not now: the worse of the two is told.
+			h.NoForwardedFor = true
+			g.hides[relay] = h
+		case !kept && len(g.hides) < maxWarned:
+			if g.hides == nil {
+				g.hides = map[netip.Addr]Hides{}
+			}
+			g.hides[relay] = Hides{Proxy: relay, Unnamed: i.unnamed, NoForwardedFor: bare && !i.unnamed}
+		}
+	}
+	warn := !g.warned[i.IP] && len(g.warned) < maxWarned
+	if warn {
+		if g.warned == nil {
+			g.warned = map[netip.Addr]bool{}
+		}
+		g.warned[i.IP] = true
+	}
+	g.mu.Unlock()
+	if !warn {
 		return
 	}
-	if g.warned == nil {
-		g.warned = map[netip.Addr]bool{}
-	}
-	g.warned[proxy] = true
-	g.mu.Unlock()
 	log := g.log
 	if log == nil {
 		log = slog.Default()
 	}
-	log.Warn(msg, "proxy", proxy.String())
+	log.Warn(msg, "proxy", i.IP.String())
 }
 
 // Middleware stores Info on every request's context.
@@ -493,10 +567,10 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 			// every address admit it.
 			info.Proxied, info.Trusted = true, g.adminAll
 			info.Forwarded = forwardedClient(r)
-			g.warnProxy(ip, untrustedWarning)
+			g.unknownThrough(info, !namesAHop(r), untrustedWarning)
 		case !named:
 			info.Proxied, info.unnamed, info.Trusted = true, true, g.adminAll
-			g.warnProxy(ip, unnamedWarning)
+			g.unknownThrough(info, false, unnamedWarning)
 		}
 		info.RemoteAdmin = g.RemoteAdmin()
 		info.Home = info.Trusted && !g.adminAll

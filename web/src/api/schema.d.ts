@@ -8165,6 +8165,15 @@ export interface components {
              */
             withinKm?: number;
         };
+        AddressesHiddenBy: {
+            /** @description The proxy's own address, as the server sees it. */
+            proxy: string;
+            /**
+             * @description untrusted: the proxy is not in network.trusted_proxies, so the server does not believe what it says of its clients. no-forwarded-for: it is not trusted either, and has forwarded a request with no client in X-Forwarded-For, the only header the server reads one from; listed as trusted as it is, everyone it forwards would count as the proxy's own machine. unnamed: it is trusted, and its X-Forwarded-For named no client.
+             * @enum {string}
+             */
+            why: "untrusted" | "no-forwarded-for" | "unnamed";
+        };
         ApplyMatchInputBody: {
             /** @description Episode numbers; default to what the file name says. */
             episodes?: number[] | null;
@@ -13193,6 +13202,8 @@ export interface components {
             enabled: boolean;
             /** @description Why the last check or fetch failed, in plain words; absent when it didn't. The last good database stays in place. */
             error?: string;
+            /** @description The proxies in front of this server that have left it without a client's address since it started. What comes through one is kept with no address, so Activity has none to show or to look up for it. Absent when there is none. */
+            hiddenBy?: components["schemas"]["AddressesHiddenBy"][] | null;
             /** @description The MaxMind Account ID kept with a license key. */
             maxmindAccountId?: string;
             /** @description A MaxMind license key is kept. The key itself is in no reply. */

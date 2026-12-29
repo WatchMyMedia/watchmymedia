@@ -96,7 +96,14 @@ the user asks in this conversation; see Authority in the root file.
   (`src/lib/titlePage.ts`), with the sound's own kind (DTS-HD MA) where the
   server names it. An
   IP address is always drawn by `Address` (`Address.tsx`), a button for who
-  connected from it to an admin and words alone to anyone else. Its panel
+  connected from it to an admin and words alone to anyone else. Where the
+  server kept none, an admin reads `NoAddress` in its place (Not known, and
+  for a play from away that it came through a proxy, with the guide; whose
+  proxy isn't known there, so it never says the admin's), and
+  Settings › Watch history names the proxy from the lookup's `hiddenBy`
+  (`hiddenByWords`), saying what to check before the proxy is trusted and
+  never to trust one that sends no `X-Forwarded-For`; a member reads no row
+  at all. Its panel
   also says roughly where the address is and whose network it is on
   (`AddressPlace.tsx`), which the server looks up on its own disk once an
   admin turns that on, in Settings › Watch history or from the panel. The

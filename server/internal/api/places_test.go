@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/geoip"
 	"watchmymedia/server/internal/geoip/geoiptest"
+	"watchmymedia/server/internal/netguard"
 )
 
 // placesEnv is a historyEnv whose server can look up where addresses are,
@@ -483,11 +485,98 @@ func TestPlacesWithoutTheInternet(t *testing.T) {
 	put(`{"placesMaxMind":{"accountId":"","licenseKey":""}}`, http.StatusOK)
 	var s Settings
 	doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/settings", "", &s)
-	if s.Places == nil || *s.Places != (PlacesSettings{Source: "dbip", State: "off"}) {
+	if s.Places == nil || !reflect.DeepEqual(*s.Places, PlacesSettings{Source: "dbip", State: "off"}) {
 		t.Errorf("places = %+v", s.Places)
 	}
 	var p ActivityAddressPlace
 	if r := doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/activity/addresses/"+geoiptest.InTown+"/place", "", &p); r.StatusCode != http.StatusOK || p.Lookup != "off" {
 		t.Errorf("a place -> %d %+v", r.StatusCode, p)
 	}
+}
+
+// The settings name the proxies that leave the server without its clients'
+// addresses, and why each does: nothing in Activity can, as what came through
+// one has no address to open.
+func TestSettingsNameTheProxiesThatHideAddresses(t *testing.T) {
+	t.Parallel()
+	hidden := func(t *testing.T, srv *testEnv) []AddressesHiddenBy {
+		t.Helper()
+		var s Settings
+		if r := doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/settings", "", &s); r.StatusCode != http.StatusOK || s.Places == nil {
+			t.Fatalf("the settings -> %d %s", r.StatusCode, r.Body)
+		}
+		return s.Places.HiddenBy
+	}
+	// A request the proxy forwards, with the header it names its client in:
+	// whoever it is for, the server can't tell.
+	through := func(t *testing.T, srv *testEnv, header, value string) {
+		t.Helper()
+		doJSON(t, srv.client, http.MethodGet, srv.URL+"/api/server", "", nil, header, value)
+	}
+
+	t.Run("one that isn't trusted", func(t *testing.T) {
+		t.Parallel()
+		srv := newTestServer(t)
+		if got := hidden(t, srv); got != nil {
+			t.Fatalf("with nothing forwarded yet: %+v", got)
+		}
+		through(t, srv, "X-Forwarded-For", "203.0.113.9")
+		through(t, srv, "X-Forwarded-For", "203.0.113.10")
+		want := []AddressesHiddenBy{{Proxy: "127.0.0.1", Why: "untrusted"}}
+		if got := hidden(t, srv); !slices.Equal(got, want) {
+			t.Errorf("hiddenBy = %+v, want %+v", got, want)
+		}
+		// Saving a setting answers with them too.
+		var saved Settings
+		if r := doJSON(t, srv.client, http.MethodPut, srv.URL+"/api/settings", `{"placesEnabled":false}`, &saved); r.StatusCode != http.StatusOK || saved.Places == nil || !slices.Equal(saved.Places.HiddenBy, want) {
+			t.Fatalf("saving a setting -> %d %s", r.StatusCode, r.Body)
+		}
+		// A member is told nothing of the server's settings, these included.
+		member, _ := securityTestUser(t, srv, "kid")
+		if r := doJSON(t, member, http.MethodGet, srv.URL+"/api/settings", "", nil); r.StatusCode != http.StatusForbidden || bytes.Contains(r.Body, []byte("127.0.0.1")) {
+			t.Errorf("a member reads the settings -> %d %s", r.StatusCode, r.Body)
+		}
+	})
+
+	t.Run("one that sends no X-Forwarded-For", func(t *testing.T) {
+		t.Parallel()
+		srv := newTestServer(t)
+		// It names its client in the header nginx's real_ip docs use, which the server doesn't read.
+		through(t, srv, "X-Real-Ip", "203.0.113.9")
+		want := []AddressesHiddenBy{{Proxy: "127.0.0.1", Why: "no-forwarded-for"}}
+		if got := hidden(t, srv); !slices.Equal(got, want) {
+			t.Errorf("hiddenBy = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("a trusted one that names nobody", func(t *testing.T) {
+		t.Parallel()
+		srv := newTestServerWith(t, func(d *Deps) {
+			loopback := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+			d.Net = netguard.New(loopback, loopback)
+		})
+		// It names a client: nothing is hidden.
+		through(t, srv, "X-Forwarded-For", "203.0.113.9")
+		if got := hidden(t, srv); got != nil {
+			t.Fatalf("with every client named: %+v", got)
+		}
+		through(t, srv, "X-Forwarded-For", "unknown")
+		want := []AddressesHiddenBy{{Proxy: "127.0.0.1", Why: "unnamed"}}
+		if got := hidden(t, srv); !slices.Equal(got, want) {
+			t.Errorf("hiddenBy = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("in the answer to asking for newer databases", func(t *testing.T) {
+		t.Parallel()
+		e := newPlacesEnv(t)
+		e.put(`{"placesEnabled":true}`, http.StatusOK)
+		e.until("ready")
+		through(t, e.testEnv, "X-Forwarded-For", "203.0.113.9")
+		var p PlacesSettings
+		want := []AddressesHiddenBy{{Proxy: "127.0.0.1", Why: "untrusted"}}
+		if r := doJSON(t, e.client, http.MethodPost, e.URL+"/api/settings/places/fetch", "", &p); r.StatusCode != http.StatusOK || !slices.Equal(p.HiddenBy, want) {
+			t.Errorf("asking for newer databases -> %d %s, want hiddenBy %+v", r.StatusCode, r.Body, want)
+		}
+	})
 }

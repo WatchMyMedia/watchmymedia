@@ -39,6 +39,32 @@ type PlacesSettings struct {
 	Available        bool       `json:"available" doc:"False on a server told never to reach the internet (updates.enabled or places.url in its configuration), where the lookup can't be turned on."`
 	MaxMindAccountID string     `json:"maxmindAccountId,omitempty" required:"false" doc:"The MaxMind Account ID kept with a license key."`
 	MaxMindKeySet    bool       `json:"maxmindKeySet" doc:"A MaxMind license key is kept. The key itself is in no reply."`
+	// HiddenBy tells an admin why Activity has no address for the people a
+	// proxy brings: nothing else does, since such a play has none to open.
+	HiddenBy []AddressesHiddenBy `json:"hiddenBy,omitempty" required:"false" doc:"The proxies in front of this server that have left it without a client's address since it started. What comes through one is kept with no address, so Activity has none to show or to look up for it. Absent when there is none."`
+}
+
+// AddressesHiddenBy is a proxy whose clients the server has no address for.
+type AddressesHiddenBy struct {
+	Proxy string `json:"proxy" doc:"The proxy's own address, as the server sees it."`
+	Why   string `json:"why" enum:"untrusted,no-forwarded-for,unnamed" doc:"untrusted: the proxy is not in network.trusted_proxies, so the server does not believe what it says of its clients. no-forwarded-for: it is not trusted either, and has forwarded a request with no client in X-Forwarded-For, the only header the server reads one from; listed as trusted as it is, everyone it forwards would count as the proxy's own machine. unnamed: it is trusted, and its X-Forwarded-For named no client."`
+}
+
+// hiddenBy is the proxies that leave the server without its clients'
+// addresses, as the settings say them.
+func hiddenBy(g *netguard.Guard) []AddressesHiddenBy {
+	var out []AddressesHiddenBy
+	for _, h := range g.Hiding() {
+		why := "untrusted"
+		switch {
+		case h.Unnamed:
+			why = "unnamed"
+		case h.NoForwardedFor:
+			why = "no-forwarded-for"
+		}
+		out = append(out, AddressesHiddenBy{Proxy: h.Proxy.String(), Why: why})
+	}
+	return out
 }
 
 // PlacesMaxMindUpdate is a MaxMind sign-in, or with both empty the end of it.
@@ -125,7 +151,7 @@ func registerPlaces(h huma.API, deps Deps) {
 		if err := placesError(deps.Places.FetchNow()); err != nil {
 			return nil, err
 		}
-		return &PlacesSettingsOutput{Body: *placesSettings(deps.Places.Status())}, nil
+		return &PlacesSettingsOutput{Body: *placesSettings(deps)}, nil
 	})
 }
 
@@ -192,7 +218,8 @@ func (n *nearer) devices(entries []activity.DeviceEntry) []activity.DeviceEntry 
 	return entries
 }
 
-func placesSettings(s geoip.Status) *PlacesSettings {
+func placesSettings(deps Deps) *PlacesSettings {
+	s := deps.Places.Status()
 	when := func(t time.Time) *time.Time {
 		if t.IsZero() {
 			return nil
@@ -200,7 +227,8 @@ func placesSettings(s geoip.Status) *PlacesSettings {
 		return new(t.UTC())
 	}
 	return &PlacesSettings{Enabled: s.Enabled, Source: s.Source, State: string(s.State), DatabaseDate: when(s.DatabaseDate), CheckedAt: when(s.CheckedAt),
-		SizeBytes: s.SizeBytes, Error: s.Error, Available: s.Available, MaxMindAccountID: s.AccountID, MaxMindKeySet: s.KeySet}
+		SizeBytes: s.SizeBytes, Error: s.Error, Available: s.Available, MaxMindAccountID: s.AccountID, MaxMindKeySet: s.KeySet,
+		HiddenBy: hiddenBy(deps.Net)}
 }
 
 // savePlacesMaxMind keeps a MaxMind sign-in MaxMind has taken, or forgets the

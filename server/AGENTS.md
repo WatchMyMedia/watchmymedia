@@ -619,6 +619,29 @@ admin an address and its network gets its `near` from the same `nearer`, and
 a page that shows one owes the database its credit, which `GET
 /api/activity/places` says whose it is.
 
+**A play with no address.** What comes through a proxy the server can't name
+the client of (`netguard`: an untrusted one, or a trusted one whose
+`X-Forwarded-For` names nobody) is kept with no address and as `remote`, so
+there is nothing in Activity to open or look up; a download's transfer goes
+by the same rule (`transferInfo`). `Guard.Hiding` remembers those proxies
+since the start, and the lookup's settings carry them as `hiddenBy`
+(`places.go`) for the web to say so. It is told to admins only, in the
+settings: keep a proxy's address out of replies members read.
+
+- Only a peer on this machine, a private network or the tailnet is listed
+  (`Info.Relay`), and no more than eight, the first to come. One at a public
+  address is in the log alone. What is listed need not be the admin's proxy:
+  where something in front gives every client one private address (Docker
+  Desktop's published ports), a stranger who sends a forwarding header is
+  listed under it.
+- `why` tells apart an untrusted proxy that has sent no client in
+  `X-Forwarded-For` (`no-forwarded-for`). Listed as trusted as it is,
+  `clientIP` would count everyone it forwards as the proxy's own machine, at
+  home and trusted, and nothing would warn of it. The same holds for a
+  trusted proxy that knows one address for everyone. So whatever tells an
+  admin to add a proxy to `trusted_proxies` says first what to check: that
+  it knows a different address for each viewer, and sends it in that header.
+
 **The library's titles.** `Titles` (`titles.go`) lists every movie and show
 that has a present file, with what was watched of each, and `Title`
 (`title.go`) is one title's page. Both are an admin's, and only read. A

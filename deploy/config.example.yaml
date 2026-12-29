@@ -123,7 +123,9 @@ network:
   # or second password here. With remote_admin: false, admin works only here.
   # "local" is loopback, private LAN and Tailscale; also CIDR ranges or "any".
   # "!" excludes a range, e.g. [local, "!192.168.65.0/24"] behind a proxy
-  # in Docker Desktop, which shows every client as 192.168.65.1.
+  # in Docker Desktop, which shows every client as one address of its own:
+  # 192.168.65.1, or the gateway of the proxy's Docker network (172.19.0.1,
+  # say). Exclude the one the proxy's access log shows.
   admin_networks: [local]
   # Allow admins anywhere over HTTPS, with password re-entry for sensitive
   # actions. Unset uses the Security switch (default on). A configured value

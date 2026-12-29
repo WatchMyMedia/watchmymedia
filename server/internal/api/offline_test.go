@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/offline"
 	"watchmymedia/server/internal/playback"
 )
@@ -280,6 +282,26 @@ func TestOfflineTransferAddressIsForAdmins(t *testing.T) {
 	}
 	if v := transferView(Deps{}, tr, false); v.IP != "" {
 		t.Errorf("a member sees %q", v.IP)
+	}
+}
+
+// A download fetched through a proxy that left its client unknown is from
+// away, and has no address: the one the request came from is the proxy's.
+func TestTransferHasNoAddressThroughAnUnknownProxy(t *testing.T) {
+	t.Parallel()
+	from := func(i netguard.Info) offline.Info {
+		r := httptest.NewRequestWithContext(netguard.NewContext(t.Context(), i), http.MethodGet, "/", nil)
+		return transferInfo(r, offlineMedia{}, nil)
+	}
+	proxy, phone := netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("192.168.1.40")
+	if got := from(netguard.Info{IP: proxy, Proxied: true}); got.IP != "" || got.Network != netguard.NetRemote {
+		t.Errorf("through an unknown proxy: %q on %s", got.IP, got.Network)
+	}
+	if got := from(netguard.Info{IP: phone}); got.IP != "192.168.1.40" || got.Network != netguard.NetLocal {
+		t.Errorf("by itself: %q on %s", got.IP, got.Network)
+	}
+	if got := from(netguard.Info{}); got.IP != "" || got.Network != netguard.NetRemote {
+		t.Errorf("with nothing known: %q on %s", got.IP, got.Network)
 	}
 }
 

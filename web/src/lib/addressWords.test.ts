@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import { errorText } from '../components/settings/hooks'
-import { addressesWords, databasesWords, fetchingWords, inHistoryWords, isAccountId, maxMindRefusal, maxMindSaved, newestOnly, maxMindRemoved, offWords, onNetwork, placeNews, placeOnMap, PLACES_CREDIT, PLACES_DETAIL, removeMaxMindWords, roughlyWhere, seenWords, turnOffWords, viewingsLast, type Place, type PlacesSetting } from './addressWords'
+import { addressesWords, databasesWords, fetchingWords, hiddenByWords, inHistoryWords, isAccountId, maxMindRefusal, maxMindSaved, newestOnly, maxMindRemoved, offWords, onNetwork, placeNews, placeOnMap, PLACES_CREDIT, PLACES_DETAIL, removeMaxMindWords, roughlyWhere, seenWords, turnOffWords, viewingsLast, type Place, type PlacesSetting } from './addressWords'
 
 const now = new Date(2026, 11, 23, 18, 0)
 const at = (month: number, day: number, hour = 12) => new Date(2026, month - 1, day, hour).toISOString()
@@ -132,6 +132,54 @@ describe('looking places up, in words', () => {
     expect(removeMaxMindWords(false)).toEqual({ title: 'Remove the MaxMind key?', deleted: ['Your MaxMind Account ID and license key, from this server. Your MaxMind account stays as it is.'] })
     expect([maxMindRemoved(true), maxMindRemoved(false)]).toEqual(['Removed. The server uses DB-IP’s databases.', 'Removed.'])
     expect([maxMindSaved(true), maxMindSaved(false)].map((w) => w.includes('from now on'))).toEqual([true, false])
+  })
+
+  it('says which proxies keep viewers’ addresses from the server, and what to check before trusting one', () => {
+    expect([hiddenByWords(undefined), hiddenByWords(null), hiddenByWords([])]).toEqual([undefined, undefined, undefined])
+    const one = hiddenByWords([{ proxy: '127.0.0.1', why: 'untrusted' }])!
+    expect(one.title).toBe('Activity has no address for people who come through a proxy')
+    expect(one.parts).toEqual([{
+      what: 'A proxy at 127.0.0.1 passes people on to this server, and the server isn’t set to believe what it says of who those people are. What they watch is kept with no address, so there is none to show and nothing to look up.',
+      todo: 'Before you trust a proxy, see what it knows: its own log should have a different address for each viewer. If it does, list 127.0.0.1 in network.trusted_proxies (WATCHMYMEDIA_TRUSTED_PROXIES in the environment) and restart the server. If it has one address for everyone, as a proxy in Docker Desktop does, don’t: the server would count everyone as at home.',
+    }])
+    // This machine's own address stands for every proxy on it, and what is listed may be nobody's proxy here.
+    expect(one.notes).toEqual([
+      '127.0.0.1 is this machine itself: listing it trusts every proxy that runs here, so check each one.',
+      'If you run no proxy at that address, a viewer’s own proxy sent what came from it, and there is nothing to change.',
+    ])
+    // Several are named together, and a trusted one that names nobody has advice of its own.
+    const both = hiddenByWords([{ proxy: '10.0.0.2', why: 'untrusted' }, { proxy: '10.9.0.1', why: 'unnamed' }, { proxy: '::1', why: 'untrusted' }, { proxy: '10.0.0.3', why: 'untrusted' }])!
+    expect(both.parts.map((p) => p.what.split(',')[0])).toEqual(['Proxies at 10.0.0.2', 'A proxy at 10.9.0.1 is trusted'])
+    expect(both.parts[0]).toMatchObject({ what: expect.stringMatching(/^Proxies at 10\.0\.0\.2, ::1 and 10\.0\.0\.3 pass people on to this server, and the server isn’t set to believe what they say /), todo: expect.stringContaining('list 10.0.0.2, ::1 and 10.0.0.3 in network.trusted_proxies') })
+    expect(both.parts[1]).toEqual({
+      what: 'A proxy at 10.9.0.1 is trusted, but passed people on without saying who they were: its X-Forwarded-For named no address. What those people watch is kept with no address.',
+      todo: 'Have the proxy send every viewer’s address in X-Forwarded-For.',
+    })
+    expect(both.notes).toEqual([
+      '::1 is this machine itself: listing it trusts every proxy that runs here, so check each one.',
+      'If you run no proxy at one of those addresses, a viewer’s own proxy sent what came from it, and there is nothing to change.',
+    ])
+    const trusted = hiddenByWords([{ proxy: '10.9.0.1', why: 'unnamed' }, { proxy: '10.9.0.2', why: 'unnamed' }])!
+    expect(trusted.parts[0].what).toMatch(/^Proxies at 10\.9\.0\.1 and 10\.9\.0\.2 are trusted, but passed people on without saying who they were: their X-Forwarded-For /)
+    // A proxy that is trusted already is the admin's own, and nothing more is to be listed.
+    expect(trusted.notes).toEqual([])
+    // The config file's own words aren't written here: an IPv6 address needs quotes there, and the guide has them.
+    expect(JSON.stringify([one, both, trusted])).not.toMatch(/config\.yaml|\[127/)
+  })
+
+  it('never says to trust a proxy that sends no X-Forwarded-For as it is', () => {
+    const bare = hiddenByWords([{ proxy: '127.0.0.1', why: 'no-forwarded-for' }])!
+    expect(bare.parts).toEqual([{
+      what: 'A proxy at 127.0.0.1 passes people on to this server without their address in X-Forwarded-For, the one header the server reads it from. What they watch is kept with no address.',
+      todo: 'Have the proxy send every viewer’s address in X-Forwarded-For first. Don’t list it in network.trusted_proxies (WATCHMYMEDIA_TRUSTED_PROXIES in the environment) as it is: the server would count everyone it forwards as the proxy’s own machine, at home.',
+    }])
+    expect(JSON.stringify(bare.parts)).not.toMatch(/If it does, list/)
+    const two = hiddenByWords([{ proxy: '10.0.0.2', why: 'no-forwarded-for' }, { proxy: '10.0.0.3', why: 'no-forwarded-for' }, { proxy: '10.0.0.4', why: 'untrusted' }])!
+    expect(two.parts.map((p) => p.what.split(' people on')[0])).toEqual(['A proxy at 10.0.0.4 passes', 'Proxies at 10.0.0.2 and 10.0.0.3 pass'])
+    expect(two.parts[1].todo).toBe('Have each proxy send every viewer’s address in X-Forwarded-For first. Don’t list them in network.trusted_proxies (WATCHMYMEDIA_TRUSTED_PROXIES in the environment) as they are: the server would count everyone they forward as the proxy’s own machine, at home.')
+    // The advice to list one names only the proxy that sends the header.
+    expect(two.parts[0].todo).toContain('list 10.0.0.4 in network.trusted_proxies')
+    expect(two.notes).toEqual(['If you run no proxy at one of those addresses, a viewer’s own proxy sent what came from it, and there is nothing to change.'])
   })
 
   it('knows an Account ID', () => {
