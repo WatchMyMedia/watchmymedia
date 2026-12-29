@@ -22,8 +22,7 @@ import (
 // call. Apps don't loop over the single routes, which stay as they are.
 
 // maxSelection is the most titles one bulk call takes: what a selection
-// holds at most in the apps. It is a guess at what a person picks at once,
-// kept in one place to change.
+// holds at most in the apps.
 const maxSelection = 500
 
 // undoFor is how long a bulk change's Undo is good for. A mark's sends to
