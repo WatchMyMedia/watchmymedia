@@ -2,6 +2,7 @@ package integrations
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -224,7 +225,7 @@ func TestRescanWaitsUntilThePathIsGone(t *testing.T) {
 		still, gone := filepath.Join(lib, "Still (2001)"), filepath.Join(lib, "Gone (2002)")
 		_ = os.MkdirAll(still, 0o755)
 
-		s.rescanWhenGone(1, []string{lib}, []string{gone, still, filepath.Join(t.TempDir(), "outside")})
+		s.rescanWhenGone(1, []string{lib}, []string{gone, still, filepath.Join(t.TempDir(), "outside")}, goneWait)
 		if got := sc.got(); !slices.Equal(got, []string{gone}) {
 			t.Fatalf("scanned %v at once, want only what is gone", got)
 		}
@@ -250,7 +251,7 @@ func TestRescanStopsOnShutdown(t *testing.T) {
 		lib := t.TempDir()
 		still := filepath.Join(lib, "Still (2001)")
 		_ = os.MkdirAll(still, 0o755)
-		s.rescanWhenGone(1, []string{lib}, []string{still})
+		s.rescanWhenGone(1, []string{lib}, []string{still}, goneWait)
 		synctest.Sleep(3 * goneEvery)
 		shutdown()
 		synctest.Wait() // Test fails if the loop is still running when it returns
@@ -729,4 +730,61 @@ func seerrCallIndex(app *seerrtest.App, method, path string) int {
 	app.Lock()
 	defer app.Unlock()
 	return slices.IndexFunc(app.Calls, func(c seerrtest.Call) bool { return c.Method == method && c.Path == path })
+}
+
+// Several episodes of a show are one delete: one unmonitor and one file
+// delete in Sonarr, a file that holds an episode not picked said in the
+// preview, Seerr told once with the seasons involved, and requests for
+// those seasons closed.
+func TestDeleteSeveralEpisodesOfAShow(t *testing.T) {
+	e := setupDelete(t)
+	harborLights(e)
+	app, _ := e.withSeerr(t, nil)
+	e.s.refreshAll(e.ctx)
+	open := e.request(t, "tv", 800001, "approved", "[1,2,3]")
+	target := DeleteTarget{Type: "episodes", LibraryID: e.tv.ID, LibraryPaths: []string{e.tv.Path}, TMDBID: 800001, Picks: []EpisodePick{
+		{Season: 1, Episode: 1, Files: []string{e.local("/tv/Harbor Lights/Season 01/Harbor Lights S01E01-E02.mkv")}},
+		{Season: 2, Episode: 1, Files: []string{e.local("/tv/Harbor Lights/Season 02/Harbor Lights S02E01.mkv")}},
+		// No file anywhere: unmonitored all the same.
+		{Season: 2, Episode: 2},
+	}}
+	p := e.s.PreviewDelete(e.ctx, target)
+	if len(p.Apps) != 1 || p.Files != 2 || p.Size != 500 || !slices.Equal(p.Apps[0].Others, []EpisodeNumber{{1, 2}}) {
+		t.Errorf("preview = %+v", p)
+	}
+	res, err := e.s.DeleteInRun(e.ctx, e.admin, target, DeleteOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mon := e.sonarr.CallsTo(http.MethodPut, "/episode/monitor")
+	if len(mon) != 1 || fmt.Sprint(mon[0].Body["episodeIds"]) != "[71 72 81 82]" {
+		t.Errorf("unmonitor = %+v", mon)
+	}
+	del := e.sonarr.CallsTo(http.MethodDelete, "/episodefile/bulk")
+	if len(del) != 1 || fmt.Sprint(del[0].Body["episodeFileIds"]) != "[701 702]" {
+		t.Errorf("file deletes = %+v", del)
+	}
+	if res.Seerr == nil || res.Seerr.Error != "" || len(app.CallsTo(http.MethodDelete, "/media/41")) != 1 {
+		t.Errorf("seerr = %+v, clears %d", res.Seerr, len(app.CallsTo(http.MethodDelete, "/media/41")))
+	}
+	if r := e.requestRow(t, open); r.Status != "approved" || r.Seasons != "[3]" {
+		t.Errorf("request = %s %s, want approved [3]", r.Status, r.Seasons)
+	}
+}
+
+// A delete in a run waits for an app as long as its recycling bin's copy
+// could take, up to a bound; with no bin, as long as a single delete.
+func TestCopyWaitGrowsWithTheBin(t *testing.T) {
+	for _, c := range []struct {
+		a    DeleteApp
+		want time.Duration
+	}{
+		{DeleteApp{Size: 50 << 30}, deleteWait},
+		{DeleteApp{Size: 600 * copyRate, RecycleBin: "/data/recycle"}, deleteWait + 10*time.Minute},
+		{DeleteApp{Size: 4 << 40, RecycleBin: "/data/recycle"}, copyWaitMost},
+	} {
+		if got := copyWait(c.a); got != c.want {
+			t.Errorf("copyWait(%d bytes, bin %q) = %v, want %v", c.a.Size, c.a.RecycleBin, got, c.want)
+		}
+	}
 }

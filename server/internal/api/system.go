@@ -322,8 +322,17 @@ type HealthOutput struct {
 // wants, and with events in it the app's next reports carry events
 // (PlayerEvent): the first picture, waits, jumps, changes of quality, errors
 // and changes of track. An app that wasn't asked sends none, as a server
-// below this level refuses a report that has them.
-const APILevel = 51
+// below this level refuses a report that has them. 52: several titles at
+// once. bulkWatch marks movies, shows and episodes watched or not, or hides
+// them, in one change, or marks an episode and every one before it
+// (through), and undoBulkWatch takes it back for a minute after;
+// bulkWatchlist adds or removes several titles of a watchlist, with its own
+// undo; setUserLimitTitles changes several of a person's title limits in one
+// save; and admins delete several movies, shows, episodes and recordings in
+// one run in the background (previewBulkDelete, startBulkDelete,
+// getBulkDelete, stopBulkDelete, and the delete.progress and delete.finished
+// events). A server below this level answers these routes 404.
+const APILevel = 52
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {
