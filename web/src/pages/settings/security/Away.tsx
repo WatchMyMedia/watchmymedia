@@ -174,7 +174,8 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
     try {
       answer = await check.mutateAsync(origin!)
     } catch (error) {
-      if (here.current) setRefusal({ title: 'The address wasn’t checked', body: `${sentence(errorText(error))} Nothing was saved.` })
+      // Cancelling the password step leaves the step as it was, with nothing to say.
+      if (here.current && visibleConfirmationError(error)) setRefusal({ title: 'The address wasn’t checked', body: `${sentence(errorText(error))} Nothing was saved.` })
       return
     }
     if (!here.current) return

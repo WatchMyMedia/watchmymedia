@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, StrictMode } from 'react'
 import { draw, fakeServer, person, press, settle, type } from '../../../testing/press'
+import { ConfirmationCancelled, registerPasswordPrompt } from '../../../api/withConfirm'
 import { SecuritySettings } from '../Security'
 import { setFlowFlags } from './store'
 
@@ -199,6 +200,44 @@ describe('Away from home: the address', () => {
     expect(d.path()).toBe('/settings/security/away/done')
     expect(d.words()).toContain('Address saved without being checked: https://far.example.org')
     expect(d.words()).toContain('Open the address on a phone that isn’t on the home Wi-Fi, to see that it reaches this server.')
+  })
+
+  it('asks an admin away from home for the password before the check, and checks again once it is given', async () => {
+    let confirmed = false
+    const asked: string[] = []
+    const stop = registerPasswordPrompt(async (action) => { asked.push(action); confirmed = true })
+    try {
+      const { d, s, puts, checks } = await open('/settings/security/away/address', { remoteAdmin: { enabled: true, fromConfig: false } }, person(true, { onAdminNetwork: false }))
+      s.on('POST', '/api/settings/outside-address/check', ({ body }) => confirmed
+        ? { status: 200, body: { ok: true, address: (body as { address: string }).address, message: 'This server answers at https://tv.example.net.' } }
+        : { status: 403, body: { type: 'https://watchmy.media/problems/confirm-password', title: 'Forbidden', status: 403 } })
+      await type(field(), 'tv.example.net')
+      await press(d.button(/^Check and save the address/))
+      expect(asked).toEqual(['check the address for people away from home'])
+      expect(checks()).toEqual([{ address: 'https://tv.example.net' }, { address: 'https://tv.example.net' }])
+      expect(puts()).toEqual([{ outsideAddress: 'https://tv.example.net', awayAnswer: 'away' }])
+      expect(d.path()).toMatch(/^\/settings\/security\/away\/protection/)
+    } finally {
+      stop()
+    }
+  })
+
+  it('stays on the address as it was when the password step is cancelled, saying nothing', async () => {
+    const stop = registerPasswordPrompt(async () => { throw new ConfirmationCancelled() })
+    try {
+      const { d, s, puts, checks } = await open('/settings/security/away/address', { remoteAdmin: { enabled: true, fromConfig: false } }, person(true, { onAdminNetwork: false }))
+      s.on('POST', '/api/settings/outside-address/check', () => ({ status: 403, body: { type: 'https://watchmy.media/problems/confirm-password', title: 'Forbidden', status: 403 } }))
+      await type(field(), 'tv.example.net')
+      await press(d.button(/^Check and save the address/))
+      expect(checks()).toHaveLength(1)
+      expect(puts()).toEqual([])
+      expect(document.querySelector('[role="alert"]')).toBeNull()
+      expect(field().value).toBe('tv.example.net')
+      expect(d.button(/^Check and save the address/).hasAttribute('disabled')).toBe(false)
+      expect(d.path()).toBe('/settings/security/away/address')
+    } finally {
+      stop()
+    }
   })
 
   it('answers a check in React’s strict mode, which runs the step’s effects twice as the app does in development', async () => {
