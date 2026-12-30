@@ -16,6 +16,7 @@
 /server/tmp/
 /server/internal/webui/dist/*
 !/server/internal/webui/dist/.gitkeep
+/server/internal/updates/notes/*.md
 # wrangler's local state (deploy/downloads, the Cast receiver) and Python's caches
 .wrangler/
 __pycache__/

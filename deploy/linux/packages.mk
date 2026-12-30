@@ -32,6 +32,7 @@ ffmpeg-linux: ## Download the pinned ffmpeg build for Linux into build/ffmpeg/li
 	deploy/macos/fetch-ffmpeg.sh linux-arm64
 
 linux-packages: web ffmpeg-linux ## Build the server's and the worker's .deb and .rpm for amd64 and arm64 -> build/linux-packages
+	$(EMBED_NOTES)
 	@for arch in amd64 arm64; do \
 	  echo "building build/linux/$$arch/watchmymedia"; \
 	  (cd server && CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags="$(LDFLAGS)" -o ../build/linux/$$arch/watchmymedia ./cmd/server) || exit 1; \
