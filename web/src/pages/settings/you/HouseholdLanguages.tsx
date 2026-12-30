@@ -14,7 +14,7 @@ import { sameValue } from '../../../lib/drafts'
 import { languageName } from '../../../lib/format'
 import { commonLanguages, MAX_LANGUAGES, moveLanguage } from '../../../lib/languagePreferences'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { browserLanguage, followingLine, householdSavedNotice, languageNote, searchesFollow, type Following } from '../../../lib/setupRules'
+import { browserLanguage, followingLine, householdSavedNotice, languageNote, searchesFollow } from '../../../lib/setupRules'
 import { setFlash, useLeaveAfterSave } from './hooks'
 
 
@@ -163,8 +163,8 @@ export function HouseholdLanguagesFlow() {
   const { leaving, leave } = useLeaveAfterSave()
   const saved = settings.data ? householdList(settings.data) : null
   const keeps = !!householdLanguagesOf(settings.data)
-  // How many play with the list, from servers that count them.
-  const following = followingLine(householdLanguagesOf(settings.data) as Following | undefined)
+  // How many play with the list, where the server could count them.
+  const following = followingLine(householdLanguagesOf(settings.data))
   const [draft, setDraft] = useState<string[] | null>(null)
   const list = draft ?? saved ?? []
   const dirty = !!saved && !!draft && !sameValue(saved, draft)
@@ -173,7 +173,7 @@ export function HouseholdLanguagesFlow() {
     update.mutate(householdChange(list), {
       onSuccess: (after) => {
         // The server keeps the search's languages as OpenSubtitles names them (pt-br, zh), so they are compared so.
-        const counted = householdLanguagesOf(after) as Following | undefined
+        const counted = householdLanguagesOf(after)
         setFlash('subtitles', { ...householdSavedNotice(list, searchesFollow(list, after.subtitles.languages), counted), ...(from === 'features' ? { back: { label: 'Back to Setup & features', href: '/settings/features' } } : {}) })
         leave(hub)
       },
