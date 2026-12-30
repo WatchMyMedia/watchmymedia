@@ -49,7 +49,9 @@ describe('the address', () => {
     })
     const unreachable = addressRefusal({ ok: false, address: 'https://tv.example.net', reason: 'unreachable', message: 'no answer from tv.example.net' }, 'tv.example.net')
     expect(unreachable.title).toBe('That address doesn’t reach this server')
-    expect(unreachable.body).toMatch(/^No answer from tv\.example\.net\. Nothing was saved\./)
+    // The server's words say what to check; nothing is added to them but that nothing was saved.
+    expect(unreachable.body).toBe('No answer from tv.example.net. Nothing was saved.')
+    expect(addressRefusal({ ok: false, address: 'https://tv.example.net', reason: 'unreachable', message: '' }, 'tv.example.net').body).toBe('tv.example.net didn’t answer. Nothing was saved. Check that the name points at your home and that the proxy or tunnel in front of the server is running, then check again.')
     // An address the server can't read is the field's mistake.
     expect(addressRefusal({ ok: false, address: '', reason: 'invalid', message: 'that isn’t an address' }, 'x')).toEqual({ field: 'That isn’t an address.' })
   })

@@ -87,9 +87,12 @@ export function addressRefusal(r: OutsideAddressCheck, typed: string): { field?:
   if (r.reason === 'invalid') return { field: r.message ? sentence(r.message) : ADDRESS_MISTAKE }
   if (r.reason === 'not_this_server')
     return { title: 'That address doesn’t reach this server', body: `${host} answered, but not as this server. Nothing was saved. Check where the name points and what the proxy forwards to, then check again.` }
+  // The server says what it found and what to check; without its words, what it is likely to be.
   return {
     title: 'That address doesn’t reach this server',
-    body: `${r.message ? sentence(r.message) : `${host} didn’t answer.`} Nothing was saved. Check that the name points at your home and that the proxy or tunnel in front of the server is running, then check again.`,
+    body: r.message
+      ? `${sentence(r.message)} Nothing was saved.`
+      : `${host} didn’t answer. Nothing was saved. Check that the name points at your home and that the proxy or tunnel in front of the server is running, then check again.`,
   }
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { checkOutsideAddress, settingsQuery, useUpdateSettings, type SettingsChange } from '../../../api/settings'
+import { checkOutsideAddress, settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { useAuth } from '../../../authContext'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
@@ -42,6 +42,9 @@ const SKIP_PROTECTION = 'If you skip: sign-in protection stays off.'
 
 /** An address, drawn as one. */
 const Mono = ({ children }: { children: ReactNode }) => <span className="font-mono text-[.93em] [overflow-wrap:anywhere]">{children}</span>
+
+/** A server's name in a heading or a button, which breaks anywhere rather than run past the edge. */
+const Host = ({ children }: { children: ReactNode }) => <span className="[overflow-wrap:anywhere]">{children}</span>
 
 /** "If you skip: …", beside Skip for now at the footer's right, and over the buttons on phones. */
 function SkipNote({ children }: { children: ReactNode }) {
@@ -128,7 +131,7 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
     }
     try {
       // The server keeps the address as it found it, and that people watch away from home.
-      await update.mutateAsync(addressSave(answer.address) as SettingsChange)
+      await update.mutateAsync(addressSave(answer.address))
       setSaved(true)
     } catch (error) {
       if (visibleConfirmationError(error)) setRefusal({ title: 'The address wasn’t saved', body: errorText(error) })
@@ -158,6 +161,7 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
               value={typed}
               maxLength={2048}
               placeholder="https://tv.example.net"
+              autoFocus
               autoComplete="off"
               autoCapitalize="none"
               autoCorrect="off"
@@ -211,12 +215,12 @@ function ProtectionStep({ frame, s, rest }: { frame: Frame; s: Settings; rest?: 
     return (
       <FlowFrame
         {...frame}
-        title={`Sign-in protection is set up at ${hostOf(there)}`}
+        title={<>Sign-in protection is set up at <Host>{hostOf(there)}</Host></>}
         lede="The check has to pass once before it is left on, and it shows only at the name people sign in at."
         back={back}
         extra={<SkipNote>{SKIP_PROTECTION}</SkipNote>}
         skip={skip}
-        next={{ label: `Continue at ${hostOf(there)}`, onClick: () => window.location.assign(`${there}${withFrom(awayHref('protection'), from)}`) }}
+        next={{ label: <>Continue at <Host>{hostOf(there)}</Host></>, onClick: () => window.location.assign(`${there}${withFrom(awayHref('protection'), from)}`) }}
       >
         <div className="max-w-2xl">
           <Message tone="warn" title="You’re at another address">
