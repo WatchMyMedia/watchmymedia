@@ -704,7 +704,118 @@ public final class ShowPageModel {
     public var canDelete: Bool { !offline && options.delete && (episode?.hasFile ?? false) }
 
     /// The ⋯ button shows: something is in its menu.
-    public var hasMenu: Bool { canReport || canReplace || canDelete }
+    public var hasMenu: Bool { canReport || canReplace || canDelete || offersThrough }
+
+    // MARK: Mark watched up to here
+
+    /// What Apple TV asks before marking several.
+    public struct ThroughQuestion: Hashable, Identifiable, Sendable {
+        public var id: Int { episodeID }
+        public let episodeID: Int
+        public let title: String
+        public let body: String
+    }
+
+    /// Several at once (API level 52); nil, or a server below it, offers no Mark watched up to here.
+    @ObservationIgnored public var bulk: (any BulkRepository)?
+    /// Waits out the Undo after Mark watched up to here; tests pass their own.
+    @ObservationIgnored public var undoSleep: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    /// How many episodes Mark watched up to here would mark, by episode, once the server said.
+    public private(set) var throughCounts: [Int: Int] = [:]
+    /// After Mark watched up to here, with Undo (iPhone and iPad).
+    public private(set) var throughUndo: TitleSelection.UndoNote?
+    /// Apple TV's question, while it is up.
+    public var throughQuestion: ThroughQuestion?
+    @ObservationIgnored private var throughUndoCount = 0
+
+    /// Mark watched up to here: an episode of a numbered season that isn't
+    /// the show's first, on a server that marks several at once.
+    public var offersThrough: Bool {
+        guard !offline, bulk?.available == true, let episode, episode.season > 0, episode.aired else { return false }
+        let first = (loadedShow.value?.seasons ?? []).map(\.number).filter { $0 > 0 }.min()
+        return !(episode.season == first && episode.number <= 1)
+    }
+
+    /// The small line under it: "This episode and the 15 before it"; nil until the server has counted.
+    public var throughLine: String? {
+        guard let episodeID, let count = throughCounts[episodeID] else { return nil }
+        return BulkWords.throughLine(count)
+    }
+
+    /// Asks the server how many it would mark, once for each episode put on top.
+    public func countThrough() async {
+        guard offersThrough, let bulk, let episode, throughCounts[episode.id] == nil else { return }
+        if let result = try? await bulk.markThrough(episodeID: episode.id, showID: showID, season: episode.season, preview: true) {
+            throughCounts[episode.id] = result.episodes
+        }
+    }
+
+    /// iPhone and iPad: marks at once, with Undo in the message.
+    public func markThrough() async {
+        guard offersThrough, let bulk, let episode, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await bulk.markThrough(episodeID: episode.id, showID: showID, season: episode.season, preview: false)
+            throughUndoCount += 1
+            let note = TitleSelection.UndoNote(id: throughUndoCount, text: BulkWords.through(result.episodes, season: episode.season, episode: episode.number),
+                                               kind: .mark, token: result.undo)
+            throughUndo = note
+            throughCounts = [:]
+            Task { [weak self, undoSleep] in
+                await undoSleep(TitleSelection.undoTime)
+                if self?.throughUndo?.id == note.id { self?.throughUndo = nil }
+            }
+        } catch {
+            message = error.displayMessage
+        }
+    }
+
+    /// The Undo's press.
+    public func undoThrough() async {
+        guard let note = throughUndo, let token = note.token, let bulk else { return }
+        throughUndo = nil
+        do {
+            let result = try await bulk.undoMark(token)
+            if let words = BulkWords.undone(result) { message = words }
+        } catch let error as APIError where error.undoExpired {
+            message = BulkWords.tooLateToUndo
+        } catch {
+            message = error.displayMessage
+        }
+    }
+
+    /// Apple TV: asks once, "Mark 16 episodes watched?", with what it covers.
+    public func askThrough() async {
+        guard offersThrough, let episode else { return }
+        await countThrough()
+        guard let count = throughCounts[episode.id] else {
+            message = "Couldn’t count the episodes. Try again."
+            return
+        }
+        let numbered = (loadedShow.value?.seasons ?? []).filter { $0.number > 0 && $0.number < episode.season && $0.episodeCount > 0 }.map(\.number).sorted()
+        let specials = (loadedShow.value?.seasons ?? []).contains { $0.number == 0 }
+        throughQuestion = ThroughQuestion(episodeID: episode.id, title: BulkWords.throughQuestion(count),
+                                          body: BulkWords.throughBody(season: episode.season, episode: episode.number, earlierSeasons: numbered, specials: specials))
+    }
+
+    /// Apple TV's Mark watched: the line that passes says how many, with no Undo.
+    public func confirmThrough() async {
+        guard let question = throughQuestion, let bulk, let episode, episode.id == question.episodeID, !busy else {
+            throughQuestion = nil
+            return
+        }
+        throughQuestion = nil
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await bulk.markThrough(episodeID: episode.id, showID: showID, season: episode.season, preview: false)
+            throughCounts = [:]
+            message = "\(plural(result.episodes, "episode")) marked watched"
+        } catch {
+            message = error.displayMessage
+        }
+    }
 
     public func reportProblem() {
         guard let requests, let episode, canReport else { return }

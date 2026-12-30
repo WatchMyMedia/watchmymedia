@@ -299,6 +299,18 @@ export function registerDetails(server: FakeServer, mode = '', titles?: Readonly
       return new Response(null, { status: 204 })
     })
   }
+  // Mark watched up to here (API level 52): the episode and, in the numbered seasons, each before it that aired or is here; a special alone.
+  server.route('POST', '/api/watch/bulk', ({ body }) => {
+    const { through, preview } = body as { through?: number; preview?: boolean }
+    const at = through ? episodeById(through) : undefined
+    if (!through || !at) return problem(404, 'no such episode')
+    const before = at.season.number === 0 ? [] : seasonsOf(at.showId).filter((s) => s.number > 0 && s.number <= at.season.number)
+      .flatMap((s) => s.episodes.map((e, i) => ({ e, i, s })).filter(({ e, i }) => (s.number < at.season.number || i < at.index) && (e.aired || e.file)).map(({ i }) => epId(at.showId, s.number, i + 1)))
+    const ids = [...before, through]
+    const changed = preview ? 0 : ids.filter((id) => !watching.get(`episode:${id}`)?.completed).length
+    if (!preview) for (const id of ids) watching.set(`episode:${id}`, { positionMs: 0, completed: true })
+    return { movies: 0, shows: 0, episodes: ids.length, changed, skipped: 0 }
+  })
   server.route('POST', '/api/problems', ({ body }) => json({ id: 7, reportedBy: FAKE_USER.name, note: '', details: '', title: '', createdAt: iso(0), ...(body as object) }, 201))
 
   server.route('GET', '/api/shows/:id', ({ params }) => {

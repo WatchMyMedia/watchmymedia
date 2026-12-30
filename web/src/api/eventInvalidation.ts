@@ -27,6 +27,9 @@ export function invalidateLibrary(qc: QueryClient, libraryId: number) {
   void qc.invalidateQueries({ queryKey: ['files', libraryId] })
   void qc.invalidateQueries({ queryKey: ['items', libraryId] })
   void qc.invalidateQueries({ queryKey: ['rows', libraryId] })
+  // Several can be deleted from a collection's page and from search, which stay open while they go.
+  void qc.invalidateQueries({ queryKey: ['collection', libraryId] })
+  void qc.invalidateQueries({ queryKey: ['search'] })
   void qc.invalidateQueries({ queryKey: ['home'] })
   // Lists match the library when read: what they have, and which rows show, moved.
   void qc.invalidateQueries({ queryKey: ['lists'] })
@@ -146,6 +149,10 @@ export function eventInvalidations(qc: QueryClient): EventInvalidations {
     // Detailed logging was turned on or off or found something, or the log's
     // key was made or ended (sent to admins): Activity's Log tab.
     'log.changed': () => void qc.invalidateQueries({ queryKey: ['log'] }),
+    // A delete of several moved on or ended: the line in the bar's place.
+    // Titles leave the grids on library.changed, as their folders are scanned.
+    'delete.progress': () => void qc.invalidateQueries({ queryKey: ['delete-bulk'] }),
+    'delete.finished': () => void qc.invalidateQueries({ queryKey: ['delete-bulk'] }),
   }
 }
 

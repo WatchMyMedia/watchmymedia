@@ -31,6 +31,8 @@ import androidx.tv.material3.Text
 import media.watchmy.client.model.CANT_DELETE_NOTE
 import media.watchmy.client.model.DELETE_HISTORY_NOTE
 import media.watchmy.client.model.EpisodeDetail
+import media.watchmy.client.model.SelectWords
+import media.watchmy.client.model.SeveralWords
 import media.watchmy.client.model.ShowDetail
 import media.watchmy.client.model.deleteEpisodeTitle
 import media.watchmy.client.model.deleteEpisodeWhat
@@ -169,4 +171,34 @@ internal fun ConfirmDialog(
 @Composable
 internal fun Body(text: String, color: Color = TextBright) {
     Text(text, style = TvType.Body, color = color)
+}
+
+/**
+ * Mark watched up to here's question: a remote can't reach a toast's Undo,
+ * so the TV asks once. [count] is how many it marks, once the server has
+ * counted; focus starts on Mark watched, and Back is Cancel.
+ */
+@Composable
+internal fun UpToHereDialog(count: Int?, season: Int, episode: Int, onMark: () -> Unit, onDismiss: () -> Unit) {
+    val mark = remember { FocusRequester() }
+    TvDialog(onDismiss = onDismiss) {
+        Box(Modifier.fillMaxSize().background(TvPalette.Dim), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier
+                    .width(1000.dp)
+                    .background(WmmColors.Surface, RoundedCornerShape(28.dp))
+                    .border(2.dp, TvPalette.Line, RoundedCornerShape(28.dp))
+                    .padding(56.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                Text(count?.let(SeveralWords::upToHereQuestion) ?: "${SeveralWords.UP_TO_HERE}?", style = TvType.Title, color = WmmColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Body(SeveralWords.upToHereCovers(season, episode))
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    TvButton(SelectWords.MARK_WATCHED, onMark, Modifier.focusRequester(mark), style = TvButtonStyle.Primary, size = TvButtonSize.Large, icon = WmmIcons.Watched)
+                    TvButton(SelectWords.CANCEL, onDismiss, size = TvButtonSize.Large)
+                }
+            }
+        }
+        InitialFocus(mark)
+    }
 }

@@ -37,6 +37,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/cast-token`.
     /// - Remark: Generated from `#/paths//api/auth/cast-token/post(createCastToken)`.
     func createCastToken(_ input: Operations.CreateCastToken.Input) async throws -> Operations.CreateCastToken.Output
+    /// Confirm your password for sensitive admin actions for ten minutes
+    ///
+    /// - Remark: HTTP `POST /api/auth/confirm`.
+    /// - Remark: Generated from `#/paths//api/auth/confirm/post(confirmPassword)`.
+    func confirmPassword(_ input: Operations.ConfirmPassword.Input) async throws -> Operations.ConfirmPassword.Output
     /// Sign in
     ///
     /// 401 for a wrong name or password alike; 429 with Retry-After after repeated failures for a name or from an address. While sign-in protection is on (/auth/status has a challenge: Cloudflare Turnstile or Google reCAPTCHA) every password sign-in needs challengeToken (or turnstileToken): 403 when it does not pass, 503 when the check's provider cannot be reached or, for reCAPTCHA, Google's free checks for the month are used up. Native apps cannot show the widget, so they sign in by pairing then (/auth/pair, opening linkPath in a browser on a phone). forApproval signs a browser in only to approve a machine asking to join, until the request ends.
@@ -113,6 +118,34 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/auth/status`.
     /// - Remark: Generated from `#/paths//api/auth/status/get(getAuthStatus)`.
     func getAuthStatus(_ input: Operations.GetAuthStatus.Input) async throws -> Operations.GetAuthStatus.Output
+    /// The delete of several that is running, or the last one
+    ///
+    /// What it has done so far, title by title. 404 when none has run since the server started. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+    ///
+    /// - Remark: HTTP `GET /api/delete/bulk`.
+    /// - Remark: Generated from `#/paths//api/delete/bulk/get(getBulkDelete)`.
+    func getBulkDelete(_ input: Operations.GetBulkDelete.Input) async throws -> Operations.GetBulkDelete.Output
+    /// Delete several movies, shows, episodes and recordings in the background
+    ///
+    /// Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/delete/bulk`.
+    /// - Remark: Generated from `#/paths//api/delete/bulk/post(startBulkDelete)`.
+    func startBulkDelete(_ input: Operations.StartBulkDelete.Input) async throws -> Operations.StartBulkDelete.Output
+    /// Say what deleting several movies, shows, episodes and recordings would do
+    ///
+    /// Asks each Radarr and Sonarr about each movie and show now, as previewDelete does for one, and adds it up for one dialog: what goes, from which app, to its recycling bin or for good; what goes with it (an episode not selected that shares a file, files in a folder the app doesn't list, trailers); and what stays (titles no app manages, files no app holds). Up to 500 titles (selection-too-large). Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/delete/bulk/preview`.
+    /// - Remark: Generated from `#/paths//api/delete/bulk/preview/post(previewBulkDelete)`.
+    func previewBulkDelete(_ input: Operations.PreviewBulkDelete.Input) async throws -> Operations.PreviewBulkDelete.Output
+    /// Stop the delete of several after the title in hand
+    ///
+    /// The movie or show being deleted finishes; the rest stay. 404 when none is running. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/delete/bulk/stop`.
+    /// - Remark: Generated from `#/paths//api/delete/bulk/stop/post(stopBulkDelete)`.
+    func stopBulkDelete(_ input: Operations.StopBulkDelete.Input) async throws -> Operations.StopBulkDelete.Output
     /// Say what deleting a movie, show, season or episode would do
     ///
     /// Asks each Radarr or Sonarr that holds the item now: the files and their size, the folder, the recycling bin, files the app doesn't list, and the choices with their defaults; and names the Seerr that will be told. An item no app manages has no delete. Admins; for an episode or a movie, anyone signed in while getDeleteSettings says everyone.
@@ -533,6 +566,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/me/watchlists`.
     /// - Remark: Generated from `#/paths//api/me/watchlists/post(createWatchlist)`.
     func createWatchlist(_ input: Operations.CreateWatchlist.Input) async throws -> Operations.CreateWatchlist.Output
+    /// Put back what a bulk watchlist change replaced
+    ///
+    /// add: takes off the titles it put on, unless they were taken off or saved again since. remove: puts the titles back at their places, unless they were saved there again since. 410 (undo-expired) as undoBulkWatch. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/me/watchlists/titles/undo`.
+    /// - Remark: Generated from `#/paths//api/me/watchlists/titles/undo/post(undoWatchlistBulk)`.
+    func undoWatchlistBulk(_ input: Operations.UndoWatchlistBulk.Input) async throws -> Operations.UndoWatchlistBulk.Output
     /// Rename a watchlist, or turn Remove titles once watched on or off
     ///
     /// 422 for a name another of the person's watchlists has. Another person's watchlist is not found, for admins too. Sends rows.changed to the person. From API level 33.
@@ -547,6 +587,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/me/watchlists/{id}`.
     /// - Remark: Generated from `#/paths//api/me/watchlists/{id}/delete(deleteWatchlist)`.
     func deleteWatchlist(_ input: Operations.DeleteWatchlist.Input) async throws -> Operations.DeleteWatchlist.Output
+    /// Save several movies and shows to a watchlist, or take them off
+    ///
+    /// One change for all of them. add puts them on in the order sent, each as saveToWatchlist would, and stops when the watchlist holds 500 (didNotFit). Up to 500 titles (selection-too-large). Sends lists.changed to the person. The reply carries an undo token good for a minute. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/me/watchlists/{id}/titles/bulk`.
+    /// - Remark: Generated from `#/paths//api/me/watchlists/{id}/titles/bulk/post(bulkWatchlist)`.
+    func bulkWatchlist(_ input: Operations.BulkWatchlist.Input) async throws -> Operations.BulkWatchlist.Output
     /// Save a movie or show to a watchlist
     ///
     /// Any title, the library's or not. The body describes a title the server has no record of (one only Request search has shown); it is ignored when the server knows the title. A title already there keeps its place. 422 when the watchlist holds 500. Sends lists.changed to the person. From API level 33.
@@ -780,6 +827,20 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/shows/{id}/watched`.
     /// - Remark: Generated from `#/paths//api/shows/{id}/watched/delete(markShowUnwatched)`.
     func markShowUnwatched(_ input: Operations.MarkShowUnwatched.Input) async throws -> Operations.MarkShowUnwatched.Output
+    /// Mark several movies, shows and episodes watched or unwatched, or take them off Continue watching
+    ///
+    /// One change for all of them, as marking a season is: one watch.changed event an item type, and a mark queued for Plex for each item it turns watched. Titles leave watchlists that remove what is watched, as they do today. Anything the person can't see is skipped, and counted with what isn't here. Up to 500 IDs in all (selection-too-large). The reply carries an undo token good for a minute. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/watch/bulk`.
+    /// - Remark: Generated from `#/paths//api/watch/bulk/post(bulkWatch)`.
+    func bulkWatch(_ input: Operations.BulkWatch.Input) async throws -> Operations.BulkWatch.Output
+    /// Put back what a bulk mark or Continue watching change replaced
+    ///
+    /// Each movie and episode goes back exactly as it was, a place partway through included, with the marks that were waiting to go to Plex, unless it has changed since; those stay as they are now and are counted as kept. 410 (undo-expired) after the minute, after a restart, once used, or for a token that isn't the person's. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/watch/bulk/undo`.
+    /// - Remark: Generated from `#/paths//api/watch/bulk/undo/post(undoBulkWatch)`.
+    func undoBulkWatch(_ input: Operations.UndoBulkWatch.Input) async throws -> Operations.UndoBulkWatch.Output
     /// Items the user is partway through, newest first
     ///
     /// With nextUp=true (API level 40), also the next episode of each show the person is watching, one item a show.
@@ -862,6 +923,19 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/auth/cast-token/post(createCastToken)`.
     public func createCastToken(headers: Operations.CreateCastToken.Input.Headers = .init()) async throws -> Operations.CreateCastToken.Output {
         try await createCastToken(Operations.CreateCastToken.Input(headers: headers))
+    }
+    /// Confirm your password for sensitive admin actions for ten minutes
+    ///
+    /// - Remark: HTTP `POST /api/auth/confirm`.
+    /// - Remark: Generated from `#/paths//api/auth/confirm/post(confirmPassword)`.
+    public func confirmPassword(
+        headers: Operations.ConfirmPassword.Input.Headers = .init(),
+        body: Operations.ConfirmPassword.Input.Body
+    ) async throws -> Operations.ConfirmPassword.Output {
+        try await confirmPassword(Operations.ConfirmPassword.Input(
+            headers: headers,
+            body: body
+        ))
     }
     /// Sign in
     ///
@@ -1012,6 +1086,54 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/auth/status/get(getAuthStatus)`.
     public func getAuthStatus(headers: Operations.GetAuthStatus.Input.Headers = .init()) async throws -> Operations.GetAuthStatus.Output {
         try await getAuthStatus(Operations.GetAuthStatus.Input(headers: headers))
+    }
+    /// The delete of several that is running, or the last one
+    ///
+    /// What it has done so far, title by title. 404 when none has run since the server started. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+    ///
+    /// - Remark: HTTP `GET /api/delete/bulk`.
+    /// - Remark: Generated from `#/paths//api/delete/bulk/get(getBulkDelete)`.
+    public func getBulkDelete(headers: Operations.GetBulkDelete.Input.Headers = .init()) async throws -> Operations.GetBulkDelete.Output {
+        try await getBulkDelete(Operations.GetBulkDelete.Input(headers: headers))
+    }
+    /// Delete several movies, shows, episodes and recordings in the background
+    ///
+    /// Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/delete/bulk`.
+    /// - Remark: Generated from `#/paths//api/delete/bulk/post(startBulkDelete)`.
+    public func startBulkDelete(
+        headers: Operations.StartBulkDelete.Input.Headers = .init(),
+        body: Operations.StartBulkDelete.Input.Body
+    ) async throws -> Operations.StartBulkDelete.Output {
+        try await startBulkDelete(Operations.StartBulkDelete.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Say what deleting several movies, shows, episodes and recordings would do
+    ///
+    /// Asks each Radarr and Sonarr about each movie and show now, as previewDelete does for one, and adds it up for one dialog: what goes, from which app, to its recycling bin or for good; what goes with it (an episode not selected that shares a file, files in a folder the app doesn't list, trailers); and what stays (titles no app manages, files no app holds). Up to 500 titles (selection-too-large). Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/delete/bulk/preview`.
+    /// - Remark: Generated from `#/paths//api/delete/bulk/preview/post(previewBulkDelete)`.
+    public func previewBulkDelete(
+        headers: Operations.PreviewBulkDelete.Input.Headers = .init(),
+        body: Operations.PreviewBulkDelete.Input.Body
+    ) async throws -> Operations.PreviewBulkDelete.Output {
+        try await previewBulkDelete(Operations.PreviewBulkDelete.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Stop the delete of several after the title in hand
+    ///
+    /// The movie or show being deleted finishes; the rest stay. 404 when none is running. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/delete/bulk/stop`.
+    /// - Remark: Generated from `#/paths//api/delete/bulk/stop/post(stopBulkDelete)`.
+    public func stopBulkDelete(headers: Operations.StopBulkDelete.Input.Headers = .init()) async throws -> Operations.StopBulkDelete.Output {
+        try await stopBulkDelete(Operations.StopBulkDelete.Input(headers: headers))
     }
     /// Say what deleting a movie, show, season or episode would do
     ///
@@ -1965,6 +2087,21 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// Put back what a bulk watchlist change replaced
+    ///
+    /// add: takes off the titles it put on, unless they were taken off or saved again since. remove: puts the titles back at their places, unless they were saved there again since. 410 (undo-expired) as undoBulkWatch. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/me/watchlists/titles/undo`.
+    /// - Remark: Generated from `#/paths//api/me/watchlists/titles/undo/post(undoWatchlistBulk)`.
+    public func undoWatchlistBulk(
+        headers: Operations.UndoWatchlistBulk.Input.Headers = .init(),
+        body: Operations.UndoWatchlistBulk.Input.Body
+    ) async throws -> Operations.UndoWatchlistBulk.Output {
+        try await undoWatchlistBulk(Operations.UndoWatchlistBulk.Input(
+            headers: headers,
+            body: body
+        ))
+    }
     /// Rename a watchlist, or turn Remove titles once watched on or off
     ///
     /// 422 for a name another of the person's watchlists has. Another person's watchlist is not found, for admins too. Sends rows.changed to the person. From API level 33.
@@ -1995,6 +2132,23 @@ extension APIProtocol {
         try await deleteWatchlist(Operations.DeleteWatchlist.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// Save several movies and shows to a watchlist, or take them off
+    ///
+    /// One change for all of them. add puts them on in the order sent, each as saveToWatchlist would, and stops when the watchlist holds 500 (didNotFit). Up to 500 titles (selection-too-large). Sends lists.changed to the person. The reply carries an undo token good for a minute. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/me/watchlists/{id}/titles/bulk`.
+    /// - Remark: Generated from `#/paths//api/me/watchlists/{id}/titles/bulk/post(bulkWatchlist)`.
+    public func bulkWatchlist(
+        path: Operations.BulkWatchlist.Input.Path,
+        headers: Operations.BulkWatchlist.Input.Headers = .init(),
+        body: Operations.BulkWatchlist.Input.Body
+    ) async throws -> Operations.BulkWatchlist.Output {
+        try await bulkWatchlist(Operations.BulkWatchlist.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
     /// Save a movie or show to a watchlist
@@ -2514,6 +2668,36 @@ extension APIProtocol {
         try await markShowUnwatched(Operations.MarkShowUnwatched.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// Mark several movies, shows and episodes watched or unwatched, or take them off Continue watching
+    ///
+    /// One change for all of them, as marking a season is: one watch.changed event an item type, and a mark queued for Plex for each item it turns watched. Titles leave watchlists that remove what is watched, as they do today. Anything the person can't see is skipped, and counted with what isn't here. Up to 500 IDs in all (selection-too-large). The reply carries an undo token good for a minute. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/watch/bulk`.
+    /// - Remark: Generated from `#/paths//api/watch/bulk/post(bulkWatch)`.
+    public func bulkWatch(
+        headers: Operations.BulkWatch.Input.Headers = .init(),
+        body: Operations.BulkWatch.Input.Body
+    ) async throws -> Operations.BulkWatch.Output {
+        try await bulkWatch(Operations.BulkWatch.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Put back what a bulk mark or Continue watching change replaced
+    ///
+    /// Each movie and episode goes back exactly as it was, a place partway through included, with the marks that were waiting to go to Plex, unless it has changed since; those stay as they are now and are counted as kept. 410 (undo-expired) after the minute, after a restart, once used, or for a token that isn't the person's. From API level 52.
+    ///
+    /// - Remark: HTTP `POST /api/watch/bulk/undo`.
+    /// - Remark: Generated from `#/paths//api/watch/bulk/undo/post(undoBulkWatch)`.
+    public func undoBulkWatch(
+        headers: Operations.UndoBulkWatch.Input.Headers = .init(),
+        body: Operations.UndoBulkWatch.Input.Body
+    ) async throws -> Operations.UndoBulkWatch.Output {
+        try await undoBulkWatch(Operations.UndoBulkWatch.Input(
+            headers: headers,
+            body: body
         ))
     }
     /// Items the user is partway through, newest first

@@ -122,9 +122,9 @@ The screens:
   chips, the eight-poster grid and the A–Z strip; See all and list pages.
 - The movie page (versions, tracks, cast, the collection and More like this,
   Report a problem) and the one show page (the episode on top and its
-  versions, season tabs with each season's choices on Hold OK, missing
-  episodes with requests, Notify me, Delete episode for admins); YouTube
-  trailers inside the app.
+  versions, season tabs with each season's choices on Hold OK, Mark watched
+  up to here from servers at API level 52, missing episodes with requests,
+  Notify me, Delete episode for admins); YouTube trailers inside the app.
 - The player for files, recordings and trailer files: the controls, held
   seeking with thumbnails, Skip, the Next episode card, Still watching, the
   Audio, Subtitles and Quality panels, Episodes, the administrator's stop.
@@ -317,7 +317,8 @@ Orchard and Lantern Street, Copperline and Northfield Precinct), and
 Home's titles lead with their first score. `?fakes=ai` is a server at level 44 with the AI
 features on: a question in the player, Ask in Search and a show's Recap answer after 12 s, so
 each wait shows, and past eight seconds says the model is still working; `?fakes=ailong` is the
-same server with every answer and story so far longer than its panel. `?fakes=soundfail` refuses a sound setting's change and
+same server with every answer and story so far longer than its panel. `?fakes=uptohere` is a server at level 52,
+whose episodes offer Mark watched up to here under More. `?fakes=soundfail` refuses a sound setting's change and
 `?fakes=timingfail` a subtitle timing's. `?tvapis`, with or without `?fakes`, puts a
 stand-in for Samsung's voice API and Caption setting, and for LG's settings service, in front of the app:
 `window.__wmmTv.voice('onskipforward', 30)` calls a callback as Bixby would and returns the app's answer,

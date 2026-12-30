@@ -4,6 +4,8 @@ import { entryView, type MediaListEntry } from '../lib/mediaLists'
 import { Icon } from './Icon'
 import { Poster } from './Poster'
 import { PosterCard, RankBadge } from './PosterCard'
+import { PickCard } from './select/PickCard'
+import { cornerClass, type CardPick } from './select/pick'
 
 const pills: Record<string, { label: string; gold?: boolean }> = { requested: { label: 'Requested' }, downloading: { label: 'Downloading', gold: true }, available: { label: 'Available' } }
 
@@ -11,14 +13,15 @@ const pills: Record<string, { label: string; gold?: boolean }> = { requested: { 
  * A title on a list's page: the library's card, saying its year and length;
  * a dimmed missing one with Request or where its request stands; or Not
  * found. rank puts its place on the picture (a watchlist's titles have
- * none); actions follow Request under a missing title.
+ * none); actions follow Request under a missing title. pick is its part in
+ * the page's selection, which a Not found title has none of.
  */
-export function ListEntryCard({ entry, rank, onRequest, actions }: { entry: MediaListEntry; rank?: number; onRequest: () => void; actions?: ReactNode }) {
+export function ListEntryCard({ entry, rank, onRequest, actions, pick }: { entry: MediaListEntry; rank?: number; onRequest: () => void; actions?: ReactNode; pick?: CardPick }) {
   const view = entryView(entry)
   if (view.kind === 'library') {
     if (!entry.item) return null
     const line = entry.item.kind === 'movie' ? movieLine(entry.item) : entry.item.year ? String(entry.item.year) : ''
-    return <PosterCard item={entry.item} rank={rank} subtitle={line} />
+    return <PosterCard item={entry.item} rank={rank} subtitle={line} pick={pick} />
   }
   if (view.kind === 'notFound')
     return (
@@ -33,18 +36,18 @@ export function ListEntryCard({ entry, rank, onRequest, actions }: { entry: Medi
       </>
     )
   const pill = entry.requestState ? pills[entry.requestState] : undefined
-  return (
+  const card = (
     <>
-      <span className="relative block">
-        {rank !== undefined && <RankBadge rank={rank} />}
+      <span className={`relative block rounded-md ${pick?.on ? 'ring-[3px] ring-accent' : ''}`}>
+        {rank !== undefined && <RankBadge rank={rank} className={cornerClass(pick)} />}
         <span className="block opacity-[.42]">
           <Poster path={entry.posterPath} alt={entry.title} />
         </span>
       </span>
-      <span className="mt-2 block truncate text-sm font-medium text-neutral-300">{entry.title}</span>
+      <span className={`card-title mt-2 block truncate text-sm font-medium ${pick?.on ? '' : 'text-neutral-300'}`}>{entry.title}</span>
       <span className="block truncate text-[12.5px] text-neutral-400">{[entry.year || '', 'Not in your library'].filter(Boolean).join(' · ')}</span>
       {(view.request || pill || actions) && (
-        <span className="mt-2 flex flex-wrap items-center gap-1.5">
+        <span className={`mt-2 flex flex-wrap items-center gap-1.5 ${pick?.mode ? 'opacity-40' : ''}`}>
           {view.request ? (
             <button type="button" onClick={onRequest} aria-label={`Request ${entry.title}`} className="btn btn-sm flex-1 max-md:min-h-11">
               <Icon name="plus" size={14} />
@@ -58,4 +61,5 @@ export function ListEntryCard({ entry, rank, onRequest, actions }: { entry: Medi
       )}
     </>
   )
+  return pick ? <PickCard pick={pick}>{card}</PickCard> : card
 }

@@ -38,6 +38,7 @@ import media.watchmy.client.core.api.models.UpdatePreferencesInputBody
 import media.watchmy.client.core.api.models.UpdateUserInputBody
 import media.watchmy.client.core.api.models.User
 import media.watchmy.client.core.api.models.UserLimitTitleInputBody
+import media.watchmy.client.core.api.models.UserLimitTitlesInputBody
 import media.watchmy.client.core.api.models.UserLimits
 import media.watchmy.client.core.api.models.UserLimitsState
 import media.watchmy.client.core.api.models.UserList
@@ -1015,6 +1016,83 @@ open class UsersApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
         return RequestConfig(
             method = RequestMethod.PUT,
             path = "/api/users/{id}/limits/titles".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /api/users/{id}/limits/titles/bulk
+     * Allow or hide several titles for a person (admin)
+     * setUserLimitTitle for up to 500 titles at once (selection-too-large), saved together: all of them or, when someone else saved the person&#39;s limits in between, none (limits-changed). Away from trusted networks requires HTTPS and password confirmation. From API level 52.
+     * @param id 
+     * @param userLimitTitlesInputBody 
+     * @return UserLimitsState
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun setUserLimitTitles(id: kotlin.Long, userLimitTitlesInputBody: UserLimitTitlesInputBody) : UserLimitsState = withContext(Dispatchers.IO) {
+        val localVarResponse = setUserLimitTitlesWithHttpInfo(id = id, userLimitTitlesInputBody = userLimitTitlesInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as UserLimitsState
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /api/users/{id}/limits/titles/bulk
+     * Allow or hide several titles for a person (admin)
+     * setUserLimitTitle for up to 500 titles at once (selection-too-large), saved together: all of them or, when someone else saved the person&#39;s limits in between, none (limits-changed). Away from trusted networks requires HTTPS and password confirmation. From API level 52.
+     * @param id 
+     * @param userLimitTitlesInputBody 
+     * @return ApiResponse<UserLimitsState?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun setUserLimitTitlesWithHttpInfo(id: kotlin.Long, userLimitTitlesInputBody: UserLimitTitlesInputBody) : ApiResponse<UserLimitsState?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = setUserLimitTitlesRequestConfig(id = id, userLimitTitlesInputBody = userLimitTitlesInputBody)
+
+        return@withContext request<UserLimitTitlesInputBody, UserLimitsState>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation setUserLimitTitles
+     *
+     * @param id 
+     * @param userLimitTitlesInputBody 
+     * @return RequestConfig
+     */
+    fun setUserLimitTitlesRequestConfig(id: kotlin.Long, userLimitTitlesInputBody: UserLimitTitlesInputBody) : RequestConfig<UserLimitTitlesInputBody> {
+        val localVariableBody = userLimitTitlesInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/api/users/{id}/limits/titles/bulk".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

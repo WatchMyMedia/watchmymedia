@@ -3,6 +3,7 @@ import { useSearch } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { answer, ago, coast, historyPage, holdClock, kites, leo, MIN, robin, sam, summary, streamed, viewing } from '../../testing/household'
 import { eventInvalidations } from '../../api/eventInvalidation'
+import { act } from 'react'
 import { answerDialog, choose, dialog, draw, fakeServer, key, leave, menuItems, pass, person, press, settle, type as typeInto } from '../../testing/press'
 import { History } from './History'
 import { validateHistorySearch, type HistorySearch } from './shared'
@@ -398,13 +399,13 @@ describe('History', () => {
     expect(asked()).toMatchObject({ q: '1917' })
   })
 
-  it('an admin’s More has Delete last, which asks before it deletes what was chosen', async () => {
+  it('an admin’s More has Delete last, which asks before it deletes what was selected', async () => {
     const p = await at({})
     await press(p.button(/^More/))
     expect(menuItems()).toEqual(['Fold a run of episodes into one row', 'Export as CSV', 'Delete viewings…'])
     await choose('Delete viewings…')
-    await press(document.querySelector('input[aria-label="Choose The Glass Coast, 2024 · Movie"]')!)
-    expect(p.words()).toContain('1 viewing chosen')
+    await press(document.querySelector('button[aria-label^="Select The Glass Coast, 2024 · Movie, "]')!)
+    expect(p.words()).toContain('1 selected')
     p.button('Delete…').focus()
     await press(p.button('Delete…'))
     expect(dialog()?.textContent).toMatch(/Delete/)
@@ -416,7 +417,7 @@ describe('History', () => {
     expect(document.activeElement).toBe(p.button(/^More/))
   })
 
-  it('hands focus back to More as choosing what to delete is cancelled', async () => {
+  it('hands focus back to More as selecting what to delete is cancelled', async () => {
     const p = await at({})
     await press(p.button(/^More/))
     await choose('Delete viewings…')
@@ -459,7 +460,7 @@ describe('History', () => {
       answer(server, {
         '/api/history': (req: { query?: { cursor?: string } }) => (req.query?.cursor ? historyPage([earlier]) : historyPage(run, { total: 4, nextCursor: 'c1' } as never)),
       })
-    const box = () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    const box = () => document.querySelector<HTMLButtonElement>('button.pick')!
 
     it('hands focus to the count under the list with the last of them', async () => {
       pages()
@@ -523,18 +524,18 @@ describe('History', () => {
       expect(document.querySelectorAll('[aria-expanded="true"][aria-label*="Paper Kites"]')).toHaveLength(1)
     })
 
-    it('shows a chosen run that grew as chosen in part, and deletes only what was', async () => {
+    it('shows a selected run that grew as selected in part, and deletes only what was', async () => {
       pages()
       const p = await at({})
       await press(p.button(/^More/))
       await choose('Delete viewings…')
       await press(box())
       await press(p.button('Show earlier days'))
-      expect([box().checked, box().indeterminate]).toEqual([false, true])
-      expect(p.words()).toContain('3 viewings chosen')
+      expect(box().getAttribute('aria-pressed')).toBe('mixed')
+      expect(p.words()).toContain('3 selected')
       await press(box())
-      expect([box().checked, box().indeterminate]).toEqual([true, false])
-      expect(p.words()).toContain('4 viewings chosen')
+      expect(box().getAttribute('aria-pressed')).toBe('true')
+      expect(p.words()).toContain('4 selected')
     })
 
     it('says so when they couldn’t be read, and asks again for them alone', async () => {
@@ -552,18 +553,41 @@ describe('History', () => {
     })
   })
 
-  it('forgets a chosen viewing the filters have taken away', async () => {
+  it('forgets a selected viewing the filters have taken away', async () => {
     server.on('GET', '/api/history', (req) => ({ status: 200, body: historyPage(req.query?.type === 'episode' ? run : rows) }))
     const p = await draw(FromAddress, { path: '/activity/history' })
     await press(p.button(/^More/))
     await choose('Delete viewings…')
-    for (const box of document.querySelectorAll('input[type="checkbox"]')) await press(box)
-    expect(p.words()).toContain('4 viewings chosen')
+    for (const box of document.querySelectorAll('button.pick')) await press(box)
+    expect(p.words()).toContain('4 selected')
     await press(p.button(/^What/))
     await choose('Shows')
-    expect(p.words()).toContain('3 viewings chosen')
+    expect(p.words()).toContain('3 selected')
     await press(p.button('Delete…'))
     expect(dialog()?.textContent).toMatch(/Delete 3 viewings/)
+  })
+
+  it('takes the lines between with Shift, the rest with Select all, and Esc stops selecting', async () => {
+    const p = await at({})
+    await press(p.button(/^More/))
+    await choose('Delete viewings…')
+    const circles = () => [...document.querySelectorAll<HTMLButtonElement>('button.pick')]
+    // The run of three episodes folds into one line, above the movie.
+    expect(circles()).toHaveLength(2)
+    await press(circles()[0])
+    expect(p.words()).toContain('3 selected')
+    await act(async () => {
+      circles()[1].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }))
+    })
+    await settle()
+    expect(p.words()).toContain('4 selected')
+    expect(p.maybeButton('Select all')).toBeUndefined()
+    await press(circles()[0])
+    await press(p.button('Select all'))
+    expect(p.words()).toContain('4 selected')
+    await key(document.body, 'Escape')
+    expect(p.maybeButton('Cancel')).toBeUndefined()
+    expect(document.querySelectorAll('button.pick')).toHaveLength(0)
   })
 
   it('says why it is empty', async () => {
