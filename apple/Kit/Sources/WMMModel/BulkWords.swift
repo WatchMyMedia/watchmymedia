@@ -273,12 +273,16 @@ public enum BulkWords {
         return "\(app.connection) · \(what) · \(formatBytes(app.sizeBytes))"
     }
 
-    /// What goes into an app's bin, or goes for good.
-    public static func bin(_ app: BulkDeleteApp) -> (text: String, forGood: Bool) {
-        guard let bin = app.recycleBin else { return ("\(app.connection) deletes them for good: it has no recycling bin set.", true) }
+    /// What goes into an app's bin, or goes for good. `one`: its part is one
+    /// thing (``appOne(_:episodes:)``), which is "it".
+    public static func bin(_ app: BulkDeleteApp, one: Bool = false) -> (text: String, forGood: Bool) {
+        guard let bin = app.recycleBin else { return ("\(app.connection) deletes \(one ? "it" : "them") for good: it has no recycling bin set.", true) }
         let after = app.recycleDays > 0 ? ", which is emptied after \(plural(app.recycleDays, "day"))." : "."
-        return ("They go to \(app.connection)’s recycling bin (\(bin))\(after)", false)
+        return ("\(one ? "It goes" : "They go") to \(app.connection)’s recycling bin (\(bin))\(after)", false)
     }
+
+    /// Whether an app's part is one thing: one file of episodes, or one movie or show.
+    public static func appOne(_ app: BulkDeleteApp, episodes: Bool) -> Bool { episodes ? app.files == 1 : app.titles == 1 }
 
     /// What an app does with what is selected.
     public static func appDoes(_ app: BulkDeleteApp, episodes: Bool, keep: Bool) -> String {
@@ -288,7 +292,7 @@ public enum BulkWords {
         let one = app.titles == 1
         let what = app.kind == .radarr ? (one ? "movie’s" : "\(formatCount(app.titles)) movies’") : (one ? "show’s" : "\(formatCount(app.titles)) shows’")
         if keep { return "\(app.connection) deletes the \(what) files and keeps \(one ? "it" : "them"), unmonitored." }
-        return "\(app.connection) deletes the \(what) folders."
+        return "\(app.connection) deletes the \(what) \(one ? "folder" : "folders")."
     }
 
     /// The apps that answered, which can delete.

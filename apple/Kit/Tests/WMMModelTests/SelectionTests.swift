@@ -194,6 +194,13 @@ import WMMModel
         #expect(BulkWords.bin(radarr).text == "They go to Radarr’s recycling bin (/data/recycle), which is emptied after 7 days.")
         let fourK = BulkDeleteApp(connection: "Radarr 4K", kind: .radarr, titles: 2, files: 2, sizeBytes: 1)
         #expect(BulkWords.bin(fourK) == ("Radarr 4K deletes them for good: it has no recycling bin set.", true))
+        // One movie, or one file of episodes, is "it", as the web says it.
+        let one = BulkDeleteApp(connection: "Radarr", kind: .radarr, titles: 1, files: 1, sizeBytes: 1, recycleBin: "/data/recycle", recycleDays: 7)
+        #expect(BulkWords.appOne(one, episodes: false))
+        #expect(BulkWords.appDoes(one, episodes: false, keep: false) == "Radarr deletes the movie’s folder.")
+        #expect(BulkWords.bin(one, one: true).text == "It goes to Radarr’s recycling bin (/data/recycle), which is emptied after 7 days.")
+        #expect(BulkWords.bin(fourK, one: true).text == "Radarr 4K deletes it for good: it has no recycling bin set.")
+        #expect(BulkWords.appDoes(radarr, episodes: false, keep: false) == "Radarr deletes the 7 movies’ folders.")
         #expect(BulkWords.stays(3, of: 12) == "3 of the 12 aren’t managed by Radarr or Sonarr, so they stay. Delete them where they were downloaded, or on disk.")
         #expect(BulkWords.episodeRuns([1, 3, 5, 6, 7]) == "Episodes 1, 3 and 5 to 7")
         #expect(BulkWords.episodeRuns([4]) == "Episode 4")

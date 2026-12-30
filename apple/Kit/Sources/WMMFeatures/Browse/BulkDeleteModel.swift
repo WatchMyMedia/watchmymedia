@@ -134,7 +134,7 @@ public final class BulkDeleteModel: Identifiable {
     public var apps: [AppBlock] {
         guard let preview = state.value else { return [] }
         return BulkWords.answering(preview).map { app in
-            let bin = BulkWords.bin(app)
+            let bin = BulkWords.bin(app, one: BulkWords.appOne(app, episodes: episodesOnly))
             return AppBlock(heading: BulkWords.app(app, episodes: episodesOnly), does: BulkWords.appDoes(app, episodes: episodesOnly, keep: keep), bin: bin.text, forGood: bin.forGood)
         }
     }
