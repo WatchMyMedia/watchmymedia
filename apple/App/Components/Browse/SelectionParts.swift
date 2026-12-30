@@ -123,56 +123,82 @@ struct SelectionMoreItems: View {
     }
 }
 
-/// iPad: the actions in the top bar, in words, as one pill.
-struct SelectionPadActions: View {
+/// iPad: the actions in the top bar, in words, side by side.
+///
+/// Each action is a toolbar item of its own. When the bar runs short (an
+/// iPad held upright, a narrower window) the system moves items into its ⋯
+/// menu one at a time, each as a row with its button's name and action. One
+/// item holding them all became a single row there, named for the first
+/// action and opening More's items.
+struct SelectionPadActions: ToolbarContent {
     let selection: TitleSelection
     var downloads = true
     let delete: () -> Void
 
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) { PadAction(selection: selection, action: .mark) }
+        ToolbarItem(placement: .topBarTrailing) { PadAction(selection: selection, action: .watchlist) }
+        if downloads {
+            ToolbarItem(placement: .topBarTrailing) { PadAction(selection: selection, action: .download) }
+        }
+        ToolbarItem(placement: .topBarTrailing) { PadMore(selection: selection, delete: delete) }
+        // The actions share one glass, and what follows (Cancel, search) another.
+        if #available(iOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
+    }
+}
+
+/// One of the iPad bar's actions, in words.
+private struct PadAction: View {
+    enum Action { case mark, watchlist, download }
+    let selection: TitleSelection
+    let action: Action
+
     var body: some View {
         let offers = selection.offers
-        HStack(spacing: 0) {
+        switch action {
+        case .mark:
             pill(selection.markLabel, id: "select-mark") { Task { await selection.mark() } }
                 .disabled(!selection.canAct)
-            divider
-            pill("Add to watchlist…", id: "select-watchlist") { Task { await selection.addToWatchlist() } }
+        case .watchlist:
+            pill("Add to watchlist…", id: "select-watchlist", divided: true) { Task { await selection.addToWatchlist() } }
                 .disabled(!selection.canAct || !offers.watchlist)
-            if downloads {
-                divider
-                pill("Download", id: "select-download") { Task { await selection.download() } }
-                    .disabled(!selection.canAct || !offers.download)
-            }
-            divider
-            Menu {
-                SelectionMoreItems(selection: selection, delete: delete)
-            } label: {
-                PillLabel(title: "More", opens: true)
-            }
-            .disabled(!selection.canAct || !(offers.removeFromContinue || offers.delete))
-            .accessibilityIdentifier("select-more")
+        case .download:
+            pill("Download", id: "select-download", divided: true) { Task { await selection.download() } }
+                .disabled(!selection.canAct || !offers.download)
         }
-        .lineLimit(1)
-        .fixedSize()
-        .font(.system(size: 15, weight: .semibold))
-        .foregroundStyle(Palette.text)
-        .background(Palette.surfaceRaised, in: Capsule())
-        .overlay(Capsule().strokeBorder(Palette.outline))
     }
 
-    private var divider: some View {
-        Rectangle().fill(Palette.outline).frame(width: 1, height: 20).accessibilityHidden(true)
-    }
-
-    private func pill(_ title: String, id: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { PillLabel(title: title) }
+    private func pill(_ title: String, id: String, divided: Bool = false, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) { PillLabel(title: title, divided: divided) }
             .buttonStyle(.plain)
             .accessibilityIdentifier(id)
+    }
+}
+
+/// The iPad bar's More: Remove from Continue watching and Delete….
+private struct PadMore: View {
+    let selection: TitleSelection
+    let delete: () -> Void
+
+    var body: some View {
+        let offers = selection.offers
+        Menu {
+            SelectionMoreItems(selection: selection, delete: delete)
+        } label: {
+            PillLabel(title: "More", opens: true, divided: true)
+        }
+        .disabled(!selection.canAct || !(offers.removeFromContinue || offers.delete))
+        .accessibilityIdentifier("select-more")
     }
 }
 
 private struct PillLabel: View {
     let title: String
     var opens = false
+    /// A line before it, from the action beside it.
+    var divided = false
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
@@ -180,9 +206,17 @@ private struct PillLabel: View {
             Text(title)
             if opens { Image(symbol: .opensList).font(.system(size: 11, weight: .bold)) }
         }
+            .font(.system(size: 15, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize()
             .foregroundStyle(enabled ? Palette.text : Palette.faint.opacity(0.7))
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
+            .overlay(alignment: .leading) {
+                if divided {
+                    Rectangle().fill(Palette.outline).frame(width: 1, height: 20).accessibilityHidden(true)
+                }
+            }
             .contentShape(Rectangle())
     }
 }

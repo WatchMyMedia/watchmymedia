@@ -654,6 +654,12 @@ server, and on iPad in both a regular and a compact width.
     row (the Live TV guide's search, Reminders and Guide/Channels switch).
     The account button is on Home's and Live TV's bars only for that reason,
     and shows the server's name beside the initial only where it fits whole.
+    The ⋯ takes a whole `ToolbarItem` as one row, named for the first text
+    in it and opening the first `Menu` in it: give each action an item of
+    its own. A library's selection bar held its actions and Cancel in one
+    item, and upright on iPad its ⋯ had a single row, Mark watched, that
+    opened More's items (`SelectionPadActions`;
+    `UITests/SelectSeveralTests.swift`).
   - Servers has one model and three places that can show it
     (`ServersPresenter` in `App/Screens/Servers/ServersView.swift`): the
     account button's popover, Settings' sheet and the tabs' sheet. Exactly

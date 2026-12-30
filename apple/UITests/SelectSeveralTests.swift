@@ -66,6 +66,64 @@ final class SelectSeveralTests: XCTestCase {
         XCTAssertTrue(waitUntil { !count.exists }, "Cancel ends selecting")
     }
 
+    /// An iPad held upright hasn't room in the top bar for every action and
+    /// Cancel once Select all reads Deselect all, and the system moves what
+    /// doesn't fit into its ⋯. Each must still be offered once, in the bar or
+    /// there, and a row there must do what it says: the ⋯ once held one row
+    /// named Mark watched that opened More's items.
+    @MainActor
+    func testEveryActionInTheIPadBarIsOfferedOnceAndDoesWhatItSays() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("The iPhone's actions have a bar of their own.") }
+        let app = launch("watchmymedia://movies")
+        defer { app.terminate() }
+        let movies = app.tabBars.buttons["Movies"].firstMatch
+        (movies.waitForExistence(timeout: 20) ? movies : app.buttons["Movies"].firstMatch).tap()
+        let more = app.buttons["library-more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        more.tap()
+        app.buttons["Select"].firstMatch.tap()
+        let all = app.buttons["select-all"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        all.tap()
+        XCTAssertTrue(waitUntil { all.label == "Deselect all" }, all.label)
+
+        let actions = [("select-mark", "Mark watched"), ("select-watchlist", "Add to watchlist…"), ("select-download", "Download"),
+                       ("select-more", "More"), ("select-cancel", "Cancel")]
+        let folded = actions.filter { id, _ in
+            let button = app.buttons[id].firstMatch
+            return !(button.exists && button.isHittable)
+        }.map(\.1)
+        shot("iPad upright, everything ticked")
+        guard !folded.isEmpty else { return }
+
+        XCTAssertEqual(openOverflow(app), folded, "what the bar has no room for, each once, in the bar's order")
+        shot("The bar's ⋯")
+        closeMenu(app)
+        for label in folded {
+            _ = openOverflow(app)
+            menuRow(label, app).tap()
+            switch label {
+            case "Mark watched":
+                let banner = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "marked watched")).firstMatch
+                XCTAssertTrue(banner.waitForExistence(timeout: 10), "Mark watched marks")
+                app.buttons["select-undo"].firstMatch.tap()
+            case "Add to watchlist…":
+                XCTAssertTrue(app.staticTexts["Add to watchlist"].waitForExistence(timeout: 10), "Add to watchlist… asks which")
+                closeMenu(app)
+            case "Download":
+                XCTAssertTrue(app.buttons["download-season-confirm"].waitForExistence(timeout: 30), "Download opens its sheet")
+                app.navigationBars["Download"].buttons["Cancel"].tap()
+            case "More":
+                XCTAssertTrue(menuRow("Remove from Continue watching", app).waitForExistence(timeout: 10), "More opens its items")
+                XCTAssertTrue(menuRow("Delete…", app).exists)
+                closeMenu(app)
+            default:
+                XCTAssertTrue(waitUntil { !all.exists }, "Cancel ends selecting")
+            }
+            XCTAssertTrue(waitUntil { !self.menuRows(app).firstMatch.exists }, "the menu closed")
+        }
+    }
+
     @MainActor
     func testMarkWatchedUpToHereSaysHowManyAndUndoes() {
         let app = launch("watchmymedia://shows/100?season=3&episode=100035")
@@ -90,6 +148,30 @@ final class SelectSeveralTests: XCTestCase {
         app.launchArguments = ["-fakes", "-fakesSelect", "-open", link]
         app.launch()
         return app
+    }
+
+    /// Opens the bar's ⋯ (the system's, not the selection's More) and gives its rows' names.
+    @MainActor
+    private func openOverflow(_ app: XCUIApplication) -> [String] {
+        let overflow = app.buttons.matching(NSPredicate(format: "label == 'More' AND identifier != 'select-more'")).firstMatch
+        XCTAssertTrue(overflow.waitForExistence(timeout: 10), "the bar's ⋯")
+        overflow.tap()
+        XCTAssertTrue(menuRows(app).firstMatch.waitForExistence(timeout: 10), "the ⋯ opened")
+        return menuRows(app).allElementsBoundByIndex.map(\.label)
+    }
+
+    /// An open menu's rows.
+    @MainActor
+    private func menuRows(_ app: XCUIApplication) -> XCUIElementQuery { app.collectionViews.buttons }
+
+    @MainActor
+    private func menuRow(_ label: String, _ app: XCUIApplication) -> XCUIElement { menuRows(app)[label].firstMatch }
+
+    /// Closes an open menu or popover with a tap outside it, in the page's
+    /// margin, where no poster is.
+    @MainActor
+    private func closeMenu(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.6)).tap()
     }
 
     @MainActor
