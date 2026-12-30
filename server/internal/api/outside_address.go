@@ -147,7 +147,7 @@ func checkOutsideAddress(ctx context.Context, client *http.Client, version, id, 
 		out.Reason, out.Message = "unreachable", unreachableWords(address, err)
 		return out
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
 			return notThis("Something answers at " + address + ", but it can't reach this server: a proxy or tunnel there may not be passing requests on to it. Check where it sends them.")
