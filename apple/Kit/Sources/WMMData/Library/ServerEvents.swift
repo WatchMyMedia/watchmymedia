@@ -109,6 +109,9 @@ enum EventTopic: Hashable, Sendable {
     /// The person's AI features, a show's recap and Tonight (ai.changed,
     /// recap.changed, tonight.changed, API level 44).
     case ai
+    /// A delete of several moving on or ending (delete.progress,
+    /// delete.finished, API level 52), which admins hear.
+    case deletes
 }
 
 /// A change this device made, whose echo from the server is not news:
@@ -155,6 +158,7 @@ final class ServerEvents {
         "live.favourites.changed", "live.reminders.changed", "live.recordings.changed",
         "rows.changed", "lists.changed", "follows.changed",
         "ai.changed", "recap.changed", "tonight.changed",
+        "delete.progress", "delete.finished",
     ]
 
     /// How long a change made here waits for its echo.
@@ -421,7 +425,7 @@ final class ServerEvents {
             guard !pinged else { break }
             pinged = true
             if connectedBefore {
-                for topic in [EventTopic.library, .requests, .liveTV, .rows, .follows, .ai] { received[topic, default: 0] += 1 }
+                for topic in [EventTopic.library, .requests, .liveTV, .rows, .follows, .ai, .deletes] { received[topic, default: 0] += 1 }
                 // A restart is usually an upgrade: its level first, so what
                 // listeners load next uses what the server now offers.
                 Task { [weak self] in
@@ -486,6 +490,9 @@ final class ServerEvents {
         case "tonight.changed":
             received[.ai, default: 0] += 1
             notify(AIChange.tonight)
+        case "delete.progress", "delete.finished":
+            received[.deletes, default: 0] += 1
+            notify(.deletes)
         default:
             break
         }

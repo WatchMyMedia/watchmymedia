@@ -106,6 +106,15 @@ interface WatchlistRepository {
     suspend fun remove(id: Long, key: WatchlistKey): List<Long>
 
     /**
+     * Saves [titles] to watchlist [id] in one call, in the order given, from
+     * [SEVERAL_API_LEVEL]; what went on, with an Undo ([undoSaved]).
+     */
+    suspend fun saveSeveral(id: Long, titles: List<WatchlistTitle>): SavedSeveral = throw ApiException(404, WatchlistWords.UPDATE_SERVER)
+
+    /** Puts a watchlist back as it was before [saveSeveral], within its minute. Throws 410 once too late. */
+    suspend fun undoSaved(token: String): Unit = throw ApiException(410, UNDO_EXPIRED)
+
+    /**
      * Shows [key] off watchlist [from] (every one, when null) at once, and
      * sends it only on [HeldRemoval.send], so a message's Undo can take it
      * back before anything was sent.

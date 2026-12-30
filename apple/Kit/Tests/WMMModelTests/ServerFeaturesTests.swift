@@ -46,6 +46,7 @@ import WMMModel
         ("rowFormats", 41, "posters or wide cards", { $0.rowFormats }),
         ("liveChange", 42, "channel change is one request", { $0.liveChange }),
         ("ai", 44, "AI features", { $0.ai }),
+        ("selectSeveral", 52, "several titles at once", { $0.selectSeveral }),
     ]
 
     @Test(arguments: table.indices)

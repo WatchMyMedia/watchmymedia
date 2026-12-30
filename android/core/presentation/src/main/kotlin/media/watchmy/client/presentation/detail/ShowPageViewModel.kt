@@ -112,6 +112,16 @@ interface ShowPageActions {
 
     /** Notify me: follows the show, or stops. */
     fun toggleFollow()
+
+    /** The episode menu opened: Mark watched up to here's count for the episode on top, asked once an episode. */
+    fun countUpToHere() {}
+
+    /**
+     * Mark watched up to here: the episode on top and every aired one before
+     * it in numbered seasons. [where] says which episode it went up to (a
+     * phone's "…, up to S2 E6", with Undo); a TV's line is shorter.
+     */
+    fun markUpToHere(where: Boolean = true) {}
 }
 
 /**
@@ -195,7 +205,24 @@ class ShowPageViewModel(
         val hereAway: Boolean = false,
         /** The version picked for an episode's Play on its own server, by the episode's id: for this visit, and that episode alone. */
         val chosenFiles: Map<Long, Long> = emptyMap(),
+        /** Mark watched up to here's count for each episode, as the server counts it: the episode and the aired ones before it. */
+        val upToHere: Map<Long, Int> = emptyMap(),
+        /** The server acts on several titles at once: Mark watched up to here is offered. */
+        val severalAtOnce: Boolean = false,
+        /** Undo for [message], after Mark watched up to here. */
+        val undo: String? = null,
     ) {
+        /**
+         * Mark watched up to here, for the episode on top: in the library on
+         * the page's own server, in a numbered season, and not the first
+         * episode of the show, which Mark watched already covers.
+         */
+        val canMarkUpTo: Boolean
+            get() = severalAtOnce && !offline && episode?.let { it.season > 0 && it.aired && it.where.serverId == null && !(it.season == 1 && it.number == 1) } == true
+
+        /** How many Mark watched up to here would mark for the episode on top; null until counted. */
+        val upToHereCount: Int? get() = upToHere[episodeId]
+
         val show: ShowDetail? get() = page.value?.show
 
         /** The episode on top's copies, when more than one server has it or it is only another's. */
@@ -247,7 +274,7 @@ class ShowPageViewModel(
         val canDelete: Boolean get() = options.delete && episode?.hasFile == true
 
         /** The episode's More has something to offer. */
-        val hasMore: Boolean get() = canReport || canReplace || canDelete
+        val hasMore: Boolean get() = canMarkUpTo || canReport || canReplace || canDelete
 
         /** The season on screen as the show lists it. */
         val seasonSummary: SeasonSummary? get() = season?.let { s -> show?.seasons?.firstOrNull { it.number == s.season.number } }
@@ -287,6 +314,7 @@ class ShowPageViewModel(
             episodeId = saved[EPISODE] ?: (arrival as? ShowArrival.Episode)?.id ?: 0,
             reason = saved.get<String>(REASON)?.let { r -> OnTopReason.entries.firstOrNull { it.name == r } },
             followable = follows.supported,
+            severalAtOnce = library.severalAtOnce,
         ),
     )
     val state: StateFlow<State> = _state.asStateFlow()
@@ -382,7 +410,40 @@ class ShowPageViewModel(
 
     fun retry() = load()
 
-    fun messageShown() = _state.update { it.copy(message = null) }
+    /** Reads the page again in place, after a change made elsewhere (several episodes marked). */
+    fun reload() = load(quiet = true)
+
+    fun messageShown() = _state.update { it.copy(message = null, undo = null) }
+
+    override fun countUpToHere() {
+        val s = _state.value
+        val ep = s.episode ?: return
+        if (!s.canMarkUpTo || ep.id in s.upToHere) return
+        viewModelScope.launch {
+            attempt { library.markThrough(ep.id, preview = true) }.onSuccess { r -> _state.update { it.copy(upToHere = it.upToHere + (ep.id to r.episodes)) } }
+        }
+    }
+
+    override fun markUpToHere(where: Boolean) {
+        val s = _state.value
+        val ep = s.episode ?: return
+        if (!s.canMarkUpTo) return
+        act({
+            val r = library.markThrough(ep.id)
+            if (where) _state.update { it.copy(undo = r.undo) }
+            if (where) media.watchmy.client.model.SeveralWords.markedUpTo(r, ep.season, ep.number) else media.watchmy.client.model.SeveralWords.marked(r, watched = true)
+        }, marking = true)
+    }
+
+    /** Undo on the message after Mark watched up to here: puts back exactly what was there. */
+    fun undoMarks() {
+        val token = _state.value.undo ?: return
+        _state.update { it.copy(message = null, undo = null) }
+        viewModelScope.launch {
+            attempt { library.undoMarks(token) }.onFailure { e -> _state.update { it.copy(message = errorMessage(e)) } }
+            load(quiet = true)
+        }
+    }
 
     /**
      * A tab: the season's first unfinished episode goes on top, else its
@@ -705,7 +766,7 @@ class ShowPageViewModel(
      */
     private fun act(call: suspend () -> String, marking: Boolean = false, reload: Boolean = true, undo: (State) -> State = { it }) {
         if (_state.value.acting) return
-        _state.update { it.copy(acting = true, marking = marking) }
+        _state.update { it.copy(acting = true, marking = marking, undo = null) }
         viewModelScope.launch {
             attempt { call() }
                 .onSuccess { done ->
@@ -773,6 +834,7 @@ class ShowPageViewModel(
                     _state.update {
                         it.copy(
                             followable = follows.supported,
+                            severalAtOnce = library.severalAtOnce,
                             page = Load.Ready(Page(show, season)),
                             pendingSeason = it.pendingSeason?.takeIf { p -> p != season.season.number },
                             offline = false,

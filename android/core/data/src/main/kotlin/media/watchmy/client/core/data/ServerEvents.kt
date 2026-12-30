@@ -286,7 +286,7 @@ internal class ServerEvents(
                                     connected = gate.revision
                                 }
                             }
-                            WATCH_CHANGED, in LIBRARY_EVENTS, in REQUEST_EVENTS, in LIVE_EVENTS, in ROW_EVENTS, FOLLOWS_CHANGED, in AI_EVENTS -> {
+                            WATCH_CHANGED, in LIBRARY_EVENTS, in REQUEST_EVENTS, in LIVE_EVENTS, in ROW_EVENTS, FOLLOWS_CHANGED, in AI_EVENTS, in DELETE_EVENTS -> {
                                 if (e.event == RECAP_CHANGED) eventField(e.data, "showId")?.toLongOrNull()?.let { id -> recapListeners.forEach { it(id) } }
                                 listeners.forEach { it(e.event) }
                                 if (everyLibrary(e)) accessListeners.forEach { it() }
@@ -352,6 +352,9 @@ internal class ServerEvents(
      * reconnection emits too, since one may have been missed.
      */
     val followChanges: Flow<Unit> = names.filter { it == RECONNECTED || it == FOLLOWS_CHANGED }.map { }
+
+    /** A delete of several moved on or ended, or the stream came back after a gap in which it may have. */
+    val deleteChanges: Flow<Unit> = names.filter { it == RECONNECTED || it in DELETE_EVENTS }.map { }
 
     /**
      * library.changed alone: a library's contents changed. The scan events
@@ -427,6 +430,9 @@ internal class ServerEvents(
         const val TONIGHT_CHANGED = "tonight.changed"
         private val AI_EVENTS = setOf(AI_CHANGED, RECAP_CHANGED, TONIGHT_CHANGED)
         private val HOME_AI_EVENTS = setOf(AI_CHANGED, TONIGHT_CHANGED)
+
+        /** A delete of several, title by title, and its end. */
+        val DELETE_EVENTS = setOf("delete.progress", "delete.finished")
 
         /**
          * The longest line and event data this reads, 1 MB each. The server's

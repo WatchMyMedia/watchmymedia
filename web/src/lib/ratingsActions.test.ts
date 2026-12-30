@@ -6,7 +6,8 @@ import { ratingSourcesQuery } from '../api/ratings'
 import type { paths } from '../api/schema'
 import { settingsMutation, settingsQuery, type SettingsChange } from '../api/settings'
 import { errorText } from '../components/settings/hooks'
-import { FETCH_AGAIN_MS, fetchScoresAgain, fetchingSave, orderSave } from './ratingsActions'
+import { MAX_SCORES, type SelectedTitle } from './bulk'
+import { FETCH_AGAIN_MS, fetchScoresAgain, fetchScoresOfSeveral, fetchingSave, orderSave } from './ratingsActions'
 
 // Each control run as the page runs it: the save through the same mutation as
 // useUpdateSettings, Fetch scores again as the More menu calls it, against a
@@ -151,5 +152,48 @@ describe('Fetch scores again, in a title’s More menu', () => {
   it('says the server didn’t answer when it can’t be reached', async () => {
     answer = () => { throw new TypeError('Failed to fetch') }
     expect(await fetchScoresAgain(qc, 'movie', 7, 'Ninety Fathoms')).toBe('Scores for Ninety Fathoms weren’t fetched again. The server didn’t answer, so nothing was changed. Check the connection and try again.')
+  })
+})
+
+describe('Fetch scores again, for several titles', () => {
+  const movie = (id: number): SelectedTitle => ({ kind: 'movie', id, title: `Movie ${id}`, tmdbId: id, watched: false, partway: false })
+  const show: SelectedTitle = { kind: 'show', id: 3, title: 'Show 3', tmdbId: 3, watched: false, partway: false }
+
+  it('asks for each through its own route, a few at a time, and reads the pages again later', async () => {
+    vi.useFakeTimers()
+    let now = 0
+    let most = 0
+    answer = async () => {
+      most = Math.max(most, ++now)
+      await Promise.resolve()
+      now--
+      return reply(202)
+    }
+    const words = await fetchScoresOfSeveral(qc, [movie(7), show, ...Array.from({ length: 10 }, (_, i) => movie(20 + i))])
+    expect(sent.slice(0, 2).map((s) => `${s.method} ${s.path}`)).toEqual(['POST /api/movies/7/ratings/refresh', 'POST /api/shows/3/ratings/refresh'])
+    expect(sent).toHaveLength(12)
+    expect(most).toBeLessThanOrEqual(4)
+    expect(words).toBe('Fetching scores for 12 titles again. They show here within a few minutes.')
+    expect(stale(['movie', 7])).toBe(false)
+    vi.advanceTimersByTime(FETCH_AGAIN_MS)
+    expect(stale(['movie', 7])).toBe(true)
+    expect(stale(['show', 3])).toBe(true)
+  })
+
+  it('asks for 100 at most', async () => {
+    vi.useFakeTimers()
+    answer = () => reply(202)
+    const words = await fetchScoresOfSeveral(qc, Array.from({ length: 236 }, (_, i) => movie(i + 1)))
+    expect(sent).toHaveLength(MAX_SCORES)
+    expect(words).toContain('for the first 100 of 236 titles again')
+  })
+
+  it('stops at the first refusal and says why', async () => {
+    vi.useFakeTimers()
+    answer = () => problem(409, 'Today’s MDBList requests are used up.')
+    const words = await fetchScoresOfSeveral(qc, Array.from({ length: 40 }, (_, i) => movie(i + 1)))
+    expect(sent.length).toBeLessThanOrEqual(4)
+    expect(words).toContain('No scores were fetched again.')
+    expect(words).toContain('Today’s MDBList requests are used up.')
   })
 })

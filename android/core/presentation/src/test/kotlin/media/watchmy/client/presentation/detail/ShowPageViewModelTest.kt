@@ -212,8 +212,9 @@ class ShowPageViewModelTest {
         advanceUntilIdle()
         assertFalse(vm.state.value.canDelete)
         assertFalse(vm.state.value.canReport)
-        // The episode's More has nothing; the season and the show still mark, which need no requests.
-        assertFalse(vm.state.value.hasMore)
+        // The episode's More keeps only Mark watched up to here; it, the season and the show mark, which need no requests.
+        assertTrue(vm.state.value.canMarkUpTo)
+        assertTrue(vm.state.value.hasMore)
         assertTrue(vm.state.value.canMarkSeason)
         assertTrue(vm.state.value.canMarkShow)
         assertFalse(vm.state.value.missingSeasons)

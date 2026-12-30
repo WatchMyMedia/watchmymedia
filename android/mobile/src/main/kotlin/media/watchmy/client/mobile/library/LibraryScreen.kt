@@ -67,6 +67,10 @@ import media.watchmy.client.mobile.components.MainTopBar
 import media.watchmy.client.mobile.components.LoadContent
 import media.watchmy.client.mobile.components.MessageHost
 import media.watchmy.client.mobile.components.PosterCard
+import media.watchmy.client.mobile.select.GridSelectLayer
+import media.watchmy.client.mobile.select.SelectOverflow
+import media.watchmy.client.mobile.select.SelectTopBar
+import media.watchmy.client.mobile.select.rememberGridSelect
 import media.watchmy.client.mobile.navigation.MobileRoutes
 import media.watchmy.client.presentation.library.LibraryViewModel
 import media.watchmy.client.presentation.library.countLine
@@ -123,8 +127,10 @@ fun LibraryScreen(
     // Its tab tapped again takes the grid back to the top, as on the other tabs.
     OnTabReselected(if (type == LibraryType.Tv) MobileTab.TvShows else MobileTab.Movies) { grid.animateScrollToItem(0) }
     val layout = media.watchmy.client.ui.rememberTabletLayout()
+    // Select, from a card's menu or the ⋮: several titles at once, on servers that can.
+    val select = rememberGridSelect(type, state.items, state.total, vm::loadUpTo, vm::showWatched, vm::refresh)
     if (layout.isTablet) {
-        TabletLibraryScreen(type, state, vm, grid, user?.name, layout.twoPane, onOpenShow, onOpenMovie, onNavigate, onPlay, notMatched, rows, rowsVm)
+        TabletLibraryScreen(type, state, vm, grid, user?.name, layout.twoPane, onOpenShow, onOpenMovie, onNavigate, onPlay, notMatched, rows, rowsVm, select)
         return
     }
     if (rowsVm.arranges && state.libraryId != null) {
@@ -132,6 +138,7 @@ fun LibraryScreen(
             type, state, vm, grid, rows, rowsVm, user?.name, onOpenShow, onOpenMovie, onNavigate, onPlay, notMatched,
             sortMenu = { SortMenu(state, vm, type) },
             chips = { ChipRow(state, vm, type) },
+            select = select,
         )
         return
     }
@@ -145,7 +152,11 @@ fun LibraryScreen(
     // Swept only while there is a skeleton to sweep: an endless animation would keep the screen drawing.
     val sheen = if (state.loading && state.items.isEmpty()) rememberSheen(1_600) else Sheen.Still
     Column(Modifier.fillMaxSize().background(WmmColors.Ground)) {
-        MainTopBar(title, user?.name, onSearch = { onNavigate(MobileRoutes.Search) }, onAvatar = { onNavigate(MobileRoutes.Settings) })
+        if (select.selecting) {
+            SelectTopBar(select.bar, select.actions)
+        } else {
+            MainTopBar(title, user?.name, onSearch = { onNavigate(MobileRoutes.Search) }, onAvatar = { onNavigate(MobileRoutes.Settings) }) { SelectOverflow(select) }
+        }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             if (firstLoad) {
                 Box(Modifier.weight(1f)) { Box(Modifier.skeletonLine(sheen, 160.dp, 11.dp).clearAndSetSemantics {}) }
@@ -193,6 +204,8 @@ fun LibraryScreen(
                                     onSetWatched = { vm.setWatched(item, it) },
                                     titleSize = 13.sp,
                                     subtitleSize = 11.sp,
+                                    onSelect = select.onSelect(item),
+                                    pick = select.pick(item),
                                 )
                             }
                             if (state.loadingMore || state.moreError != null) {
@@ -211,6 +224,7 @@ fun LibraryScreen(
                     }
             }
             MessageHost(state.message, vm::messageShown, Modifier.align(Alignment.BottomCenter))
+            GridSelectLayer(select, phone = true, Modifier.align(Alignment.BottomCenter))
         }
     }
 }

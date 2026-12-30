@@ -9,6 +9,8 @@ import { Icon } from './Icon'
 import { newFlag } from '../lib/browsePrefs'
 import { useSeeAsWhy } from './seeAs'
 import { WatchedMark } from './Marks'
+import { PickCard } from './select/PickCard'
+import { cornerClass, type CardPick } from './select/pick'
 
 export type BrowseItem = components['schemas']['BrowseItem']
 
@@ -19,14 +21,16 @@ export type BrowseItem = components['schemas']['BrowseItem']
  * open the show there, and the picture is a bigger target for the most
  * specific of them. rank puts a list's place where New goes.
  * subtitle is the plain end of the second
- * line; without it the line is the year and count.
+ * line; without it the line is the year and count. pick is its part in a
+ * page's selection; a row's cards have none.
  */
-export function PosterCard({ item, inRow = false, subtitle, showCount = false, rank, peek = inRow }: { item: BrowseItem; inRow?: boolean; subtitle?: string; showCount?: boolean; rank?: number; peek?: boolean }) {
+export function PosterCard({ item, inRow = false, subtitle, showCount = false, rank, peek = inRow, pick }: { item: BrowseItem; inRow?: boolean; subtitle?: string; showCount?: boolean; rank?: number; peek?: boolean; pick?: CardPick }) {
   if (item.kind === 'unmatched') return <UnmatchedCard item={item} inRow={inRow} />
-  return <MatchedCard item={item} inRow={inRow} subtitle={subtitle} showCount={showCount} rank={rank} peek={peek} />
+  const card = <MatchedCard item={item} inRow={inRow} subtitle={subtitle} showCount={showCount} rank={rank} peek={peek} corner={cornerClass(pick)} />
+  return pick ? <PickCard pick={pick}>{card}</PickCard> : card
 }
 
-function MatchedCard({ item, inRow, subtitle, showCount, rank, peek }: { item: BrowseItem; inRow: boolean; subtitle?: string; showCount: boolean; rank?: number; peek: boolean }) {
+function MatchedCard({ item, inRow, subtitle, showCount, rank, peek, corner }: { item: BrowseItem; inRow: boolean; subtitle?: string; showCount: boolean; rank?: number; peek: boolean; corner: string }) {
   const links = posterLinks(item, subtitle)
   const flag = newFlag(item)
   // Seeing as someone: why this shows when it isn't the rating alone.
@@ -35,7 +39,7 @@ function MatchedCard({ item, inRow, subtitle, showCount, rank, peek }: { item: B
     <PeekHost item={item} enabled={peek} className={`shrink-0 snap-start ${inRow ? 'w-[124px] md:w-[168px]' : ''}`}>
       <CardPicture {...links.picture}>
         <Poster path={item.posterPath} alt={item.title} />
-        {rank !== undefined ? <RankBadge rank={rank} /> : flag && <CardFlag>{flag}</CardFlag>}
+        {rank !== undefined ? <RankBadge rank={rank} className={corner} /> : flag && <CardFlag className={corner}>{flag}</CardFlag>}
         {showCount && item.kind === 'show' && item.episodeCount ? (
           <Badge className="absolute bottom-1.5 left-1.5">{item.episodeCount} ep</Badge>
         ) : null}
@@ -110,6 +114,6 @@ export function UnmatchedCard({ item, inRow, wide = false }: { item: BrowseItem;
 }
 
 /** A title's place on a list, over its poster. */
-export function RankBadge({ rank }: { rank: number }) {
-  return <span className="absolute left-1.5 top-1.5 z-10 min-w-[22px] rounded bg-black/80 px-1.5 py-0.5 text-center text-[11px] font-bold">{rank}</span>
+export function RankBadge({ rank, className = '' }: { rank: number; className?: string }) {
+  return <span className={`absolute left-1.5 top-1.5 z-10 min-w-[22px] rounded bg-black/80 px-1.5 py-0.5 text-center text-[11px] font-bold ${className}`}>{rank}</span>
 }

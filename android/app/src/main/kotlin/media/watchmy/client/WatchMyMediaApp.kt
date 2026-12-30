@@ -360,6 +360,7 @@ private class RealAppServices(
     override val follows: FollowsRepository get() = data.follows
     override val ai: media.watchmy.client.model.AiRepository get() = data.ai
     override val watchlists: WatchlistRepository get() = data.watchlists
+    override val deletes: media.watchmy.client.model.BulkDeleteRepository get() = data.deletes
     override val copyChoices: media.watchmy.client.model.CopyChoices get() = data.copyChoices
     override val gridChoices: media.watchmy.client.model.GridChoices get() = data.gridChoices
     override val lastChannels: media.watchmy.client.model.LastChannels get() = data.lastChannels

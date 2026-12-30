@@ -132,7 +132,9 @@ internal fun SeasonsSection(
                 if (state.canMarkSeason) GoldTextButton(markSeasonButtonLabel(state.seasonWatched), { vm.setSeasonWatched(!state.seasonWatched) }, enabled = !state.acting)
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     if (state.canShowMissing) MissingSwitch(state.showMissing, vm::setShowMissing)
-                    if (downloads.enabled && season != null && !state.offline) SeasonDownloadMenu(summary, season, downloads, page.onDownloadSeason)
+                    if (season != null && !state.offline && (downloads.enabled || page.onSelectEpisodes != null)) {
+                        SeasonDownloadMenu(summary, season, downloads, page.onDownloadSeason, page.onSelectEpisodes?.let { open -> { open(season) } })
+                    }
                 }
             }
         }

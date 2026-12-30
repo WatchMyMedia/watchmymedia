@@ -27,10 +27,14 @@ import java.io.IOException
 import okhttp3.Call
 import okhttp3.HttpUrl
 
+import media.watchmy.client.core.api.models.BulkWatchInputBody
+import media.watchmy.client.core.api.models.BulkWatchResult
 import media.watchmy.client.core.api.models.ContinueList
 import media.watchmy.client.core.api.models.ErrorModel
 import media.watchmy.client.core.api.models.Progress
 import media.watchmy.client.core.api.models.ProgressInputBody
+import media.watchmy.client.core.api.models.UndoInputBody
+import media.watchmy.client.core.api.models.UndoResult
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -58,6 +62,80 @@ open class WatchApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
         val defaultBasePath: String by lazy {
             System.getProperties().getProperty(ApiClient.BASE_URL_KEY, "http://localhost")
         }
+    }
+
+    /**
+     * POST /api/watch/bulk
+     * Mark several movies, shows and episodes watched or unwatched, or take them off Continue watching
+     * One change for all of them, as marking a season is: one watch.changed event an item type, and a mark queued for Plex for each item it turns watched. Titles leave watchlists that remove what is watched, as they do today. Anything the person can&#39;t see is skipped, and counted with what isn&#39;t here. Up to 500 IDs in all (selection-too-large). The reply carries an undo token good for a minute. From API level 52.
+     * @param bulkWatchInputBody 
+     * @return BulkWatchResult
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun bulkWatch(bulkWatchInputBody: BulkWatchInputBody) : BulkWatchResult = withContext(Dispatchers.IO) {
+        val localVarResponse = bulkWatchWithHttpInfo(bulkWatchInputBody = bulkWatchInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as BulkWatchResult
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/watch/bulk
+     * Mark several movies, shows and episodes watched or unwatched, or take them off Continue watching
+     * One change for all of them, as marking a season is: one watch.changed event an item type, and a mark queued for Plex for each item it turns watched. Titles leave watchlists that remove what is watched, as they do today. Anything the person can&#39;t see is skipped, and counted with what isn&#39;t here. Up to 500 IDs in all (selection-too-large). The reply carries an undo token good for a minute. From API level 52.
+     * @param bulkWatchInputBody 
+     * @return ApiResponse<BulkWatchResult?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun bulkWatchWithHttpInfo(bulkWatchInputBody: BulkWatchInputBody) : ApiResponse<BulkWatchResult?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = bulkWatchRequestConfig(bulkWatchInputBody = bulkWatchInputBody)
+
+        return@withContext request<BulkWatchInputBody, BulkWatchResult>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation bulkWatch
+     *
+     * @param bulkWatchInputBody 
+     * @return RequestConfig
+     */
+    fun bulkWatchRequestConfig(bulkWatchInputBody: BulkWatchInputBody) : RequestConfig<BulkWatchInputBody> {
+        val localVariableBody = bulkWatchInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/watch/bulk",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
     }
 
     /**
@@ -866,6 +944,80 @@ open class WatchApi(basePath: kotlin.String = defaultBasePath, client: Call.Fact
         return RequestConfig(
             method = RequestMethod.DELETE,
             path = "/api/watch/{type}/{id}/hidden".replace("{"+"type"+"}", encodeURIComponent(type.value.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/watch/bulk/undo
+     * Put back what a bulk mark or Continue watching change replaced
+     * Each movie and episode goes back exactly as it was, a place partway through included, with the marks that were waiting to go to Plex, unless it has changed since; those stay as they are now and are counted as kept. 410 (undo-expired) after the minute, after a restart, once used, or for a token that isn&#39;t the person&#39;s. From API level 52.
+     * @param undoInputBody 
+     * @return UndoResult
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun undoBulkWatch(undoInputBody: UndoInputBody) : UndoResult = withContext(Dispatchers.IO) {
+        val localVarResponse = undoBulkWatchWithHttpInfo(undoInputBody = undoInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as UndoResult
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/watch/bulk/undo
+     * Put back what a bulk mark or Continue watching change replaced
+     * Each movie and episode goes back exactly as it was, a place partway through included, with the marks that were waiting to go to Plex, unless it has changed since; those stay as they are now and are counted as kept. 410 (undo-expired) after the minute, after a restart, once used, or for a token that isn&#39;t the person&#39;s. From API level 52.
+     * @param undoInputBody 
+     * @return ApiResponse<UndoResult?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun undoBulkWatchWithHttpInfo(undoInputBody: UndoInputBody) : ApiResponse<UndoResult?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = undoBulkWatchRequestConfig(undoInputBody = undoInputBody)
+
+        return@withContext request<UndoInputBody, UndoResult>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation undoBulkWatch
+     *
+     * @param undoInputBody 
+     * @return RequestConfig
+     */
+    fun undoBulkWatchRequestConfig(undoInputBody: UndoInputBody) : RequestConfig<UndoInputBody> {
+        val localVariableBody = undoInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/watch/bulk/undo",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

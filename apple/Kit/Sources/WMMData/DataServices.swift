@@ -52,6 +52,8 @@ public final class DataServices {
     public let watchlists: any WatchlistsRepository
     /// The AI features (API level 44).
     public let ai: any AIRepository
+    /// Several titles at once (API level 52).
+    public let bulk: any BulkRepository
     /// The accounts kept for an Apple TV's profiles; nil without profiles (iPhone and iPad).
     public let profiles: (any ProfilesRepository)?
 
@@ -118,6 +120,7 @@ public final class DataServices {
         follows = RealFollowsRepository(store: store, events: events)
         watchlists = RealWatchlistsRepository(store: store, events: events)
         ai = RealAIRepository(store: store, events: events)
+        bulk = RealBulkRepository(store: store, events: events)
         profiles = store.profiles.map { [authRepository] in RealProfilesRepository(store: store, keeping: $0, auth: authRepository, now: tuning.now) }
         images = CachedImageLoader(
             session: imageSession ?? session,
@@ -297,7 +300,7 @@ public final class DataServices {
 
     /// The services for the screens, with `playback` from WMMPlayback and `downloads` from WMMDownloads.
     public func makeAppServices(playback: any PlaybackControllerFactory, livePlayback: (any LivePlaybackControllerFactory)? = nil, downloads: any DownloadRepository = UnavailableDownloads()) -> AppServices {
-        let services = AppServices(servers: servers, auth: auth, library: library, requests: requests, preferences: preferences, playback: playback, images: images, client: client, liveTV: liveTV, livePlayback: livePlayback, downloads: downloads, casting: casting, rows: rows, follows: follows, watchlists: watchlists, ai: ai)
+        let services = AppServices(servers: servers, auth: auth, library: library, requests: requests, preferences: preferences, playback: playback, images: images, client: client, liveTV: liveTV, livePlayback: livePlayback, downloads: downloads, casting: casting, rows: rows, follows: follows, watchlists: watchlists, ai: ai, bulk: bulk)
         services.profiles = profiles
         return services
     }

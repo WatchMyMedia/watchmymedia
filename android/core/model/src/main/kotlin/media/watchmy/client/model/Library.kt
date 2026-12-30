@@ -616,6 +616,27 @@ interface LibraryRepository {
 
     suspend fun setWatched(kind: ContinueItem.Kind, id: Long, watched: Boolean)
 
+    /**
+     * Marks [picked] at once, from [SEVERAL_API_LEVEL] in one call with an
+     * Undo ([undoMarks]); below it one title a call ([markOneByOne]), with
+     * none.
+     */
+    suspend fun markSeveral(mark: SeveralMark, picked: Picked): MarkedSeveral = markOneByOne(mark, picked)
+
+    /** The server acts on several titles in one call ([ServerFeatures.severalAtOnce]): what selecting and Mark watched up to here wait for. */
+    val severalAtOnce: Boolean get() = features().severalAtOnce
+
+    /**
+     * Mark watched up to here: [episodeId] and every aired one before it in
+     * the show's numbered seasons, earlier seasons included, specials left
+     * out. [preview] counts them and changes nothing. From
+     * [SEVERAL_API_LEVEL] only.
+     */
+    suspend fun markThrough(episodeId: Long, preview: Boolean = false): MarkedSeveral = throw ApiException(404, "This server can't do that.")
+
+    /** Puts back what a mark of several changed, within its minute; how many went back. Throws 410 once too late. */
+    suspend fun undoMarks(token: String): Int = throw ApiException(410, UNDO_EXPIRED)
+
     suspend fun setSeasonWatched(showId: Long, season: Int, watched: Boolean)
 
     /** Marks every episode of the show watched or unwatched; this default goes a season at a time. */

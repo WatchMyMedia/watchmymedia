@@ -14,7 +14,7 @@ struct SeasonDownloadSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("\(model.title) · \(model.seasonTitle)")
+                    Text(model.subtitle)
                         .font(.headline)
                         .foregroundStyle(Palette.text)
                     switch model.state {
@@ -61,7 +61,7 @@ struct SeasonDownloadSheet: View {
                     .background(Palette.sheet)
                 }
             }
-            .navigationTitle("Download season")
+            .navigationTitle(model.heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(model.starting) }

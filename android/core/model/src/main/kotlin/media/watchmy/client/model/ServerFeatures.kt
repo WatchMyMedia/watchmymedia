@@ -204,4 +204,10 @@ value class ServerFeatures(val level: Int) {
 
     /** 45: a file's chapters, on a play's decision and a download's. */
     val chapters: Boolean get() = level >= CHAPTERS_API_LEVEL
+
+    /**
+     * 52: several titles marked, saved to a watchlist or deleted in one call,
+     * with an Undo, and Mark watched up to here: what selecting offers.
+     */
+    val severalAtOnce: Boolean get() = level >= SEVERAL_API_LEVEL
 }

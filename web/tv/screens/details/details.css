@@ -144,6 +144,8 @@
 .dt-file__name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; min-width: 0; }
 .dt-file__size { margin-left: auto; flex: none; color: var(--muted); }
 .dt-dialog-body { font-size: var(--t-body); line-height: 1.4; color: var(--text-2); }
+/* A sentence that keeps to a line of its own rather than break, where it fits one. */
+.dt-dialog-sentence { display: inline-block; }
 .dt-dialog-body--soft { color: var(--muted); }
 .dt-dialog-body--warn { color: var(--warn); }
 

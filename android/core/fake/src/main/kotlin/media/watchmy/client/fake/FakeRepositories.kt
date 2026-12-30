@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import media.watchmy.client.model.AUTO_API_LEVEL
+import media.watchmy.client.model.markOneByOne
 import media.watchmy.client.model.TRAILERS_API_LEVEL
 import media.watchmy.client.model.ROWS_API_LEVEL
 import media.watchmy.client.model.RELATED_API_LEVEL
@@ -347,6 +348,11 @@ class FakeLibraryRepository(
     private val pinned: String? = null,
     /** What every server's repository shares: the titles taken off Continue watching, and the other servers' repositories. */
     private val shared: Shared = Shared(),
+    /**
+     * Acts on several titles at once, as a server at [media.watchmy.client.model.SEVERAL_API_LEVEL] does: on by
+     * default, though the fake servers stand for an older release, so the fakes build shows selecting.
+     */
+    private val several: () -> Boolean = { true },
 ) : LibraryRepository {
     class Shared {
         /** Taken off Continue watching: the server (null for the Living room's, unpinned), the kind and the id. */
@@ -384,7 +390,7 @@ class FakeLibraryRepository(
         val all = servers ?: return if (serverId == null) this else null
         if (serverId == null || serverId == all.current.value?.server?.id) return this
         if (all.account(serverId) == null) return null
-        return shared.bound.getOrPut(serverId) { FakeLibraryRepository(arr, level, rows, following, servers, user, pinned = serverId, shared = shared) }
+        return shared.bound.getOrPut(serverId) { FakeLibraryRepository(arr, level, rows, following, servers, user, pinned = serverId, shared = shared, several = several) }
     }
 
     override suspend fun person(personId: Long): media.watchmy.client.model.PersonPage {
@@ -570,6 +576,60 @@ class FakeLibraryRepository(
     }
 
     override suspend fun setSeasonWatched(showId: Long, season: Int, watched: Boolean) = latency()
+
+    override val severalAtOnce: Boolean get() = several()
+
+    /** What each mark of several's Undo puts back: how many it changed. */
+    private val undos = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    override suspend fun markSeveral(mark: media.watchmy.client.model.SeveralMark, picked: media.watchmy.client.model.Picked): media.watchmy.client.model.MarkedSeveral {
+        if (!severalAtOnce) return markOneByOne(mark, picked)
+        latency()
+        unreachable()
+        val hiding = mark == media.watchmy.client.model.SeveralMark.Hide || mark == media.watchmy.client.model.SeveralMark.Unhide
+        if (mark == media.watchmy.client.model.SeveralMark.Hide) {
+            picked.movies.forEach { shared.hidden += hiddenKey(ContinueItem.Kind.Movie, it) }
+            picked.episodes.forEach { shared.hidden += hiddenKey(ContinueItem.Kind.Episode, it) }
+        } else if (mark == media.watchmy.client.model.SeveralMark.Unhide) {
+            picked.movies.forEach { shared.hidden -= hiddenKey(ContinueItem.Kind.Movie, it) }
+            picked.episodes.forEach { shared.hidden -= hiddenKey(ContinueItem.Kind.Episode, it) }
+        }
+        val showEpisodes = if (hiding) 0 else picked.shows.sumOf { id -> runCatching { shelf().show(id, arr, user()).seasons.filter { it.number > 0 }.sumOf { it.episodeCount } }.getOrDefault(0) }
+        val changed = picked.movies.size + picked.episodes.size + showEpisodes
+        val token = "marks-undo-${undos.size + 1}".takeIf { changed > 0 }
+        if (token != null) undos[token] = changed
+        return media.watchmy.client.model.MarkedSeveral(
+            movies = picked.movies.size,
+            shows = if (hiding) 0 else picked.shows.size,
+            episodes = picked.episodes.size + showEpisodes,
+            changed = changed,
+            skipped = if (hiding) picked.shows.size else 0,
+            undo = token,
+        )
+    }
+
+    /** The fakes' episode IDs are the show's ID × 1000 + the season × 10 + the episode. */
+    override suspend fun markThrough(episodeId: Long, preview: Boolean): media.watchmy.client.model.MarkedSeveral {
+        if (!severalAtOnce) throw ApiException(404, "This server can't do that.")
+        latency()
+        unreachable()
+        val showId = episodeId / 1000
+        val season = (episodeId % 1000 / 10).toInt()
+        val number = (episodeId % 10).toInt()
+        val count = if (season == 0) 1 else {
+            val seasons = runCatching { shelf().show(showId, arr, user()).seasons }.getOrDefault(emptyList())
+            seasons.filter { it.number in 1 until season }.sumOf { it.episodeCount } + number
+        }
+        if (preview) return media.watchmy.client.model.MarkedSeveral(0, 0, count, 0, 0)
+        val token = "marks-undo-${undos.size + 1}"
+        undos[token] = count
+        return media.watchmy.client.model.MarkedSeveral(0, 0, count, count, 0, token)
+    }
+
+    override suspend fun undoMarks(token: String): Int {
+        latency()
+        return undos.remove(token) ?: throw ApiException(410, media.watchmy.client.model.UNDO_EXPIRED)
+    }
 
     override suspend fun playRequest(fileId: Long): PlayRequest = shelf().playRequest(fileId).also { latency() }
 
