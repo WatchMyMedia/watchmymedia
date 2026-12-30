@@ -20,6 +20,11 @@ struct PosterCard: View {
     /// The line under the title in place of the card's own (a person's
     /// page: "2026 · as Io Vance").
     var line: String?
+    /// Selecting: whether the card is ticked, which its corner's circle
+    /// and a gold ring show; nil when not selecting.
+    var picked: Bool?
+    /// The circle shows without selecting: a pointer is over the card (iPad).
+    var circleOnHover = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -29,6 +34,14 @@ struct PosterCard: View {
                 .overlay { badges }
                 .clipShape(RoundedRectangle(cornerRadius: compact ? 8 : 10))
                 .leadingRing(leading, cornerRadius: compact ? 8 : 10)
+                .overlay {
+                    if picked == true {
+                        RoundedRectangle(cornerRadius: compact ? 8 : 10).strokeBorder(Palette.gold, lineWidth: 3).accessibilityHidden(true)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if picked != nil || circleOnHover { PickCircle(on: picked == true).padding(6) }
+                }
             Text(item.title)
                 .scaledFont(compact ? 13 : 15, weight: .semibold)
                 .foregroundStyle(Palette.text)
@@ -49,7 +62,8 @@ struct PosterCard: View {
 
     @ViewBuilder private var badges: some View {
         let inset: CGFloat = compact ? 5 : 6
-        if item.isNew { Badge("New", style: .gold).pinned(.topLeading, padding: inset) }
+        // The circle has the corner while selecting.
+        if item.isNew, picked == nil, !circleOnHover { Badge("New", style: .gold).pinned(.topLeading, padding: inset) }
         if item.watched {
             WatchedCheck().pinned(.bottomTrailing, padding: 5)
         } else if let progress = item.progress, progress > 0 {

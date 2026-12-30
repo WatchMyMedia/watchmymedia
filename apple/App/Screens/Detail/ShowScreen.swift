@@ -29,16 +29,21 @@ struct ShowScreen: View {
     @Environment(AIStore.self) private var ai
 
     var body: some View {
-        ShowPageView(model: ShowPageModel(
-            library: services.library, navigator: navigator, showID: id, arrival: ShowArrival(season: season, episode: episode),
-            requests: services.requests, preferences: services.preferences, downloads: services.downloads,
-            downloadSession: {
-                guard let user = services.auth.user, let server = services.servers.current?.server else { return nil }
-                return "\(server.baseURL.absoluteString)|\(server.id)|\(user.id)"
-            },
-            oneCard: OneCardContext(services: services, choices: CopyChoices()),
-            offersVersions: true
-        ),
+        ShowPageView(model: {
+            let model = ShowPageModel(
+                library: services.library, navigator: navigator, showID: id, arrival: ShowArrival(season: season, episode: episode),
+                requests: services.requests, preferences: services.preferences, downloads: services.downloads,
+                downloadSession: {
+                    guard let user = services.auth.user, let server = services.servers.current?.server else { return nil }
+                    return "\(server.baseURL.absoluteString)|\(server.id)|\(user.id)"
+                },
+                oneCard: OneCardContext(services: services, choices: CopyChoices()),
+                offersVersions: true
+            )
+            // Mark watched up to here and Select episodes… (API level 52).
+            model.bulk = services.bulk
+            return model
+        }(),
         // Recap is the server in use's: another server's page has none.
         recap: RecapModel(repository: services.ai, store: services.scope == nil ? ai : nil, showID: id))
     }
@@ -51,6 +56,9 @@ private struct ShowPageView: View {
     @Environment(AIStore.self) private var ai
     @State private var scrolled = false
     @State private var seasonDownload: SeasonDownloadModel?
+    /// Select episodes…, while its sheet is up.
+    @State private var picking: EpisodePickerModel?
+    @Environment(BulkDeleteRuns.self) private var runs
     /// The explainer before iOS's question, for this show's title.
     @State private var explaining: ShowDetail?
     /// The form the dialog that is up opened in (`dialogAsActionSheet`).
@@ -110,6 +118,14 @@ private struct ShowPageView: View {
         .sheet(item: RequestSheet.presenting($model.requestSheet, centred: wide)) { sheet in
             RequestSheet(model: sheet, centred: wide) { model.requestSheet = nil }
         }
+        .sheet(item: $picking) { picker in EpisodePickerSheet(model: picker, wide: wide) }
+        // Mark watched up to here, with Undo.
+        .overlay {
+            UndoBanner(shown: model.throughUndo.map { UndoBanner.Shown(id: $0.id, text: $0.text, systemImage: $0.systemImage) },
+                       identifier: "through") { await model.undoThrough() }
+        }
+        // How many it would mark, for the line under it in the episode's ⋯.
+        .task(id: model.episode?.id) { await model.countThrough() }
         .sheet(item: $seasonDownload) { download in
             SeasonDownloadSheet(model: download) {
                 if let message = download.message { model.message = message }
@@ -700,18 +716,34 @@ private struct ShowPageView: View {
         .padding(.horizontal, margin)
     }
 
-    /// Download season, when the season has files this device may download.
+    /// Download season, when the season has files this device may download,
+    /// and Select episodes… under it (API level 52).
     @ViewBuilder private var seasonMenu: some View {
-        if !model.offline, services.downloads.canDownload, let season = model.loadedSeason?.value,
-           season.episodes.contains(where: { $0.hasFile && $0.fileID != nil }) {
+        if !model.offline, let season = model.loadedSeason?.value,
+           season.episodes.contains(where: { $0.hasFile && $0.fileID != nil }),
+           services.downloads.canDownload || services.bulk.available {
             Menu {
-                Button {
-                    seasonDownload = SeasonDownloadModel(downloads: services.downloads, season: season, device: downloadsDevice(services.client)) {
-                        guard let user = services.auth.user, let server = services.servers.current?.server else { return nil }
-                        return "\(server.baseURL.absoluteString)|\(server.id)|\(user.id)"
+                if services.downloads.canDownload {
+                    Button {
+                        seasonDownload = SeasonDownloadModel(downloads: services.downloads, season: season, device: downloadsDevice(services.client)) {
+                            guard let user = services.auth.user, let server = services.servers.current?.server else { return nil }
+                            return "\(server.baseURL.absoluteString)|\(server.id)|\(user.id)"
+                        }
+                    } label: {
+                        Label("Download season", symbol: .download)
                     }
-                } label: {
-                    Label("Download season", symbol: .download)
+                }
+                if services.bulk.available, let show = model.show {
+                    Button {
+                        let services = services
+                        let selection = TitleSelection(bulk: services.bulk, downloads: services.downloads, library: services.library,
+                                                       admin: { services.auth.user?.isAdmin == true }, session: { downloadSession(services) },
+                                                       device: downloadsDevice(services.client), runs: runs)
+                        picking = EpisodePickerModel(library: services.library, selection: selection, show: show, season: season.season.number)
+                    } label: {
+                        Label("Select episodes…", symbol: .select)
+                    }
+                    .accessibilityIdentifier("season-select-episodes")
                 }
             } label: {
                 Image(symbol: .more).foregroundStyle(Palette.text).frame(width: 44, height: 44)
@@ -1012,6 +1044,16 @@ private struct ShowPageView: View {
 
     private var moreMenu: some View {
         Menu {
+            if model.offersThrough {
+                Button { Task { await model.markThrough() } } label: {
+                    // In a menu a Label keeps only its first Text: the second Text is the line under it.
+                    Text("Mark watched up to here")
+                    if let line = model.throughLine { Text(line) }
+                    Image(symbol: .watched)
+                }
+                .accessibilityIdentifier("episode-mark-through")
+                Divider()
+            }
             if model.canReport {
                 Button { model.reportProblem() } label: { Label(reportProblemTitle, symbol: .reportProblem) }
             }

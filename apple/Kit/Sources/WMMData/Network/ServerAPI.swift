@@ -146,8 +146,9 @@ public struct ServerAPI: Sendable {
     }
 
     /// Where 401 means wrong credentials or a code not yet approved, not a
-    /// lost sign-in. changePassword's 401 is a wrong current password.
-    static let credentialOperations: Set<String> = ["login", "claimPairing", "getServer", "getAuthStatus", "startPairing", "changePassword"]
+    /// lost sign-in. changePassword's 401 is a wrong current password, and
+    /// confirmPassword's a wrong password entered again away from home.
+    static let credentialOperations: Set<String> = ["login", "claimPairing", "getServer", "getAuthStatus", "startPairing", "changePassword", "confirmPassword"]
 
     /// Whether a refusal means the sign-in is gone (revoked or run out): a 401
     /// to a request that carried the token, other than one of the
