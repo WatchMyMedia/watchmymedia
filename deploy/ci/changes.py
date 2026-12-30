@@ -156,7 +156,8 @@ AREAS = {
     # windows-server and windows-live-tv: the server's own tests on Windows,
     # for any change to it, and what the Windows app's jobs run for.
     'windows': ['windows/', 'deploy/windows/', 'brand/export/windows/', 'Makefile', 'server/',
-                'deploy/macos/fetch-ffmpeg.sh'],
+                'deploy/macos/fetch-ffmpeg.sh', 'deploy/release/embed-notes.sh', 'deploy/release/notes.sh',
+                '.gitattributes'],
     # windows-app and windows-update: the app holds the server, the Makefile
     # builds both, and its icons are brand/export's. They build the
     # installers, install, update and remove them, start the server from the
@@ -167,8 +168,12 @@ AREAS = {
     # how it and the server are updated and replaced (workers, updates,
     # replace), what the hardware check and the service's tests ask it
     # (hwdevice, shares, winpath), and every file built only for Windows
-    # (ENDINGS). On main they run for any server change (ON_MAIN).
+    # (ENDINGS). On main they run for any server change (ON_MAIN). And the
+    # scripts windows/build.sh puts a release's notes in with, and the line
+    # endings they are checked out with, which windows-app checks; not
+    # CHANGELOG.md, which every release changes and the scripts' tests read.
     'windows-app': ['windows/', 'deploy/windows/', 'brand/export/windows/', 'Makefile', 'deploy/macos/fetch-ffmpeg.sh',
+                    'deploy/release/embed-notes.sh', 'deploy/release/notes.sh', '.gitattributes',
                     'server/go.mod', 'server/go.sum', 'server/cmd/server/', 'server/internal/config/',
                     'server/internal/tcptable/', 'server/internal/workers/', 'server/internal/updates/',
                     'server/internal/replace/', 'server/internal/hwdevice/', 'server/internal/shares/',

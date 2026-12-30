@@ -70,8 +70,13 @@ The link has to use an address that works where the person is. Set it once, in *
 General › Address for people away from home**: the name of your
 [reverse proxy or Tailscale Serve](remote-access.md), such as `tv.example.net`. Every link uses
 it from then on, also one made at home. With none set, a link uses the address the admin is at,
-and says so where that reaches only people at home. The server never connects to the address and
-can't tell whether it works: open it on a phone with Wi-Fi off. Backups keep it.
+and says so where that reaches only people at home. The server connects to the address only
+when an admin asks it to check one (servers from API level 53), and then only to ask which server
+answers there, saving nothing. It follows no redirect: an address that sends visitors on to
+another isn't this server, and the check names where it sends them, so you can type that one
+instead. It checks one address at a time. From inside your home that says whether the address
+leads to this server, not whether it works from outside: open it on a phone with Wi-Fi off.
+Backups keep it.
 
 ### What each person can watch
 
@@ -223,8 +228,8 @@ password, removing someone's passkeys or deleting an account; saving or removing
 someone's limits, or allowing or hiding a title for them; making or downloading a
 backup; changing sign-in protection or the remote upload limit, or turning admin
 settings away from home off; adding or removing a library, changing its folder, or
-adding, moving or removing one of its folders; changing the address for people away from
-home; signing in to Plex or connecting or disconnecting a Plex server; adding, testing,
+adding, moving or removing one of its folders; checking or changing the address for people
+away from home; signing in to Plex or connecting or disconnecting a Plex server; adding, testing,
 moving or removing a tuner; connecting, changing, testing or removing Radarr, Sonarr or
 Seerr; making or revoking a [transcoding workers](workers.md) key; making a
 [key that reads the server's log](server-log.md#follow-it-with-a-key); and turning

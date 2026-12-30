@@ -18,3 +18,10 @@ server/internal/api/testdata/csp-default.txt text eol=lf
 
 # Run by Windows jobs too, under Git's bash: the same bytes there.
 deploy/ci/drop-replaced-caches.sh text eol=lf
+
+# The release scripts and the changelog they read, which windows/build.sh
+# runs and reads on Windows too: notes.sh found no heading in a changelog
+# checked out with CRLF there, and the server would have been built with
+# no notes. CI's windows-app job checks them.
+deploy/release/*.sh text eol=lf
+CHANGELOG.md text eol=lf

@@ -20,6 +20,8 @@ type AudioPreferences struct {
 	// strength added later doesn't break an app that reads them.
 	DialogueBoost    string `json:"dialogueBoost" required:"false" doc:"Boost dialogue: off, medium or high. While it or reduceLoudSounds is on, the server converts the sound of every play of this person's except downloads (API level 35)."`
 	ReduceLoudSounds string `json:"reduceLoudSounds" required:"false" doc:"Reduce loud sounds: off, medium or high (API level 35)."`
+	// LanguagesFromHousehold says Languages are the household's.
+	LanguagesFromHousehold bool `json:"languagesFromHousehold,omitempty" required:"false" doc:"languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53."`
 	// SoundSaved is when either of those two was last saved.
 	SoundSaved time.Time `json:"-"`
 }

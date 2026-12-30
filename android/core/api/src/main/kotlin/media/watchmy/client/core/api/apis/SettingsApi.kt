@@ -29,9 +29,11 @@ import okhttp3.HttpUrl
 
 import media.watchmy.client.core.api.models.BrowseResult
 import media.watchmy.client.core.api.models.CheckChallengeInputBody
+import media.watchmy.client.core.api.models.CheckOutsideAddressInputBody
 import media.watchmy.client.core.api.models.CheckTurnstileInputBody
 import media.watchmy.client.core.api.models.ErrorModel
 import media.watchmy.client.core.api.models.Info
+import media.watchmy.client.core.api.models.OutsideAddressCheck
 import media.watchmy.client.core.api.models.PathCheck
 import media.watchmy.client.core.api.models.PathInputBody
 import media.watchmy.client.core.api.models.PlacesSettings
@@ -290,6 +292,80 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/api/settings/updates/check",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/settings/outside-address/check
+     * Check that an address reaches this server (admin)
+     * Reads the address as updateSettings&#39; outsideAddress does, asks it for the server&#39;s identity (getServer) and compares it with this server&#39;s. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn&#39;t let a machine at home reach the home&#39;s own outside address makes a working address unreachable here. It follows no redirect: an address that sends visitors elsewhere isn&#39;t ok, and the message names where it sends them. Away from home it needs the password again (confirmPassword), as saving the address does. One check runs at a time; one that waits longer than a check can take is refused with 429.
+     * @param checkOutsideAddressInputBody 
+     * @return OutsideAddressCheck
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun checkOutsideAddress(checkOutsideAddressInputBody: CheckOutsideAddressInputBody) : OutsideAddressCheck = withContext(Dispatchers.IO) {
+        val localVarResponse = checkOutsideAddressWithHttpInfo(checkOutsideAddressInputBody = checkOutsideAddressInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as OutsideAddressCheck
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/settings/outside-address/check
+     * Check that an address reaches this server (admin)
+     * Reads the address as updateSettings&#39; outsideAddress does, asks it for the server&#39;s identity (getServer) and compares it with this server&#39;s. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn&#39;t let a machine at home reach the home&#39;s own outside address makes a working address unreachable here. It follows no redirect: an address that sends visitors elsewhere isn&#39;t ok, and the message names where it sends them. Away from home it needs the password again (confirmPassword), as saving the address does. One check runs at a time; one that waits longer than a check can take is refused with 429.
+     * @param checkOutsideAddressInputBody 
+     * @return ApiResponse<OutsideAddressCheck?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun checkOutsideAddressWithHttpInfo(checkOutsideAddressInputBody: CheckOutsideAddressInputBody) : ApiResponse<OutsideAddressCheck?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = checkOutsideAddressRequestConfig(checkOutsideAddressInputBody = checkOutsideAddressInputBody)
+
+        return@withContext request<CheckOutsideAddressInputBody, OutsideAddressCheck>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation checkOutsideAddress
+     *
+     * @param checkOutsideAddressInputBody 
+     * @return RequestConfig
+     */
+    fun checkOutsideAddressRequestConfig(checkOutsideAddressInputBody: CheckOutsideAddressInputBody) : RequestConfig<CheckOutsideAddressInputBody> {
+        val localVariableBody = checkOutsideAddressInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/settings/outside-address/check",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

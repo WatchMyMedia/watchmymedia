@@ -39,6 +39,9 @@ go run github.com/tc-hib/go-winres@v0.3.3 make --in "$res/tray.json" --arch amd6
 # Resource files refer to absolute brand paths, so the working directory is immaterial.
 go run github.com/tc-hib/go-winres@v0.3.3 make --in "$res/server.json" --arch amd64 --out server/cmd/server/rsrc
 (cd windows && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=$version -X watchmymedia/windows/internal/platform.ciServerHost=$ci_host -X watchmymedia/windows/internal/release.feedURL=${WINDOWS_UPDATE_FEED_URL:-} -X watchmymedia/windows/internal/release.publicKey=${SPARKLE_PUBLIC_KEY:-} -X watchmymedia/windows/internal/release.ciSigner=$ci_signer" -o "$out/WatchMyMedia.exe" ./cmd/tray)
+# The release's notes, which the server embeds for Settings; none for a
+# development build.
+sh deploy/release/embed-notes.sh "$version"
 (cd server && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$version -X main.openSubtitlesKey=${OPENSUBTITLES_API_KEY:-}" -o "$out/watchmymedia-server.exe" ./cmd/server)
 cp build/ffmpeg/windows-amd64/{ffmpeg.exe,ffprobe.exe,VERSION} "$out/"
 cp build/winsparkle/{WinSparkle.dll,WINSPARKLE-LICENSE.txt,WINSPARKLE-VERSION} "$out/"
