@@ -38,7 +38,8 @@ type sessionsChanged struct{}
 // adminEvents reach admins only, whoever they are published to: scan and
 // match progress name the file being read, and a file's path names its
 // title, which a person with limits may not be able to see.
-var adminEvents = map[string]bool{"scan.progress": true, "match.progress": true, MatchRunChangedEvent: true, workers.ChangedEvent: true, LogChangedEvent: true}
+var adminEvents = map[string]bool{"scan.progress": true, "match.progress": true, MatchRunChangedEvent: true, workers.ChangedEvent: true, LogChangedEvent: true,
+	DeleteProgressEvent: true, DeleteFinishedEvent: true}
 
 func publishSessionsChanged(deps Deps, userID int64) {
 	if deps.ServerLog != nil {
@@ -137,6 +138,10 @@ func registerEvents(h huma.API, deps Deps) {
 		// To admins: detailed logging was turned on or off, the log's key
 		// was made or ended, or something was found in the log.
 		LogChangedEvent: LogChanged{},
+		// To admins, on any network: a delete of several moved on, or
+		// ended; read getBulkDelete for the detail (API level 52).
+		DeleteProgressEvent: DeleteProgress{},
+		DeleteFinishedEvent: DeleteFinished{},
 	}, func(ctx context.Context, _ *struct{}, send sse.Sender) {
 		if deps.Bus == nil {
 			return

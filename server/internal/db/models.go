@@ -1350,16 +1350,17 @@ type Trickplay struct {
 }
 
 type User struct {
-	ID                int64  `json:"id"`
-	Name              string `json:"name"`
-	PasswordHash      string `json:"password_hash"`
-	IsAdmin           int64  `json:"is_admin"`
-	CreatedAt         string `json:"created_at"`
-	UpdatedAt         string `json:"updated_at"`
-	RecordHistory     int64  `json:"record_history"`
-	SeerrUserID       *int64 `json:"seerr_user_id"`
-	FeaturesSeenPage  string `json:"features_seen_page"`
-	FeaturesSeenStrip string `json:"features_seen_strip"`
+	ID                     int64  `json:"id"`
+	Name                   string `json:"name"`
+	PasswordHash           string `json:"password_hash"`
+	IsAdmin                int64  `json:"is_admin"`
+	CreatedAt              string `json:"created_at"`
+	UpdatedAt              string `json:"updated_at"`
+	RecordHistory          int64  `json:"record_history"`
+	SeerrUserID            *int64 `json:"seerr_user_id"`
+	FeaturesSeenPage       string `json:"features_seen_page"`
+	FeaturesSeenStrip      string `json:"features_seen_strip"`
+	FeaturesSeenSetupStrip string `json:"features_seen_setup_strip"`
 }
 
 type UserLimit struct {

@@ -55,9 +55,10 @@ func (s *Service) SetDeleteAccess(ctx context.Context, v string) error {
 var goneWait, goneEvery = 2 * time.Minute, time.Second
 
 // DeleteTarget is a library movie, show, season or episode, as the API layer
-// finds it.
+// finds it, or several episodes of one show (episodes), for a delete of
+// several.
 type DeleteTarget struct {
-	Type      string // movie, show, season or episode
+	Type      string // movie, show, season, episode or episodes
 	Title     string // for the log
 	LibraryID int64
 	// LibraryPaths are the library's folders: the item's files may be in
@@ -74,6 +75,29 @@ type DeleteTarget struct {
 	Episode  int
 	// Airing is a season with episodes still to come.
 	Airing bool
+	// Picks are the episodes of an episodes target, each with its own
+	// present files.
+	Picks []EpisodePick
+}
+
+// EpisodePick is one episode of a delete of several episodes of a show.
+type EpisodePick struct {
+	Season, Episode int
+	Files           []string
+}
+
+// seasons are the seasons a delete of part of a show takes files from.
+func (t DeleteTarget) seasons() []int {
+	if t.Type != "episodes" {
+		return []int{t.Season}
+	}
+	var out []int
+	for _, p := range t.Picks {
+		if !slices.Contains(out, p.Season) {
+			out = append(out, p.Season)
+		}
+	}
+	return out
 }
 
 func (t DeleteTarget) kind() arr.Kind {
@@ -111,10 +135,19 @@ type DeleteApp struct {
 	Extra        int    `json:"extra" doc:"Movies and shows: files in the folder the app doesn't list. They go too when the item is removed from the app."`
 	// OtherEpisodes are episode numbers whose file is the one being deleted:
 	// a file can hold two episodes.
-	OtherEpisodes []int  `json:"otherEpisodes,omitempty" doc:"An episode's file also holds these episodes of the season, which go too."`
-	RecycleBin    string `json:"recycleBin,omitempty" doc:"Where the app moves what it deletes; empty when it deletes for good."`
-	RecycleDays   int    `json:"recycleDays,omitempty" doc:"Days the recycling bin keeps files; 0 when it is never emptied."`
-	Error         string `json:"error,omitempty" doc:"Why the app could not be asked. It can't delete until it answers."`
+	OtherEpisodes []int `json:"otherEpisodes,omitempty" doc:"An episode's file also holds these episodes of the season, which go too."`
+	// Others are, for several episodes, the app's episodes not picked
+	// whose file goes with one that is.
+	Others      []EpisodeNumber `json:"-"`
+	RecycleBin  string          `json:"recycleBin,omitempty" doc:"Where the app moves what it deletes; empty when it deletes for good."`
+	RecycleDays int             `json:"recycleDays,omitempty" doc:"Days the recycling bin keeps files; 0 when it is never emptied."`
+	Error       string          `json:"error,omitempty" doc:"Why the app could not be asked. It can't delete until it answers."`
+}
+
+// EpisodeNumber is an episode by its season and number.
+type EpisodeNumber struct {
+	Season  int `json:"season"`
+	Episode int `json:"episode"`
 }
 
 // DeleteChoices are the options a delete offers, at their defaults.
@@ -260,7 +293,7 @@ func (s *Service) plan(ctx context.Context, cl *arr.Client, t DeleteTarget, h hi
 			p.files = append(p.files, maps.ToLocal(f.Path))
 			listed[relKey(sr.Path, f.Path, f.RelativePath)] = true
 		}
-	case "season", "episode":
+	case "season", "episode", "episodes":
 		files, err := cl.EpisodeFiles(ctx, h.id)
 		if err != nil {
 			return p, err
@@ -270,13 +303,29 @@ func (s *Service) plan(ctx context.Context, cl *arr.Client, t DeleteTarget, h hi
 			return p, err
 		}
 		var picked []arr.EpisodeFile
-		if t.Type == "season" {
+		// unfiled are an episodes target's picks the app holds no file
+		// for, which are unmonitored all the same.
+		var unfiled []EpisodeNumber
+		switch t.Type {
+		case "season":
 			for _, f := range files {
 				if f.SeasonNumber == t.Season {
 					picked = append(picked, f)
 				}
 			}
-		} else {
+		case "episodes":
+			for _, pk := range t.Picks {
+				got := episodeFiles(DeleteTarget{Files: pk.Files, Season: pk.Season, Episode: pk.Episode}, maps, files, eps)
+				if len(got) == 0 {
+					unfiled = append(unfiled, EpisodeNumber{pk.Season, pk.Episode})
+				}
+				for _, f := range got {
+					if !slices.ContainsFunc(picked, func(p arr.EpisodeFile) bool { return p.ID == f.ID }) {
+						picked = append(picked, f)
+					}
+				}
+			}
+		default:
 			picked = episodeFiles(t, maps, files, eps)
 		}
 		var dirs []string
@@ -288,12 +337,22 @@ func (s *Service) plan(ctx context.Context, cl *arr.Client, t DeleteTarget, h hi
 			p.scan = p.files
 			dirs = append(dirs, path.Dir(slashed(f.Path)))
 		}
+		picks := map[EpisodeNumber]bool{}
+		for _, pk := range t.Picks {
+			picks[EpisodeNumber{pk.Season, pk.Episode}] = true
+		}
 		for _, e := range eps {
+			n := EpisodeNumber{e.SeasonNumber, e.EpisodeNumber}
 			if e.EpisodeFileID > 0 && slices.Contains(p.fileIDs, e.EpisodeFileID) {
 				p.episodeIDs = append(p.episodeIDs, e.ID)
 				if t.Type == "episode" && (e.SeasonNumber != t.Season || e.EpisodeNumber != t.Episode) {
 					p.app.OtherEpisodes = append(p.app.OtherEpisodes, e.EpisodeNumber)
 				}
+				if t.Type == "episodes" && !picks[n] {
+					p.app.Others = append(p.app.Others, n)
+				}
+			} else if slices.Contains(unfiled, n) {
+				p.episodeIDs = append(p.episodeIDs, e.ID)
 			}
 		}
 		if len(p.episodeIDs) == 0 && t.Type == "episode" {
@@ -500,6 +559,34 @@ func (s *Service) PreviewDelete(ctx context.Context, t DeleteTarget) DeletePrevi
 // that fails leaves the others to go ahead; when all fail, the first error is
 // returned. Seerr failing never fails the delete.
 func (s *Service) DeleteMedia(ctx context.Context, by Person, t DeleteTarget, o DeleteOptions) (DeleteResult, error) {
+	return s.deleteMedia(ctx, by, t, o, false)
+}
+
+// DeleteInRun is DeleteMedia for one movie's or show's part of a delete of
+// several, which runs in the background: each app's calls may take as long
+// as moving what it deletes into a recycling bin on another disk takes,
+// which is a copy, and the scan after waits as long.
+func (s *Service) DeleteInRun(ctx context.Context, by Person, t DeleteTarget, o DeleteOptions) (DeleteResult, error) {
+	return s.deleteMedia(ctx, by, t, o, true)
+}
+
+// copyRate is the slowest a move into a recycling bin on another disk is
+// taken to copy: well under what two disks of a small NAS manage.
+const copyRate = 20 << 20 // bytes a second
+
+// copyWaitMost bounds the wait for one app's delete in a run.
+const copyWaitMost = 2 * time.Hour
+
+// copyWait is how long an app's delete of size bytes may take: deleteWait,
+// and with a recycling bin the time to copy them at copyRate as well.
+func copyWait(a DeleteApp) time.Duration {
+	if a.RecycleBin == "" {
+		return deleteWait
+	}
+	return min(deleteWait+time.Duration(a.Size/copyRate)*time.Second, copyWaitMost)
+}
+
+func (s *Service) deleteMedia(ctx context.Context, by Person, t DeleteTarget, o DeleteOptions, inRun bool) (DeleteResult, error) {
 	hits := s.findAll(t.kind(), Item{LibraryPaths: t.LibraryPaths, TMDBID: t.TMDBID, Files: t.Files})
 	if len(hits) == 0 {
 		return DeleteResult{}, errNotManaged
@@ -520,10 +607,18 @@ func (s *Service) DeleteMedia(ctx context.Context, by Person, t DeleteTarget, o 
 	var gone []func(string) bool
 	var first error
 	ok := 0
+	// longer is how much longer than a single delete's the slowest app's
+	// copy may take, which the scan waits for too.
+	var longer time.Duration
 	for _, h := range hits {
 		cl := h.c.arr.Patient(deleteWait)
 		p, err := s.plan(ctx, cl, t, h)
 		if err == nil {
+			if inRun {
+				wait := copyWait(p.app)
+				longer = max(longer, wait-deleteWait)
+				cl = h.c.arr.Patient(wait)
+			}
 			err = s.deleteIn(ctx, cl, t, o, keepMonitored, p)
 		}
 		done := DeleteDone{ConnectionID: h.c.row.ID, Connection: h.c.row.Name, Files: p.app.Files, Size: p.app.Size}
@@ -560,7 +655,7 @@ func (s *Service) DeleteMedia(ctx context.Context, by Person, t DeleteTarget, o 
 	}
 	res.Requests = s.closeRequests(ctx, by, t)
 	res.Seerr = s.tellSeerr(ctx, by, t)
-	s.rescanWhenGone(t.LibraryID, t.LibraryPaths, scan)
+	s.rescanWhenGone(t.LibraryID, t.LibraryPaths, scan, goneWait+longer)
 	return res, nil
 }
 
@@ -605,7 +700,7 @@ func (s *Service) deleteIn(ctx context.Context, cl *arr.Client, t DeleteTarget, 
 			return err
 		}
 		return cl.DeleteEpisodeFiles(ctx, p.fileIDs)
-	case "episode":
+	case "episode", "episodes":
 		if err := cl.SetEpisodesMonitored(ctx, p.episodeIDs, false); err != nil {
 			return err
 		}
@@ -623,7 +718,7 @@ func (s *Service) tellSeerr(ctx context.Context, by Person, t DeleteTarget) *See
 	if c == nil {
 		return nil
 	}
-	mediaType, seasons := "tv", []int{t.Season}
+	mediaType, seasons := "tv", t.seasons()
 	if t.Type == "movie" {
 		mediaType = "movie"
 	}
@@ -665,14 +760,14 @@ func (s *Service) unindex(c *conn, id int) {
 // rescanWhenGone scans what a delete or replace removed, inside the library
 // only, rather than waiting for the app's webhook: what is gone already at
 // once, the rest as it goes, and after goneWait whatever is left.
-func (s *Service) rescanWhenGone(libraryID int64, libraryPaths []string, paths []string) {
+func (s *Service) rescanWhenGone(libraryID int64, libraryPaths []string, paths []string, wait time.Duration) {
 	var left []string
 	for _, p := range paths {
 		if p != "" && insideAny(libraryPaths, p) && !slices.Contains(left, p) {
 			left = append(left, p)
 		}
 	}
-	deadline := time.Now().Add(goneWait)
+	deadline := time.Now().Add(wait)
 	step := func() bool {
 		var gone, still []string
 		for _, p := range left {
@@ -735,11 +830,12 @@ func (s *Service) closeRequests(ctx context.Context, by Person, t DeleteTarget) 
 			continue
 		}
 		if !t.whole() {
+			gone := t.seasons()
 			seasons := seasonList(r.Seasons)
-			if !slices.Contains(seasons, t.Season) {
+			if !slices.ContainsFunc(seasons, func(n int) bool { return slices.Contains(gone, n) }) {
 				continue
 			}
-			if rest := slices.DeleteFunc(seasons, func(n int) bool { return n == t.Season }); len(rest) > 0 {
+			if rest := slices.DeleteFunc(seasons, func(n int) bool { return slices.Contains(gone, n) }); len(rest) > 0 {
 				sj, _ := json.Marshal(rest)
 				if err := s.q.SetRequestSeasons(ctx, db.SetRequestSeasonsParams{Seasons: string(sj), ID: r.ID}); err != nil {
 					s.log.Warn("delete: request seasons", "request", r.ID, "err", err)
@@ -882,7 +978,7 @@ func (s *Service) ReplaceFile(ctx context.Context, by Person, t ReplaceTarget) (
 	}
 	s.forget(h.c, h.id)
 	s.RequestRefresh(h.c.row.ID)
-	s.rescanWhenGone(t.LibraryID, t.LibraryPaths, []string{t.Path})
+	s.rescanWhenGone(t.LibraryID, t.LibraryPaths, []string{t.Path}, goneWait)
 	s.log.Info("replaced file", "by", by.Name, "item", t.Title, "integration", h.c.row.Name, "file", t.Path, "blocklisted", res.Blocklisted)
 	if err := search(); err != nil {
 		res.Note = strings.TrimSpace(res.Note + " The file is deleted, but the search for another failed (" + err.Error() + "): search in " + app + ".")

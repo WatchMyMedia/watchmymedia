@@ -18,7 +18,6 @@ import (
 
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/httpx"
-	"watchmymedia/server/internal/integrations/apiclient"
 	"watchmymedia/server/internal/netguard"
 	"watchmymedia/server/internal/settings"
 )
@@ -75,38 +74,78 @@ type OutsideAddressCheck struct {
 
 type OutsideAddressCheckOutput struct{ Body OutsideAddressCheck }
 
-// Asking the address: a few seconds, a reply of a page's size, and no
-// redirect to another host.
+// Asking the address: a few seconds, a reply of a page's size and its
+// headers no larger, and one check at a time, which a second waits for a
+// little longer than one can take.
 const (
 	outsideCheckTimeout = 5 * time.Second
 	outsideCheckLimit   = 64 << 10
+	outsideCheckWait    = outsideCheckTimeout + time.Second
 )
 
-// errElsewhere is a redirect to another host, or from https to http, which
-// the check doesn't follow.
-var errElsewhere = errors.New("the address redirects elsewhere")
+// outsideChecker asks typed addresses which server answers there, one at a
+// time: an admin's page sends one check for each address tried, and nothing
+// needs more, while each holds a connection to wherever the address leads.
+type outsideChecker struct {
+	client *http.Client
+	one    chan struct{}
+	wait   time.Duration
+}
 
-// outsideCheckClient asks an address for no longer than timeout, and follows
-// a redirect only on its own host, as the integrations' checks do.
-func outsideCheckClient(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if apiclient.SameHost(req, via) != nil {
-			return errElsewhere
-		}
-		return nil
-	}}
+// newOutsideChecker asks for no longer than timeout and follows no
+// redirect: a redirect says that the address isn't where the server
+// answers, whatever it leads to. Its transport is the server's usual one
+// (the environment's proxy included) with the reply's headers held to
+// outsideCheckLimit.
+func newOutsideChecker(timeout, wait time.Duration) *outsideChecker {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxResponseHeaderBytes = outsideCheckLimit
+	return &outsideChecker{
+		client: &http.Client{Timeout: timeout, Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}},
+		one:  make(chan struct{}, 1),
+		wait: wait,
+	}
+}
+
+// errCheckBusy is a check that waited too long for the one before it.
+var errCheckBusy = errors.New("another address is being checked")
+
+// check runs one check once no other runs, waiting at most c.wait.
+func (c *outsideChecker) check(ctx context.Context, version, id, typed string) (OutsideAddressCheck, error) {
+	wait := time.NewTimer(c.wait)
+	defer wait.Stop()
+	select {
+	case c.one <- struct{}{}:
+	case <-wait.C:
+		return OutsideAddressCheck{}, errCheckBusy
+	case <-ctx.Done():
+		return OutsideAddressCheck{}, ctx.Err()
+	}
+	defer func() { <-c.one }()
+	return checkOutsideAddress(ctx, c.client, version, id, typed), nil
 }
 
 func registerOutsideAddressCheck(h huma.API, deps Deps) {
-	client := outsideCheckClient(outsideCheckTimeout)
+	checker := newOutsideChecker(outsideCheckTimeout, outsideCheckWait)
+	if deps.outsideChecker != nil {
+		checker = deps.outsideChecker
+	}
 	huma.Register(h, adminOp(h, huma.Operation{
 		OperationID: "checkOutsideAddress",
 		Method:      http.MethodPost,
 		Path:        Prefix + "/settings/outside-address/check",
 		Summary:     "Check that an address reaches this server (admin)",
-		Description: "Reads the address as updateSettings' outsideAddress does, asks it for the server's identity (getServer) and compares it with this server's. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn't let a machine at home reach the home's own outside address makes a working address unreachable here.",
+		Description: "Reads the address as updateSettings' outsideAddress does, asks it for the server's identity (getServer) and compares it with this server's. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn't let a machine at home reach the home's own outside address makes a working address unreachable here. It follows no redirect: an address that sends visitors elsewhere isn't ok, and the message names where it sends them. Away from home it needs the password again (confirmPassword), as saving the address does. One check runs at a time; one that waits longer than a check can take is refused with 429.",
 		Tags:        []string{"settings"},
 	}), func(ctx context.Context, in *CheckOutsideAddressInput) (*OutsideAddressCheckOutput, error) {
+		// It makes the server connect where an admin says, and its answers
+		// differ by what is there: away from home it asks for the password,
+		// as every other route that connects to a typed address does.
+		if err := requireConfirmed(ctx, deps, "checkOutsideAddress", nil); err != nil {
+			return nil, err
+		}
 		if deps.Settings == nil {
 			return nil, huma.Error503ServiceUnavailable("settings are not available")
 		}
@@ -114,13 +153,21 @@ func registerOutsideAddressCheck(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		return &OutsideAddressCheckOutput{Body: checkOutsideAddress(ctx, client, deps.Version, id, in.Body.Address)}, nil
+		out, err := checker.check(ctx, deps.Version, id, in.Body.Address)
+		if errors.Is(err, errCheckBusy) {
+			return nil, huma.Error429TooManyRequests("another address is being checked: try again in a few seconds")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &OutsideAddressCheckOutput{Body: out}, nil
 	})
 }
 
 // checkOutsideAddress asks the address typed which server it is, and says
 // whether that is the one with this ID. What answered is read only for that:
-// at most outsideCheckLimit of it, and nothing of it is said back.
+// at most outsideCheckLimit of it, and nothing of it is said back but where
+// a redirect leads.
 func checkOutsideAddress(ctx context.Context, client *http.Client, version, id, typed string) OutsideAddressCheck {
 	address, err := settings.ParseAddress(typed)
 	if err != nil || address == "" {
@@ -141,13 +188,19 @@ func checkOutsideAddress(ctx context.Context, client *http.Client, version, id, 
 	req.Header.Set("User-Agent", "WatchMyMedia/"+version)
 	resp, err := client.Do(req)
 	if err != nil {
-		if errors.Is(err, errElsewhere) {
-			return notThis(address + " sends visitors on to another address, so it isn't this server. Type the address it sends them to, or change where it points.")
+		// net/http says so only in words: headers past the transport's
+		// limit are something answering, and nothing a server sends.
+		if strings.Contains(err.Error(), "response headers exceeded") {
+			return notThis("Something answers at " + address + ", but it isn't this server. Check that the address, and the port forwarded or the proxy in front, point to this server.")
 		}
 		out.Reason, out.Message = "unreachable", unreachableWords(address, err)
 		return out
 	}
 	defer func() { _ = resp.Body.Close() }()
+	switch resp.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return notThis(redirectWords(address, req.URL, resp.Header.Get("Location")))
+	}
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
 			return notThis("Something answers at " + address + ", but it can't reach this server: a proxy or tunnel there may not be passing requests on to it. Check where it sends them.")
@@ -171,6 +224,32 @@ func checkOutsideAddress(ctx context.Context, client *http.Client, version, id, 
 		out.Message += " It's an address on the home network, so it works only at home: away from home, people need one that reaches the home from the internet."
 	}
 	return out
+}
+
+// redirectWords says where an address sends visitors, so the admin can type
+// that instead. Apps send sign-ins to the address saved, not where it leads,
+// so a redirect is never this server's answer, even from http to https on
+// the same name; and this server answers getServer without sending anyone
+// on, so a redirect on the address's own origin is something else in front.
+// Of what answered, only where it leads is said back: its origin, or the
+// page on the same origin, at most 200 characters.
+func redirectWords(address string, asked *url.URL, location string) string {
+	loc, err := asked.Parse(location)
+	if location == "" || err != nil || (loc.Scheme != "http" && loc.Scheme != "https") || loc.Host == "" {
+		return address + " sends visitors on to another address rather than answering itself, so it isn't this server. Type the address it sends them to, or change where it points."
+	}
+	dest := loc.Scheme + "://" + strings.ToLower(loc.Host)
+	same := dest == address
+	if same {
+		dest = (&url.URL{Scheme: loc.Scheme, Host: strings.ToLower(loc.Host), Path: loc.Path}).String()
+	}
+	if len(dest) > 200 {
+		dest = strings.ToValidUTF8(dest[:200], "") + "…"
+	}
+	if same {
+		return address + " sends visitors on to " + dest + " rather than answering itself, so it isn't this server, which answers at its address without sending anyone on. Check that the address, and the port forwarded or the proxy in front, point to this server."
+	}
+	return address + " sends visitors on to " + dest + " rather than answering itself. Type " + dest + " and check that instead, or change where " + address + " points."
 }
 
 // unreachableWords says why nothing could be asked at the address.

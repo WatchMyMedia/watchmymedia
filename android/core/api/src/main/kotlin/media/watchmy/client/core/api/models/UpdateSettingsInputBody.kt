@@ -43,7 +43,7 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param activity
- * @param awayAnswer What setup was told about watching away from home: home (only at home for now) or away (API level 52).
+ * @param awayAnswer What setup was told about watching away from home: home (only at home for now) or away (API level 53).
  * @param backupKeep
  * @param challenge
  * @param householdLanguages
@@ -75,7 +75,7 @@ data class UpdateSettingsInputBody (
     @SerialName(value = "activity")
     val activity: ActivitySettings? = null,
 
-    /* What setup was told about watching away from home: home (only at home for now) or away (API level 52). */
+    /* What setup was told about watching away from home: home (only at home for now) or away (API level 53). */
     @SerialName(value = "awayAnswer")
     val awayAnswer: UpdateSettingsInputBody.AwayAnswer? = null,
 
@@ -163,7 +163,7 @@ data class UpdateSettingsInputBody (
 ) {
 
     /**
-     * What setup was told about watching away from home: home (only at home for now) or away (API level 52).
+     * What setup was told about watching away from home: home (only at home for now) or away (API level 53).
      *
      * Values: home,away,unknown_default_open_api
      */

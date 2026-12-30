@@ -33,8 +33,9 @@ const (
 )
 
 // putAwayID is what a put-away id is made of: the web names a basic by its
-// catalog id and a Live TV task by live-tv: and its key.
-var putAwayID = regexp.MustCompile(`^[a-z0-9:-]+$`)
+// catalog id and a Live TV task by live-tv: and its key, each starting with
+// a letter or a digit, so an id of marks alone (":", "-") names nothing.
+var putAwayID = regexp.MustCompile(`^[a-z0-9][a-z0-9:-]*$`)
 
 // ErrPutAway is an id that isn't one, or one too many put away. Its words
 // are for the page that sent it.
@@ -68,7 +69,8 @@ func (s *Store) PutAway(ctx context.Context) ([]string, error) {
 // ChangePutAway adds and removes put-away ids and returns the list kept. An
 // id added twice is kept once; one removed that isn't there is no error.
 // It refuses, keeping nothing, an id that isn't lower-case letters, digits,
-// - and : up to MaxPutAwayID long, and a list longer than MaxPutAway. The
+// - and : up to MaxPutAwayID long, starting with a letter or a digit, and a
+// list longer than MaxPutAway. The
 // caller makes one change at a time.
 func (s *Store) ChangePutAway(ctx context.Context, add, remove []string) ([]string, error) {
 	if err := CheckPutAway(append(slices.Clone(add), remove...)); err != nil {
@@ -95,7 +97,7 @@ func (s *Store) ChangePutAway(ctx context.Context, add, remove []string) ([]stri
 func CheckPutAway(ids []string) error {
 	for _, id := range ids {
 		if len(id) > MaxPutAwayID || !putAwayID.MatchString(id) {
-			return fmt.Errorf("%w: %q is not one: lower-case letters, digits, - and : only, at most %d", ErrPutAway, id, MaxPutAwayID)
+			return fmt.Errorf("%w: %q is not one: lower-case letters, digits, - and : only, starting with a letter or a digit, at most %d", ErrPutAway, id, MaxPutAwayID)
 		}
 	}
 	return nil

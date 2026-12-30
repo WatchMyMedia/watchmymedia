@@ -771,7 +771,7 @@
           },
           "featuresSeen": {
             "$ref": "#/components/schemas/FeaturesSeen",
-            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."
+            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53."
           },
           "id": {
             "format": "int64",
@@ -4697,7 +4697,7 @@
             "type": "array"
           },
           "languagesFromHousehold": {
-            "description": "languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.",
+            "description": "languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53.",
             "type": "boolean"
           },
           "reduceLoudSounds": {
@@ -4947,7 +4947,7 @@
             "type": "string"
           },
           "reachedFromOutside": {
-            "description": "A sign-in or a play in the last 30 days came from the internet, as Activity names a network: not at home and not on the tailnet. A play through a proxy that names no client counts, as Activity keeps it as from the internet.",
+            "description": "A sign-in or a play in the last 30 days came from the internet, as Activity names a network: not at home and not on the tailnet. Only an address the server knows counts: a sign-in or a play whose address it couldn't learn, as through a proxy that names no client, isn't from the internet here, though Activity lists such a play as remote.",
             "type": "boolean"
           }
         },
@@ -5183,6 +5183,619 @@
         "required": [
           "path",
           "entries"
+        ],
+        "type": "object"
+      },
+      "BulkDeleteApp": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection's name: Radarr 4K.",
+            "type": "string"
+          },
+          "connectionId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "description": "Why it couldn't be asked, for the first such title.",
+            "type": "string"
+          },
+          "extra": {
+            "description": "Files in the folders of the movies and shows that go which the app doesn't list. They go too when the titles are removed from the app.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Files it lists and deletes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "radarr",
+              "sonarr"
+            ],
+            "type": "string"
+          },
+          "recycleBin": {
+            "description": "Where the app moves what it deletes; empty when it deletes for good.",
+            "type": "string"
+          },
+          "recycleDays": {
+            "description": "Days the recycling bin keeps files; 0 when it is never emptied.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "titles": {
+            "description": "Movies and shows it holds files of.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unreachable": {
+            "description": "Titles the app couldn't be asked about. It can't delete them until it answers.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connectionId",
+          "connection",
+          "kind",
+          "titles",
+          "files",
+          "size",
+          "extra"
+        ],
+        "type": "object"
+      },
+      "BulkDeleteChoices": {
+        "additionalProperties": false,
+        "properties": {
+          "exclude": {
+            "description": "Don't add them again from import lists. Off.",
+            "type": "boolean"
+          },
+          "keep": {
+            "description": "Keep movies and shows in the app, unmonitored. Off.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keep",
+          "exclude"
+        ],
+        "type": "object"
+      },
+      "BulkDeleteInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "episodes": {
+            "description": "Episode IDs, of any shows: grouped by show, one delete a show.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "exclude": {
+            "description": "Movies and shows removed from the app: don't add them again from import lists.",
+            "type": "boolean"
+          },
+          "keep": {
+            "description": "Movies and shows: keep them in Radarr and Sonarr, unmonitored, and delete only the files the app lists. Off removes them from the app with their folders.",
+            "type": "boolean"
+          },
+          "movies": {
+            "description": "Movie IDs.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "recordAgain": {
+            "description": "Recordings, and recorded files among the titles: allow them to be recorded again.",
+            "type": "boolean"
+          },
+          "recordings": {
+            "description": "Finished Live TV recordings, as deleteLiveTVRecordingFile deletes them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "shows": {
+            "description": "Show IDs: the whole show goes, its episodes listed in episodes with it.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "BulkDeleteItem": {
+        "additionalProperties": false,
+        "properties": {
+          "episodes": {
+            "description": "episodes: how many of the show's episodes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "description": "Why it failed, when nothing went.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "The apps that couldn't delete it, and why; the others went ahead.",
+            "items": {
+              "$ref": "#/components/schemas/DeleteDone"
+            },
+            "type": "array"
+          },
+          "files": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The movie or show.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordingId": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "description": "kept: no app manages it, so it stays. stopped: the run was stopped before it.",
+            "enum": [
+              "waiting",
+              "deleting",
+              "deleted",
+              "failed",
+              "kept",
+              "stopped"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "show",
+              "episodes",
+              "recording"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "files",
+          "size",
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
+      "BulkDeletePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "apps": {
+            "description": "Each app that holds some of it.",
+            "items": {
+              "$ref": "#/components/schemas/BulkDeleteApp"
+            },
+            "type": "array"
+          },
+          "choices": {
+            "$ref": "#/components/schemas/BulkDeleteChoices"
+          },
+          "episodes": {
+            "description": "Episodes, of shows not going whole.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Files that go, across every app and the recordings.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kept": {
+            "description": "Titles no Radarr or Sonarr manages, with no recordings to delete. They stay.",
+            "items": {
+              "$ref": "#/components/schemas/BulkDeleteTitle"
+            },
+            "type": "array"
+          },
+          "keptFiles": {
+            "description": "Files of the titles that go which no app holds. They stay.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxSelection": {
+            "description": "The most titles one delete of several takes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "movies": {
+            "description": "Movies that would go.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "otherEpisodes": {
+            "items": {
+              "$ref": "#/components/schemas/BulkOtherEpisode"
+            },
+            "type": "array"
+          },
+          "recordedFiles": {
+            "description": "Files WatchMyMedia recorded, which the server deletes itself, not to a recycling bin.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordedSize": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "running": {
+            "description": "A delete of several is running on the server: another can't start until it ends.",
+            "type": "boolean"
+          },
+          "seerr": {
+            "description": "The Seerr that is told, once a movie or show.",
+            "type": "string"
+          },
+          "selectedTitles": {
+            "description": "What the run counts to: movies, shows (a show once, however many of its episodes go) and recordings.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "shows": {
+            "description": "Whole shows that would go.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "IDs left out: not here, named twice, or a recording not finished.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "trailers": {
+            "description": "The movies' trailer files, which go with them.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "movies",
+          "shows",
+          "episodes",
+          "recordings",
+          "skipped",
+          "files",
+          "size",
+          "apps",
+          "recordedFiles",
+          "recordedSize",
+          "trailers",
+          "otherEpisodes",
+          "keptFiles",
+          "kept",
+          "choices",
+          "running",
+          "maxSelection",
+          "selectedTitles"
+        ],
+        "type": "object"
+      },
+      "BulkDeleteRun": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "description": "The admin who started it.",
+            "type": "string"
+          },
+          "done": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Titles at least one app couldn't delete.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Files deleted so far.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "description": "In the order the run takes them.",
+            "items": {
+              "$ref": "#/components/schemas/BulkDeleteItem"
+            },
+            "type": "array"
+          },
+          "kept": {
+            "description": "Titles no Radarr or Sonarr manages, which stayed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "movies": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "shows": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "stopping",
+              "finished",
+              "stopped"
+            ],
+            "type": "string"
+          },
+          "titles": {
+            "description": "Movies, shows and recordings in the run, a show once however many of its episodes go: what done counts to.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "by",
+          "startedAt",
+          "titles",
+          "done",
+          "movies",
+          "shows",
+          "episodes",
+          "recordings",
+          "files",
+          "size",
+          "failed",
+          "kept",
+          "items"
+        ],
+        "type": "object"
+      },
+      "BulkDeleteSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "episodes": {
+            "description": "Episode IDs, of any shows: grouped by show, one delete a show.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "movies": {
+            "description": "Movie IDs.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "recordings": {
+            "description": "Finished Live TV recordings, as deleteLiveTVRecordingFile deletes them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "shows": {
+            "description": "Show IDs: the whole show goes, its episodes listed in episodes with it.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "BulkDeleteTitle": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The movie or show.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordingId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "show",
+              "episodes",
+              "recording"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
+      "BulkOtherEpisode": {
+        "additionalProperties": false,
+        "properties": {
+          "episode": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "season": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "show": {
+            "type": "string"
+          },
+          "showId": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "showId",
+          "show",
+          "season",
+          "episode"
+        ],
+        "type": "object"
+      },
+      "BulkWatchInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "watched and unwatched as markWatched and markUnwatched; hide and unhide as hideFromContinueWatching and showInContinueWatching.",
+            "enum": [
+              "watched",
+              "unwatched",
+              "hide",
+              "unhide"
+            ],
+            "type": "string"
+          },
+          "episodes": {
+            "description": "Episode IDs.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "movies": {
+            "description": "Movie IDs.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "preview": {
+            "description": "Count what the change would act on and change nothing, for a question asked first (a TV's \"Mark 16 episodes watched?\"). No undo token.",
+            "type": "boolean"
+          },
+          "shows": {
+            "description": "Show IDs: a show is its episodes, as markShowWatched marks them. For hide and unhide a show is skipped: Continue watching holds movies and episodes.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "through": {
+            "description": "Mark watched up to here: an episode ID, alone and with action watched. It marks that episode and, in the show's numbered seasons, every one before it that has aired or has a file here, earlier seasons included. Specials are left out, and a special marks only itself. 404 when the person can't see it.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "BulkWatchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Of those, the ones that weren't as it leaves them: not watched before a mark, with something to clear before an unmark, on Continue watching before hide, off it before unhide. 0 with preview.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "episodes": {
+            "description": "Episodes it acted on, a show's and through's included.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "movies": {
+            "description": "Movies it acted on.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "shows": {
+            "description": "Shows it acted on, through their episodes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "IDs it left out, which the server doesn't say more about: not here, not one the person can see, a show for hide or unhide, or named twice.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "undo": {
+            "description": "Send it to undoBulkWatch while undoUntil lasts to put back exactly what was there. Absent when nothing changed, and with preview.",
+            "type": "string"
+          },
+          "undoUntil": {
+            "description": "When undo ends: a minute after the change, or sooner at a restart.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "movies",
+          "shows",
+          "episodes",
+          "changed",
+          "skipped"
         ],
         "type": "object"
       },
@@ -6390,6 +7003,56 @@
         ],
         "type": "object"
       },
+      "DeleteFinished": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kept": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "finished",
+              "stopped"
+            ],
+            "type": "string"
+          },
+          "titles": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "titles",
+          "done",
+          "files",
+          "size",
+          "failed",
+          "kept"
+        ],
+        "type": "object"
+      },
       "DeleteHistoryInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6512,6 +7175,50 @@
           "apps",
           "kept",
           "choices"
+        ],
+        "type": "object"
+      },
+      "DeleteProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "description": "The title in hand.",
+            "type": "string"
+          },
+          "done": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "stopping"
+            ],
+            "type": "string"
+          },
+          "titles": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "titles",
+          "done",
+          "files",
+          "size"
         ],
         "type": "object"
       },
@@ -7058,6 +7765,10 @@
         "properties": {
           "page": {
             "description": "The server's version when this admin last opened Setup \u0026 features; empty for never.",
+            "type": "string"
+          },
+          "setupStrip": {
+            "description": "The server's version when this admin last put away Home's steps of setup left to do; empty for never, as for every new account.",
             "type": "string"
           },
           "strip": {
@@ -7885,6 +8596,16 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "following": {
+            "description": "How many of those accounts have no language list of their own, audio or subtitles, and so play with these: someone with a list of either kind isn't counted. A list saved empty counts as none. Absent when they couldn't be counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "people": {
+            "description": "How many accounts the server has. Absent when they couldn't be counted.",
+            "format": "int64",
+            "type": "integer"
           },
           "subtitles": {
             "description": "Subtitle languages, BCP 47, in order: a person who has saved no subtitle languages of their own plays with these, and the subtitle search's own languages start from them until an admin sets those. Empty while none are kept.",
@@ -12383,6 +13104,10 @@
         "properties": {
           "page": {
             "description": "Setup \u0026 features was opened: what the server's version has is seen.",
+            "type": "boolean"
+          },
+          "setupStrip": {
+            "description": "Home's steps of setup left to do were put away.",
             "type": "boolean"
           },
           "strip": {
@@ -19432,7 +20157,7 @@
         "additionalProperties": false,
         "properties": {
           "add": {
-            "description": "Ids to put away. Each is lower-case letters, digits, - and :, at most 64 long.",
+            "description": "Ids to put away. Each is lower-case letters, digits, - and :, starting with a letter or a digit, at most 64 long.",
             "items": {
               "type": "string"
             },
@@ -22222,7 +22947,7 @@
           },
           "away": {
             "$ref": "#/components/schemas/AwaySettings",
-            "description": "What setup was told about watching away from home, and whether anyone reached the server from outside. Absent on servers before API level 52."
+            "description": "What setup was told about watching away from home, and whether anyone reached the server from outside. Absent on servers before API level 53."
           },
           "backupKeep": {
             "description": "Nightly backups to keep; 0 disables them.",
@@ -22268,7 +22993,7 @@
           },
           "householdLanguages": {
             "$ref": "#/components/schemas/HouseholdLanguages",
-            "description": "The household's languages: those of everyone who has saved none of their own. Absent on servers before API level 52."
+            "description": "The household's languages: those of everyone who has saved none of their own. Absent on servers before API level 53."
           },
           "hwDevice": {
             "description": "Requested adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent means backend default.",
@@ -22340,7 +23065,7 @@
             "type": "string"
           },
           "setupPutAway": {
-            "description": "The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 52.",
+            "description": "The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 53.",
             "items": {
               "type": "string"
             },
@@ -23088,7 +23813,7 @@
           },
           "featuresSeen": {
             "$ref": "#/components/schemas/FeaturesSeen",
-            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."
+            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53."
           },
           "id": {
             "format": "int64",
@@ -23358,7 +24083,7 @@
             "type": "boolean"
           },
           "foreignAudio": {
-            "description": "With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21).",
+            "description": "With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21), and read as on while their audio languages are the household's and they have chosen neither this nor a mode (API level 53).",
             "type": "boolean"
           },
           "languages": {
@@ -23369,7 +24094,7 @@
             "type": "array"
           },
           "languagesFromHousehold": {
-            "description": "languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.",
+            "description": "languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53.",
             "type": "boolean"
           },
           "mode": {
@@ -24515,6 +25240,41 @@
         ],
         "type": "object"
       },
+      "UndoInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "undo": {
+            "description": "The undo token the change answered with.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "undo"
+        ],
+        "type": "object"
+      },
+      "UndoResult": {
+        "additionalProperties": false,
+        "properties": {
+          "kept": {
+            "description": "Those changed again since the change (played, marked, saved or taken off elsewhere), or gone, which stay as they are now.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "restored": {
+            "description": "Movies, episodes or watchlist titles put back as they were.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "restored",
+          "kept"
+        ],
+        "type": "object"
+      },
       "UnmatchedFile": {
         "additionalProperties": false,
         "properties": {
@@ -24866,7 +25626,7 @@
             "$ref": "#/components/schemas/ActivitySettings"
           },
           "awayAnswer": {
-            "description": "What setup was told about watching away from home: home (only at home for now) or away (API level 52).",
+            "description": "What setup was told about watching away from home: home (only at home for now) or away (API level 53).",
             "enum": [
               "home",
               "away"
@@ -24885,7 +25645,7 @@
           },
           "householdLanguages": {
             "$ref": "#/components/schemas/HouseholdLanguagesUpdate",
-            "description": "The household's languages: a list that is sent replaces the kept one, and an empty one clears it. People with no languages of their own play with them (API level 52)."
+            "description": "The household's languages: a list that is sent replaces the kept one, and an empty one clears it. People with no languages of their own play with them (API level 53)."
           },
           "hwDevice": {
             "description": "Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.",
@@ -24960,7 +25720,7 @@
           },
           "setupPutAway": {
             "$ref": "#/components/schemas/PutAwayUpdate",
-            "description": "Basics to put away for now or take back, by the web app's ids; at most 32 are put away at once (API level 52)."
+            "description": "Basics to put away for now or take back, by the web app's ids; at most 32 are put away at once (API level 53)."
           },
           "sortSkipArticles": {
             "description": "Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39).",
@@ -25003,7 +25763,7 @@
             "type": "string"
           },
           "currentNotes": {
-            "description": "What this version changed, as Markdown: its release's section of the changelog without the heading, the notes its GitHub release has (a pre-release has the release's it leads to). There with checking for updates off too. Absent on a build that is no release, and on servers before API level 52.",
+            "description": "What this version changed, as Markdown: its release's section of the changelog without the heading, the notes its GitHub release has (a pre-release has the release's it leads to). There with checking for updates off too. Absent on a build that is no release, and on servers before API level 53.",
             "type": "string"
           },
           "date": {
@@ -25182,7 +25942,7 @@
           },
           "featuresSeen": {
             "$ref": "#/components/schemas/FeaturesSeen",
-            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."
+            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53."
           },
           "id": {
             "format": "int64",
@@ -25203,6 +25963,38 @@
           "id",
           "name",
           "isAdmin"
+        ],
+        "type": "object"
+      },
+      "UserLimitTitle": {
+        "additionalProperties": false,
+        "properties": {
+          "rule": {
+            "description": "allow shows the title whatever its rating; hide hides it; clear goes back to the rating.",
+            "enum": [
+              "allow",
+              "hide",
+              "clear"
+            ],
+            "type": "string"
+          },
+          "tmdbId": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "tmdbId",
+          "rule"
         ],
         "type": "object"
       },
@@ -25235,6 +26027,22 @@
           "type",
           "tmdbId",
           "rule"
+        ],
+        "type": "object"
+      },
+      "UserLimitTitlesInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "titles": {
+            "description": "Each title once; a title named again takes the last rule given.",
+            "items": {
+              "$ref": "#/components/schemas/UserLimitTitle"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "titles"
         ],
         "type": "object"
       },
@@ -25672,6 +26480,115 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "WatchlistBulkInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "add",
+              "remove"
+            ],
+            "type": "string"
+          },
+          "titles": {
+            "description": "In the order the person selected them; added titles go on in that order.",
+            "items": {
+              "$ref": "#/components/schemas/WatchlistBulkTitle"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "titles"
+        ],
+        "type": "object"
+      },
+      "WatchlistBulkResult": {
+        "additionalProperties": false,
+        "properties": {
+          "already": {
+            "description": "add: titles already there, which keep their place. remove: titles that weren't there.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "changed": {
+            "description": "Titles added, or taken off.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "didNotFit": {
+            "description": "add: titles left off because the watchlist was full, the last sent first.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "add: titles the server has no record of that came without a name, and titles named twice.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "undo": {
+            "description": "Send it to undoWatchlistBulk while undoUntil lasts. Absent when nothing changed.",
+            "type": "string"
+          },
+          "undoUntil": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "watchlist": {
+            "$ref": "#/components/schemas/Watchlist",
+            "description": "The watchlist as it is now."
+          }
+        },
+        "required": [
+          "changed",
+          "already",
+          "didNotFit",
+          "skipped",
+          "watchlist"
+        ],
+        "type": "object"
+      },
+      "WatchlistBulkTitle": {
+        "additionalProperties": false,
+        "properties": {
+          "mediaType": {
+            "enum": [
+              "movie",
+              "tv"
+            ],
+            "type": "string"
+          },
+          "posterPath": {
+            "description": "TMDB's poster path, as Requestable.posterPath. Kept only in TMDB's shape: a slash, then letters, digits, _ or -, then .jpg or .png.",
+            "examples": [
+              "/kqjL17yufvn9OVLyXYpvtyrFfak.jpg"
+            ],
+            "maxLength": 200,
+            "type": "string"
+          },
+          "title": {
+            "description": "Needed for a title the server has no record of: without one the save is refused.",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "tmdbId": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "year": {
+            "description": "Kept when it is between 1870 and 2100.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mediaType",
+          "tmdbId"
         ],
         "type": "object"
       },
@@ -27501,7 +28418,7 @@
     },
     "/api/auth/me/features-seen": {
       "post": {
-        "description": "Keeps this server's own version, as getServer gives it, as what the signed-in admin has seen: of Setup \u0026 features with page, of Home's note of new features with strip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.",
+        "description": "Keeps this server's own version, as getServer gives it, as what the signed-in admin has seen: of Setup \u0026 features with page, of Home's note of new features with strip, of Home's steps of setup left to do with setupStrip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.",
         "operationId": "markFeaturesSeen",
         "requestBody": {
           "content": {
@@ -28436,6 +29353,152 @@
         ]
       }
     },
+    "/api/delete/bulk": {
+      "get": {
+        "description": "What it has done so far, title by title. 404 when none has run since the server started. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.",
+        "operationId": "getBulkDelete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDeleteRun"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The delete of several that is running, or the last one",
+        "tags": [
+          "delete"
+        ]
+      },
+      "post": {
+        "description": "Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.",
+        "operationId": "startBulkDelete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDeleteInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDeleteRun"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete several movies, shows, episodes and recordings in the background",
+        "tags": [
+          "delete"
+        ]
+      }
+    },
+    "/api/delete/bulk/preview": {
+      "post": {
+        "description": "Asks each Radarr and Sonarr about each movie and show now, as previewDelete does for one, and adds it up for one dialog: what goes, from which app, to its recycling bin or for good; what goes with it (an episode not selected that shares a file, files in a folder the app doesn't list, trailers); and what stays (titles no app manages, files no app holds). Up to 500 titles (selection-too-large). Admins only, whoever getDeleteSettings lets delete one title. From API level 52.",
+        "operationId": "previewBulkDelete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkDeleteSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDeletePreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Say what deleting several movies, shows, episodes and recordings would do",
+        "tags": [
+          "delete"
+        ]
+      }
+    },
+    "/api/delete/bulk/stop": {
+      "post": {
+        "description": "The movie or show being deleted finishes; the rest stay. 404 when none is running. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.",
+        "operationId": "stopBulkDelete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkDeleteRun"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop the delete of several after the title in hand",
+        "tags": [
+          "delete"
+        ]
+      }
+    },
     "/api/delete/preview": {
       "get": {
         "description": "Asks each Radarr or Sonarr that holds the item now: the files and their size, the folder, the recycling bin, files the app doesn't list, and the choices with their defaults; and names the Seerr that will be told. An item no app manages has no delete. Admins; for an episode or a movie, anyone signed in while getDeleteSettings says everyone.",
@@ -28703,6 +29766,72 @@
                           "event"
                         ],
                         "title": "Event ai.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/DeleteFinished"
+                          },
+                          "event": {
+                            "const": "delete.finished",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event delete.finished",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/DeleteProgress"
+                          },
+                          "event": {
+                            "const": "delete.progress",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event delete.progress",
                         "type": "object"
                       },
                       {
@@ -38780,6 +39909,48 @@
         ]
       }
     },
+    "/api/me/watchlists/titles/undo": {
+      "post": {
+        "description": "add: takes off the titles it put on, unless they were taken off or saved again since. remove: puts the titles back at their places, unless they were saved there again since. 410 (undo-expired) as undoBulkWatch. From API level 52.",
+        "operationId": "undoWatchlistBulk",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put back what a bulk watchlist change replaced",
+        "tags": [
+          "watchlists"
+        ]
+      }
+    },
     "/api/me/watchlists/{id}": {
       "delete": {
         "description": "Its titles stay in the library; its rows leave every screen. deleteMediaList does the same. Sends rows.changed to the person. From API level 33.",
@@ -38866,6 +40037,61 @@
           }
         },
         "summary": "Rename a watchlist, or turn Remove titles once watched on or off",
+        "tags": [
+          "watchlists"
+        ]
+      }
+    },
+    "/api/me/watchlists/{id}/titles/bulk": {
+      "post": {
+        "description": "One change for all of them. add puts them on in the order sent, each as saveToWatchlist would, and stops when the watchlist holds 500 (didNotFit). Up to 500 titles (selection-too-large). Sends lists.changed to the person. The reply carries an undo token good for a minute. From API level 52.",
+        "operationId": "bulkWatchlist",
+        "parameters": [
+          {
+            "description": "The watchlist's ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The watchlist's ID.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistBulkInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistBulkResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save several movies and shows to a watchlist, or take them off",
         "tags": [
           "watchlists"
         ]
@@ -42459,7 +43685,7 @@
     },
     "/api/settings/outside-address/check": {
       "post": {
-        "description": "Reads the address as updateSettings' outsideAddress does, asks it for the server's identity (getServer) and compares it with this server's. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn't let a machine at home reach the home's own outside address makes a working address unreachable here.",
+        "description": "Reads the address as updateSettings' outsideAddress does, asks it for the server's identity (getServer) and compares it with this server's. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn't let a machine at home reach the home's own outside address makes a working address unreachable here. It follows no redirect: an address that sends visitors elsewhere isn't ok, and the message names where it sends them. Away from home it needs the password again (confirmPassword), as saving the address does. One check runs at a time; one that waits longer than a check can take is refused with 429.",
         "operationId": "checkOutsideAddress",
         "requestBody": {
           "content": {
@@ -46175,6 +47401,59 @@
         ]
       }
     },
+    "/api/users/{id}/limits/titles/bulk": {
+      "put": {
+        "description": "setUserLimitTitle for up to 500 titles at once (selection-too-large), saved together: all of them or, when someone else saved the person's limits in between, none (limits-changed). Away from trusted networks requires HTTPS and password confirmation. From API level 52.",
+        "operationId": "setUserLimitTitles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserLimitTitlesInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserLimitsState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Allow or hide several titles for a person (admin)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/api/users/{id}/passkeys": {
       "delete": {
         "description": "They stop signing in at once; the person's password and signed-in devices stay. Use removePasskey for your own. Away from trusted networks requires HTTPS and password confirmation.",
@@ -46254,6 +47533,90 @@
         "summary": "Reset another account's password (admin)",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/api/watch/bulk": {
+      "post": {
+        "description": "One change for all of them, as marking a season is: one watch.changed event an item type, and a mark queued for Plex for each item it turns watched. Titles leave watchlists that remove what is watched, as they do today. Anything the person can't see is skipped, and counted with what isn't here. Up to 500 IDs in all (selection-too-large). The reply carries an undo token good for a minute. From API level 52.",
+        "operationId": "bulkWatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkWatchInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkWatchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Mark several movies, shows and episodes watched or unwatched, or take them off Continue watching",
+        "tags": [
+          "watch"
+        ]
+      }
+    },
+    "/api/watch/bulk/undo": {
+      "post": {
+        "description": "Each movie and episode goes back exactly as it was, a place partway through included, with the marks that were waiting to go to Plex, unless it has changed since; those stay as they are now and are counted as kept. 410 (undo-expired) after the minute, after a restart, once used, or for a token that isn't the person's. From API level 52.",
+        "operationId": "undoBulkWatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put back what a bulk mark or Continue watching change replaced",
+        "tags": [
+          "watch"
         ]
       }
     },

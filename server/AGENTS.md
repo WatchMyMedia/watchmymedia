@@ -523,7 +523,12 @@ list it in `docs/server-log.md`. When you log:
 
 The handler never waits and never reads the database: the playback manager
 logs while holding its own lock, so a session is told apart from its play
-in the sinks' goroutines. What the kept log writes besides lines goes with
+in the sinks' goroutines. `playlog` writes its lines 25 a transaction
+(`linesPerTx`) and leaves the write lock free after each for as long as it
+held it: a play's own writes wait `db.BusyTimeout` for it and then fail.
+Written 200 at a time under the race detector, they made a play's writes
+wait up to 3.6 s on a busy Mac and past 5 s on CI's runner, where a play's
+start failed with "database is locked" (2026-12-29); as they are, 94 ms. What the kept log writes besides lines goes with
 them (`Options.With`), and its limits are held by counts in memory: an idle
 server must not wake its disk for its log (`TestIdleLogLeavesTheDiskAlone`).
 A setting that ends by itself, as detailed
@@ -917,7 +922,12 @@ Tests that wait for a subtitle extraction start it at normal priority
 `TestVideoReadsRunAtLowPriority`'s is: under the background policy,
 `TestSubtitlesCloseStopsExtractions`'s stand-in ffmpeg hadn't started after
 30 s on GitHub's macOS runner, with the other packages' tests beside it
-(2026-12-19).
+(2026-12-19). The ad-break detector's tests run its passes at normal
+priority too (`detectAdBreaks` with `low` false, `AdDetector.normal`), and
+`TestAdPassesRunAtLowPriority` checks the real ones with a stand-in: 45
+seconds of broadcast that took 3.8 s at low priority took 40 s beside
+twelve busy loops on a ten-core Mac, and past the tests' two minutes in a
+full run (2026-12-29).
 Test the timing of such a process on a fake clock (`TestStallWatch`), not by
 waiting on one.
 
