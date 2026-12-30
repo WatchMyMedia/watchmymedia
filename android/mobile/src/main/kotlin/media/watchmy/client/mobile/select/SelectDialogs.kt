@@ -171,7 +171,7 @@ private fun DeletePlanBody(step: BulkDeleteViewModel.Step.Confirm, show: String?
     // Titles an app couldn't say what it would do with stay, and are said apart, with their names.
     val leftOutLines = BulkDeleteWords.leftOut(plan)
     leftOutLines.forEach { Warning(it) }
-    if (leftOutLines.isNotEmpty()) Disclosure(BulkDeleteWords.leftOutHeading(plan), plan.leftOut.map { it.title }, open = true)
+    if (leftOutLines.isNotEmpty()) Disclosure(BulkDeleteWords.leftOutHeading(plan), plan.leftOut.map { it.title }, startOpen = true)
     val apps = plan.apps.filter { it.files > 0 || it.titles > 0 }
     // One app for episodes needs no heading of its own: its words name it.
     val plain = apps.size == 1 && plan.goingMovies == 0 && plan.goingShows == 0
@@ -248,10 +248,10 @@ private fun Choice(label: String, selected: Boolean, enabled: Boolean, onClick: 
     }
 }
 
-/** "The 14 episodes", opening to the seasons' runs, or the movies by name; [open] at first, or closed. */
+/** "The 14 episodes", opening to the seasons' runs, or the movies by name; open at first when [startOpen]. */
 @Composable
-private fun Disclosure(heading: String, lines: List<String>, open: Boolean = false) {
-    var open by rememberSaveable { mutableStateOf(open) }
+private fun Disclosure(heading: String, lines: List<String>, startOpen: Boolean = false) {
+    var open by rememberSaveable { mutableStateOf(startOpen) }
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button, onClickLabel = if (open) "Hide" else "Show") { open = !open },
