@@ -46,8 +46,10 @@ type RowProps = {
   where: ReactNode
   /** What its end holds: a way to open it, or a menu. */
   end?: ReactNode
-  /** Before everything else, while rows are being chosen. */
+  /** Before everything else, while rows are being selected. */
   pick?: ReactNode
+  /** Selected, drawn with a gold tint. */
+  picked?: boolean
   /** What opening it shows, under it. */
   children?: ReactNode
 }
@@ -60,11 +62,11 @@ const ROW = 'relative has-[[data-over]:hover]:bg-surface-2/60 [&_:is(a,label):no
  * the title, what came of it, and then the rest on one line. A press anywhere
  * on it does what its end does, where that opens it.
  */
-export function HistoryRow({ at, dated = false, person, poster, stacked = false, title, subtitle, outcome, where, end, pick, children }: RowProps) {
+export function HistoryRow({ at, dated = false, person, poster, stacked = false, title, subtitle, outcome, where, end, pick, picked = false, children }: RowProps) {
   const dot = "@max-[720px]:before:mr-2 @max-[720px]:before:text-dim @max-[720px]:before:content-['·']"
   return (
     <li>
-      <div className={`${ROW} flex min-h-[62px] items-center gap-x-4 gap-y-1.5 px-3.5 py-2.5 @max-[720px]:flex-wrap @max-[720px]:gap-x-2 @max-[720px]:gap-y-1 @max-[720px]:p-3`}>
+      <div className={`${ROW} ${picked ? 'picked-row' : ''} flex min-h-[62px] items-center gap-x-4 gap-y-1.5 px-3.5 py-2.5 @max-[720px]:flex-wrap @max-[720px]:gap-x-2 @max-[720px]:gap-y-1 @max-[720px]:p-3`}>
         {pick}
         <span className={`whitespace-nowrap text-[13px] text-neutral-400 @max-[720px]:order-4 @max-[720px]:flex-none @max-[720px]:self-baseline @max-[720px]:pl-[46px] ${dated ? 'flex-[0_0_118px]' : 'flex-[0_0_74px]'}`}>{at}</span>
         {person && (
@@ -130,7 +132,7 @@ const Where = ({ viewing: v }: { viewing: Viewing }) => (
 )
 
 /** A viewing, or a run of episodes, as a line of history. `where` is said in place of the device, on the device's own page. */
-export function EntryRow({ entry, people, at, dated, where, ...rest }: { entry: Entry; people: boolean; at?: string; dated?: boolean; where?: string } & Pick<RowProps, 'end' | 'pick' | 'children'>) {
+export function EntryRow({ entry, people, at, dated, where, ...rest }: { entry: Entry; people: boolean; at?: string; dated?: boolean; where?: string } & Pick<RowProps, 'end' | 'pick' | 'picked' | 'children'>) {
   const [first] = entry.rows
   const run = entry.rows.length > 1
   return (

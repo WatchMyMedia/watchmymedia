@@ -61,12 +61,18 @@ export type Problem =
   | 'approval-ended'
   /** 403: a sign-in only to approve a machine, with an account that isn't an admin's. Nobody was signed in. */
   | 'approval-needs-admin'
+  /** 410: an Undo after its minute, after a restart, or used already. */
+  | 'undo-expired'
+  /** 422: more titles than one call takes. */
+  | 'selection-too-large'
+  /** 409: a delete of several is running already. */
+  | 'delete-running'
 
 const KNOWN: ReadonlySet<string> = new Set<Problem>([
   'passkey-unknown', 'passkey-refused', 'passkey-ceremony-gone', 'passkeys-off', 'passkey-limit', 'passkey-taken', 'passkey-not-verified',
   'passkey-address', 'passkey-browser-only', 'sign-in-check-failed', 'sign-in-check-unavailable', 'sign-in-check-over-quota', 'confirm-password',
   'limits-changed', 'push-endpoint', 'push-limit', 'worker-address', 'worker-joined', 'worker-key-configured', 'placement-configured',
-  'wrong-code', 'approval-ended', 'approval-needs-admin', 'cross-origin-refused',
+  'wrong-code', 'approval-ended', 'approval-needs-admin', 'cross-origin-refused', 'undo-expired', 'selection-too-large', 'delete-running',
 ])
 
 /** The problem a refusal names, or undefined for none, another error, or a type this page doesn't know. */

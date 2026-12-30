@@ -146,6 +146,10 @@ export function eventInvalidations(qc: QueryClient): EventInvalidations {
     // Detailed logging was turned on or off or found something, or the log's
     // key was made or ended (sent to admins): Activity's Log tab.
     'log.changed': () => void qc.invalidateQueries({ queryKey: ['log'] }),
+    // A delete of several moved on or ended: the line in the bar's place.
+    // Titles leave the grids on library.changed, as their folders are scanned.
+    'delete.progress': () => void qc.invalidateQueries({ queryKey: ['delete-bulk'] }),
+    'delete.finished': () => void qc.invalidateQueries({ queryKey: ['delete-bulk'] }),
   }
 }
 
