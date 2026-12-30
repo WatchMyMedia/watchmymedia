@@ -79,6 +79,8 @@ class RulesTest(unittest.TestCase):
                 # Search settings' cases, which Android's and the Apple Kit's
                 # tests read too.
                 (['web/src/lib/settingsSearch.cases.json'], {'web', 'docker', 'samsung', 'lg', 'vega', 'android', 'apple'}),
+                # A page's selection's cases, which Android's tests read too.
+                (['web/src/lib/selection.cases.json'], {'web', 'docker', 'samsung', 'lg', 'vega', 'android'}),
                 (['web/src/api/schema.d.ts'], {'web', 'docker', 'contract', 'samsung', 'lg', 'vega'}),
                 (['web/pnpm-lock.yaml'], {'web', 'docker', 'contract', 'samsung', 'lg', 'vega'}),
                 (['web/tv/app/App.tsx', 'web/src/App.tsx'], {'web', 'docker', 'samsung', 'lg', 'vega'}),

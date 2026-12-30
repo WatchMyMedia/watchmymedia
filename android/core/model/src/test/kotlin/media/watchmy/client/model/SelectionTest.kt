@@ -1,5 +1,6 @@
 package media.watchmy.client.model
 
+import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -15,14 +16,15 @@ import org.junit.Test
 
 /**
  * A page's selection. Its rules are the web app's and the Apple apps' too:
- * the cases in selection.cases.json (whose `about` says what a case holds)
- * are the web app's, and every one runs through [Selection] here. The tests
- * after them cover what the cases leave out.
+ * the cases in web/src/lib/selection.cases.json (whose `about` says what a
+ * case holds) are the web app's, read from its folder, and every one runs
+ * through [Selection] here. The tests after them cover what the cases leave
+ * out.
  */
 class SelectionTest {
     private val shared: JsonObject = run {
-        val text = javaClass.classLoader!!.getResource("selection.cases.json")!!.readText()
-        Json.parseToJsonElement(text).jsonObject
+        val path = System.getProperty("wmm.selectionCases") ?: error("wmm.selectionCases isn't set: core:model's build file points it at the shared cases")
+        Json.parseToJsonElement(File(path).readText()).jsonObject
     }
 
     @Test

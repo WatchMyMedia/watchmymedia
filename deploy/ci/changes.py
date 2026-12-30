@@ -82,6 +82,10 @@ TV = ['web/tv/', 'web/vite.tv.config.ts', 'web/vite.tizen-core.config.ts']
 # own Settings. A change to them runs each of those.
 SEARCH_CASES = 'web/src/lib/settingsSearch.cases.json'
 
+# The cases of a page's selection, the web app's, which Android's tests read
+# too. A change to them runs both.
+SELECTION_CASES = 'web/src/lib/selection.cases.json'
+
 # What each area is built or tested from: a name ending in / is a folder and
 # everything under it, any other a file. deploy/ci/changes_test.py holds
 # every job to one of these, and every name to something that is there.
@@ -131,8 +135,8 @@ AREAS = {
                        'deploy/config.example.yaml', 'LICENSE', 'server/cmd/server/', 'server/internal/config/'],
     # android: its client is generated from api/ when it builds, the job
     # ends with the baseline profile check, and its tests read Search
-    # settings' cases.
-    'android': ['android/', 'api/', 'deploy/ci/baseline_profile.py', SEARCH_CASES],
+    # settings' cases and a page's selection's.
+    'android': ['android/', 'api/', 'deploy/ci/baseline_profile.py', SEARCH_CASES, SELECTION_CASES],
     # apple and apple-tv: each app's own folders, the Kit and the project
     # they share, and the scripts their make targets run. Not api/: the apps
     # compile the Swift client committed in the Kit, which apple-api holds to
