@@ -4,6 +4,7 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { librariesQuery, liveTVCapabilitiesQuery, liveTVSettingsQuery, serverQuery } from '../api/queries'
 import { settingsQuery, useAddLibraryFolder, useCreateLibrary } from '../api/settings'
 import { awayAnswerOf, householdList, markFeaturesSeen } from '../api/setup'
+import { useSeenOnceSetupIsLeft } from '../api/features'
 import { FolderCheckNote, LibraryForm } from '../components/LibraryForm'
 import { Panel, secondaryButton } from '../components/SettingsPanel'
 import { Button, LoadingRows, Message } from '../components/settings/Frame'
@@ -54,6 +55,7 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
   // and so does a reload. The signed-in account is read again after, so
   // Setup & features and Home's strip know.
   const letIn = !!auth.user?.isAdmin && auth.adminAllowed
+  useSeenOnceSetupIsLeft(letIn)
   const who = useRef({ letIn, refresh: auth.refresh })
   useEffect(() => {
     who.current = { letIn, refresh: auth.refresh }

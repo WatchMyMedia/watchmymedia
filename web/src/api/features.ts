@@ -1,7 +1,9 @@
+import { useEffect } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../authContext'
 import type { FeaturesSeen } from '../lib/featuresSeen'
 import { api, unwrap } from './client'
+import { serverQuery } from './queries'
 import { settingsQuery } from './settings'
 import type { components } from './schema'
 
@@ -20,7 +22,29 @@ type UpdateStatus = components['schemas']['UpdateStatus']
  */
 export function useFeaturesSeen(): FeaturesSeen | null {
   const { user } = useAuth()
-  return (user?.isAdmin && user.featuresSeen) || null
+  const qc = useQueryClient()
+  const seen = (user?.isAdmin && user.featuresSeen) || null
+  // Every reader waits for the server's version, so one not in yet draws nothing New either.
+  const running = seen && beforeSetup.has(seen) ? qc.getQueryData(serverQuery.queryKey)?.version : undefined
+  return seen && running ? { ...seen, page: running, strip: running } : seen
+}
+
+// The records first-run setup was open with. Leaving setup marks this
+// version seen and reads the account again, which brings a new record.
+const beforeSetup = new WeakSet<FeaturesSeen>()
+
+/**
+ * While setup is open to this admin, takes the account's record as this
+ * version's: the page setup is left for is drawn before the server has the
+ * mark, and would say New from the record as it was. The next read of the
+ * account ends it, so a mark the server refused leaves what is New as it was.
+ */
+export function useSeenOnceSetupIsLeft(open: boolean) {
+  const { user } = useAuth()
+  const seen = user?.featuresSeen
+  useEffect(() => {
+    if (open && seen) beforeSetup.add(seen)
+  }, [open, seen])
 }
 
 /** What can be recorded as seen: the page, Home's note of new features, Home's setup strip. */
