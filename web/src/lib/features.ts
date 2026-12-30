@@ -16,7 +16,7 @@ import { channelCounts, guideNotice } from './liveTVSettings'
 import { connectionChecklist, hubBanners, hubLede, things, todoKeys } from './integrationsSettings'
 import { mdblistKeyState } from './listsSettings'
 import { ratingsBanner, ratingsState } from './ratingsSettings'
-import { serverAIState, limitBanner } from './ai/settings'
+import { serverAIState, limitBanner, needsCredit, refusedBanner } from './ai/settings'
 import { providerName } from './ai/words'
 import { plexHasApprovedImport, plexRunActive } from './plex'
 import { plexHubState, plexNextStep, problemBanner, reconnectBanner } from './plexSettings'
@@ -501,10 +501,14 @@ const ai: Card = {
       const b = limitBanner(s.limit, s.people, c.me)
       return { state: 'attention', line: `${b.title}.`, task: open, problem: { tone: 'warn', ...b } }
     }
+    if (st === 'refused' && s.key) {
+      const b = refusedBanner(s.key, s.people, c.me)
+      // Out of credit, the key is checked again on the page, not replaced.
+      const task: Task = needsCredit(s.key) ? open : { label: 'Replace the key', href: '/settings/server-ai#server-ai-key', guarded: true }
+      return { state: 'attention', line: `${b.title}.`, task, problem: { tone: 'warn', ...b } }
+    }
     if (st === 'nokey') return { state: 'on', line: 'On for this server, with no server key. Nobody has AI features until they add a key of their own.', task: open }
-    const who = providerName(s.key?.provider, s.key?.providerName)
-    const refused = s.key?.state === 'refused' ? ` ${who} refused it, so people who use the server’s key have no AI features until it is replaced.` : ''
-    return { state: 'on', line: `On, with a key from ${who}.${refused}`, task: open }
+    return { state: 'on', line: `On, with a key from ${providerName(s.key?.provider, s.key?.providerName)}.`, task: open }
   },
 }
 

@@ -112,7 +112,7 @@ const CASES: Record<string, Partial<Record<StateName, Change[]>>> = {
   ai: {
     'not-set-up': [],
     on: [(r) => { r.serverAI = { ...r.serverAI, on: true, key: { provider: 'anthropic', providerName: '', model: 'm', modelName: 'Model', last4: '1234', addedAt: '2026-12-01T09:00:00Z', state: 'ok', forms: [], pictures: false } as unknown as Replies['serverAI']['key'] } }],
-    attention: [(r) => { r.serverAI = { ...r.serverAI, on: true, key: { provider: 'openai', last4: '1234', addedAt: '2026-12-01T09:00:00Z', state: 'ok' } as unknown as Replies['serverAI']['key'], limit: { ...r.serverAI.limit, reachedAt: '2026-12-27T09:00:00Z', until: '2027-01-01T00:00:00Z' } } }],
+    attention: [(r) => { r.serverAI = { ...r.serverAI, on: true, key: { provider: 'openai', last4: '1234', addedAt: '2026-12-01T09:00:00Z', state: 'ok' } as unknown as Replies['serverAI']['key'], limit: { ...r.serverAI.limit, reachedAt: '2026-12-27T09:00:00Z', until: '2027-01-01T00:00:00Z' } } }, (r) => { r.serverAI = { ...r.serverAI, on: true, key: { provider: 'openai', last4: '1234', addedAt: '2026-12-01T09:00:00Z', state: 'refused' } as unknown as Replies['serverAI']['key'] } }],
   },
   plex: {
     'not-set-up': [],
@@ -266,10 +266,26 @@ describe('a card says what its hub says', () => {
     expect(stateOf(entry('requests'), ...CASES.requests.part!)).toMatchObject({ line: 'Radarr is connected. Its webhook is still to add.', task: { label: 'Continue: Add the webhook' } })
   })
 
-  it('AI features: a refused server key leaves AI on, as the AI page’s pill does, and says so on the card', () => {
+  it('AI features: a refused server key needs attention, as the AI page says, and opens where the key is replaced', () => {
     const change = (r: Replies) => { r.serverAI = { ...r.serverAI, on: true, key: { provider: 'openai', last4: '1234', addedAt: '2026-12-01T09:00:00Z', state: 'refused', refusedAt: '2026-12-29T09:00:00Z' } as unknown as Replies['serverAI']['key'] } }
-    expect(serverAIState(replies(change).serverAI)).toBe('on')
-    expect(stateOf(entry('ai'), change)).toMatchObject({ state: 'on', line: 'On, with a key from OpenAI. OpenAI refused it, so people who use the server’s key have no AI features until it is replaced.' })
+    expect(serverAIState(replies(change).serverAI)).toBe('refused')
+    const s = stateOf(entry('ai'), change)
+    expect(s).toMatchObject({ state: 'attention', line: 'OpenAI refused the server’s key.', task: { label: 'Replace the key', href: '/settings/server-ai#server-ai-key', guarded: true } })
+    expect(problemOf(s)).toMatchObject({ tone: 'warn', title: 'OpenAI refused the server’s key', body: 'People who use it have no AI features until it is replaced. You use it.' })
+  })
+
+  it('AI features: a server key out of credit asks for credit, and opens the AI page, where the key is checked again', () => {
+    const s = stateOf(entry('ai'), (r) => { r.serverAI = { ...r.serverAI, on: true, key: { provider: 'openai', last4: '1234', addedAt: '2026-12-01T09:00:00Z', state: 'refused', refusal: 'no-credit' } as unknown as Replies['serverAI']['key'] } })
+    expect(s).toMatchObject({ state: 'attention', line: 'OpenAI won’t answer on the server’s key until its account has credit.', task: { label: 'Open AI', href: '/settings/server-ai' } })
+    expect(problemOf(s)?.body).toContain('until credit is added there and the key is checked again')
+  })
+
+  it('AI features: the limit is said first where the refused key is also at it, as the AI page does', () => {
+    const change = (r: Replies) => { r.serverAI = { ...r.serverAI, on: true, key: { provider: 'openai', last4: '1234', addedAt: '2026-12-01T09:00:00Z', state: 'refused' } as unknown as Replies['serverAI']['key'], limit: { ...r.serverAI.limit, reachedAt: '2026-12-27T09:00:00Z', until: '2027-01-01T00:00:00Z' } } }
+    expect(serverAIState(replies(change).serverAI)).toBe('limit')
+    const s = stateOf(entry('ai'), change)
+    expect(s).toMatchObject({ state: 'attention', task: { label: 'Open AI', href: '/settings/server-ai' } })
+    expect(problemOf(s)?.title).toMatch(/^The server’s key reached its monthly limit/)
   })
 
   it('Away from home: protection turned off in config.yaml is Security’s warning', () => {

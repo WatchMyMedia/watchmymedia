@@ -9,10 +9,10 @@ import { Button, Card, HubPage, ItemRow, LoadingRows, Message, NextStep, Section
 import { errorText, useAway, useGo } from '../../../components/settings/hooks'
 import { useNow } from '../../../components/useNow'
 import {
-  invalidateAI, removeServerAIKey, saveServerAIKey, serverAIQuery, setServerAIKeyModel, setUserAI, turnOffAI, updateServerAI, type ServerAI,
+  invalidateAI, recheckServerAIKey, removeServerAIKey, saveServerAIKey, serverAIQuery, setServerAIKeyModel, setUserAI, turnOffAI, updateServerAI, type ServerAI,
 } from '../../../api/ai'
 import {
-  EMPTY_SERVER_KEY, limitBanner, limitUseWords, serverKeyBody, serverKeyReady, type ServerKeyDraft, sendsLine, SERVER_USE_NOTE, serverAIState, serverLede, serverPill, serverSwitchOrder, serverSwitchWords, serverUseRows, turnOffDialog, whoUsesWhat,
+  EMPTY_SERVER_KEY, limitBanner, limitUseWords, refusedBanner, serverKeyBody, serverKeyReady, type ServerKeyDraft, sendsLine, SERVER_USE_NOTE, serverAIState, serverLede, serverPill, serverSwitchOrder, serverSwitchWords, serverUseRows, turnOffDialog, whoUsesWhat,
 } from '../../../lib/ai/settings'
 import { monthWords, nameList, providerName } from '../../../lib/ai/words'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
@@ -98,13 +98,25 @@ function On({ s }: { s: ServerAI }) {
   const server = useQuery(serverQuery).data?.name ?? ''
   const me = auth.user?.id
   const [dialog, setDialog] = useState<'model' | 'key' | 'off' | 'remove' | null>(null)
+  const [recheck, setRecheck] = useState<{ busy: boolean; said?: string }>({ busy: false })
   const state = serverAIState(s)
   const changed = (next?: ServerAI) => {
     if (next) qc.setQueryData(serverAIQuery.queryKey, next)
     invalidateAI(qc)
     void auth.refresh()
   }
+  const checkAgain = async () => {
+    setRecheck({ busy: true })
+    try {
+      const next = await recheckServerAIKey()
+      changed(next)
+      setRecheck({ busy: false, said: serverAIState(next) === 'refused' ? 'Checked just now, and it still isn’t working.' : undefined })
+    } catch (e) {
+      setRecheck({ busy: false, said: errorText(e) })
+    }
+  }
   const banner = state === 'limit' ? limitBanner(s.limit, s.people, me) : undefined
+  const refused = state === 'refused' && s.key ? refusedBanner(s.key, s.people, me) : undefined
   const use = limitUseWords(s.limit)
   const table = serverUseRows(s.use)
 
@@ -114,7 +126,24 @@ function On({ s }: { s: ServerAI }) {
       title="AI"
       pill={serverPill(state)}
       lede={serverLede(state, s.people, me)}
-      banner={banner && <Message tone="warn" title={banner.title} actions={<Button small onClick={() => go(`${settingsHref('server-ai')}#server-ai-limit`)}>Raise the limit</Button>}>{banner.body}</Message>}
+      banner={
+        (banner && <Message tone="warn" title={banner.title} actions={<Button small onClick={() => go(`${settingsHref('server-ai')}#server-ai-limit`)}>Raise the limit</Button>}>{banner.body}</Message>) ||
+        (refused && (
+          <Message
+            tone="warn"
+            title={refused.title}
+            actions={
+              <>
+                <Button small guarded={away} onClick={() => setDialog('key')}>Replace the key</Button>
+                <Button small busy={recheck.busy} busyLabel="Checking…" onClick={() => void checkAgain()}>Check it again</Button>
+              </>
+            }
+          >
+            {refused.body}
+            {recheck.said && <span className="mt-1 block text-red-300">{recheck.said}</span>}
+          </Message>
+        ))
+      }
     >
       <Section title="The server’s key" setting="server-ai-key">
         <Card>
@@ -123,10 +152,18 @@ function On({ s }: { s: ServerAI }) {
               k={s.key}
               now={now}
               actions={
-                <>
-                  <Button small onClick={() => setDialog('model')}>Change model</Button>
-                  <Button small guarded={away} onClick={() => setDialog('key')}>Replace key</Button>
-                </>
+                // A refused key's way out comes first, so a link to this row focuses it.
+                state === 'refused' ? (
+                  <>
+                    <Button small guarded={away} onClick={() => setDialog('key')}>Replace key</Button>
+                    <Button small onClick={() => setDialog('model')}>Change model</Button>
+                  </>
+                ) : (
+                  <>
+                    <Button small onClick={() => setDialog('model')}>Change model</Button>
+                    <Button small guarded={away} onClick={() => setDialog('key')}>Replace key</Button>
+                  </>
+                )
               }
             />
           ) : (

@@ -182,12 +182,20 @@ export function removeKeyDialog(key: AIKey, serverKey: boolean, admin: string | 
 
 // Settings › Server › AI
 
-export type ServerAIState = 'off' | 'on' | 'nokey' | 'limit'
+export type ServerAIState = 'off' | 'on' | 'nokey' | 'limit' | 'refused'
 
+/**
+ * How the server's AI stands. A key its provider refused, or won't answer on
+ * until its account has credit, needs attention: the server doesn't try it
+ * again, so everyone on it has no AI features until it is replaced or checked
+ * again. The limit comes first where both hold, as it pauses everything on
+ * the key, refused or not.
+ */
 export function serverAIState(s: Pick<ServerAI, 'on' | 'key' | 'limit'>): ServerAIState {
   if (!s.on) return 'off'
   if (!s.key) return 'nokey'
   if (s.limit.reachedAt) return 'limit'
+  if (s.key.state === 'refused') return 'refused'
   return 'on'
 }
 
@@ -196,6 +204,7 @@ export function serverPill(state: ServerAIState): PillWords {
     on: { tone: 'ok', label: 'On' },
     nokey: { tone: 'ok', label: 'On · people’s own keys' },
     limit: { tone: 'warn', label: 'On · limit reached' },
+    refused: { tone: 'warn', label: 'Needs attention' },
     off: { tone: 'off', label: 'Off' },
   }[state] as PillWords
 }
@@ -222,6 +231,7 @@ export function serverLede(state: ServerAIState, people: readonly AIPerson[], me
   if (state === 'off')
     return 'Nothing on this server is sent to an AI service. Turned on, it answers questions about what people watch, on a key from Anthropic, OpenAI or Google that you or they enter.'
   if (state === 'limit') return 'On for this server. The server’s key has reached this month’s limit, so its features are paused.'
+  if (state === 'refused') return 'On for this server. The server’s key isn’t working, so people who use it have no AI features.'
   const who = whoUsesWhat(people, me)
   if (state === 'nokey') {
     if (!who.ownKey.length) return 'On for this server, with no server key. Nobody has AI features until they add a key of their own.'
@@ -246,6 +256,27 @@ export function limitBanner(limit: AILimit, people: readonly AIPerson[], me: num
       `The features are paused until ${dayWords(limit.until)}${who.serverKey.length ? ` for ${nameList(who.serverKey)}, who use${who.serverKey.length === 1 && who.serverKey[0] !== 'you' ? 's' : ''} it` : ''}.`,
       own.length ? `${capital(nameList(own))} ${verb(own, 'uses a key of their own and isn’t', 'use keys of their own and aren’t')} affected.` : '',
       'Nothing was lost.',
+    ].filter(Boolean).join(' '),
+  }
+}
+
+/** Whether the key was refused for want of credit: adding some and checking it again is enough, with no new key. */
+export function needsCredit(key: Pick<AIKey, 'refusal'>): boolean {
+  return key.refusal === 'no-credit'
+}
+
+/** The banner while the server's key is refused, above the page's sections. */
+export function refusedBanner(key: Pick<AIKey, 'provider' | 'providerName' | 'refusal'>, people: readonly AIPerson[], me: number | undefined): { title: string; body: string } {
+  const who = whoUsesWhat(people, me)
+  const own = who.ownKey
+  const p = capital(providerName(key.provider, key.providerName))
+  const credit = needsCredit(key)
+  return {
+    title: credit ? `${p} won’t answer on the server’s key until its account has credit` : `${p} refused the server’s key`,
+    body: [
+      `People who use it have no AI features until ${credit ? 'credit is added there and the key is checked again' : 'it is replaced'}.`,
+      who.serverKey.length ? `${capital(nameList(who.serverKey))} ${verb(who.serverKey, 'uses', 'use')} it.` : '',
+      own.length ? `${capital(nameList(own))} ${verb(own, 'uses a key of their own and isn’t', 'use keys of their own and aren’t')} affected.` : '',
     ].filter(Boolean).join(' '),
   }
 }
