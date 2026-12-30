@@ -38,9 +38,9 @@ class EmbedNotesTest(unittest.TestCase):
         (self.notes / ".gitkeep").write_text("")
         (self.tree / "CHANGELOG.md").write_text(CHANGELOG)
 
-    def embed(self, version):
+    def embed(self, version, check=True):
         return subprocess.run(["sh", str(self.tree / "deploy/release/embed-notes.sh"), version],
-                              capture_output=True, text=True, check=True)
+                              capture_output=True, text=True, check=check)
 
     def kept(self):
         return sorted(p.name for p in self.notes.iterdir())
@@ -76,6 +76,28 @@ class EmbedNotesTest(unittest.TestCase):
         result = self.embed("v9.9.9")
         self.assertEqual([".gitkeep"], self.kept())
         self.assertIn("no notes for 9.9.9", result.stderr)
+
+    def test_a_section_that_cant_be_read_stops_the_build(self):
+        # A heading with nothing under it is a section notes.sh refuses.
+        (self.tree / "CHANGELOG.md").write_text(CHANGELOG.replace("## 1.2.2\n", "## 1.2.4\n\n## 1.2.2\n"))
+        self.embed("v1.2.3")
+        result = self.embed("v1.2.4", check=False)
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual([".gitkeep"], self.kept())
+        self.assertIn("could not read it", result.stderr)
+        self.assertIn("is empty", result.stderr)
+        # A notes.sh that fails, with the section there, stops it too.
+        (self.tree / "deploy/release/notes.sh").write_text("#!/bin/sh\nexit 1\n")
+        result = self.embed("v1.2.3", check=False)
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual([".gitkeep"], self.kept())
+
+    def test_no_changelog_stops_a_release_build(self):
+        (self.tree / "CHANGELOG.md").unlink()
+        result = self.embed("v1.2.3", check=False)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("no CHANGELOG.md", result.stderr)
+        self.embed("dev")
 
 
 if __name__ == "__main__":
