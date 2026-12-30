@@ -25,7 +25,9 @@ if ! printf '%s\n' "$bare" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-
   exit 0
 fi
 release=${bare%%-*}
-if notes=$(sh "$root/deploy/release/notes.sh" "v$bare" 2>/dev/null); then
+# Without carriage returns: a Windows checkout (windows/build.sh in CI) can
+# have them, and notes.sh would then find no section.
+if notes=$(tr -d '\r' < "$root/CHANGELOG.md" | sh "$root/deploy/release/notes.sh" "v$bare" - 2>/dev/null); then
   printf '%s\n' "$notes" > "$dir/$release.md"
 else
   echo "embed-notes.sh: CHANGELOG.md has no notes for $release; the server is built without them" >&2

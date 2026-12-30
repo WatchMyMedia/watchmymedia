@@ -58,6 +58,13 @@ class EmbedNotesTest(unittest.TestCase):
             self.embed(version)
             self.assertEqual([".gitkeep", "1.2.3.md"], self.kept(), version)
 
+    def test_a_checkout_with_windows_line_endings_gets_the_same(self):
+        self.embed("v1.2.3")
+        unix = (self.notes / "1.2.3.md").read_bytes()
+        (self.tree / "CHANGELOG.md").write_bytes(CHANGELOG.replace("\n", "\r\n").encode())
+        self.embed("v1.2.3")
+        self.assertEqual(unix, (self.notes / "1.2.3.md").read_bytes())
+
     def test_a_development_build_gets_none_and_loses_an_earlier_one(self):
         for version in ("dev", "", "v1.2.3-4-gabc1234", "v1.2.3-dirty", "v1.02.3", "v1.2.3-rc"):
             self.embed("v1.2.3")

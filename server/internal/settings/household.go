@@ -117,11 +117,12 @@ func (s *Store) list(ctx context.Context, key string) ([]string, error) {
 	if err != nil || v == "" {
 		return []string{}, err
 	}
+	// A value that doesn't read (one written by hand) is none.
 	var out []string
-	if json.Unmarshal([]byte(v), &out) != nil || out == nil {
-		return []string{}, nil
+	if json.Unmarshal([]byte(v), &out) == nil && out != nil {
+		return out, nil
 	}
-	return out, nil
+	return []string{}, nil
 }
 
 // setList keeps a list of strings as JSON, and forgets an empty one.
