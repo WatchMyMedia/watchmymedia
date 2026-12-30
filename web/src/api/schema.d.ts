@@ -794,7 +794,7 @@ export interface paths {
         put?: never;
         /**
          * Delete several movies, shows, episodes and recordings in the background
-         * @description Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+         * @description Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. It keeps to the last previewBulkDelete of the same selection by the same admin: it deletes only the titles that said go, from the apps that answered for each, and leaves out the rest, even if an app answers by then. With no such preview since the server started, nothing starts (delete-unchecked): preview again. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
          */
         post: operations["startBulkDelete"];
         delete?: never;
@@ -8773,7 +8773,7 @@ export interface components {
             connection: string;
             /** Format: int64 */
             connectionId: number;
-            /** @description Why it couldn't be asked, for the first such title. */
+            /** @description Why it was left out, in plain words to follow its name: "it didn't answer", "it refused the API key". Never the app's address; the server's log has the detail. */
             error?: string;
             /**
              * Format: int64
@@ -8803,7 +8803,7 @@ export interface components {
             titles: number;
             /**
              * Format: int64
-             * @description Titles the app couldn't be asked about. It can't delete them until it answers.
+             * @description Its titles left out because it didn't answer for one of them: they are in leftOut, not counted in titles, and the run doesn't delete them.
              */
             unreachable?: number;
         };
@@ -8835,9 +8835,9 @@ export interface components {
              * @description episodes: how many of the show's episodes.
              */
             episodes?: number;
-            /** @description Why it failed, when nothing went. */
+            /** @description Why it failed, when nothing went, in plain words to follow a colon. The server's log has the detail. */
             error?: string;
-            /** @description The apps that couldn't delete it, and why; the others went ahead. */
+            /** @description The apps that couldn't delete it, and why in plain words to follow the app's name ("it didn't answer"); the others went ahead. */
             errors?: components["schemas"]["DeleteDone"][];
             /** Format: int64 */
             files: number;
@@ -8864,7 +8864,7 @@ export interface components {
             choices: components["schemas"]["BulkDeleteChoices"];
             /**
              * Format: int64
-             * @description Episodes, of shows not going whole.
+             * @description Episodes, of shows not going whole, those of the shows in kept and leftOut among them.
              */
             episodes: number;
             /**
@@ -8879,6 +8879,8 @@ export interface components {
              * @description Files of the titles that go which no app holds. They stay.
              */
             keptFiles: number;
+            /** @description Titles an app that holds them didn't answer for (its unreachable and error say which and why). They stay: the run leaves them out, even if the app answers by then. */
+            leftOut?: components["schemas"]["BulkDeleteTitle"][];
             /**
              * Format: int64
              * @description The most titles one delete of several takes.
@@ -8886,7 +8888,7 @@ export interface components {
             maxSelection: number;
             /**
              * Format: int64
-             * @description Movies that would go.
+             * @description Movies selected and found, those in kept and leftOut among them: take those away for the movies that go.
              */
             movies: number;
             otherEpisodes: components["schemas"]["BulkOtherEpisode"][];
@@ -8897,7 +8899,10 @@ export interface components {
             recordedFiles: number;
             /** Format: int64 */
             recordedSize: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Finished recordings selected, which all go.
+             */
             recordings: number;
             /** @description A delete of several is running on the server: another can't start until it ends. */
             running: boolean;
@@ -8905,12 +8910,12 @@ export interface components {
             seerr?: string;
             /**
              * Format: int64
-             * @description What the run counts to: movies, shows (a show once, however many of its episodes go) and recordings.
+             * @description What the run counts to: the movies, shows (a show once, however many of its episodes go) and recordings that go, not those in kept or leftOut.
              */
             selectedTitles: number;
             /**
              * Format: int64
-             * @description Whole shows that would go.
+             * @description Whole shows selected and found, those in kept and leftOut among them.
              */
             shows: number;
             /** Format: int64 */
@@ -8929,9 +8934,15 @@ export interface components {
         BulkDeleteRun: {
             /** @description The admin who started it. */
             by: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Of titles, those the run has been through.
+             */
             done: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Episodes the run deletes, of shows not going whole.
+             */
             episodes: number;
             /**
              * Format: int64
@@ -8946,18 +8957,24 @@ export interface components {
             /** Format: date-time */
             finishedAt?: string;
             id: string;
-            /** @description In the order the run takes them. */
+            /** @description In the order the run takes them, with those kept among them. Titles the preview left out aren't here. */
             items: components["schemas"]["BulkDeleteItem"][];
             /**
              * Format: int64
-             * @description Titles no Radarr or Sonarr manages, which stayed.
+             * @description Titles no Radarr or Sonarr manages, which stayed: their items are kept from the start.
              */
             kept: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Movies the run deletes, not those kept.
+             */
             movies: number;
             /** Format: int64 */
             recordings: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Whole shows the run deletes, not those kept.
+             */
             shows: number;
             /** Format: int64 */
             size: number;
@@ -8967,7 +8984,7 @@ export interface components {
             state: "running" | "stopping" | "finished" | "stopped";
             /**
              * Format: int64
-             * @description Movies, shows and recordings in the run, a show once however many of its episodes go: what done counts to.
+             * @description Movies, shows and recordings the run deletes, a show once however many of its episodes go: what done counts to. Titles no app manages (kept) aren't among them.
              */
             titles: number;
         };

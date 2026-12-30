@@ -5105,7 +5105,7 @@
             "type": "integer"
           },
           "error": {
-            "description": "Why it couldn't be asked, for the first such title.",
+            "description": "Why it was left out, in plain words to follow its name: \"it didn't answer\", \"it refused the API key\". Never the app's address; the server's log has the detail.",
             "type": "string"
           },
           "extra": {
@@ -5144,7 +5144,7 @@
             "type": "integer"
           },
           "unreachable": {
-            "description": "Titles the app couldn't be asked about. It can't delete them until it answers.",
+            "description": "Its titles left out because it didn't answer for one of them: they are in leftOut, not counted in titles, and the run doesn't delete them.",
             "format": "int64",
             "type": "integer"
           }
@@ -5236,11 +5236,11 @@
             "type": "integer"
           },
           "error": {
-            "description": "Why it failed, when nothing went.",
+            "description": "Why it failed, when nothing went, in plain words to follow a colon. The server's log has the detail.",
             "type": "string"
           },
           "errors": {
-            "description": "The apps that couldn't delete it, and why; the others went ahead.",
+            "description": "The apps that couldn't delete it, and why in plain words to follow the app's name (\"it didn't answer\"); the others went ahead.",
             "items": {
               "$ref": "#/components/schemas/DeleteDone"
             },
@@ -5310,7 +5310,7 @@
             "$ref": "#/components/schemas/BulkDeleteChoices"
           },
           "episodes": {
-            "description": "Episodes, of shows not going whole.",
+            "description": "Episodes, of shows not going whole, those of the shows in kept and leftOut among them.",
             "format": "int64",
             "type": "integer"
           },
@@ -5331,13 +5331,20 @@
             "format": "int64",
             "type": "integer"
           },
+          "leftOut": {
+            "description": "Titles an app that holds them didn't answer for (its unreachable and error say which and why). They stay: the run leaves them out, even if the app answers by then.",
+            "items": {
+              "$ref": "#/components/schemas/BulkDeleteTitle"
+            },
+            "type": "array"
+          },
           "maxSelection": {
             "description": "The most titles one delete of several takes.",
             "format": "int64",
             "type": "integer"
           },
           "movies": {
-            "description": "Movies that would go.",
+            "description": "Movies selected and found, those in kept and leftOut among them: take those away for the movies that go.",
             "format": "int64",
             "type": "integer"
           },
@@ -5357,6 +5364,7 @@
             "type": "integer"
           },
           "recordings": {
+            "description": "Finished recordings selected, which all go.",
             "format": "int64",
             "type": "integer"
           },
@@ -5369,12 +5377,12 @@
             "type": "string"
           },
           "selectedTitles": {
-            "description": "What the run counts to: movies, shows (a show once, however many of its episodes go) and recordings.",
+            "description": "What the run counts to: the movies, shows (a show once, however many of its episodes go) and recordings that go, not those in kept or leftOut.",
             "format": "int64",
             "type": "integer"
           },
           "shows": {
-            "description": "Whole shows that would go.",
+            "description": "Whole shows selected and found, those in kept and leftOut among them.",
             "format": "int64",
             "type": "integer"
           },
@@ -5423,10 +5431,12 @@
             "type": "string"
           },
           "done": {
+            "description": "Of titles, those the run has been through.",
             "format": "int64",
             "type": "integer"
           },
           "episodes": {
+            "description": "Episodes the run deletes, of shows not going whole.",
             "format": "int64",
             "type": "integer"
           },
@@ -5448,18 +5458,19 @@
             "type": "string"
           },
           "items": {
-            "description": "In the order the run takes them.",
+            "description": "In the order the run takes them, with those kept among them. Titles the preview left out aren't here.",
             "items": {
               "$ref": "#/components/schemas/BulkDeleteItem"
             },
             "type": "array"
           },
           "kept": {
-            "description": "Titles no Radarr or Sonarr manages, which stayed.",
+            "description": "Titles no Radarr or Sonarr manages, which stayed: their items are kept from the start.",
             "format": "int64",
             "type": "integer"
           },
           "movies": {
+            "description": "Movies the run deletes, not those kept.",
             "format": "int64",
             "type": "integer"
           },
@@ -5468,6 +5479,7 @@
             "type": "integer"
           },
           "shows": {
+            "description": "Whole shows the run deletes, not those kept.",
             "format": "int64",
             "type": "integer"
           },
@@ -5489,7 +5501,7 @@
             "type": "string"
           },
           "titles": {
-            "description": "Movies, shows and recordings in the run, a show once however many of its episodes go: what done counts to.",
+            "description": "Movies, shows and recordings the run deletes, a show once however many of its episodes go: what done counts to. Titles no app manages (kept) aren't among them.",
             "format": "int64",
             "type": "integer"
           }
@@ -28720,7 +28732,7 @@
         ]
       },
       "post": {
-        "description": "Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.",
+        "description": "Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. It keeps to the last previewBulkDelete of the same selection by the same admin: it deletes only the titles that said go, from the apps that answered for each, and leaves out the rest, even if an app answers by then. With no such preview since the server started, nothing starts (delete-unchecked): preview again. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.",
         "operationId": "startBulkDelete",
         "requestBody": {
           "content": {

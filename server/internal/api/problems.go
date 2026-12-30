@@ -144,6 +144,10 @@ const (
 	// deleteRunningType: 409, a delete of several is already running on
 	// the server: wait for it, or stop it.
 	deleteRunningType = problemBase + "delete-running"
+	// deleteUncheckedType: 428, a delete of several has no preview of its
+	// selection to keep to (the server restarted since, say): preview it
+	// again, and show what that says, before starting.
+	deleteUncheckedType = problemBase + "delete-unchecked"
 )
 
 // problem is a refusal with status, problem type typ and detail, as huma's

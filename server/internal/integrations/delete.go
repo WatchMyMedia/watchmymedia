@@ -142,6 +142,9 @@ type DeleteApp struct {
 	RecycleBin  string          `json:"recycleBin,omitempty" doc:"Where the app moves what it deletes; empty when it deletes for good."`
 	RecycleDays int             `json:"recycleDays,omitempty" doc:"Days the recycling bin keeps files; 0 when it is never emptied."`
 	Error       string          `json:"error,omitempty" doc:"Why the app could not be asked. It can't delete until it answers."`
+	// Err is what Error says, for callers that word it themselves
+	// (Trouble).
+	Err error `json:"-"`
 }
 
 // EpisodeNumber is an episode by its season and number.
@@ -187,6 +190,9 @@ type DeleteDone struct {
 	Files        int    `json:"files"`
 	Size         int64  `json:"size"`
 	Error        string `json:"error,omitempty" doc:"Why this app's delete failed; the others went ahead."`
+	// Err is what Error says, for callers that word it themselves
+	// (Trouble).
+	Err error `json:"-"`
 }
 
 type hit struct {
@@ -532,7 +538,7 @@ func (s *Service) PreviewDelete(ctx context.Context, t DeleteTarget) DeletePrevi
 		p, err := s.plan(ctx, h.c.arr, t, h)
 		cancel()
 		if err != nil {
-			p.app.Error = err.Error()
+			p.app.Error, p.app.Err = err.Error(), err
 			s.log.Debug("delete preview", "integration", h.c.row.Name, "err", err)
 		} else {
 			out.Files += p.app.Files
@@ -626,7 +632,7 @@ func (s *Service) deleteMedia(ctx context.Context, by Person, t DeleteTarget, o 
 			if first == nil {
 				first = err
 			}
-			done.Error = err.Error()
+			done.Error, done.Err = err.Error(), err
 			s.log.Warn("delete failed", "by", by.Name, "item", t.Title, "integration", h.c.row.Name, "err", err)
 		} else {
 			ok++

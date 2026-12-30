@@ -3018,7 +3018,7 @@ extension Components {
             public var connection: Swift.String
             /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/connectionId`.
             public var connectionId: Swift.Int64
-            /// Why it couldn't be asked, for the first such title.
+            /// Why it was left out, in plain words to follow its name: "it didn't answer", "it refused the API key". Never the app's address; the server's log has the detail.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/error`.
             public var error: Swift.String?
@@ -3084,7 +3084,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/titles`.
             public var titles: Swift.Int64
-            /// Titles the app couldn't be asked about. It can't delete them until it answers.
+            /// Its titles left out because it didn't answer for one of them: they are in leftOut, not counted in titles, and the run doesn't delete them.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/unreachable`.
             public var unreachable: Swift.Int64?
@@ -3093,7 +3093,7 @@ extension Components {
             /// - Parameters:
             ///   - connection: The connection's name: Radarr 4K.
             ///   - connectionId:
-            ///   - error: Why it couldn't be asked, for the first such title.
+            ///   - error: Why it was left out, in plain words to follow its name: "it didn't answer", "it refused the API key". Never the app's address; the server's log has the detail.
             ///   - extra: Files in the folders of the movies and shows that go which the app doesn't list. They go too when the titles are removed from the app.
             ///   - files: Files it lists and deletes.
             ///   - kind:
@@ -3101,7 +3101,7 @@ extension Components {
             ///   - recycleDays: Days the recycling bin keeps files; 0 when it is never emptied.
             ///   - size:
             ///   - titles: Movies and shows it holds files of.
-            ///   - unreachable: Titles the app couldn't be asked about. It can't delete them until it answers.
+            ///   - unreachable: Its titles left out because it didn't answer for one of them: they are in leftOut, not counted in titles, and the run doesn't delete them.
             public init(
                 connection: Swift.String,
                 connectionId: Swift.Int64,
@@ -3241,11 +3241,11 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/episodes`.
             public var episodes: Swift.Int64?
-            /// Why it failed, when nothing went.
+            /// Why it failed, when nothing went, in plain words to follow a colon. The server's log has the detail.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/error`.
             public var error: Swift.String?
-            /// The apps that couldn't delete it, and why; the others went ahead.
+            /// The apps that couldn't delete it, and why in plain words to follow the app's name ("it didn't answer"); the others went ahead.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/errors`.
             public var errors: [Components.Schemas.DeleteDone]?
@@ -3367,8 +3367,8 @@ extension Components {
             ///
             /// - Parameters:
             ///   - episodes: episodes: how many of the show's episodes.
-            ///   - error: Why it failed, when nothing went.
-            ///   - errors: The apps that couldn't delete it, and why; the others went ahead.
+            ///   - error: Why it failed, when nothing went, in plain words to follow a colon. The server's log has the detail.
+            ///   - errors: The apps that couldn't delete it, and why in plain words to follow the app's name ("it didn't answer"); the others went ahead.
             ///   - files:
             ///   - id: The movie or show.
             ///   - recordingId:
@@ -3420,7 +3420,7 @@ extension Components {
             public var apps: [Components.Schemas.BulkDeleteApp]
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/choices`.
             public var choices: Components.Schemas.BulkDeleteChoices
-            /// Episodes, of shows not going whole.
+            /// Episodes, of shows not going whole, those of the shows in kept and leftOut among them.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/episodes`.
             public var episodes: Swift.Int64
@@ -3436,11 +3436,15 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/keptFiles`.
             public var keptFiles: Swift.Int64
+            /// Titles an app that holds them didn't answer for (its unreachable and error say which and why). They stay: the run leaves them out, even if the app answers by then.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/leftOut`.
+            public var leftOut: [Components.Schemas.BulkDeleteTitle]?
             /// The most titles one delete of several takes.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/maxSelection`.
             public var maxSelection: Swift.Int64
-            /// Movies that would go.
+            /// Movies selected and found, those in kept and leftOut among them: take those away for the movies that go.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/movies`.
             public var movies: Swift.Int64
@@ -3452,6 +3456,8 @@ extension Components {
             public var recordedFiles: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/recordedSize`.
             public var recordedSize: Swift.Int64
+            /// Finished recordings selected, which all go.
+            ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/recordings`.
             public var recordings: Swift.Int64
             /// A delete of several is running on the server: another can't start until it ends.
@@ -3462,11 +3468,11 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/seerr`.
             public var seerr: Swift.String?
-            /// What the run counts to: movies, shows (a show once, however many of its episodes go) and recordings.
+            /// What the run counts to: the movies, shows (a show once, however many of its episodes go) and recordings that go, not those in kept or leftOut.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/selectedTitles`.
             public var selectedTitles: Swift.Int64
-            /// Whole shows that would go.
+            /// Whole shows selected and found, those in kept and leftOut among them.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/shows`.
             public var shows: Swift.Int64
@@ -3485,20 +3491,21 @@ extension Components {
             /// - Parameters:
             ///   - apps: Each app that holds some of it.
             ///   - choices:
-            ///   - episodes: Episodes, of shows not going whole.
+            ///   - episodes: Episodes, of shows not going whole, those of the shows in kept and leftOut among them.
             ///   - files: Files that go, across every app and the recordings.
             ///   - kept: Titles no Radarr or Sonarr manages, with no recordings to delete. They stay.
             ///   - keptFiles: Files of the titles that go which no app holds. They stay.
+            ///   - leftOut: Titles an app that holds them didn't answer for (its unreachable and error say which and why). They stay: the run leaves them out, even if the app answers by then.
             ///   - maxSelection: The most titles one delete of several takes.
-            ///   - movies: Movies that would go.
+            ///   - movies: Movies selected and found, those in kept and leftOut among them: take those away for the movies that go.
             ///   - otherEpisodes:
             ///   - recordedFiles: Files WatchMyMedia recorded, which the server deletes itself, not to a recycling bin.
             ///   - recordedSize:
-            ///   - recordings:
+            ///   - recordings: Finished recordings selected, which all go.
             ///   - running: A delete of several is running on the server: another can't start until it ends.
             ///   - seerr: The Seerr that is told, once a movie or show.
-            ///   - selectedTitles: What the run counts to: movies, shows (a show once, however many of its episodes go) and recordings.
-            ///   - shows: Whole shows that would go.
+            ///   - selectedTitles: What the run counts to: the movies, shows (a show once, however many of its episodes go) and recordings that go, not those in kept or leftOut.
+            ///   - shows: Whole shows selected and found, those in kept and leftOut among them.
             ///   - size:
             ///   - skipped: IDs left out: not here, named twice, or a recording not finished.
             ///   - trailers: The movies' trailer files, which go with them.
@@ -3509,6 +3516,7 @@ extension Components {
                 files: Swift.Int64,
                 kept: [Components.Schemas.BulkDeleteTitle],
                 keptFiles: Swift.Int64,
+                leftOut: [Components.Schemas.BulkDeleteTitle]? = nil,
                 maxSelection: Swift.Int64,
                 movies: Swift.Int64,
                 otherEpisodes: [Components.Schemas.BulkOtherEpisode],
@@ -3529,6 +3537,7 @@ extension Components {
                 self.files = files
                 self.kept = kept
                 self.keptFiles = keptFiles
+                self.leftOut = leftOut
                 self.maxSelection = maxSelection
                 self.movies = movies
                 self.otherEpisodes = otherEpisodes
@@ -3550,6 +3559,7 @@ extension Components {
                 case files
                 case kept
                 case keptFiles
+                case leftOut
                 case maxSelection
                 case movies
                 case otherEpisodes
@@ -3571,8 +3581,12 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/by`.
             public var by: Swift.String
+            /// Of titles, those the run has been through.
+            ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/done`.
             public var done: Swift.Int64
+            /// Episodes the run deletes, of shows not going whole.
+            ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/episodes`.
             public var episodes: Swift.Int64
             /// Titles at least one app couldn't delete.
@@ -3587,18 +3601,22 @@ extension Components {
             public var finishedAt: Foundation.Date?
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/id`.
             public var id: Swift.String
-            /// In the order the run takes them.
+            /// In the order the run takes them, with those kept among them. Titles the preview left out aren't here.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/items`.
             public var items: [Components.Schemas.BulkDeleteItem]
-            /// Titles no Radarr or Sonarr manages, which stayed.
+            /// Titles no Radarr or Sonarr manages, which stayed: their items are kept from the start.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/kept`.
             public var kept: Swift.Int64
+            /// Movies the run deletes, not those kept.
+            ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/movies`.
             public var movies: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/recordings`.
             public var recordings: Swift.Int64
+            /// Whole shows the run deletes, not those kept.
+            ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/shows`.
             public var shows: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/size`.
@@ -3651,7 +3669,7 @@ extension Components {
             }
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/state`.
             public var state: Components.Schemas.BulkDeleteRun.StatePayload
-            /// Movies, shows and recordings in the run, a show once however many of its episodes go: what done counts to.
+            /// Movies, shows and recordings the run deletes, a show once however many of its episodes go: what done counts to. Titles no app manages (kept) aren't among them.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/titles`.
             public var titles: Swift.Int64
@@ -3659,21 +3677,21 @@ extension Components {
             ///
             /// - Parameters:
             ///   - by: The admin who started it.
-            ///   - done:
-            ///   - episodes:
+            ///   - done: Of titles, those the run has been through.
+            ///   - episodes: Episodes the run deletes, of shows not going whole.
             ///   - failed: Titles at least one app couldn't delete.
             ///   - files: Files deleted so far.
             ///   - finishedAt:
             ///   - id:
-            ///   - items: In the order the run takes them.
-            ///   - kept: Titles no Radarr or Sonarr manages, which stayed.
-            ///   - movies:
+            ///   - items: In the order the run takes them, with those kept among them. Titles the preview left out aren't here.
+            ///   - kept: Titles no Radarr or Sonarr manages, which stayed: their items are kept from the start.
+            ///   - movies: Movies the run deletes, not those kept.
             ///   - recordings:
-            ///   - shows:
+            ///   - shows: Whole shows the run deletes, not those kept.
             ///   - size:
             ///   - startedAt:
             ///   - state:
-            ///   - titles: Movies, shows and recordings in the run, a show once however many of its episodes go: what done counts to.
+            ///   - titles: Movies, shows and recordings the run deletes, a show once however many of its episodes go: what done counts to. Titles no app manages (kept) aren't among them.
             public init(
                 by: Swift.String,
                 done: Swift.Int64,
