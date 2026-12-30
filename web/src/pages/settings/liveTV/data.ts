@@ -1,7 +1,11 @@
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { putAwayOf, usePutAway } from '../../../api/features'
+import { settingsQuery } from '../../../api/settings'
 import { liveTVActivityQuery, liveTVGuideSettingsQuery, liveTVRecordingSettingsQuery, liveTVSettingsQuery, librariesQuery, serverQuery } from '../../../api/queries'
 import type { LiveGuideSettings } from '../../../api/liveTV'
 import { liveGuideStatus } from '../../../lib/liveTVSettingsRules'
+import { LIVE_TV_PUT_AWAY, liveTVPutAway, readDismissed, writeDismissed, type LiveGuideKey } from '../../../lib/liveTVSettings'
 import { GUIDE_API_LEVEL } from '../../../lib/liveGuide'
 import { RECORDING_API_LEVEL } from '../../../lib/liveRecordings'
 import { settingsHref } from '../../../lib/settingsRoutes'
@@ -64,3 +68,21 @@ const flashes = new Map<string, Flash>()
 export function setFlash(page: string, flash: Flash) { flashes.set(page, flash) }
 export function peekFlash(page: string) { return flashes.get(page) ?? null }
 export function clearFlash(page: string) { flashes.delete(page) }
+
+/**
+ * The guide's tasks put away with Not now: on the server, beside Setup &
+ * features' basics, so every admin and browser agrees; in this browser on a
+ * server that keeps no such record.
+ */
+export function useNotNow(): { dismissed: string[]; notNow: (key: LiveGuideKey) => void } {
+  const settings = useQuery(settingsQuery)
+  const kept = putAwayOf(settings.data)
+  const putAway = usePutAway()
+  const [local, setLocal] = useState(readDismissed)
+  if (kept) {
+    // Shown at once; the server's answer follows.
+    const pending = putAway.isPending ? liveTVPutAway(putAway.variables?.add ?? []) : []
+    return { dismissed: [...liveTVPutAway(kept), ...pending], notNow: (key) => putAway.mutate({ add: [`${LIVE_TV_PUT_AWAY}${key}`] }) }
+  }
+  return { dismissed: local, notNow: (key) => { const next = [...local, key]; setLocal(next); writeDismissed(next) } }
+}

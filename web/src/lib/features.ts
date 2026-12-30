@@ -1,0 +1,593 @@
+// Setup & features: everything an owner can set up on this server, in one
+// list. Five basics every server needs, then the features an owner chooses to
+// turn on. Each entry says what people get, what it needs and what it sends,
+// where it lives in Settings, and how it stands now.
+//
+// How an entry stands is read from the replies its own Settings page already
+// asks for, and said in that page's words: the page adds no judgment of its
+// own. A feature an owner turns on gets its entry here in the same pull
+// request, and the tests over this file fail until it has one.
+
+import type { components } from '../api/schema'
+import type { SettingsTab } from './settingsRoutes'
+import { languageName, relativeTime } from './format'
+import { libraryState } from './librariesSettings'
+import { channelCounts, accessPhrase, guideNotice } from './liveTVSettings'
+import { connectionChecklist, hubBanners, hubLede, todoCard, todoKeys } from './integrationsSettings'
+import { mdblistKeyState } from './listsSettings'
+import { ratingsBanner, ratingsState } from './ratingsSettings'
+import { serverAIState, limitBanner } from './ai/settings'
+import { providerName } from './ai/words'
+import { plexHasApprovedImport } from './plex'
+import { plexHubState, plexNextStep, problemBanner, reconnectBanner } from './plexSettings'
+import { hubStatus, noWorkersYet } from './workers'
+import { encoderLabel } from './workerWords'
+import { encoderTest, fallbackBanner, gpuName } from './transcodingSettings'
+import { serviceState } from './youSettings'
+import { databasesWords, UNAVAILABLE } from './addressWords'
+import { CHECKS, checkProvider } from './checkProviders'
+import { AWAY_GUIDE } from './webPush'
+
+type Schemas = components['schemas']
+
+// ─── What the server says, as the page reads it ───────────────────────────
+
+/** The household's languages, the away-from-home answer and the basics put away: on a server that has them. */
+export type SetupSettings = Schemas['Settings'] & {
+  householdLanguages?: { audio: string[]; subtitles: string[] }
+  setupPutAway?: string[]
+  away?: { answer: '' | 'home' | 'away'; reachedFromOutside: boolean }
+}
+
+/** Each reply an entry can read; the page asks for those its entries name, side by side. */
+export type Replies = {
+  settings: SetupSettings
+  libraries: Schemas['LibraryList']
+  liveTV: Schemas['LiveTVSettings']
+  liveTVGuide: Schemas['LiveTVGuideSettings']
+  integrations: Schemas['IntegrationList']
+  lists: Schemas['MediaListsOutputBody']
+  ratings: Schemas['RatingsOverview']
+  serverAI: Schemas['ServerAI']
+  plex: Schemas['PlexConnectionList']
+  users: Schemas['UserList']
+  workers: Schemas['WorkersHub']
+  server: Schemas['ServerInfo']
+}
+export type ReplyName = keyof Replies
+
+/** What a rule knows besides the replies: the time, the admin, and where the page is open. */
+export type Context = { now: number; me?: number; platform?: string }
+
+// ─── How an entry stands ─────────────────────────────────────────────────
+
+/** A button: what it says and where it goes. `guarded` asks for the password again away from home. */
+export type Task = { label: string; href: string; guarded?: boolean }
+
+/** A problem the entry's own page reports, as Needs attention draws it. */
+export type Problem = { tone: 'warn' | 'err'; title: string; body: string }
+
+export type FeatureState =
+  /** Nothing of it is set up. A basic's line says what leaving it means; a card's says nothing more than its line on what it gives. */
+  | { state: 'not-set-up'; line?: string; task: Task }
+  /** Begun, with the next task named. */
+  | { state: 'part'; line: string; task: Task }
+  | { state: 'on'; line: string; task: Task }
+  /** Something its page reports as wrong, with the button that opens the fix. */
+  | { state: 'attention'; line: string; task: Task; problem: Problem }
+  /** Nothing to turn on for the server: people turn it on for themselves. */
+  | { state: 'ready'; line: string; task: Task }
+  /** This server can't use it, and the line says what would change that. */
+  | { state: 'cant'; line: string }
+  /** Set in config.yaml, so it is changed there. */
+  | { state: 'config'; on: boolean; line: string; task: Task }
+
+export type StateName = FeatureState['state']
+
+/** A basic counts as done when it is on, or set in config.yaml. */
+export function isDone(s: FeatureState): boolean {
+  return s.state === 'on' || (s.state === 'config' && s.on)
+}
+
+// ─── The entries ──────────────────────────────────────────────────────────
+
+export type FeatureGroup = 'watch' | 'title' | 'plex' | 'people' | 'running'
+
+/** The page's groups, in its order. */
+export const FEATURE_GROUPS: readonly { id: FeatureGroup; label: string }[] = [
+  { id: 'watch', label: 'More to watch' },
+  { id: 'title', label: 'More on every title' },
+  { id: 'plex', label: 'Coming from Plex' },
+  { id: 'people', label: 'People' },
+  { id: 'running', label: 'Running the server' },
+]
+
+type Base = {
+  /** Stable: the anchor on the page, `/settings/features#<id>`, and what Not now keeps. */
+  id: string
+  name: string
+  /** What people get, in its tab's words. */
+  gives: string
+  /** What the owner must have. */
+  needs: string
+  /** What leaves the server once it is on. */
+  sends: string
+  /** The Server tabs that are this feature's. */
+  tabs: readonly SettingsTab[]
+  /** The task addresses that set it up, from Settings' addresses. */
+  tasks: readonly string[]
+  /** The version it arrived in. */
+  since: string
+  /** Its page on watchmy.media. */
+  guide?: string
+  /** The replies its rule reads. */
+  reads: readonly ReplyName[]
+  /** The states it can be in, for the tests: each is reached by a case. */
+  states: readonly StateName[]
+  state: (r: Partial<Replies>, c: Context) => FeatureState
+}
+
+export type Basic = Base & {
+  kind: 'basic'
+  /** Its name in a sentence, for Home's strip: "languages", "watching away from home". */
+  short: string
+  /** Not now can put it away. */
+  optional: boolean
+  /** Its step in first-run setup, `/setup?step=<step>`. */
+  step: 'sources' | 'tmdb' | 'subtitles' | 'away' | 'transcode'
+}
+export type Card = Base & { kind: 'more'; group: FeatureGroup }
+export type Feature = Basic | Card
+
+const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+const host = (address: string) => address.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+/** "English, then Spanish". */
+export function languageOrder(codes: readonly string[]): string {
+  return codes.map((c) => languageName(c)).join(', then ')
+}
+
+// Each rule is handed the replies its entry `reads`; the page calls it only
+// once they are all in, so `need` only narrows the types.
+function need<K extends ReplyName>(r: Partial<Replies>, k: K): Replies[K] {
+  const v = r[k]
+  if (v === undefined) throw new Error(`Setup & features: ${k} isn’t in yet`)
+  return v
+}
+
+// ─── The five basics ─────────────────────────────────────────────────────
+
+const whatToWatch: Basic = {
+  kind: 'basic', id: 'what-to-watch', step: 'sources', name: 'What to watch', short: 'something to watch', optional: false,
+  gives: 'Movies and TV folders, a tuner, or both.',
+  needs: 'Folders the server can read, or an HDHomeRun tuner on your network.',
+  sends: 'Nothing. Files are read where they are.',
+  tabs: ['libraries'], tasks: ['/settings/libraries/add', '/settings/libraries/:id/folders/add'],
+  since: '0.4.0',
+  reads: ['libraries', 'liveTV'],
+  states: ['not-set-up', 'on', 'attention'],
+  state(r) {
+    const libraries = need(r, 'libraries').items
+    const tuners = need(r, 'liveTV').sources
+    if (!libraries.length && !tuners.length) {
+      return { state: 'not-set-up', line: 'Nothing to watch yet. Choose a folder on the server that holds your movies or shows.', task: { label: 'Add a library', href: '/settings/libraries/add', guarded: true } }
+    }
+    for (const lib of libraries) {
+      const pill = libraryState(lib)
+      if (pill.tone !== 'err') continue
+      const title = `${lib.name}: ${pill.label.toLowerCase()}`
+      const body = pill.label === 'Scan failed'
+        ? 'None of its folders could be read, so its files stay as they were.'
+        : 'Its files stay as they were until it can be read again.'
+      return { state: 'attention', line: `${title}.`, task: { label: `Open ${lib.name}`, href: `/settings/libraries/${lib.id}` }, problem: { tone: 'err', title, body } }
+    }
+    const parts = libraries.map((l) => `${l.name}, ${count(l.folders?.length || 1, 'folder')}`)
+    if (tuners.length) parts.push(count(tuners.length, 'tuner'))
+    return { state: 'on', line: parts.join(' · '), task: { label: 'Change', href: '/settings/libraries' } }
+  },
+}
+
+const posters: Basic = {
+  kind: 'basic', id: 'posters', step: 'tmdb', name: 'Posters, details and trailers', short: 'posters and details', optional: true,
+  gives: 'Titles matched on TMDB, with posters, cast, details and trailers.',
+  needs: 'A free key from TMDB.',
+  sends: 'TMDB is asked about the titles your libraries hold. A trailer plays from YouTube, which sees the viewer’s address.',
+  tabs: [], tasks: ['/settings/general/tmdb'],
+  since: '0.4.0',
+  reads: ['settings'],
+  states: ['not-set-up', 'on', 'config'],
+  state(r) {
+    const s = need(r, 'settings')
+    const trailers = `Trailers from YouTube ${s.trailersYouTube !== false ? 'on' : 'off'}`
+    if (!s.tmdbConfigured) {
+      return { state: 'not-set-up', line: 'Without one, files play but have no posters, details or trailers, and nothing can be matched or requested. The key is free.', task: { label: 'Add a TMDB key', href: '/settings/general/tmdb' } }
+    }
+    if (s.tmdbKeyFromConfig) return { state: 'config', on: true, line: `TMDB key from config.yaml · ${trailers}`, task: { label: 'Open General', href: '/settings/general' } }
+    return { state: 'on', line: [s.tmdbKeyHint ? `TMDB key saved · ${s.tmdbKeyHint}` : 'TMDB key saved', trailers].join(' · '), task: { label: 'Change', href: '/settings/general' } }
+  },
+}
+
+const languages: Basic = {
+  kind: 'basic', id: 'languages', step: 'subtitles', name: 'Languages and subtitles', short: 'languages', optional: true,
+  gives: 'The household’s languages for audio and subtitles, and subtitles found online.',
+  needs: 'Nothing. An OpenSubtitles account raises downloads above 5 a day.',
+  sends: 'OpenSubtitles is asked for subtitles of what people play, when a file has none in their languages.',
+  tabs: [], tasks: ['/settings/subtitles/household-languages', '/settings/subtitles/opensubtitles'],
+  since: '0.5.6',
+  reads: ['settings'],
+  states: ['not-set-up', 'on', 'attention'],
+  state(r) {
+    const s = need(r, 'settings')
+    const service = s.subtitles
+    const signIn = serviceState(service)
+    if (signIn === 'failed') {
+      return {
+        state: 'attention', line: `OpenSubtitles stopped accepting the login for ${service.username}.`,
+        task: { label: 'Sign in again', href: '/settings/subtitles/opensubtitles' },
+        problem: { tone: 'warn', title: `OpenSubtitles stopped accepting the login for ${service.username}`, body: 'Online downloads are down to 5 a day until it’s fixed. The password may have changed at opensubtitles.com.' },
+      }
+    }
+    // A server without the household's languages has only the subtitle service's own.
+    const chosen = s.householdLanguages ? (s.householdLanguages.audio.length ? s.householdLanguages.audio : s.householdLanguages.subtitles) : service.languages
+    const account = signIn === 'signed-in' ? 'OpenSubtitles signed in' : signIn === 'signed-out' ? 'OpenSubtitles not signed in' : ''
+    if (!chosen.length) {
+      return { state: 'not-set-up', line: 'Each person chooses their own, and subtitle downloads stay at 5 a day without an OpenSubtitles account.', task: { label: 'Choose languages', href: '/settings/subtitles/household-languages' } }
+    }
+    return { state: 'on', line: [languageOrder(chosen), account].filter(Boolean).join(' · '), task: { label: 'Change', href: '/settings/subtitles/household-languages' } }
+  },
+}
+
+/** Sign-in protection is on, and checks something. */
+function protectionOn(c: Schemas['ChallengeSettings'] | undefined): boolean {
+  return !!c && c.enabled && !c.disabled
+}
+
+const away: Basic = {
+  kind: 'basic', id: 'away', step: 'away', name: 'Away from home', short: 'watching away from home', optional: false,
+  gives: 'An address that reaches the server from anywhere, sign-in protection, and admin settings from anywhere if you want them.',
+  needs: 'A name that reaches this server over https, and a free key for the sign-in check.',
+  sends: 'The sign-in check’s company sees each sign-in page it checks.',
+  tabs: ['security'], tasks: ['/settings/security/away', '/settings/security/sign-in-protection'],
+  since: '1.4.2', guide: AWAY_GUIDE,
+  reads: ['settings'],
+  states: ['not-set-up', 'part', 'on', 'attention', 'config'],
+  state(r) {
+    const s = need(r, 'settings')
+    const answer = s.away?.answer ?? ''
+    const c = s.challenge
+    const on = protectionOn(c)
+    const fix: Task = { label: 'Set up Away from home', href: '/settings/security/away', guarded: true }
+    if (answer === 'home' && s.away?.reachedFromOutside && !on) {
+      return {
+        state: 'attention', line: 'Setup was told only at home. People signed in or played from outside your home network in the last 30 days, and sign-in protection is off.', task: fix,
+        problem: { tone: 'warn', title: 'People are signing in from outside, and sign-in protection is off', body: 'In the last 30 days, sign-ins or plays came from outside your home network. Setup was told this server is used only at home.' },
+      }
+    }
+    const check = checkProvider(c?.provider)
+    if (on && c?.overQuota && check) {
+      const company = CHECKS[check].company
+      return {
+        state: 'attention', line: `${company}’s free checks for this month are used up.`, task: { label: 'Open Security', href: '/settings/security' },
+        problem: { tone: 'err', title: `${company}’s free checks for this month are used up`, body: 'Password sign-in is refused until a check passes. People already signed in, and signed-in TVs and phones, aren’t affected.' },
+      }
+    }
+    const address = s.outsideAddress ? host(s.outsideAddress) : ''
+    const admin = s.remoteAdmin?.enabled ? 'Admin settings from anywhere, over HTTPS' : 'Admin settings stay at home'
+    if (on && c?.fromConfig) {
+      return { state: 'config', on: true, line: [address, 'Sign-in protection on. Its keys come from config.yaml, so they are changed there.'].filter(Boolean).join(' · '), task: { label: 'Open Security', href: '/settings/security' } }
+    }
+    if (address && on) {
+      return { state: 'on', line: [address, `Sign-in protection on${check ? `, with ${CHECKS[check].product}` : ''}`, admin].join(' · '), task: { label: 'Change', href: '/settings/security/away', guarded: true } }
+    }
+    if (answer === 'home') return { state: 'on', line: 'Only at home for now. Sign-in protection and an outside address can wait until someone watches away.', task: { label: 'Change', href: '/settings/security/away', guarded: true } }
+    if (answer === 'away' || address || on) {
+      const left = [!address && 'the address for people away', !on && 'sign-in protection'].filter(Boolean).join(' and ')
+      return { state: 'part', line: `Away from home too. Still to do: ${left}.`, task: { label: 'Continue: Set up Away from home', href: '/settings/security/away', guarded: true } }
+    }
+    return { state: 'not-set-up', line: 'Not answered yet. Will anyone watch away from home? Answering Only at home finishes this step.', task: { label: 'Answer', href: '/setup?step=away' } }
+  },
+}
+
+const conversion: Basic = {
+  kind: 'basic', id: 'conversion', step: 'transcode', name: 'Video conversion', short: 'video conversion', optional: false,
+  gives: 'Plays that a device can’t take as they are, converted as they play.',
+  needs: 'Nothing. A GPU converts faster, and up to 4K.',
+  sends: 'Nothing leaves your network.',
+  tabs: ['transcoding'], tasks: ['/settings/transcoding/encoder'],
+  since: '0.4.0',
+  reads: ['settings', 'server'],
+  states: ['part', 'on', 'attention'],
+  state(r) {
+    const s = need(r, 'settings')
+    const platform = need(r, 'server').platform
+    const caps = s.capabilities
+    const open: Task = { label: 'Open Transcoding', href: '/settings/transcoding' }
+    if (!caps) return { state: 'part', line: 'The server hasn’t said which encoder it uses yet.', task: open }
+    const test = encoderTest(s.hwaccel, caps)
+    if (test === 'testing') return { state: 'part', line: `Testing ${encoderLabel(s.hwaccel)}. This takes under a minute.`, task: open }
+    if (test === 'failed') {
+      const banner = fallbackBanner(s.hwaccel, caps)
+      return { state: 'attention', line: `${banner.title}.`, task: { label: 'Choose another', href: '/settings/transcoding/encoder/choose' }, problem: { tone: 'warn', ...banner } }
+    }
+    const gpu = gpuName(caps.hwaccel, caps.device, platform, s.hardwareAdapters)
+    const software = caps.hwaccel === 'software'
+    return { state: 'on', line: `${encoderLabel(caps.hwaccel)}${gpu ? ` · ${gpu}` : ''} · ${software ? 'no GPU' : 'the test passed'}`, task: { label: 'Change', href: '/settings/transcoding/encoder' } }
+  },
+}
+
+export const BASICS: readonly Basic[] = [whatToWatch, posters, languages, away, conversion]
+
+// ─── The cards ────────────────────────────────────────────────────────────
+
+const liveTV: Card = {
+  kind: 'more', group: 'watch', id: 'live-tv', name: 'Live TV',
+  gives: 'Antenna channels from an HDHomeRun tuner, with a guide and recordings.',
+  needs: 'An HDHomeRun tuner on your network.',
+  sends: 'Nothing about who watches. Listings are fetched for the tuner’s channels.',
+  tabs: ['live-tv'], tasks: ['/settings/live-tv/tuners/add', '/settings/live-tv/guide/setup', '/settings/live-tv/recordings/setup'],
+  since: '0.5.0',
+  reads: ['liveTV', 'liveTVGuide'],
+  states: ['not-set-up', 'part', 'on', 'attention'],
+  state(r, c) {
+    const { sources, channels, access } = need(r, 'liveTV')
+    const guide = need(r, 'liveTVGuide')
+    if (!sources.length) return { state: 'not-set-up', task: { label: 'Add a tuner', href: '/settings/live-tv/tuners/add', guarded: true } }
+    const down = sources.find((s) => s.enabled && s.lastError)
+    if (down) {
+      const title = `${down.name} isn’t answering`
+      return {
+        state: 'attention', line: `${title}.`, task: { label: `Open ${down.name}`, href: `/settings/live-tv/tuners/${down.id}` },
+        problem: { tone: 'err', title, body: `The last time its channels were read, nothing answered at ${down.address}. The last channel list is kept, and its channels may not play.` },
+      }
+    }
+    const notice = guide.enabled ? guideNotice(guide.status, (iso) => relativeTime(iso, c.now)) : null
+    if (notice && notice.tone === 'err') {
+      const task = notice.email ? { label: 'Enter the HDHomeRun account email', href: '/settings/live-tv/guide/setup/turn-on' } : { label: 'Open Guide listings', href: '/settings/live-tv/guide' }
+      return { state: 'attention', line: `${notice.title}.`, task, problem: { tone: 'err', title: notice.title, body: notice.body } }
+    }
+    const counts = channelCounts(channels, guide.channels)
+    const lede = `${count(sources.length, 'tuner')} · ${count(counts.watchable, 'channel')} · ${accessPhrase(access)}`
+    if (!sources.some((s) => s.enabled)) return { state: 'part', line: `${lede}. Every tuner is off.`, task: { label: 'Open Live TV', href: '/settings/live-tv' } }
+    return { state: 'on', line: lede, task: { label: 'Open Live TV', href: '/settings/live-tv' } }
+  },
+}
+
+const requests: Card = {
+  kind: 'more', group: 'watch', id: 'requests', name: 'Requests',
+  gives: 'People ask for movies and shows, and Radarr and Sonarr fetch them.',
+  needs: 'Radarr, Sonarr or Seerr where this server can reach it.',
+  sends: 'Each request, to the app you connect.',
+  tabs: ['integrations'], tasks: ['/settings/integrations/add/radarr', '/settings/integrations/add/sonarr', '/settings/integrations/add/seerr'],
+  since: '0.4.6',
+  reads: ['integrations'],
+  states: ['not-set-up', 'part', 'on', 'attention'],
+  state(r) {
+    const items = need(r, 'integrations').items
+    if (!items.length) return { state: 'not-set-up', task: { label: 'Connect Radarr, Sonarr or Seerr', href: '/settings/integrations' } }
+    const banners = hubBanners(items)
+    if (banners.length) {
+      const b = banners[0]
+      const fine = items.filter((i) => i.status.ok).map((i) => i.name)
+      return {
+        state: 'attention', line: `${b.title}.${fine.length ? ` ${fine.join(' and ')} ${fine.length === 1 ? 'is' : 'are'} fine.` : ''}`,
+        task: { label: 'Check the connection', href: `/settings/integrations/${b.id}/connection`, guarded: true },
+        problem: { tone: 'err', title: b.title, body: b.body },
+      }
+    }
+    for (const i of items) {
+      const key = todoKeys(connectionChecklist(i))[0]
+      const card = key ? todoCard(i, key) : null
+      if (key && card) return { state: 'part', line: `${i.name} is connected. ${card.body}`, task: { label: `Continue: ${card.action}`, href: `/settings/integrations/${i.id}/${key}`, guarded: true } }
+    }
+    return { state: 'on', line: hubLede(items), task: { label: 'Open Integrations', href: '/settings/integrations' } }
+  },
+}
+
+const lists: Card = {
+  kind: 'more', group: 'watch', id: 'lists', name: 'Lists and rows',
+  gives: 'Rows on Home from TMDB, MDBList and the household’s own lists.',
+  needs: 'The TMDB key. MDBList’s lists need its free key.',
+  sends: 'A request for each list, to TMDB or MDBList.',
+  tabs: ['lists'], tasks: ['/lists/new'],
+  since: '1.2.0',
+  reads: ['settings', 'lists'],
+  states: ['not-set-up', 'on', 'attention', 'cant'],
+  state(r) {
+    const s = need(r, 'settings')
+    const household = need(r, 'lists').items.filter((l) => l.owner === 'everyone')
+    if (!s.tmdbConfigured) return { state: 'cant', line: 'Lists come from TMDB, and there’s no TMDB key yet. Add one in Setup, under Posters, details and trailers.' }
+    if (mdblistKeyState(s) === 'refused' && household.some((l) => l.source.kind === 'mdblist')) {
+      return {
+        state: 'attention', line: 'MDBList refused the key the last time a list was fetched.', task: { label: 'Replace the key', href: '/settings/ratings' },
+        problem: { tone: 'warn', title: 'MDBList refused the key', body: 'MDBList refused this key the last time a list was fetched. Lists from MDBList keep the titles they had until it accepts a key again.' },
+      }
+    }
+    if (!household.length) return { state: 'not-set-up', task: { label: 'Make a row from a list', href: '/lists/new?screen=home&back=settings' } }
+    return { state: 'on', line: `${count(household.length, 'list')} for everyone.`, task: { label: 'Open Lists', href: '/settings/lists' } }
+  },
+}
+
+const reviewScores: Card = {
+  kind: 'more', group: 'title', id: 'review-scores', name: 'Review scores',
+  gives: 'Rotten Tomatoes, IMDb and Metacritic on movie and show pages.',
+  needs: 'A free MDBList key.',
+  sends: 'MDBList is told which titles your libraries hold.',
+  tabs: ['ratings'], tasks: ['/settings/ratings/turn-on'],
+  since: '2.10.0',
+  reads: ['settings', 'ratings'],
+  states: ['not-set-up', 'on', 'attention'],
+  state(r) {
+    const s = need(r, 'settings')
+    const o = need(r, 'ratings')
+    const st = ratingsState(s, o)
+    const open: Task = { label: 'Open Ratings', href: '/settings/ratings' }
+    if (st === 'nokey' || st === 'off') return { state: 'not-set-up', task: { label: 'Turn on review scores', href: '/settings/ratings/turn-on' } }
+    const banner = ratingsBanner(st, o.lastError)
+    if (banner) {
+      const task = st === 'refused' ? { label: 'Replace the key', href: '/settings/ratings/turn-on' } : open
+      return { state: 'attention', line: `${banner.title}.`, task, problem: banner }
+    }
+    return { state: 'on', line: `On. ${o.titlesWithScores.toLocaleString('en-US')} of ${count(o.titles, 'title')} have scores${st === 'fetching' ? ' so far' : ''}.`, task: open }
+  },
+}
+
+const ai: Card = {
+  kind: 'more', group: 'title', id: 'ai', name: 'AI features',
+  gives: 'Fix matches, ask the library in plain words, recaps, and questions while watching.',
+  needs: 'A key from Anthropic, OpenAI or Google, which you pay for.',
+  sends: 'What each answer needs goes to the provider you choose.',
+  tabs: ['server-ai'], tasks: ['/settings/server-ai/turn-on', '/settings/ai/add'],
+  since: '3.1.0',
+  reads: ['serverAI'],
+  states: ['not-set-up', 'on', 'attention'],
+  state(r, c) {
+    const s = need(r, 'serverAI')
+    const st = serverAIState(s)
+    const open: Task = { label: 'Open AI', href: '/settings/server-ai' }
+    if (st === 'off') return { state: 'not-set-up', task: { label: 'Turn on AI features', href: '/settings/server-ai/turn-on', guarded: true } }
+    if (st === 'limit') {
+      const b = limitBanner(s.limit, s.people, c.me)
+      return { state: 'attention', line: `${b.title}.`, task: open, problem: { tone: 'warn', ...b } }
+    }
+    if (s.key?.state === 'refused') {
+      const who = providerName(s.key.provider, s.key.providerName)
+      const title = `${who} refused the server’s key`
+      return { state: 'attention', line: `${title}.`, task: open, problem: { tone: 'warn', title, body: 'People who use the server’s key have no AI features until it is replaced. Keys of their own still work.' } }
+    }
+    if (st === 'nokey') return { state: 'on', line: 'On for this server, with no server key. Nobody has AI features until they add a key of their own.', task: open }
+    return { state: 'on', line: `On, with a key from ${providerName(s.key?.provider, s.key?.providerName)}.`, task: open }
+  },
+}
+
+const plex: Card = {
+  kind: 'more', group: 'plex', id: 'plex', name: 'Plex',
+  gives: 'Bring watched marks and places over, keep them up to date, and send marks back.',
+  needs: 'A Plex server this one can reach, and its owner’s sign-in.',
+  sends: 'Marks go to your Plex server only when sending is on.',
+  tabs: ['plex'], tasks: ['/settings/plex/connect'],
+  since: '0.5.7',
+  reads: ['plex'],
+  states: ['not-set-up', 'part', 'on', 'attention'],
+  state(r) {
+    const c = need(r, 'plex').items[0]
+    if (!c) return { state: 'not-set-up', task: { label: 'Connect a Plex server', href: '/settings/plex/connect', guarded: true } }
+    const open: Task = { label: 'Open Plex', href: '/settings/plex' }
+    if (c.status !== 'connected') {
+      const b = reconnectBanner(c.name)
+      return { state: 'attention', line: `${b.title}.`, task: { label: 'Reconnect', href: '/settings/plex/connect', guarded: true }, problem: { tone: 'warn', title: b.title, body: b.body } }
+    }
+    const problem = problemBanner(c.problem)
+    if (problem) return { state: 'attention', line: `${problem.title}.`, task: open, problem: { tone: 'warn', title: problem.title, body: problem.body } }
+    const approved = plexHasApprovedImport(c, [])
+    const next = plexNextStep(c, approved, false)
+    if (next === 'link') return { state: 'part', line: `${c.name} · connected. Nothing is read or sent until you link people and libraries.`, task: { label: 'Continue: Link people and libraries', href: '/settings/plex/link' } }
+    if (next === 'check') return { state: 'part', line: `${c.name} · connected. It reads Plex and writes nothing until you import.`, task: { label: 'Continue: Check what will change', href: '/settings/plex/import' } }
+    if (plexHubState(c, approved) !== 'set') return { state: 'part', line: `${c.name} · connected`, task: open }
+    const how = c.syncEnabled ? 'keeping up to date' : 'paused'
+    return { state: 'on', line: `${c.name} · ${count(c.linkedUsers, 'person', 'people')} · ${count(c.linkedLibraries, 'library', 'libraries')} · ${how}`, task: open }
+  },
+}
+
+const people: Card = {
+  kind: 'more', group: 'people', id: 'people', name: 'People and what they can watch',
+  gives: 'An account each, with limits by folder, rating and title.',
+  needs: 'Nothing.',
+  sends: 'Nothing.',
+  tabs: ['users'], tasks: ['/settings/users/add', '/settings/users/:id/watch/setup'],
+  since: '2.6.0',
+  reads: ['users'],
+  states: ['not-set-up', 'on'],
+  state(r) {
+    const all = need(r, 'users').items
+    if (all.length <= 1) return { state: 'not-set-up', line: 'Only you so far.', task: { label: 'Add a person', href: '/settings/users/add', guarded: true } }
+    const limited = all.filter((u) => !u.isAdmin && u.limits).length
+    return { state: 'on', line: `${count(all.length, 'person', 'people')}.${limited ? ` ${limited} ${limited === 1 ? 'has' : 'have'} limits.` : ''}`, task: { label: 'Open Users', href: '/settings/users' } }
+  },
+}
+
+const notifications: Card = {
+  kind: 'more', group: 'people', id: 'notifications', name: 'New episode notifications',
+  gives: 'People follow shows and are told when an episode arrives.',
+  needs: 'Nothing for the server. With the browser closed, an https address.',
+  sends: 'A closed browser is reached through its maker’s push service.',
+  tabs: [], tasks: ['/settings/notifications'],
+  since: '1.5.0',
+  reads: [],
+  states: ['ready'],
+  state() {
+    return { state: 'ready', line: 'Nothing to turn on for the server. People turn this on for themselves, on each device.', task: { label: 'Turn on for me', href: '/settings/notifications' } }
+  },
+}
+
+const workers: Card = {
+  kind: 'more', group: 'running', id: 'workers', name: 'Workers',
+  gives: 'Other machines convert video, so a small server doesn’t have to.',
+  needs: 'Another machine on your network, on this server’s version.',
+  sends: 'Nothing leaves your network.',
+  tabs: [], tasks: ['/settings/transcoding/workers/add'],
+  since: '3.2.3',
+  reads: ['workers'],
+  states: ['not-set-up', 'on', 'attention'],
+  state(r) {
+    const hub = need(r, 'workers')
+    if (noWorkersYet(hub)) return { state: 'not-set-up', task: { label: 'Add a worker', href: '/settings/transcoding/workers/add', guarded: true } }
+    const open: Task = { label: 'Open Transcoding', href: '/settings/transcoding' }
+    const old = hub.workers.find((w) => w.state === 'needs_update')
+    if (old) {
+      const title = `${old.name} needs the update too`
+      const body = `It runs ${old.version || 'an older version'} and this server runs ${hub.version}. A worker follows its server’s version, so it takes no plays until it is on ${hub.version}.`
+      return { state: 'attention', line: `${old.name} is on ${old.version || 'an older version'} and takes no plays until it is updated to ${hub.version}.`, task: { label: 'Update the worker', href: `/settings/transcoding/workers/${encodeURIComponent(old.name)}` }, problem: { tone: 'warn', title, body } }
+    }
+    const status = hubStatus(hub)
+    if (status.tone === 'err') return { state: 'attention', line: `${status.title}.`, task: open, problem: { tone: 'err', title: status.title, body: status.body } }
+    return { state: 'on', line: `${status.title}.`, task: open }
+  },
+}
+
+const places: Card = {
+  kind: 'more', group: 'running', id: 'places', name: 'Where addresses are',
+  gives: 'Activity says roughly where a play away from home came from.',
+  needs: 'About 65 MB fetched now and each month; 135 MB on disk.',
+  sends: 'Nothing. Addresses are looked up on the server.',
+  tabs: ['history'], tasks: ['/settings/history/places'],
+  since: '3.5.2',
+  reads: ['settings'],
+  states: ['not-set-up', 'part', 'on', 'attention', 'cant'],
+  state(r, c) {
+    const p = need(r, 'settings').places
+    const open: Task = { label: 'Open Watch history', href: '/settings/history#places' }
+    if (!p) return { state: 'cant', line: 'This server can’t look addresses up.' }
+    if (!p.available) return { state: 'cant', line: UNAVAILABLE }
+    if (!p.enabled || p.state === 'off') return { state: 'not-set-up', task: { label: 'Turn on Where addresses are', href: '/settings/history/places' } }
+    const words = databasesWords(p, c.now)
+    if (p.state === 'fetching') return { state: 'part', line: words.line, task: open }
+    if (p.state === 'failed') {
+      const body = words.trouble ?? 'They couldn’t be fetched.'
+      return { state: 'attention', line: body, task: open, problem: { tone: 'warn', title: 'The address databases couldn’t be fetched', body } }
+    }
+    return { state: 'on', line: `On. ${words.line}.`, task: open }
+  },
+}
+
+export const CARDS: readonly Card[] = [liveTV, requests, lists, reviewScores, ai, plex, people, notifications, workers, places]
+
+export const FEATURES: readonly Feature[] = [...BASICS, ...CARDS]
+
+/**
+ * The Server tabs that hold no feature of their own, and why. Every other
+ * Server tab is some entry's.
+ */
+export const NO_FEATURE_TABS: Partial<Record<SettingsTab, string>> = {
+  features: 'This page itself.',
+  general: 'The server’s name, its address and its updates: the server as a whole, not something to turn on. Its TMDB key is a basic’s task.',
+  inbox: 'Where requests and problems arrive for an admin. It fills by itself once Requests is set up.',
+  backups: 'Backups run every night from the first start; there is nothing to turn on.',
+}
+
+/**
+ * Tasks that start something but belong to no entry, and why. A new task
+ * that turns something on is some entry's, or is here.
+ */
+export const NO_FEATURE_TASKS: Record<string, string> = {
+  '/settings/account/passkeys/add': 'Each person’s own passkey, for signing in: not something the server turns on.',
+  '/settings/account/link': 'Linking a TV or phone to your own account.',
+}

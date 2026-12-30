@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { healthQuery, librariesQuery, serverQuery } from '../../api/queries'
@@ -22,7 +22,7 @@ import { HIT, moveThroughHits } from './settingsSearchKeys'
 import { useSettingsAccess } from './shared'
 import { Icon } from '../../components/Icon'
 import { NewMark } from '../../components/Marks'
-import { markAITabSeen, seenAITabs, type AITab } from '../../lib/ai/seen'
+import { useNewMarks } from '../../components/features/useNewMarks'
 import { canWebPush } from '../../lib/webPush'
 
 type SettingsPath = `/settings/${SettingsTab}`
@@ -85,7 +85,7 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
     (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending, ai, push, service })[c],
     [admin, follows, canRequest, reminders, sound, passkeys, sending, ai, push, service],
   )
-  const aiSeen = useAITabsSeen(page?.tab)
+  const marks = useNewMarks(admin)
 
   const field = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLElement>(null)
@@ -113,9 +113,10 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
           {unmatched.toLocaleString()}
         </span>
       ),
-    // New until this browser has opened the tab once.
-    ai: () => !aiSeen.ai && <NewMark />,
-    'server-ai': () => !aiSeen['server-ai'] && <NewMark />,
+    // New while an entry of Setup & features is new to this admin: the page itself, and the entry's own tabs.
+    features: () => marks.features && <NewMark />,
+    ai: () => marks.ai && <NewMark />,
+    'server-ai': () => marks['server-ai'] && <NewMark />,
     security: (current) => protection?.enabled && <span className={`text-xs font-medium ${current ? 'md:text-emerald-700' : ''} text-emerald-400`}>On</span>,
   }
 
@@ -128,8 +129,8 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
   const you = rows('you')
   const serverRows = rows('server')
 
-  // Wide screens show Playback on /settings itself, so its tab is the current one there.
-  const isCurrent = (tab: SettingsTab) => (!index && page !== null && page.tab === tab) || (index && tab === 'playback')
+  // Wide screens show Setup & features to an admin on /settings itself, and Playback to anyone else, so that tab is the current one there.
+  const isCurrent = (tab: SettingsTab) => (!index && page !== null && page.tab === tab) || (index && tab === (admin ? 'features' : 'playback'))
   const isOpen = (tab: SettingsTab, id: string) => page?.tab === tab && hash === id
   // Phones go back one level: from a page under a tab to the tab's hub.
   const up = page && page.kind === 'item' ? { label: page.label, href: settingsHref(page.tab) } : { label: 'Settings', href: '/settings' }
@@ -189,18 +190,6 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
       </div>
     </div>
   )
-}
-
-/** Which AI tabs this browser has opened: their New mark goes once it has. */
-function useAITabsSeen(tab: SettingsTab | undefined) {
-  const store = typeof window === 'undefined' ? undefined : window.localStorage
-  const [seen, setSeen] = useState(() => seenAITabs(store))
-  const open: AITab | undefined = tab === 'ai' || tab === 'server-ai' ? tab : undefined
-  if (open && !seen[open]) setSeen({ ...seen, [open]: true })
-  useEffect(() => {
-    if (open) markAITabSeen(store, open)
-  }, [open, store])
-  return seen
 }
 
 /**

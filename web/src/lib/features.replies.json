@@ -1,0 +1,584 @@
+{
+ "settings": {
+  "tmdbConfigured": false,
+  "tmdbKeyFromConfig": false,
+  "hwaccel": "auto",
+  "hardwareDiagnostics": [
+   {
+    "encoder": "h264_videotoolbox",
+    "stage": "encode",
+    "ok": true
+   },
+   {
+    "encoder": "hevc_videotoolbox",
+    "stage": "encode",
+    "ok": true
+   },
+   {
+    "encoder": "libx264",
+    "stage": "fixture",
+    "ok": true
+   },
+   {
+    "encoder": "h264_videotoolbox",
+    "stage": "decode-scale",
+    "ok": true
+   },
+   {
+    "encoder": "libx265",
+    "stage": "fixture",
+    "ok": true
+   },
+   {
+    "encoder": "h264_videotoolbox",
+    "stage": "decode-scale-10bit",
+    "ok": true
+   },
+   {
+    "encoder": "libx265",
+    "stage": "fixture",
+    "ok": true
+   },
+   {
+    "encoder": "h264_videotoolbox",
+    "stage": "decode-tonemap",
+    "ok": true
+   },
+   {
+    "encoder": "h264_videotoolbox",
+    "stage": "4k-pipeline",
+    "ok": true,
+    "fps": 73.4
+   }
+  ],
+  "capabilities": {
+   "ffmpeg": "ffmpeg",
+   "encoders": [
+    "libx264",
+    "h264_videotoolbox",
+    "hevc_videotoolbox"
+   ],
+   "encoder": "h264_videotoolbox",
+   "hevcEncoder": "hevc_videotoolbox",
+   "hwaccel": "videotoolbox",
+   "maxHeight": 2160,
+   "speed4k": 73.4,
+   "gpuFilters": true,
+   "toneMap": true,
+   "libass": false,
+   "overlay": true,
+   "detected": "2026-12-29T09:02:00Z",
+   "doviToneMap": false
+  },
+  "backupKeep": 7,
+  "scanIntervalMinutes": 15,
+  "dataDir": "/data",
+  "backups": [],
+  "activity": {
+   "minPlaySeconds": 120,
+   "groupPlays": true,
+   "retentionDays": 0,
+   "trimStats": false,
+   "household": false
+  },
+  "serverName": "",
+  "serverNameDefault": "den",
+  "turnstile": {
+   "enabled": false,
+   "fromConfig": false,
+   "disabled": false
+  },
+  "challenge": {
+   "enabled": false,
+   "fromConfig": false,
+   "disabled": false
+  },
+  "cast": {
+   "enabled": true,
+   "appId": "0A4D0B6A",
+   "receiverOrigins": [
+    "https://cast.watchmy.media"
+   ],
+   "urls": []
+  },
+  "subtitles": {
+   "available": false,
+   "languages": [
+    "en"
+   ],
+   "downloads": "everyone"
+  },
+  "trickplay": {
+   "enabled": true,
+   "files": 0,
+   "done": 0,
+   "failed": 0,
+   "pending": 0,
+   "bytes": 0,
+   "running": false
+  },
+  "remoteAdmin": {
+   "enabled": true,
+   "fromConfig": false
+  },
+  "upload": {
+   "configuredBps": 0,
+   "reservedBps": 0,
+   "deliveredBps": 0,
+   "enforcing": false,
+   "deliveredBytes": 0,
+   "pacedBytes": 0,
+   "waitNanos": 0,
+   "activeViews": 0,
+   "activeDownloads": 0,
+   "generation": 1,
+   "policyRevision": 1
+  },
+  "storage": {
+   "temporaryBytes": 0,
+   "temporaryFiles": 0,
+   "freeBytes": 240419401728,
+   "maxCacheBytes": 4294967296,
+   "maxSessionBytes": 536870912,
+   "minFreeBytes": 1073741824,
+   "eventAheadMs": 32000,
+   "eventKeepBehindMs": 32000,
+   "scanComplete": true
+  },
+  "trailersYouTube": true,
+  "restoreKeys": true,
+  "sortSkipArticles": true,
+  "ratingsEnabled": false,
+  "ratingsSources": [
+   "tomatoes",
+   "popcorn",
+   "imdb",
+   "metacritic"
+  ],
+  "listsMdblistConfigured": false,
+  "places": {
+   "enabled": false,
+   "source": "dbip",
+   "state": "off",
+   "available": true,
+   "maxmindKeySet": false
+  }
+ },
+ "libraries": {
+  "items": []
+ },
+ "liveTV": {
+  "access": "admins",
+  "sources": [],
+  "channels": []
+ },
+ "liveTVGuide": {
+  "enabled": false,
+  "tmdb": true,
+  "email": "",
+  "status": {
+   "state": "off",
+   "programmes": 0,
+   "matched": 0,
+   "flagged": 0,
+   "missing": 0,
+   "overlaps": 0,
+   "dropped": 0,
+   "refreshesLeft": 4
+  },
+  "channels": []
+ },
+ "integrations": {
+  "items": [],
+  "serverAddresses": [
+   "http://192.0.2.10:27587"
+  ]
+ },
+ "lists": {
+  "items": []
+ },
+ "ratings": {
+  "sources": [
+   {
+    "source": "tomatoes",
+    "label": "RT",
+    "name": "Rotten Tomatoes",
+    "example": {
+     "source": "tomatoes",
+     "label": "RT",
+     "name": "Rotten Tomatoes",
+     "display": "92%",
+     "spoken": "Rotten Tomatoes, 92 percent",
+     "score": 92,
+     "votes": 312,
+     "votesText": "312 reviews"
+    },
+    "chosen": true,
+    "titles": 0
+   },
+   {
+    "source": "popcorn",
+    "label": "RT Audience",
+    "name": "Rotten Tomatoes Audience",
+    "example": {
+     "source": "popcorn",
+     "label": "RT Audience",
+     "name": "Rotten Tomatoes Audience",
+     "display": "88%",
+     "spoken": "Rotten Tomatoes audience, 88 percent",
+     "score": 88,
+     "votes": 5214,
+     "votesText": "5,214 ratings"
+    },
+    "chosen": true,
+    "titles": 0
+   },
+   {
+    "source": "imdb",
+    "label": "IMDb",
+    "name": "IMDb",
+    "example": {
+     "source": "imdb",
+     "label": "IMDb",
+     "name": "IMDb",
+     "display": "7.8",
+     "spoken": "IMDb, 7.8 out of 10",
+     "score": 78,
+     "votes": 184210,
+     "votesText": "184,210 votes"
+    },
+    "chosen": true,
+    "titles": 0
+   },
+   {
+    "source": "metacritic",
+    "label": "Metacritic",
+    "name": "Metacritic",
+    "example": {
+     "source": "metacritic",
+     "label": "Metacritic",
+     "name": "Metacritic",
+     "display": "73",
+     "spoken": "Metacritic, 73 out of 100",
+     "score": 73,
+     "votes": 52,
+     "votesText": "52 reviews"
+    },
+    "chosen": true,
+    "titles": 0
+   },
+   {
+    "source": "metacriticuser",
+    "label": "Metacritic Users",
+    "name": "Metacritic Users",
+    "example": {
+     "source": "metacriticuser",
+     "label": "Metacritic Users",
+     "name": "Metacritic Users",
+     "display": "8.1",
+     "spoken": "Metacritic users, 8.1 out of 10",
+     "score": 81,
+     "votes": 1204,
+     "votesText": "1,204 ratings"
+    },
+    "chosen": false,
+    "titles": 0
+   },
+   {
+    "source": "letterboxd",
+    "label": "Letterboxd",
+    "name": "Letterboxd",
+    "example": {
+     "source": "letterboxd",
+     "label": "Letterboxd",
+     "name": "Letterboxd",
+     "display": "4.1",
+     "spoken": "Letterboxd, 4.1 out of 5",
+     "score": 82,
+     "votes": 90512,
+     "votesText": "90,512 ratings"
+    },
+    "note": "films only",
+    "chosen": false,
+    "titles": 0
+   },
+   {
+    "source": "trakt",
+    "label": "Trakt",
+    "name": "Trakt",
+    "example": {
+     "source": "trakt",
+     "label": "Trakt",
+     "name": "Trakt",
+     "display": "81%",
+     "spoken": "Trakt, 81 percent",
+     "score": 81,
+     "votes": 12840,
+     "votesText": "12,840 votes"
+    },
+    "chosen": false,
+    "titles": 0
+   },
+   {
+    "source": "tmdb",
+    "label": "TMDB",
+    "name": "The Movie Database",
+    "example": {
+     "source": "tmdb",
+     "label": "TMDB",
+     "name": "The Movie Database",
+     "display": "7.8",
+     "spoken": "The Movie Database, 7.8 out of 10",
+     "score": 78,
+     "votes": 1834,
+     "votesText": "1,834 votes"
+    },
+    "chosen": false,
+    "titles": 0
+   },
+   {
+    "source": "rogerebert",
+    "label": "Roger Ebert",
+    "name": "Roger Ebert",
+    "example": {
+     "source": "rogerebert",
+     "label": "Roger Ebert",
+     "name": "Roger Ebert",
+     "display": "3.5/4",
+     "spoken": "Roger Ebert, 3.5 out of 4",
+     "score": 88
+    },
+    "chosen": false,
+    "titles": 0
+   },
+   {
+    "source": "myanimelist",
+    "label": "MyAnimeList",
+    "name": "MyAnimeList",
+    "example": {
+     "source": "myanimelist",
+     "label": "MyAnimeList",
+     "name": "MyAnimeList",
+     "display": "8.6",
+     "spoken": "MyAnimeList, 8.6 out of 10",
+     "score": 86,
+     "votes": 312455,
+     "votesText": "312,455 ratings"
+    },
+    "chosen": false,
+    "titles": 0
+   }
+  ],
+  "titles": 0,
+  "titlesWithScores": 0,
+  "fetching": false,
+  "titlesMissing": 0
+ },
+ "serverAI": {
+  "on": false,
+  "ownKeysAllowed": true,
+  "features": [
+   {
+    "feature": "match",
+    "on": true,
+    "admins": true,
+    "sends": "file and folder names, file dates and lengths, TMDB's candidates and episode lists",
+    "notSent": "watch history, people's names, addresses"
+   },
+   {
+    "feature": "explain",
+    "on": true,
+    "admins": true,
+    "sends": "one play's record and log lines, the file's name and format, the device's model",
+    "notSent": "addresses, tokens, folder paths, the person's name"
+   },
+   {
+    "feature": "ask",
+    "on": true,
+    "admins": false,
+    "sends": "the question, and this server's genres and ratings",
+    "notSent": "titles, watch history"
+   },
+   {
+    "feature": "recap",
+    "on": true,
+    "admins": false,
+    "sends": "one show's description and cast, its episode summaries up to the person's place and the subtitles of the last episode they finished",
+    "notSent": "anything about the person"
+   },
+   {
+    "feature": "scene",
+    "on": true,
+    "admins": false,
+    "sends": "one frame of the picture, the title and its description, the subtitles up to that moment, the cast with who plays them, earlier summaries and the question",
+    "notSent": "anything about the person"
+   },
+   {
+    "feature": "tonight",
+    "on": true,
+    "admins": false,
+    "sends": "about 150 titles with a line each, the last 30 titles the person watched with how long ago, and which of their last picks they didn't start",
+    "notSent": "the person's name, the rest of the library"
+   }
+  ],
+  "people": [
+   {
+    "id": 1,
+    "name": "Robin",
+    "isAdmin": true,
+    "limited": false,
+    "access": "server",
+    "ownKey": false
+   }
+  ],
+  "limit": {
+   "monthlyTokens": 5000000,
+   "sharePercent": 20,
+   "usedTokens": 0,
+   "until": "2027-01-01T05:00:00Z"
+  },
+  "use": {
+   "month": "2026-12",
+   "people": [],
+   "total": {
+    "times": 0,
+    "tokens": 0,
+    "costUsd": 0
+   }
+  },
+  "kept": {
+   "ownKeys": 0,
+   "recaps": 0
+  },
+  "unmatchedFiles": 0
+ },
+ "plex": {
+  "items": []
+ },
+ "users": {
+  "items": [
+   {
+    "id": 1,
+    "name": "Robin",
+    "isAdmin": true,
+    "recordHistory": true
+   }
+  ]
+ },
+ "workers": {
+  "server": {
+   "capabilities": {
+    "ffmpeg": "ffmpeg",
+    "encoders": [
+     "libx264",
+     "h264_videotoolbox",
+     "hevc_videotoolbox"
+    ],
+    "encoder": "h264_videotoolbox",
+    "hevcEncoder": "hevc_videotoolbox",
+    "hwaccel": "videotoolbox",
+    "maxHeight": 2160,
+    "speed4k": 73.4,
+    "gpuFilters": true,
+    "toneMap": true,
+    "libass": false,
+    "overlay": true,
+    "detected": "2026-12-29T09:02:00Z",
+    "doviToneMap": false
+   },
+   "diagnostics": [
+    {
+     "encoder": "h264_videotoolbox",
+     "stage": "encode",
+     "ok": true
+    },
+    {
+     "encoder": "hevc_videotoolbox",
+     "stage": "encode",
+     "ok": true
+    },
+    {
+     "encoder": "libx264",
+     "stage": "fixture",
+     "ok": true
+    },
+    {
+     "encoder": "h264_videotoolbox",
+     "stage": "decode-scale",
+     "ok": true
+    },
+    {
+     "encoder": "libx265",
+     "stage": "fixture",
+     "ok": true
+    },
+    {
+     "encoder": "h264_videotoolbox",
+     "stage": "decode-scale-10bit",
+     "ok": true
+    },
+    {
+     "encoder": "libx265",
+     "stage": "fixture",
+     "ok": true
+    },
+    {
+     "encoder": "h264_videotoolbox",
+     "stage": "decode-tonemap",
+     "ok": true
+    },
+    {
+     "encoder": "h264_videotoolbox",
+     "stage": "4k-pipeline",
+     "ok": true,
+     "fps": 73.4
+    }
+   ],
+   "limit": 9,
+   "used": 0,
+   "converts": true
+  },
+  "workers": [],
+  "keys": [],
+  "placement": "workers_first",
+  "placementFromConfig": false,
+  "hasKey": false,
+  "version": "v3.5.2",
+  "image": "ghcr.io/watchmymedia/watchmymedia:3.5.2",
+  "addresses": [],
+  "requests": [],
+  "turnedAway": [],
+  "commands": {
+   "linux": "curl -fsSL https://downloads.watchmy.media/worker | sudo sh",
+   "docker": "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data ghcr.io/watchmymedia/watchmymedia:3.5.2 worker",
+   "dockerGpu": {
+    "intel": "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data --device /dev/dri ghcr.io/watchmymedia/watchmymedia:3.5.2 worker",
+    "amd": "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data --device /dev/dri ghcr.io/watchmymedia/watchmymedia:3.5.2 worker",
+    "nvidia": "docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data --gpus all ghcr.io/watchmymedia/watchmymedia:3.5.2 worker"
+   },
+   "update": {
+    "deb": "sudo apt install watchmymedia-worker=3.5.2",
+    "rpm": "sudo dnf install watchmymedia-worker-3.5.2",
+    "docker": "docker rm -f watchmymedia-worker && docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data ghcr.io/watchmymedia/watchmymedia:3.5.2 worker",
+    "dockerGpu": {
+     "intel": "docker rm -f watchmymedia-worker && docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data --device /dev/dri ghcr.io/watchmymedia/watchmymedia:3.5.2 worker",
+     "amd": "docker rm -f watchmymedia-worker && docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data --device /dev/dri ghcr.io/watchmymedia/watchmymedia:3.5.2 worker",
+     "nvidia": "docker rm -f watchmymedia-worker && docker run -d --name watchmymedia-worker --restart unless-stopped --network host -v watchmymedia-worker:/data --gpus all ghcr.io/watchmymedia/watchmymedia:3.5.2 worker"
+    }
+   }
+  }
+ },
+ "server": {
+  "platform": "darwin",
+  "install": "binary",
+  "id": "0123456789abcdef0123456789abcdef",
+  "name": "den",
+  "version": "v3.5.2",
+  "apiLevel": 51,
+  "setupRequired": false,
+  "turnstile": false,
+  "casting": true,
+  "castAppId": "0A4D0B6A",
+  "restoreKeys": true
+ }
+}

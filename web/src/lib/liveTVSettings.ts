@@ -433,6 +433,18 @@ export function liveSetupGuide({ tuners, guide, recordings, dismissed }: { tuner
   }
 }
 
+/**
+ * Not now on the hub's guide is kept for the server, beside the basics put
+ * away on Setup & features, as `live-tv:<key>`, so every admin and browser
+ * agrees. A server without that record keeps it in this browser, as before.
+ */
+export const LIVE_TV_PUT_AWAY = 'live-tv:'
+
+/** The guide's keys put away, from the server's record. */
+export function liveTVPutAway(ids: readonly string[]): string[] {
+  return ids.filter((id) => id.startsWith(LIVE_TV_PUT_AWAY)).map((id) => id.slice(LIVE_TV_PUT_AWAY.length))
+}
+
 const DISMISSED = 'wmm.liveTVGuideDismissed'
 
 export function readDismissed(): string[] {

@@ -1,8 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useRouterState } from '@tanstack/react-router'
 import { useAuth } from '../../authContext'
+import { useNextBasic } from '../features/nextBasic'
+import { exitFor, finishedFor, originFrom, type FlowOrigin } from '../../lib/flowOrigin'
 import { adminAwayWording } from '../../lib/adminAway'
 import { phoneStepLine, stepStates, type FlowStep } from '../../lib/flowSteps'
-import { parentOf, tabInfo, type Crumb, type SettingsTab } from '../../lib/settingsRoutes'
+import { parentOf, parseSettingsPath, tabInfo, type Crumb, type SettingsTab } from '../../lib/settingsRoutes'
 import { AwayChips, Breadcrumb, Button, GuardedCaption, HrefLink, Help, Outcome } from './Frame'
 import { useGo, usePrefersReducedMotion } from './hooks'
 import { Icon } from '../Icon'
@@ -31,6 +34,42 @@ export type FooterAction = {
 // the step still slides the way it went and focus still moves to its
 // heading. Leaving the flow clears it, so coming back moves nothing.
 let shown: { flow: string; index: number } | null = null
+
+// Where a task was opened from (`?from=features`, `?from=setup`), held the
+// same way while its steps go on in the tab, so a step's address needn't
+// carry it: a flow that goes on to another flow of its tab keeps it too.
+// Leaving the tab's flows drops it. A reload keeps it for the task it was in.
+let origin: { tab: SettingsTab; origin: FlowOrigin } | null = null
+const ORIGIN_KEY = 'wmm.flowOrigin'
+
+function keptOrigin(tab: SettingsTab, task: string): FlowOrigin | null {
+  if (origin?.tab === tab) return origin.origin
+  try {
+    const kept = JSON.parse(window.sessionStorage.getItem(ORIGIN_KEY) ?? 'null') as { tab?: string; task?: string; origin?: string } | null
+    if (kept?.tab === tab && kept.task === task && (kept.origin === 'features' || kept.origin === 'setup')) return kept.origin
+  } catch { /* no storage: the address alone says */ }
+  return null
+}
+
+function useFlowOrigin(tab: SettingsTab): FlowOrigin | null {
+  const location = useRouterState({ select: (s) => ({ search: s.location.searchStr, path: s.location.pathname }) })
+  const task = parseSettingsPath(location.path)?.task ?? ''
+  const fromAddress = originFrom(location.search)
+  const [held] = useState(() => fromAddress ?? keptOrigin(tab, task))
+  const from = fromAddress ?? held
+  useEffect(() => {
+    if (!from) return
+    const mine = { tab, origin: from }
+    origin = mine
+    try { window.sessionStorage.setItem(ORIGIN_KEY, JSON.stringify({ tab, task, origin: from })) } catch { /* nothing kept */ }
+    return () => {
+      if (origin !== mine) return
+      origin = null
+      try { window.sessionStorage.removeItem(ORIGIN_KEY) } catch { /* nothing kept */ }
+    }
+  }, [tab, task, from])
+  return from
+}
 
 /**
  * A focused task: the bar with Exit, the
@@ -79,7 +118,12 @@ export function FlowFrame({
 }) {
   const auth = useAuth()
   const go = useGo()
-  const exit = parentOf(crumbs)
+  // Opened from Setup & features or from setup, Exit and a finished task's
+  // last buttons go back there; the breadcrumb stays the task's own place.
+  const from = useFlowOrigin(tab)
+  const exit = exitFor(from, parentOf(crumbs))
+  const nextBasic = useNextBasic(!!finished && from === 'features', tab)
+  const returning = finished ? finishedFor(from, tab, nextBasic) : null
   const server = tabInfo(tab).group === 'server'
   const isAdmin = auth.user?.isAdmin ?? false
   const closed = server && isAdmin && !auth.adminAllowed
@@ -126,7 +170,7 @@ export function FlowFrame({
 
   // The footer's filled button is the one Enter and a press run: a member's
   // and a shut-out admin's are the frame's own, never the page's step.
-  const footerNext: FooterAction | undefined = member && forMembers ? forMembers.next : member || closed ? (closed && whenClosed) || { label: 'Back to Settings', href: '/settings' } : next
+  const footerNext: FooterAction | undefined = member && forMembers ? forMembers.next : member || closed ? (closed && whenClosed) || { label: 'Back to Settings', href: '/settings' } : returning ? { label: returning.primary.label, href: returning.primary.href } : next
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!footerNext || footerNext.disabled || footerNext.busy) return
@@ -176,7 +220,7 @@ export function FlowFrame({
     <div className="flex min-h-screen flex-col bg-ground">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 md:px-7">
-          <HrefLink href={exit.href ?? '/settings'} onClick={leaving && ((e) => { e.preventDefault(); leaving(exit.href ?? '/settings') })} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
+          <HrefLink href={exit.href} onClick={leaving && ((e) => { e.preventDefault(); leaving(exit.href) })} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
             <Icon name="close" size={16} />
             <span className="sm:hidden">Exit</span>
             <span className="hidden sm:inline">Exit to {exit.label}</span>
@@ -191,14 +235,14 @@ export function FlowFrame({
           {body}
         </form>
       </main>
-      {(back || skip || footerNext || extra) && (
+      {(back || skip || footerNext || extra || returning) && (
         <footer className="sticky bottom-0 z-20 border-t border-line bg-surface/95 backdrop-blur">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3 md:px-7">
             {back && !member && !closed && <FooterButton action={{ variant: 'secondary', ...back, label: <><Icon name="arrow-left" size={16} />{back.label}</> }} className="flex-1 sm:flex-none" />}
             <span className="hidden flex-1 sm:block" />
             {footerNext?.guarded && !member && !closed && <GuardedCaption className="order-first basis-full sm:order-none sm:max-w-[16rem] sm:basis-auto sm:text-right" />}
             {footerNext?.reason && footerNext.disabled && <span className="order-first basis-full text-[13px] text-warn sm:order-none sm:max-w-[18rem] sm:basis-auto sm:text-right">{footerNext.reason}</span>}
-            {!member && !closed && extra}
+            {!member && !closed && (returning ? returning.second && <FooterButton action={{ variant: 'secondary', label: returning.second.label, href: returning.second.href }} className="flex-1 sm:flex-none" /> : extra)}
             {skip && !member && !closed && <FooterButton action={{ variant: 'secondary', ...skip }} className="flex-1 sm:flex-none" />}
             {footerNext && <FooterButton action={{ variant: 'primary', ...footerNext }} submitFor={footerNext.href ? undefined : formId} className="basis-full sm:basis-auto" />}
           </div>

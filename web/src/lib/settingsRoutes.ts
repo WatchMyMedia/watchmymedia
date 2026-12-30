@@ -9,6 +9,7 @@ export type SettingsTab =
   | 'general' | 'inbox' | 'libraries' | 'lists' | 'ratings' | 'live-tv' | 'users'
   | 'integrations' | 'plex' | 'history' | 'transcoding' | 'security' | 'backups'
   | 'plex-sending' | 'ai' | 'server-ai'
+  | 'features'
 
 /** hub: the tab's page; item: one thing's page under it, with the sidebar;
  * flow: a focused task with Exit, which leaves the sidebar. */
@@ -35,6 +36,8 @@ export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: S
   { tab: 'requests', label: 'Your requests', group: 'you', when: 'requests' },
   { tab: 'plex-sending', label: 'Plex', group: 'you', when: 'sending' },
   { tab: 'about', label: 'About', group: 'you' },
+  // Setup & features: what the server can do and what is left to set up. Settings opens on it for an admin.
+  { tab: 'features', label: 'Setup & features', group: 'server' },
   { tab: 'general', label: 'General', group: 'server' },
   { tab: 'inbox', label: 'Inbox', group: 'server' },
   { tab: 'libraries', label: 'Libraries', group: 'server' },
@@ -57,6 +60,7 @@ export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: S
 type Pattern = { path: string; kind: Exclude<SettingsPageKind, 'hub'>; task: string }
 
 const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
+  features: [{ path: 'whats-new', kind: 'item', task: 'whats-new' }],
   plex: [
     { path: 'connect/*step', kind: 'flow', task: 'connect' },
     { path: 'link/*step', kind: 'flow', task: 'link' },
@@ -125,6 +129,11 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
     { path: 'link/*step', kind: 'flow', task: 'link' },
     { path: 'passkeys/add/*step', kind: 'flow', task: 'add-passkey' },
   ],
+}
+
+/** Every address under every tab, for the tests that hold other lists to them (Setup & features' catalog). */
+export function settingsPatterns(): { tab: SettingsTab; path: string; kind: Exclude<SettingsPageKind, 'hub'>; task: string }[] {
+  return (Object.entries(PATTERNS) as [SettingsTab, Pattern[]][]).flatMap(([tab, list]) => list.map((p) => ({ tab, ...p })))
 }
 
 export type SettingsPage = {

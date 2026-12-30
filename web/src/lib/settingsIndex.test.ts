@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SETTINGS_ENTRIES, settingsSearchGroups } from './settingsIndex'
 import { SETTINGS_TABS, type SettingsCondition, type SettingsTab } from './settingsRoutes'
 import { searchGroups } from './settingsSearch'
+import { CARDS } from './features'
 
 // Search settings must never offer what the menu doesn't have, and never
 // point at a row that isn't on its page.
@@ -66,6 +67,7 @@ const PAGES: Record<SettingsTab, string[]> = {
   ai: ['ai/Main.tsx'],
   'server-ai': ['serverAi/Hub.tsx'],
   about: ['About.tsx'],
+  features: ['features/Hub.tsx', 'features/Parts.tsx'],
   general: ['general/Hub.tsx'],
   inbox: ['Inbox.tsx'],
   libraries: ['libraries/Hub.tsx', 'libraries/ShareSignIn.tsx'],
@@ -87,13 +89,22 @@ const source = (file: string) => {
   return text
 }
 
+describe('Setup & features in the index', () => {
+  it('names every card, by its entry’s id and name', () => {
+    const cards = SETTINGS_ENTRIES.filter((e) => e.tab === 'features' && e.id !== 'setup-guide')
+    expect(cards.map((e) => [e.id, e.name])).toEqual(CARDS.map((c) => [c.id, c.name]))
+  })
+})
+
 describe('anchors', () => {
   it('are drawn by their tab’s page', () => {
     for (const e of SETTINGS_ENTRIES) {
       const text = PAGES[e.tab].map(source).join('\n')
       // Literally, or for a row drawn in a loop, as a template of its prefix (`skip-${kind}`).
       const prefix = e.id.slice(0, e.id.lastIndexOf('-') + 1)
-      const drawn = text.includes(`"${e.id}"`) || text.includes(`'${e.id}'`) || (prefix !== '' && text.includes(`\`${prefix}\${`))
+      // Setup & features draws a card for each catalog entry, under its id.
+      const card = e.tab === 'features' && CARDS.some((c) => c.id === e.id)
+      const drawn = card || text.includes(`"${e.id}"`) || text.includes(`'${e.id}'`) || (prefix !== '' && text.includes(`\`${prefix}\${`))
       expect(drawn, `${e.tab} draws ${e.id}`).toBe(true)
     }
   })

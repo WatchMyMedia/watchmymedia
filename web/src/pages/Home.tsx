@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { healthQuery, homeQuery, librariesQuery, liveTVCapabilitiesQuery } from '../api/queries'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -11,6 +12,9 @@ import { EditRows } from '../components/rows/EditRowsBar'
 import { ScreenRows } from '../components/rows/ScreenRows'
 import type { EditSearch } from '../lib/routeSearch'
 import { drawable, homeRows, titleParts } from '../lib/screenRows'
+
+// Setup & features' strips read the catalog's rules, so they load only for an admin.
+const HomeStrips = lazy(() => import('../components/features/HomeStrips').then((m) => ({ default: m.HomeStrips })))
 
 /**
  * Home: what happened on the server, then Continue watching leading the page
@@ -50,9 +54,12 @@ export function Home({ search = {} }: { search?: EditSearch }) {
         below={['Totals · movies, shows and episodes, always at the bottom', 'always at the bottom']}
       />
     )
+  // One strip at a time: titles aren't being matched comes first, and can't be dismissed.
+  const tmdbStrip = admin && !!health.data && !health.data.tmdbConfigured && !!libs.length
   return (
     <div className="flex flex-col">
-      {admin && health.data && !health.data.tmdbConfigured && !!libs.length && (
+      {admin && health.data && !tmdbStrip && <Suspense fallback={null}><HomeStrips /></Suspense>}
+      {tmdbStrip && (
         <div className="mb-5 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm text-neutral-300">
           <p>
             <strong className="text-neutral-100">Posters and title details are off.</strong> Add a TMDB key in{' '}
