@@ -8,8 +8,13 @@ import { useRouterState } from '@tanstack/react-router'
  * keeps its own.
  */
 export function useKeepFrom() {
-  const from = useRouterState({ select: (s) => new URLSearchParams(s.location.searchStr).get('from') })
+  const from = useTaskFrom()
   return useCallback((href: string) => withFrom(href, from), [from])
+}
+
+/** The `from` in the address, when it is one these tasks know; any other is as none. */
+export function useTaskFrom() {
+  return useRouterState({ select: (s) => knownFrom(new URLSearchParams(s.location.searchStr).get('from')) })
 }
 
 /** `href` with `from` added to its search, unless it has one or there is none to add. */
@@ -21,9 +26,24 @@ export function withFrom(href: string, from: string | null | undefined): string 
 }
 
 /** Where each `from` returns to: the page of features, and first-run setup's last step. */
-export const FROM_RETURNS: Record<string, string> = {
+export const FROM_RETURNS: Readonly<Record<string, string>> = Object.freeze({
   features: '/settings/features',
   setup: '/setup?step=transcode',
+})
+
+/**
+ * `from` when it names one of those, else null. Only the object's own
+ * names count, so `constructor`, `__proto__` or `toString` in an address
+ * are as no `from`.
+ */
+export function knownFrom(from: string | null | undefined): string | null {
+  return from && Object.hasOwn(FROM_RETURNS, from) ? from : null
+}
+
+/** Where a task's way out goes for this `from`, else `own`. */
+export function fromReturn(from: string | null | undefined, own: string): string {
+  const known = knownFrom(from)
+  return known ? FROM_RETURNS[known] : own
 }
 
 /**
@@ -31,6 +51,5 @@ export const FROM_RETURNS: Record<string, string> = {
  * was opened from, else `own`, the task's tab.
  */
 export function useTaskReturn(own: string) {
-  const from = useRouterState({ select: (s) => new URLSearchParams(s.location.searchStr).get('from') })
-  return (from && FROM_RETURNS[from]) || own
+  return fromReturn(useTaskFrom(), own)
 }
