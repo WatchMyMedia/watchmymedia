@@ -22,8 +22,11 @@ import { factKey, type Fact } from '../lib/score'
 export function TitleBand({ backdropPath, children }: { backdropPath?: string; children: ReactNode }) {
   const backdrop = img(backdropPath, 'w1280')
   return (
-    // Above what follows, so its menus open over the page; the picture alone is clipped.
-    <div className="relative isolate z-10 -mx-[clamp(16px,3.4vw,48px)] -mt-5">
+    // Above what follows, so its menus open over the page, the bar a page shows
+    // while selecting (z 25) included: that bar starts below the band and sticks
+    // only once the band has scrolled away, so the band itself never covers it.
+    // Under the app bar (z 30). The picture alone is clipped.
+    <div className="relative isolate z-[26] -mx-[clamp(16px,3.4vw,48px)] -mt-5">
       <div aria-hidden="true" className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-b from-surface-2 to-ground">
         {backdrop && <img src={backdrop} alt="" className="absolute inset-0 size-full object-cover object-top opacity-45" />}
         <span className="absolute inset-0 bg-[linear-gradient(90deg,rgba(15,15,16,.78)_0%,rgba(15,15,16,.4)_55%,rgba(15,15,16,.1)_100%)]" />
