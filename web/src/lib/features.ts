@@ -640,10 +640,30 @@ export const NO_FEATURE_TABS: Partial<Record<SettingsTab, string>> = {
 }
 
 /**
- * Tasks that start something but belong to no entry, and why. A new task
- * that turns something on is some entry's, or is here.
+ * The Settings tasks no entry opens, by their address as Settings lists it,
+ * and why. Every other task is some entry's, so a new one is either given
+ * to the entry it sets up or added here with its reason.
  */
 export const NO_FEATURE_TASKS: Record<string, string> = {
-  '/settings/account/passkeys/add': 'Each person’s own passkey, for signing in: not something the server turns on.',
-  '/settings/account/link': 'Linking a TV or phone to your own account.',
+  '/settings/account/passkeys/add/*step': 'Each person’s own passkey, for signing in: not something the server turns on.',
+  '/settings/account/link/*step': 'Linking a TV or phone to your own account.',
+  '/settings/account/password': 'Each person’s own password.',
+  '/settings/subtitles/fallback-languages': 'Each person’s own languages, after the household’s.',
+  '/settings/integrations/:id/connection': 'Changes the address or key of a connection already made.',
+  '/settings/integrations/:id/folders': 'A step of a connection already made, which its page opens to finish it.',
+  '/settings/integrations/:id/people': 'A step of a connection already made, which its page opens to finish it.',
+  '/settings/integrations/:id/requests': 'A step of a connection already made, which its page opens to finish it.',
+  '/settings/integrations/:id/webhook': 'A step of a connection already made, which its page opens to finish it.',
+  '/settings/libraries/:id/edit': 'Changes a library already added.',
+  '/settings/libraries/:id/move': 'Moves folders between libraries already added.',
+  '/settings/libraries/:id/unmatched/*step': 'Matches the titles a scan couldn’t, in a library already added.',
+  '/settings/live-tv/access': 'Who can watch, once a tuner is added; Live TV starts with admins.',
+  '/settings/live-tv/tuners/:id/edit': 'Changes a tuner already added.',
+  '/settings/plex/import/*step': 'Brings marks over from a Plex server already connected.',
+  '/settings/plex/link/*step': 'Matches people to the accounts of a Plex server already connected.',
+  '/settings/plex/restore/*step': 'Puts back what an import from Plex changed.',
+  '/settings/plex/send/*step': 'Sends marks to a Plex server already connected.',
+  '/settings/plex/undo/:run/*step': 'Undoes one import from Plex.',
+  '/settings/transcoding/approve': 'Answers a machine that asks to join, from the link it gives.',
+  '/settings/users/:id/watch/:part': 'Changes one part of what a person can watch, once that is set up.',
 }

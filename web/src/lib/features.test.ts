@@ -5,7 +5,6 @@ import recorded from './features.replies.json'
 import { serverAIState } from './ai/settings'
 import { BASICS, CARDS, FEATURES, NO_FEATURE_TABS, NO_FEATURE_TASKS, isDone, type Feature, type FeatureState, type Replies, type StateName } from './features'
 import { troubles } from './featuresPage'
-import { compareVersions, versionNumbers } from './featuresSeen'
 import { parseSettingsPath, SETTINGS_TABS, settingsPatterns } from './settingsRoutes'
 import { hubStatus } from './workers'
 import { hardwareUnreachableWords } from './windowsService'
@@ -351,16 +350,25 @@ describe('every Server tab', () => {
   })
 })
 
-describe('every task that turns something on', () => {
-  it('is some entry’s, or listed with a reason', () => {
-    const named = new Set([...FEATURES.flatMap((e) => e.tasks), ...Object.keys(NO_FEATURE_TASKS)].flatMap((a) => {
-      const p = parseSettingsPath(a)
-      return p && p.kind !== 'hub' ? [`${p.tab} ${p.task}`] : []
-    }))
-    for (const { tab, path, kind, task } of settingsPatterns()) {
-      if (kind !== 'flow' || !path.split('/').some((s) => ['turn-on', 'add', 'connect', 'setup'].includes(s))) continue
-      expect(named.has(`${tab} ${task}`), `/settings/${tab}/${path} is named by an entry or listed`).toBe(true)
+describe('every Settings task', () => {
+  const flows = settingsPatterns().filter((p) => p.kind === 'flow')
+  const named = new Set(FEATURES.flatMap((e) => e.tasks).flatMap((a) => {
+    const p = parseSettingsPath(a)
+    return p && p.kind !== 'hub' ? [`${p.tab} ${p.task}`] : []
+  }))
+
+  it('is some entry’s, or listed with a reason, and never both', () => {
+    for (const { tab, path, task } of flows) {
+      const address = `/settings/${tab}/${path}`
+      const why = NO_FEATURE_TASKS[address]
+      expect(named.has(`${tab} ${task}`) || !!why?.trim(), `${address} is named by an entry or listed with its reason`).toBe(true)
+      expect(named.has(`${tab} ${task}`) && !!why, `${address} is both an entry’s and listed`).toBe(false)
     }
+  })
+
+  it('is listed only while Settings has it', () => {
+    const addresses = new Set(flows.map(({ tab, path }) => `/settings/${tab}/${path}`))
+    expect(Object.keys(NO_FEATURE_TASKS).filter((a) => !addresses.has(a))).toEqual([])
   })
 })
 
@@ -374,14 +382,20 @@ function routerKnows(address: string): boolean {
   return routes.includes(`path: '${path}'`)
 }
 
+/** The versions that can come after `v`: the next patch, minor and major. */
+function nextAfter(v: string): string[] {
+  const [major, minor, patch] = v.split('.').map(Number)
+  return [`${major}.${minor}.${patch + 1}`, `${major}.${minor + 1}.0`, `${major + 1}.0.0`]
+}
+
 describe('every entry', () => {
   it('arrived in a released version, or the one being built', () => {
-    const newest = versionNumbers(released[0])!
-    for (const e of FEATURES) {
-      const v = versionNumbers(e.since)
-      expect(v, `${e.name}: ${e.since}`).not.toBeNull()
-      expect(released.includes(e.since) || compareVersions(v!, newest) > 0, `${e.name}: ${e.since} is in the changelog or newer`).toBe(true)
-    }
+    const allowed = new Set([...released, ...nextAfter(released[0])])
+    for (const e of FEATURES) expect(allowed.has(e.since), `${e.name}: ${e.since} is in the changelog or comes next after ${released[0]}`).toBe(true)
+  })
+
+  it('takes as next only what follows the newest release', () => {
+    expect(nextAfter('3.5.2')).toEqual(['3.5.3', '3.6.0', '4.0.0'])
   })
 
   it('has its states, and stable ids', () => {
