@@ -278,6 +278,56 @@ body {
     @apply rounded-xl border border-line bg-surface;
   }
 
+  /* Selecting several titles. The circle a card shows under the pointer
+     (top left) and holds while selecting; gold once ticked. .pick-row is
+     the same circle at the start of a list's row. */
+  .pick {
+    @apply absolute left-2 top-2 z-[3] grid size-[26px] cursor-pointer place-items-center rounded-full border-2 border-white/90 bg-ground/60 p-0 text-transparent max-md:size-[30px];
+  }
+  .pick[aria-pressed='true'] {
+    @apply border-accent bg-accent text-ground;
+  }
+  .pick[aria-pressed='mixed'] {
+    @apply border-accent text-accent;
+  }
+  .pick-row {
+    @apply relative inset-auto shrink-0 border-line-3 bg-transparent;
+  }
+  /* A ticked card: the gold ring on its picture and its title in gold. */
+  .picked .card {
+    @apply ring-[3px] ring-accent;
+  }
+  .picked .card-title {
+    @apply text-accent;
+  }
+  .picked-row {
+    @apply bg-accent/[.08];
+  }
+  /* The bar: Cancel, the count, Select all, then what can be done. It pins
+     under the header, in the place of the filters. */
+  .selbar {
+    @apply sticky top-[69px] z-[25] flex min-h-[58px] flex-wrap items-center gap-x-2.5 gap-y-2 rounded-xl border border-line-3 bg-surface-2 py-2 pl-2 pr-2.5 shadow-[0_12px_32px_rgba(0,0,0,.5)] max-md:top-[62px] max-md:p-2;
+  }
+  .selbar .count {
+    @apply whitespace-nowrap text-[15px] font-[650];
+  }
+  .selbar .count small {
+    @apply text-[13.5px] font-normal text-neutral-400;
+  }
+  .selbar .acts {
+    @apply ml-auto flex flex-wrap items-center gap-2 max-md:ml-0 max-md:w-full;
+  }
+  .selbar .acts > .btn {
+    @apply max-md:flex-auto;
+  }
+  .selbar .sep {
+    @apply h-6 w-px flex-none bg-line-3 max-md:hidden;
+  }
+  /* A button that reads as a gold word: Select all, Undo. */
+  .linkb {
+    @apply inline-flex min-h-10 cursor-pointer items-center whitespace-nowrap rounded-lg border-0 bg-transparent px-2 text-sm font-semibold text-accent hover:bg-raise;
+  }
+
   /* Technical detail stays one click away: a closed disclosure until asked for. */
   .tech {
     @apply rounded-xl border border-line bg-surface;
@@ -404,6 +454,10 @@ body {
 .card:hover,
 .card:focus-visible {
   @apply -translate-y-0.5 ring-2 ring-accent;
+}
+/* A ticked card keeps its wider ring under the pointer. */
+.picked .card:hover {
+  @apply ring-[3px];
 }
 
 /* The Skip button's fill in "skip after 3 s" mode; duration comes from the element. */

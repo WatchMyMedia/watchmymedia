@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { bulkDeleteRunQuery } from '../api/bulk'
+import { useCanManage } from '../api/delete'
 import { itemsQuery, type ItemSort } from '../api/queries'
+import { browseTitle, runWaiting, titleKey, type SelectedTitle } from '../lib/bulk'
+import { MAX_SELECTION } from '../lib/selection'
 import { sortOptions } from '../lib/browseOptions'
 import {
   DEFAULT_SIZE,
@@ -19,9 +23,14 @@ import {
 } from '../lib/browsePrefs'
 import type { ItemFilter } from '../lib/browseOptions'
 import { BrowseAZRail, BrowseChips, BrowsePosterSize, BrowseSelect, BrowseViewToggle } from './BrowseControls'
-import { BrowseList, LibraryCard } from './LibraryCard'
+import { BulkDeleteDialog } from './DeleteDialog'
+import { BrowseList, LibraryCard, type CardPick } from './LibraryCard'
 import { Icon } from './Icon'
 import type { BrowseItem } from './PosterCard'
+import { DeleteRunLine } from './select/DeleteRunLine'
+import { SelectionBar } from './select/SelectionBar'
+import { TitleActions } from './select/TitleActions'
+import { useCanSelect, useIsAdmin, useSelection, type Listed } from './select/useSelection'
 
 const PAGE = 120
 
@@ -63,6 +72,36 @@ export function BrowseGrid({ libraryId, type, q, initial = {}, prefs, save, coun
   const total = first.data?.total ?? 0
   const start = pages[0]
   const end = start + list.length
+
+  // Selecting several: the bar takes the filters' place, so what is listed
+  // stays the list it was; pages coming and going leave the ticks alone.
+  const qc = useQueryClient()
+  const selectable = useCanSelect()
+  const admin = useIsAdmin()
+  const canBulkDelete = useCanManage() && admin
+  const listed = useMemo(() => toListed(list), [list])
+  const sel = useSelection(listed, { settled: false })
+  const [deleting, setDeleting] = useState(false)
+  const [fetchingAll, setFetchingAll] = useState(false)
+  const run = useQuery({ ...bulkDeleteRunQuery, enabled: admin })
+  const waiting = useMemo(() => runWaiting(run.data), [run.data])
+  const most = Math.min(total, MAX_SELECTION)
+  // Select all's second step: the rest of the list, from its start, up to the most at once.
+  const selectRest = async () => {
+    setFetchingAll(true)
+    try {
+      const offsets = Array.from({ length: Math.ceil(most / PAGE) }, (_, i) => i * PAGE)
+      const all = await Promise.all(offsets.map((offset) => qc.fetchQuery(itemsQuery(libraryId, { sort, filter: '', filters, contentRating: rated, genre, decade, q, limit: PAGE, offset }))))
+      sel.addAll(toListed(all.flatMap((r) => r.items)))
+    } finally {
+      setFetchingAll(false)
+    }
+  }
+  const pickFor = (it: BrowseItem): CardPick | undefined => {
+    if (!selectable || it.kind === 'unmatched') return undefined
+    const key = titleKey(it)
+    return { on: sel.isOn(key), mode: sel.mode, label: `Select ${it.title}${it.year ? `, ${it.year}` : ''}`, onPress: (e) => sel.press(key, e), waiting: waiting.has(key) }
+  }
 
   const choose = (change: Partial<BrowseChoices>) => {
     const next = { ...choices, ...change }
@@ -113,6 +152,23 @@ export function BrowseGrid({ libraryId, type, q, initial = {}, prefs, save, coun
 
   return (
     <section aria-label={type === 'tv' ? 'All shows' : 'All movies'}>
+      {sel.mode ? (
+        <SelectionBar
+          label={type === 'tv' ? 'Selected shows' : 'Selected movies'}
+          count={sel.count}
+          full={sel.full}
+          onAll={!sel.everything && listed.length > 0 ? sel.all : undefined}
+          more={
+            sel.everything && sel.count < most && listed.length < total
+              ? { label: total > MAX_SELECTION ? `Select the first ${MAX_SELECTION}` : `Select all ${total.toLocaleString()}`, onSelect: () => void selectRest(), busy: fetchingAll }
+              : undefined
+          }
+          onCancel={sel.cancel}
+        >
+          <TitleActions titles={sel.titles} canDelete={canBulkDelete} onEnd={sel.cancel} onDelete={() => setDeleting(true)} />
+        </SelectionBar>
+      ) : (
+        <>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <BrowseChips
@@ -168,11 +224,30 @@ export function BrowseGrid({ libraryId, type, q, initial = {}, prefs, save, coun
               </button>
             </span>
           )}
+          {selectable && total > 0 && (
+            <button type="button" onClick={sel.start} className="btn btn-sm max-md:min-h-10">
+              <Icon name="select" size={16} />
+              Select
+            </button>
+          )}
         </div>
       </div>
       <p className="mt-3 text-[13px] text-neutral-400">
         Your filters, sort and view are remembered for {type === 'tv' ? 'TV Shows' : 'Movies'} on this browser.
       </p>
+        </>
+      )}
+      <DeleteRunLine />
+      {deleting && (
+        <BulkDeleteDialog
+          titles={sel.titles}
+          onClose={() => setDeleting(false)}
+          onStarted={() => {
+            setDeleting(false)
+            sel.cancel()
+          }}
+        />
+      )}
 
       <div className="mt-4 flex items-start gap-4">
         <div className="min-w-0 flex-1">
@@ -206,12 +281,12 @@ export function BrowseGrid({ libraryId, type, q, initial = {}, prefs, save, coun
             >
               {list.map((it, i) => (
                 <li key={`${it.kind}-${it.id}`} data-row={i} className="min-w-0 scroll-mt-24">
-                  <LibraryCard item={it} />
+                  <LibraryCard item={it} pick={pickFor(it)} />
                 </li>
               ))}
             </ul>
           ) : (
-            <div ref={listRef as React.RefObject<HTMLDivElement>}>{list.length > 0 && <BrowseList items={list} type={type} columns={columns} />}</div>
+            <div ref={listRef as React.RefObject<HTMLDivElement>}>{list.length > 0 && <BrowseList items={list} type={type} columns={columns} pick={pickFor} />}</div>
           )}
           {total > 0 && (
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -230,6 +305,14 @@ export function BrowseGrid({ libraryId, type, q, initial = {}, prefs, save, coun
       </div>
     </section>
   )
+}
+
+/** The cards a selection can hold, in the order listed. */
+function toListed(items: readonly BrowseItem[]): Listed<SelectedTitle>[] {
+  return items.flatMap((it) => {
+    const t = browseTitle(it)
+    return t ? [{ key: titleKey(it), title: t }] : []
+  })
 }
 
 /**

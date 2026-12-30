@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { fileQuery, seasonQuery, serverQuery, showQuery } from '../api/queries'
+import { bulkWatch, throughQuery, undoBulkWatch } from '../api/bulk'
 import { useCanDelete, useCanManage } from '../api/delete'
 import { requestOptionsQuery, useMonitorEpisodes, useSearchMissing } from '../api/requests'
 import type { components } from '../api/schema'
@@ -9,7 +10,7 @@ import { useMarkSeasonWatched, useMarkShowWatched, useMarkWatched } from '../api
 import { useAuth } from '../authContext'
 import { ChangePosterDialog } from '../components/ChangePosterDialog'
 import { SortTitleDialog } from '../components/SortTitleDialog'
-import { DeleteDialog, ReplaceFileDialog } from '../components/DeleteDialog'
+import { BulkDeleteDialog, DeleteDialog, ReplaceFileDialog } from '../components/DeleteDialog'
 import { RecordingProvenance } from '../components/liveTV/RecordingProvenance'
 import { MoreMenu, type MoreItem } from '../components/MoreMenu'
 import { RecapButton, RecapNudge, RecapPanel } from '../components/ai/Recap'
@@ -67,6 +68,13 @@ import { canLimit } from '../lib/limits'
 import { showToast } from '../lib/toast'
 import { WatchlistButton } from '../components/watchlists/WatchlistButton'
 import { NewMark, ScoresLine, WatchedMark } from '../components/Marks'
+import { failed, undoing } from '../components/select/answers'
+import { DeleteRunLine } from '../components/select/DeleteRunLine'
+import { PickCircle, PickCover, SelectionBar } from '../components/select/SelectionBar'
+import { TitleActions } from '../components/select/TitleActions'
+import { useCanSelect, useIsAdmin, useSelection, type Listed, type Selection } from '../components/select/useSelection'
+import { throughLine, throughWords, type SelectedTitle } from '../lib/bulk'
+import { seasonsWords } from '../lib/selection'
 
 type Episode = components['schemas']['Episode']
 type SeasonDetail = components['schemas']['SeasonDetail']
@@ -97,6 +105,12 @@ function Loaded({ show: s, number, arrival }: { show: ShowDetail; number?: numbe
   const season = useQuery({ ...seasonQuery(s.id, number ?? 0), enabled: number !== undefined })
   const [showMissing, setShowMissing] = useShowMissing(s.id)
   const deleted = useRouterState({ select: (st) => st.location.state.deleted })
+  // Episodes ticked across the season tabs: the shown season's are listed,
+  // the others' are held. Kept by show, so moving between its addresses keeps them.
+  const selectable = useCanSelect()
+  const shown = season.data
+  const pickable = useMemo(() => (shown ? episodeTitles(s.id, shown) : []), [s.id, shown])
+  const sel = useSelection(pickable, { settled: false, hold: `show-${s.id}` })
 
   let top: React.ReactNode
   let below: React.ReactNode = null
@@ -128,6 +142,8 @@ function Loaded({ show: s, number, arrival }: { show: ShowDetail; number?: numbe
         show={s}
         se={se}
         listed={listed}
+        sel={selectable ? sel : undefined}
+        pickable={pickable.length}
         current={e?.id}
         showMissing={showMissing}
         onShowMissing={setShowMissing}
@@ -446,11 +462,26 @@ function usePickSeason(show: ShowDetail) {
   return { pick, preload, pending }
 }
 
+/** A season's episodes a selection can hold, in the order listed: those in the library. */
+function episodeTitles(showId: number, se: SeasonDetail): Listed<SelectedTitle>[] {
+  return [...se.episodes]
+    .filter((e) => e.hasFile)
+    .sort((a, b) => a.number - b.number)
+    .map((e) => ({
+      key: episodeKey(e),
+      title: { kind: 'episode', id: e.id, showId, season: se.number, number: e.number, title: e.title || `Episode ${e.number}`, watched: !!e.watch?.completed, partway: isPartlyWatched(e) },
+    }))
+}
+
+const episodeKey = (e: { id: number }) => `episode-${e.id}`
+
 /** The season tabs (a plain heading for a show with one season), the season's line and actions, and its episodes as a list or a strip. */
 function SeasonSection({
   show: s,
   se,
   listed,
+  sel,
+  pickable,
   current,
   showMissing,
   onShowMissing,
@@ -459,11 +490,24 @@ function SeasonSection({
   show: ShowDetail
   se: SeasonDetail
   listed: Episode[]
+  /** Selecting several, where the server offers it. */
+  sel?: Selection<SelectedTitle>
+  /** How many of the season's episodes a selection can hold. */
+  pickable: number
   current?: number
   showMissing: boolean
   onShowMissing: (on: boolean) => void
   deleted?: string
 }) {
+  const navigate = useNavigate()
+  const admin = useIsAdmin()
+  const canBulkDelete = useCanManage() && admin
+  const canDeleteOne = useCanDelete()
+  const [deleting, setDeleting] = useState(false)
+  const [deletingOne, setDeletingOne] = useState<Episode>()
+  const picking = !!sel?.mode
+  const tickedIn = (n: number) => sel?.titles.filter((t) => t.kind === 'episode' && t.season === n).length ?? 0
+  const seasons = new Set(sel?.titles.map((t) => (t.kind === 'episode' ? t.season : -1))).size
   const options = useQuery(requestOptionsQuery)
   const markSeason = useMarkSeasonWatched()
   const search = useSearchMissing(s.id)
@@ -487,8 +531,32 @@ function SeasonSection({
     e.preventDefault()
   }
 
+  const rowMenu = (x: Episode) =>
+    sel && x.hasFile ? (
+      <EpisodeRowMenu se={se} x={x} canDelete={canDeleteOne} onSelect={() => sel.press(episodeKey(x), { shiftKey: false })} onDelete={() => setDeletingOne(x)} />
+    ) : null
+
   return (
     <section aria-labelledby="season-head" className="mt-2">
+      {sel?.mode && (
+        <SelectionBar
+          label="Selected episodes"
+          count={sel.count}
+          extra={seasonsWords(seasons)}
+          full={sel.full}
+          onAll={!sel.everything && pickable > 0 ? sel.all : undefined}
+          allLabel={
+            <>
+              Select all<span className="max-md:hidden">&nbsp;of {name(se)}</span>
+            </>
+          }
+          onCancel={sel.cancel}
+          className="mb-3.5"
+        >
+          <TitleActions titles={sel.titles} canDelete={canBulkDelete} onEnd={sel.cancel} onDelete={() => setDeleting(true)} />
+        </SelectionBar>
+      )}
+      <DeleteRunLine className="mb-3.5" />
       {tabs.length > 1 ? (
         <>
           <h2 id="season-head" className="sr-only">
@@ -497,6 +565,7 @@ function SeasonSection({
           <div role="tablist" aria-label="Seasons" onKeyDown={tabKeys} className="tabs -mx-[clamp(16px,3.4vw,48px)] px-[clamp(16px,3.4vw,48px)] md:mx-0 md:px-0">
             {tabs.map((t) => {
               const on = t.number === se.number
+              const ticked = picking ? tickedIn(t.number) : 0
               return (
                 <button
                   key={t.id}
@@ -511,7 +580,7 @@ function SeasonSection({
                   className={`tab ${t.availableCount === 0 && !on ? 'opacity-60' : ''}`}
                 >
                   {name(t)}
-                  <span className="n">{seasonTabWords(t, showMissing)}</span>
+                  {ticked > 0 ? <span className="n font-semibold text-accent">{ticked.toLocaleString()} selected</span> : <span className="n">{seasonTabWords(t, showMissing)}</span>}
                 </button>
               )
             })}
@@ -526,7 +595,12 @@ function SeasonSection({
       <div className="mb-2 mt-3.5 flex flex-wrap items-center gap-x-[18px] gap-y-2.5">
         <p className="text-[13.5px] text-neutral-300">{seasonLine(se.episodes)}</p>
         {mark && (
-          <button type="button" disabled={markSeason.isPending} onClick={() => markSeason.mutate({ showId: s.id, number: se.number, watched: mark.watched })} className={`btn btn-sm ${mark.watched ? '' : 'text-accent'}`}>
+          <button
+            type="button"
+            disabled={markSeason.isPending || picking}
+            onClick={() => markSeason.mutate({ showId: s.id, number: se.number, watched: mark.watched })}
+            className={`btn btn-sm ${mark.watched ? '' : 'text-accent'} ${picking ? 'opacity-40' : ''}`}
+          >
             <Icon name="watched" size={16} />
             {mark.label}
           </button>
@@ -560,6 +634,12 @@ function SeasonSection({
               Strip
             </button>
           </span>
+          {sel && !picking && pickable > 0 && (
+            <button type="button" onClick={sel.start} className="btn btn-sm min-h-[38px]">
+              <Icon name="select" size={16} />
+              Select
+            </button>
+          )}
         </span>
       </div>
       {deleted && (
@@ -572,11 +652,45 @@ function SeasonSection({
 
       {spoilers.error && <p className="mb-3 text-sm text-warn">Hide spoilers wasn’t saved: {spoilers.error}</p>}
       {view === 'list' ? (
-        <EpisodeList show={s} se={se} episodes={episodes} current={current} hide={spoilers.on} />
+        <EpisodeList show={s} se={se} episodes={episodes} current={current} hide={spoilers.on} sel={sel} menu={rowMenu} />
       ) : (
-        <EpisodeStrip show={s} se={se} episodes={episodes} current={current} hide={spoilers.on} />
+        <EpisodeStrip show={s} se={se} episodes={episodes} current={current} hide={spoilers.on} sel={sel} />
       )}
       {requesting && <RequestDialog mediaType="tv" tmdbId={s.tmdbId} preselect={[se.number]} onClose={() => setRequesting(false)} />}
+      {deleting && sel && (
+        <BulkDeleteDialog
+          titles={sel.titles}
+          show={s.title}
+          onClose={() => setDeleting(false)}
+          onStarted={() => {
+            setDeleting(false)
+            sel.cancel()
+          }}
+        />
+      )}
+      {deletingOne && (
+        <DeleteDialog
+          item={{ type: 'episode', id: deletingOne.id, showId: s.id }}
+          name={s.title}
+          episode={{ title: deletingOne.title || `Episode ${deletingOne.number}`, line: episodeLine(s.title, se.number, deletingOne.number), files: deletingOne.files }}
+          onClose={() => setDeletingOne(undefined)}
+          onDeleted={() => {
+            const gone = deletingOne
+            const title = gone.title || `Episode ${gone.number}`
+            setDeletingOne(undefined)
+            if (gone.id !== current) {
+              showToast({ text: deletedLine(title) })
+              return
+            }
+            // The episode on top went: the next in the season moves up, else the one before.
+            const to = afterEpisodeDelete(listed, gone.id)
+            const was = { title, season: se.number, which: to?.which }
+            const params = { showId: String(s.id), number: String(se.number) }
+            if (to) void navigate({ to: '/shows/$showId/seasons/$number/episodes/$episodeId', params: { ...params, episodeId: String(to.episode.id) }, state: (prev) => ({ ...prev, deleted: was }), replace: true })
+            else void navigate({ to: '/shows/$showId/seasons/$number', params, state: (prev) => ({ ...prev, deleted: was }), replace: true })
+          }}
+        />
+      )}
     </section>
   )
 }
@@ -592,11 +706,33 @@ function onTopLink(s: ShowDetail, se: SeasonDetail, x: Episode) {
 }
 
 /** The season's episodes as a list: number, still, title, when it aired and how long, the synopsis, where you are, and Play. */
-function EpisodeList({ show: s, se, episodes, current, hide }: { show: ShowDetail; se: SeasonDetail; episodes: Episode[]; current?: number; hide: boolean }) {
+function EpisodeList({
+  show: s,
+  se,
+  episodes,
+  current,
+  hide,
+  sel: pick,
+  menu,
+}: {
+  show: ShowDetail
+  se: SeasonDetail
+  episodes: Episode[]
+  current?: number
+  hide: boolean
+  sel?: Selection<SelectedTitle>
+  /** An episode's own menu: Mark watched, up to here, Select, Delete. */
+  menu?: (x: Episode) => React.ReactNode
+}) {
+  const picking = !!pick?.mode
   return (
     <ol className="flex flex-col gap-0.5">
       {episodes.map((x) => {
-        const sel = x.id === current
+        const sel = x.id === current && !picking
+        const key = episodeKey(x)
+        const tickable = picking && x.hasFile
+        const ticked = !!pick?.isOn(key)
+        const press = (e: { shiftKey: boolean }) => pick?.press(key, e)
         const title = x.title || `Episode ${x.number}`
         const st = x.hasFile ? null : missingStatus(x)
         const state = episodeRowState(x)
@@ -610,10 +746,17 @@ function EpisodeList({ show: s, se, episodes, current, hide }: { show: ShowDetai
         return (
           <li
             key={x.id}
-            className={`flex items-center gap-4 rounded-xl border p-3 max-md:grid max-md:grid-cols-[112px_minmax(0,1fr)_auto] max-md:gap-3 max-md:py-2.5 ${
-              sel ? 'border-accent bg-surface max-md:-mx-2 max-md:px-2' : 'border-transparent hover:bg-surface max-md:px-0'
-            }`}
+            className={`relative flex items-center gap-4 rounded-xl border p-3 max-md:grid max-md:gap-3 max-md:py-2.5 ${
+              picking ? 'max-md:grid-cols-[30px_96px_minmax(0,1fr)] max-md:px-1.5' : 'max-md:grid-cols-[112px_minmax(0,1fr)_auto]'
+            } ${sel ? 'border-accent bg-surface max-md:-mx-2 max-md:px-2' : `border-transparent ${ticked ? 'picked-row' : 'hover:bg-surface'} ${picking ? '' : 'max-md:px-0'}`}`}
           >
+            {tickable && <PickCover onPress={press} />}
+            {picking &&
+              (tickable ? (
+                <PickCircle on={ticked} label={`Select episode ${x.number}, ${title}`} row onPress={press} />
+              ) : (
+                <span className="w-[26px] shrink-0 max-md:w-[30px]" />
+              ))}
             <span aria-hidden="true" className="w-7 shrink-0 text-center text-[15px] font-semibold text-neutral-400 max-md:hidden">
               {x.number}
             </span>
@@ -641,7 +784,7 @@ function EpisodeList({ show: s, se, episodes, current, hide }: { show: ShowDetai
                 )}
               </Link>
             )}
-            <div className="min-w-0 flex-[1_1_220px]">
+            <div inert={picking || undefined} className="min-w-0 flex-[1_1_220px]">
               <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                 <span className="text-[13px] text-neutral-400 md:hidden">E{x.number}</span>
                 <Link {...onTopLink(s, se, x)} aria-current={sel ? 'page' : undefined} className={`text-[15px] font-semibold hover:text-accent ${st ? 'text-neutral-400' : ''}`}>
@@ -659,13 +802,18 @@ function EpisodeList({ show: s, se, episodes, current, hide }: { show: ShowDetai
               {x.overview && <p className={`mt-1 line-clamp-2 max-w-[86ch] text-[13.5px] max-md:hidden ${hidden ? 'text-neutral-400' : 'text-neutral-300'}`}>{hidden ? HIDDEN_SYNOPSIS : x.overview}</p>}
             </div>
             {state && <span className={`whitespace-nowrap text-[13px] max-md:hidden ${state.gold ? 'text-accent' : 'text-neutral-400'}`}>{state.text}</span>}
-            {play ? (
-              <Link {...play} aria-label={playName} className="tip-host ib shrink-0">
-                <Icon name="play" size={17} />
-                <Tip place="below-end">{playName}</Tip>
-              </Link>
-            ) : (
-              <span className="size-10 shrink-0 max-md:hidden" />
+            {!picking && (
+              <span className="flex shrink-0 items-center gap-1">
+                {play ? (
+                  <Link {...play} aria-label={playName} className="tip-host ib shrink-0">
+                    <Icon name="play" size={17} />
+                    <Tip place="below-end">{playName}</Tip>
+                  </Link>
+                ) : (
+                  <span className="size-10 shrink-0 max-md:hidden" />
+                )}
+                {menu?.(x)}
+              </span>
             )}
           </li>
         )
@@ -675,7 +823,8 @@ function EpisodeList({ show: s, se, episodes, current, hide }: { show: ShowDetai
 }
 
 /** The season's episodes as a strip of stills, the one on top outlined in gold. */
-function EpisodeStrip({ show: s, se, episodes, current, hide }: { show: ShowDetail; se: SeasonDetail; episodes: Episode[]; current?: number; hide: boolean }) {
+function EpisodeStrip({ show: s, se, episodes, current, hide, sel: pick }: { show: ShowDetail; se: SeasonDetail; episodes: Episode[]; current?: number; hide: boolean; sel?: Selection<SelectedTitle> }) {
+  const picking = !!pick?.mode
   const list = useRef<HTMLUListElement>(null)
   // Bring the episode on top into the strip's view without scrolling the page.
   useEffect(() => {
@@ -693,27 +842,38 @@ function EpisodeStrip({ show: s, se, episodes, current, hide }: { show: ShowDeta
         const st = x.hasFile ? null : missingStatus(x)
         const own = ownTitle(x.title, x.number)
         const label = `${seasonName(se.number)}, episode ${x.number}${own ? `: ${own}` : ''}${x.watch?.completed ? ', watched' : ''}${st ? `, ${st.label}` : ''}`
+        const key = episodeKey(x)
+        const tickable = picking && x.hasFile
+        const ticked = !!pick?.isOn(key)
+        const press = (e: { shiftKey: boolean }) => pick?.press(key, e)
         return (
-          <li key={x.id} className="flex w-[11rem] shrink-0 md:w-[232px]">
+          <li key={x.id} className="relative flex w-[11rem] shrink-0 md:w-[232px]">
+            {tickable && (
+              <>
+                <PickCover onPress={press} />
+                <PickCircle on={ticked} label={`Select episode ${x.number}, ${own || `Episode ${x.number}`}`} onPress={press} />
+              </>
+            )}
             <Link
+              inert={picking || undefined}
               {...onTopLink(s, se, x)}
               aria-current={sel ? 'page' : undefined}
               aria-label={label}
-              className={`group flex min-w-0 flex-1 flex-col rounded-lg ${sel ? 'outline-2 outline-offset-2 outline-accent' : ''}`}
+              className={`group flex min-w-0 flex-1 flex-col rounded-lg ${sel && !picking ? 'outline-2 outline-offset-2 outline-accent' : ''}`}
             >
               {st ? (
                 <span className="relative grid aspect-video place-items-center overflow-hidden rounded-lg border border-dashed border-line-3 text-xs font-semibold text-neutral-400">
                   {st.thumb}
                 </span>
               ) : (
-                <span className="relative block overflow-hidden rounded-lg ring-1 ring-inset ring-white/[.07] group-hover:ring-2 group-hover:ring-accent">
+                <span className={`relative block overflow-hidden rounded-lg ${ticked ? 'ring-[3px] ring-accent' : 'ring-1 ring-inset ring-white/[.07] group-hover:ring-2 group-hover:ring-accent'}`}>
                   <Poster path={x.stillPath ?? s.backdropPath} size="w300" alt="" ratio="aspect-video" className={`rounded-none ${spoilerHidden(x, hide) ? 'opacity-35' : ''}`} />
                   {x.watch?.completed && (
                     <span className="absolute right-2 top-2 grid size-[22px] place-items-center rounded-full bg-ground/80">
                       <WatchedMark size={22} />
                     </span>
                   )}
-                  {x.isNew && !x.watch?.completed && <NewMark className="absolute left-2 top-2" />}
+                  {x.isNew && !x.watch?.completed && !picking && <NewMark className="absolute left-2 top-2" />}
                   {min > 0 && <span className="absolute bottom-2 right-2 rounded-[5px] bg-ground/80 px-1.5 py-0.5 text-[11px] font-bold">{min} min</span>}
                   {pct > 0 && (
                     <span className="absolute inset-x-0 bottom-0 h-1 bg-black/60">
@@ -722,7 +882,7 @@ function EpisodeStrip({ show: s, se, episodes, current, hide }: { show: ShowDeta
                   )}
                 </span>
               )}
-              <span className="mt-2 truncate text-sm font-medium group-hover:text-accent">
+              <span className={`mt-2 truncate text-sm font-medium group-hover:text-accent ${ticked ? 'text-accent' : ''}`}>
                 {own ? `E${x.number} · ${own}` : `Episode ${x.number}`}
               </span>
               <span className="truncate text-[12.5px] text-neutral-400">{st ? rowCode(x) : episodeRowFacts(x)}</span>
@@ -732,6 +892,38 @@ function EpisodeStrip({ show: s, se, episodes, current, hide }: { show: ShowDeta
       })}
     </ul>
   )
+}
+
+/**
+ * An episode's own menu in the list: Mark watched (or unwatched), Mark
+ * watched up to here with how many that marks, asked as the menu opens,
+ * Select, and Delete episode… for those who may delete.
+ */
+function EpisodeRowMenu({ se, x, canDelete, onSelect, onDelete }: { se: SeasonDetail; x: Episode; canDelete: boolean; onSelect: () => void; onDelete: () => void }) {
+  const qc = useQueryClient()
+  const mark = useMarkWatched()
+  const [asked, setAsked] = useState(false)
+  const through = useQuery({ ...throughQuery(x.id), enabled: asked })
+  const watched = !!x.watch?.completed
+  const title = x.title || `Episode ${x.number}`
+  const upTo = async () => {
+    try {
+      const r = await bulkWatch(qc, { action: 'watched', through: x.id })
+      showToast({ text: throughWords(r, { season: se.number, number: x.number }), undo: r.undo ? undoing(() => undoBulkWatch(qc, r.undo!)) : undefined })
+    } catch (e) {
+      showToast({ text: failed('mark them watched', e) })
+    }
+  }
+  const items: MoreItem[] = [
+    {
+      label: watched ? 'Mark unwatched' : 'Mark watched',
+      onSelect: () => mark.mutate({ type: 'episode', id: x.id, watched: !watched }, { onError: (e) => showToast({ text: failed(watched ? 'mark it unwatched' : 'mark it watched', e) }) }),
+    },
+    { label: 'Mark watched up to here', detail: through.data ? throughLine(through.data.episodes) : through.isError ? 'This episode and every one before it' : 'Counting…', onSelect: () => void upTo() },
+    { label: 'Select', onSelect },
+    ...(canDelete ? [{ label: 'Delete episode…', divider: true, onSelect: onDelete }] : []),
+  ]
+  return <MoreMenu look="row" align="right" label={`More for episode ${x.number}, ${title}`} items={items} onOpen={() => setAsked(true)} />
 }
 
 /** About the show: its poster, synopsis and actions, the cast, and Details and Watched here beside them. */

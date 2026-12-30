@@ -114,6 +114,15 @@ describe('the AI events', () => {
     expect(stale(qc)).toEqual(['["ai","tonight"]', '["home"]'])
   })
 
+  it('a delete of several moving on or ending refetches its run, and not its dialog’s preview', () => {
+    for (const event of ['delete.progress', 'delete.finished']) {
+      const qc = new QueryClient()
+      for (const key of [['delete-bulk'], ['delete-bulk-preview', { movies: [1] }], ['items', 1, 0]]) qc.setQueryData(key, { cached: true })
+      eventInvalidations(qc)[event]({ id: 'r1' })
+      expect(stale(qc), event).toEqual(['["delete-bulk"]'])
+    }
+  })
+
   it('workers.changed refetches the workers’ replies and nothing else', () => {
     const qc = new QueryClient()
     for (const key of [['workers', 'hub'], ['workers', 'worker', 'nas-box'], ['workers', 'request', '7KQ2'], ['home']]) qc.setQueryData(key, { cached: true })
