@@ -8,6 +8,7 @@ import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { LeaveCheck } from '../../../components/settings/Dialogs'
 import { Button, Choice, Field, LoadingRows, Message, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useAway, useGo } from '../../../components/settings/hooks'
+import { Marked } from '../../../components/settings/Marked'
 import { useKeepOrigin, useTaskOrigin } from '../../../components/settings/useFlowOrigin'
 import { TickedOutcome } from '../../../components/settings/TickedOutcome'
 import {
@@ -431,7 +432,7 @@ function DoneStep({ frame, s }: { frame: Frame; s: Settings }) {
       {...frame}
       finished={d.complete ? 'ok' : 'partial'}
       title={d.title}
-      lede={d.address ? <>People can sign in at <Mono>{d.address}</Mono>.</> : 'What is left can be done later, here or on its own tab.'}
+      lede={<Marked text={d.lede} />}
       next={{ label: 'Open Security', href: hub }}
     >
       <TickedOutcome changed={d.changed} kept={d.kept} next={d.next} />

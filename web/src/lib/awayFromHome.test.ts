@@ -215,6 +215,15 @@ describe('the last step', () => {
     expect(d.next).toContain('Open the address on a phone that isn’t on the home Wi-Fi, to see that it reaches this server.')
   })
 
+  it('opens with people signing in only at an address the server found itself at, not one saved unchecked', () => {
+    const found = { address: '', protection: null, admin: false }
+    expect(awayDone(set, false, { found }).lede).toBe('People can sign in at `https://tv.example.net`.')
+    expect(awayDone(set, false, { found, unchecked: 'https://tv.example.net' }).lede).toBe('`https://tv.example.net` is saved, but not yet known to reach this server.')
+    // Another address was saved unchecked first, and this one was checked.
+    expect(awayDone(set, false, { found, unchecked: 'https://old.example.net' }).lede).toBe('People can sign in at `https://tv.example.net`.')
+    expect(awayDone(bare, false, { found }).lede).toBe('What is left can be done later, here or on its own tab.')
+  })
+
   it('says protection turned off again, and lists everything as left when it can’t tell what the visit found', () => {
     const off = awayDone({ outsideAddress: 'https://tv.example.net', challenge: { enabled: false }, remoteAdmin: { enabled: false } } as never, false, { found: { address: 'https://tv.example.net', protection: 'turnstile', admin: false } })
     expect(off.changed).toEqual([{ text: 'Sign-in protection turned off', done: false }])

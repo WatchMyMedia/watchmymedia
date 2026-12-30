@@ -199,6 +199,8 @@ describe('Away from home: the address', () => {
     await press(d.button('Save and finish'))
     expect(d.path()).toBe('/settings/security/away/done')
     expect(d.words()).toContain('Address saved without being checked: https://far.example.org')
+    expect(d.words()).toContain('https://far.example.org is saved, but not yet known to reach this server.')
+    expect(d.words()).not.toContain('People can sign in at')
     expect(d.words()).toContain('Open the address on a phone that isn’t on the home Wi-Fi, to see that it reaches this server.')
   })
 
