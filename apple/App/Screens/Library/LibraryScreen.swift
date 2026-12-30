@@ -224,14 +224,21 @@ private struct LibraryView: View {
         }
         // The count takes the title's place.
         ToolbarItem(placement: .principal) { countText }
-        ToolbarItem(placement: .topBarTrailing) {
-            HStack(spacing: 22) {
-                if wide { SelectionPadActions(selection: selection, downloads: offersDownload, delete: askDelete) }
-                Button("Cancel") { selection.cancel() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("select-cancel")
-            }
+        if wide { SelectionPadActions(selection: selection, downloads: offersDownload, delete: askDelete) }
+        // Where the system lets it, Cancel stays in the bar and the actions
+        // go into its ⋯ first.
+        if #available(iOS 27.0, *) {
+            ToolbarItem(placement: .topBarTrailing) { cancelButton }
+                .visibilityPriority(.high)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { cancelButton }
         }
+    }
+
+    private var cancelButton: some View {
+        Button("Cancel") { selection.cancel() }
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("select-cancel")
     }
 
     private var countText: some View {
