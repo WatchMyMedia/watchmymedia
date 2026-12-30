@@ -25,6 +25,7 @@ package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.BulkDeleteApp
 import media.watchmy.client.core.api.models.BulkDeleteChoices
+import media.watchmy.client.core.api.models.BulkDeleteLeftOut
 import media.watchmy.client.core.api.models.BulkDeleteTitle
 import media.watchmy.client.core.api.models.BulkOtherEpisode
 
@@ -40,22 +41,24 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param apps Each app that holds some of it.
  * @param choices
- * @param episodes Episodes, of shows not going whole.
+ * @param episodes Episodes, of shows not going whole, those of the shows in kept and leftOut among them.
  * @param files Files that go, across every app and the recordings.
  * @param kept Titles no Radarr or Sonarr manages, with no recordings to delete. They stay.
  * @param keptFiles Files of the titles that go which no app holds. They stay.
  * @param maxSelection The most titles one delete of several takes.
- * @param movies Movies that would go.
+ * @param movies Movies selected and found, those in kept and leftOut among them: take those away for the movies that go.
  * @param otherEpisodes
  * @param recordedFiles Files WatchMyMedia recorded, which the server deletes itself, not to a recycling bin.
  * @param recordedSize
- * @param recordings
+ * @param recordings Finished recordings selected, which all go.
  * @param running A delete of several is running on the server: another can't start until it ends.
- * @param selectedTitles What the run counts to: movies, shows (a show once, however many of its episodes go) and recordings.
- * @param shows Whole shows that would go.
+ * @param selectedTitles What the run counts to: the movies, shows (a show once, however many of its episodes go) and recordings that go, not those in kept or leftOut.
+ * @param shows Whole shows selected and found, those in kept and leftOut among them.
  * @param propertySize
  * @param skipped IDs left out: not here, named twice, or a recording not finished.
  * @param trailers The movies' trailer files, which go with them.
+ * @param check Names this preview for startBulkDelete, which keeps to it. Used once, and good for ten minutes.
+ * @param leftOut Titles an app that holds them couldn't say what it would do with: every title of an app that failed itself (its unreachable and error say which and why), or one title whose own call failed (its connection and error say). They stay: the run leaves them out, even if the app answers by then.
  * @param seerr The Seerr that is told, once a movie or show.
  */
 @Serializable
@@ -69,7 +72,7 @@ data class BulkDeletePreview (
     @SerialName(value = "choices")
     val choices: BulkDeleteChoices,
 
-    /* Episodes, of shows not going whole. */
+    /* Episodes, of shows not going whole, those of the shows in kept and leftOut among them. */
     @SerialName(value = "episodes")
     val episodes: kotlin.Long,
 
@@ -89,7 +92,7 @@ data class BulkDeletePreview (
     @SerialName(value = "maxSelection")
     val maxSelection: kotlin.Long,
 
-    /* Movies that would go. */
+    /* Movies selected and found, those in kept and leftOut among them: take those away for the movies that go. */
     @SerialName(value = "movies")
     val movies: kotlin.Long,
 
@@ -103,6 +106,7 @@ data class BulkDeletePreview (
     @SerialName(value = "recordedSize")
     val recordedSize: kotlin.Long,
 
+    /* Finished recordings selected, which all go. */
     @SerialName(value = "recordings")
     val recordings: kotlin.Long,
 
@@ -110,11 +114,11 @@ data class BulkDeletePreview (
     @SerialName(value = "running")
     val running: kotlin.Boolean,
 
-    /* What the run counts to: movies, shows (a show once, however many of its episodes go) and recordings. */
+    /* What the run counts to: the movies, shows (a show once, however many of its episodes go) and recordings that go, not those in kept or leftOut. */
     @SerialName(value = "selectedTitles")
     val selectedTitles: kotlin.Long,
 
-    /* Whole shows that would go. */
+    /* Whole shows selected and found, those in kept and leftOut among them. */
     @SerialName(value = "shows")
     val shows: kotlin.Long,
 
@@ -128,6 +132,14 @@ data class BulkDeletePreview (
     /* The movies' trailer files, which go with them. */
     @SerialName(value = "trailers")
     val trailers: kotlin.Long,
+
+    /* Names this preview for startBulkDelete, which keeps to it. Used once, and good for ten minutes. */
+    @SerialName(value = "check")
+    val check: kotlin.String? = null,
+
+    /* Titles an app that holds them couldn't say what it would do with: every title of an app that failed itself (its unreachable and error say which and why), or one title whose own call failed (its connection and error say). They stay: the run leaves them out, even if the app answers by then. */
+    @SerialName(value = "leftOut")
+    val leftOut: kotlin.collections.List<BulkDeleteLeftOut>? = null,
 
     /* The Seerr that is told, once a movie or show. */
     @SerialName(value = "seerr")

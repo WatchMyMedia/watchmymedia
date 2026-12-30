@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.BrowseItem
+import media.watchmy.client.model.BulkDeletePlan
 import media.watchmy.client.model.BulkDeleteRepository
 import media.watchmy.client.model.DownloadChoice
 import media.watchmy.client.model.DownloadRepository
@@ -97,6 +98,9 @@ class SelectViewModel(
 
         /** The ticked movies Delete… takes: those on the server in use. */
         val deletable: List<BrowseItem> get() = items.filter { it.kind == ItemKind.Movie && it.here() != null }
+
+        /** Of the movies Delete… takes, those [plan] says go: not those no app manages, nor those an app that didn't answer holds. All of them before it's known. */
+        fun deleting(plan: BulkDeletePlan?): List<BrowseItem> = if (plan == null) deletable else deletable.filter { m -> m.here()?.let(plan::goes) != false }
 
         /** Ticked movies only on other servers, which Delete… leaves out and says so. */
         val deleteLeftOut: Int get() = items.count { it.kind == ItemKind.Movie && it.here() == null }

@@ -41,8 +41,8 @@ import kotlinx.serialization.encoding.Encoder
  * @param title
  * @param type
  * @param episodes episodes: how many of the show's episodes.
- * @param error Why it failed, when nothing went.
- * @param errors The apps that couldn't delete it, and why; the others went ahead.
+ * @param error Why it failed, when nothing went, in plain words to follow a colon. The server's log has the detail.
+ * @param errors The apps that couldn't delete it, and why in plain words to follow the app's name (\"it didn't answer\"); the others went ahead.
  * @param id The movie or show.
  * @param recordingId
  */
@@ -70,11 +70,11 @@ data class BulkDeleteItem (
     @SerialName(value = "episodes")
     val episodes: kotlin.Long? = null,
 
-    /* Why it failed, when nothing went. */
+    /* Why it failed, when nothing went, in plain words to follow a colon. The server's log has the detail. */
     @SerialName(value = "error")
     val error: kotlin.String? = null,
 
-    /* The apps that couldn't delete it, and why; the others went ahead. */
+    /* The apps that couldn't delete it, and why in plain words to follow the app's name (\"it didn't answer\"); the others went ahead. */
     @SerialName(value = "errors")
     val errors: kotlin.collections.List<DeleteDone>? = null,
 

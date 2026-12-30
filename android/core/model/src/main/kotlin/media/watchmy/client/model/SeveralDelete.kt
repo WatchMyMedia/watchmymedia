@@ -21,7 +21,7 @@ data class BulkDeleteApp(
     val recycleBin: String?,
     /** Days its recycling bin keeps files; 0 when it is never emptied. */
     val recycleDays: Int,
-    /** Titles it couldn't be asked about, and why, for the first. */
+    /** Its titles left out because the app itself failed (it didn't answer, or refused the API key), which stay; and why, in words to follow its name: "it didn’t answer". */
     val unreachable: Int,
     val error: String?,
 ) {
@@ -31,10 +31,32 @@ data class BulkDeleteApp(
 /** An episode a file also holds that wasn't picked: it goes too. */
 data class BulkOtherEpisode(val showId: Long, val show: String, val season: Int, val episode: Int)
 
-/** A title no Radarr or Sonarr manages: it stays. */
-data class BulkKeptTitle(val title: String, val movieId: Long?, val showId: Long?)
+/** A title no Radarr or Sonarr manages: it stays. With [showId], [episodes] when it stands for the show's episodes ticked, not the whole show. */
+data class BulkKeptTitle(val title: String, val movieId: Long?, val showId: Long?, val episodes: Boolean = false)
 
-/** What deleting a selection would do, as the server previews it. */
+/**
+ * A title the app that holds it couldn't say what it would do with: it's
+ * left out of the delete and stays, however soon the app answers. [app] and
+ * [error] when its own call failed ("it no longer has it"); null when the
+ * app itself failed, whose [BulkDeleteApp.unreachable] and
+ * [BulkDeleteApp.error] say which and why.
+ */
+data class BulkLeftOutTitle(
+    val title: String,
+    val movieId: Long?,
+    val showId: Long?,
+    val episodes: Boolean = false,
+    val app: String? = null,
+    val appId: Long? = null,
+    val error: String? = null,
+)
+
+/**
+ * What deleting a selection would do, as the server previews it. [movies],
+ * [shows] and [episodes] count what was ticked and found, those in [kept]
+ * and [leftOut] among them; [goingMovies], [goingShows] and
+ * [goingEpisodes] count what goes.
+ */
 data class BulkDeletePlan(
     val movies: Int,
     val shows: Int,
@@ -57,14 +79,43 @@ data class BulkDeletePlan(
     val seerr: String?,
     /** Another delete of several is running: this one can't start until it ends. */
     val running: Boolean,
-    /** Movies, shows and recordings, a show once: what the run counts to. */
+    /** Movies, shows and recordings that go, a show once: what the run counts to. */
     val titles: Int,
+    /** Titles an app that holds them didn't answer for: they stay. */
+    val leftOut: List<BulkLeftOutTitle> = emptyList(),
+    /** Names this preview for [BulkDeleteRepository.start], which deletes only what it said goes. Null from a server that names none. */
+    val check: String? = null,
 ) {
-    /** Some app removes whole movies or shows, so the dialog asks whether to keep them in it. */
-    val offersKeep: Boolean get() = movies > 0 || shows > 0
+    private val stayingMovies: Int get() = kept.count { it.movieId != null } + leftOut.count { it.movieId != null }
 
-    /** Nothing an app or WatchMyMedia can delete. */
-    val nothing: Boolean get() = files == 0 && apps.none { it.files > 0 } && recordedFiles == 0
+    private val stayingShows: Int get() = kept.count { it.showId != null && !it.episodes } + leftOut.count { it.showId != null && !it.episodes }
+
+    // Episodes are ticked on one show's page, so when that show's episodes stay, all of them do.
+    private val episodesKept: Boolean get() = kept.any { it.episodes }
+
+    private val episodesStay: Boolean get() = episodesKept || leftOut.any { it.episodes }
+
+    /** The movies that go: not those no app manages, nor those an app that didn't answer holds. */
+    val goingMovies: Int get() = (movies - stayingMovies).coerceAtLeast(0)
+
+    val goingShows: Int get() = (shows - stayingShows).coerceAtLeast(0)
+
+    val goingEpisodes: Int get() = if (episodesStay) 0 else episodes
+
+    /** What was ticked and found: what goes and what stays, a show's episodes each. */
+    val ticked: Int get() = movies + shows + episodes + recordings
+
+    /** Of what was ticked, the titles no app manages, a show's episodes each. */
+    val keptTitles: Int get() = kept.count { !it.episodes } + if (episodesKept) episodes else 0
+
+    /** Some app removes whole movies or shows, so the dialog asks whether to keep them in it. */
+    val offersKeep: Boolean get() = goingMovies > 0 || goingShows > 0
+
+    /** Nothing goes: everything is kept or left out. */
+    val nothing: Boolean get() = goingMovies + goingShows + goingEpisodes + recordings == 0
+
+    /** The movie goes: an app manages it, and that app answered for it. */
+    fun goes(movieId: Long): Boolean = kept.none { it.movieId == movieId } && leftOut.none { it.movieId == movieId }
 }
 
 /** A delete of several the server is going through, or went through. */
@@ -92,10 +143,20 @@ data class BulkDeleteRun(
 }
 
 /**
+ * A start the server refused, and why: [Why.Unchecked], it has no good
+ * record of the preview the dialog showed (it restarted since, or the check
+ * is used or more than ten minutes old), so the dialog checks again; or
+ * [Why.Nothing], that preview lets nothing go.
+ */
+class BulkDeleteRefused(val why: Why, status: Int, message: String, cause: Throwable? = null) : ApiException(status, message, cause) {
+    enum class Why { Unchecked, Nothing }
+}
+
+/**
  * Deleting several titles at once on the server in use, for admins, from
  * [SEVERAL_API_LEVEL]. Methods throw [ApiException]: 403 when the server
  * wants the password again, 409 while another run is going, 422 for more
- * than [MAX_SELECTION].
+ * than [MAX_SELECTION], and [BulkDeleteRefused] for a start it won't take.
  */
 interface BulkDeleteRepository {
     /** The server deletes several at once, and the person is an admin. */
@@ -109,8 +170,12 @@ interface BulkDeleteRepository {
     /** Gives the password again; throws with 401 when it's wrong. */
     suspend fun confirmPassword(password: String)
 
-    /** Starts the run; [keep] leaves movies and shows in Radarr and Sonarr unmonitored, [exclude] keeps import lists from adding them again. */
-    suspend fun start(picked: Picked, keep: Boolean, exclude: Boolean): BulkDeleteRun
+    /**
+     * Starts the run, which deletes only what the preview named by [check]
+     * said goes; [keep] leaves movies and shows in Radarr and Sonarr
+     * unmonitored, [exclude] keeps import lists from adding them again.
+     */
+    suspend fun start(picked: Picked, check: String?, keep: Boolean, exclude: Boolean): BulkDeleteRun
 
     /** The run going now or the last since the server started; null when none has run. */
     suspend fun current(): BulkDeleteRun?
@@ -128,7 +193,7 @@ interface BulkDeleteRepository {
         override suspend fun preview(picked: Picked): BulkDeletePlan = none()
         override suspend fun needsPassword(): Boolean = none()
         override suspend fun confirmPassword(password: String) = none()
-        override suspend fun start(picked: Picked, keep: Boolean, exclude: Boolean): BulkDeleteRun = none()
+        override suspend fun start(picked: Picked, check: String?, keep: Boolean, exclude: Boolean): BulkDeleteRun = none()
         override suspend fun current(): BulkDeleteRun? = null
         override suspend fun stop(): BulkDeleteRun? = null
         override val changes: Flow<Unit> = emptyFlow()
@@ -143,6 +208,13 @@ object BulkDeleteWords {
     const val RUNNING = "Another delete is still going. Try again once it’s done."
     const val KEEP_HEADING_RADARR = "In Radarr"
     const val EXCLUDE = "Don’t add them again from import lists"
+    const val OK = "OK"
+
+    /** A start the server had no record of the preview for: the dialog checked again. */
+    const val CHECKED_AGAIN = "These were checked again, as the server had no record of the last check. Look it over, then delete."
+
+    /** A start whose preview let nothing go. */
+    const val NOTHING_STARTED = "None of these can be deleted now, so nothing was started."
 
     /** "Password for Robin". */
     fun passwordFor(name: String): String = "Password for $name"
@@ -163,11 +235,28 @@ object BulkDeleteWords {
         }
     }
 
-    /** "Delete 14 episodes of Harbor Lights?", "Delete 9 movies?". */
+    /** "Delete 14 episodes of Harbor Lights?", "Delete 9 movies?": what goes. */
     fun title(plan: BulkDeletePlan, show: String? = null): String {
         val what = what(plan)
-        return if (show != null && plan.movies == 0 && plan.shows == 0 && plan.recordings == 0) "Delete $what of $show?" else "Delete $what?"
+        return if (show != null && plan.goingMovies == 0 && plan.goingShows == 0 && plan.recordings == 0) "Delete $what of $show?" else "Delete $what?"
     }
+
+    /**
+     * The title when none of what is ticked can go, which asks nothing:
+     * "Can’t delete these 2 movies", "Can’t delete this movie", "Can’t
+     * delete these 3 episodes of Harbor Lights".
+     */
+    fun nothingTitle(plan: BulkDeletePlan, show: String? = null): String {
+        val what = ticked(plan)
+        val these = if (plan.ticked == 1) "this ${what.removePrefix("1 ")}" else "these $what"
+        return if (show != null && plan.movies == 0 && plan.shows == 0 && plan.recordings == 0) "Can’t delete $these of $show" else "Can’t delete $these"
+    }
+
+    /** Why nothing can go, a line each: what no app manages, then what an app that didn't answer leaves out. */
+    fun nothingWhy(plan: BulkDeletePlan): List<String> =
+        (listOfNotNull(kept(plan)) + leftOut(plan)).ifEmpty {
+            listOf(if (plan.ticked == 1) "It isn’t managed by Radarr or Sonarr, so it stays." else "They aren’t managed by Radarr or Sonarr, so they stay.")
+        }
 
     /** The red button: "Delete 14 episodes". */
     fun button(plan: BulkDeletePlan): String = "Delete ${what(plan)}"
@@ -213,19 +302,47 @@ object BulkDeleteWords {
         else "Files also hold $list, which aren’t selected. They go too."
     }
 
-    /** "3 of the 12 aren’t managed by Radarr or Sonarr, so they stay." */
-    fun kept(plan: BulkDeletePlan, selected: Int): String? {
-        val n = plan.kept.size
+    /** "3 of the 12 aren’t managed by Radarr or Sonarr, so they stay.", of everything ticked. */
+    fun kept(plan: BulkDeletePlan): String? {
+        val n = plan.keptTitles
+        val selected = plan.ticked
         if (n == 0) return null
         return if (n == selected) "${if (n == 1) "It isn’t" else "They aren’t"} managed by Radarr or Sonarr, so ${if (n == 1) "it stays" else "they stay"}."
         else "${SelectWords.number(n)} of the ${SelectWords.number(selected)} ${if (n == 1) "isn’t" else "aren’t"} managed by Radarr or Sonarr, so ${if (n == 1) "it stays" else "they stay"}."
     }
 
-    /** "Couldn’t reach Sonarr 4K: timeout. It can’t delete until it answers.", one for each app that didn't answer. */
-    fun unreachable(plan: BulkDeletePlan): List<String> =
-        plan.apps.filter { it.unreachable > 0 || it.error != null }.map { a ->
-            "Couldn’t reach ${a.name}${a.error?.let { ": $it" } ?: ""}. It can’t delete until it answers."
+    /**
+     * What an app that didn't answer leaves out, and why: a line for each
+     * app that failed itself ("Radarr 4K can’t delete its 2 movies now: it
+     * didn’t answer. They’re left out, so they stay."), and for each app and
+     * reason a title's own call failed with ("Radarr can’t delete Quiet Field
+     * now: it no longer has it. It’s left out, so it stays."). The server
+     * doesn't delete them in this run, however soon the app answers.
+     */
+    fun leftOut(plan: BulkDeletePlan): List<String> {
+        fun stays(one: Boolean) = if (one) "It’s left out, so it stays." else "They’re left out, so they stay."
+        val showsOut = plan.leftOut.filter { it.error == null && it.showId != null }
+        val episodesOnly = showsOut.isNotEmpty() && showsOut.all { it.episodes }
+        val whole = plan.apps.filter { it.unreachable > 0 }.map { a ->
+            val n = a.unreachable
+            val sonarrEpisodes = a.kind == BulkDeleteApp.Kind.Sonarr && episodesOnly
+            val what = when {
+                sonarrEpisodes -> "the episodes it holds"
+                a.kind == BulkDeleteApp.Kind.Radarr -> if (n == 1) "its movie" else "its ${SelectWords.number(n)} movies"
+                else -> if (n == 1) "its show" else "its ${SelectWords.number(n)} shows"
+            }
+            "${a.name} can’t delete $what now: ${a.error ?: "it didn’t answer"}. ${stays(n == 1 && !sonarrEpisodes)}"
         }
+        val alone = plan.leftOut.filter { it.error != null && it.app != null }.groupBy { (it.appId?.toString() ?: it.app) to it.error }.values.map { ts ->
+            val t = ts.first()
+            if (ts.size > 1) "${t.app} can’t delete ${SelectWords.number(ts.size)} of these now: for each, ${t.error}. ${stays(false)}"
+            else "${t.app} can’t delete ${if (t.episodes) "the episodes of ${t.title}" else t.title} now: ${t.error}. ${stays(!t.episodes)}"
+        }
+        return whole + alone
+    }
+
+    /** The left-out titles' disclosure: "The one left out", "The 2 left out". */
+    fun leftOutHeading(plan: BulkDeletePlan): String = "The ${if (plan.leftOut.size == 1) "one" else SelectWords.number(plan.leftOut.size)} left out"
 
     /** What the recordings do: WatchMyMedia deletes them itself. */
     fun recordings(plan: BulkDeletePlan): String? =
@@ -242,16 +359,20 @@ object BulkDeleteWords {
     /** What Seerr is told, by what goes. */
     fun seerr(plan: BulkDeletePlan): String? {
         val seerr = plan.seerr ?: return null
-        return if (plan.movies == 0 && plan.shows == 0) {
-            "$seerr is told once for the show: it clears its record of the show and rebuilds it from Sonarr, which loses its request history for the show."
-        } else {
-            val them = if (plan.shows == 0) "the movies" else if (plan.movies == 0) "the shows" else "them"
-            "$seerr is told too, so it stops showing $them as available and they can be requested again."
+        return when {
+            plan.goingMovies == 0 && plan.goingShows == 0 ->
+                "$seerr is told once for the show: it clears its record of the show and rebuilds it from Sonarr, which loses its request history for the show."
+            plan.goingMovies + plan.goingShows == 1 && plan.goingEpisodes == 0 ->
+                "$seerr is told too, so it stops showing it as available and it can be requested again."
+            else -> {
+                val them = if (plan.goingShows == 0) "the movies" else if (plan.goingMovies == 0) "the shows" else "them"
+                "$seerr is told too, so it stops showing $them as available and they can be requested again."
+            }
         }
     }
 
-    /** The disclosure's heading: "The 14 episodes", "The 9 movies". */
-    fun listHeading(plan: BulkDeletePlan): String = "The ${what(plan)}"
+    /** The disclosure's heading: "The 14 episodes", "The 9 movies", "The movie": what goes. */
+    fun listHeading(plan: BulkDeletePlan): String = what(plan).let { "The ${if (it.startsWith("1 ") && !it.contains(" and ")) it.removePrefix("1 ") else it}" }
 
     /**
      * The episodes grouped by season as the disclosure lists them:
@@ -297,10 +418,14 @@ object BulkDeleteWords {
     private fun runWhat(run: BulkDeleteRun): String =
         SeveralWords.titlesWord(run.movies, run.shows, run.episodes).let { if (run.recordings > 0) listOf(it, recordingsWord(run.recordings)).filter { w -> w != "Nothing" }.joinToString(" and ") else it }
 
-    private fun what(plan: BulkDeletePlan): String {
-        val base = SeveralWords.titlesWord(plan.movies, plan.shows, plan.episodes)
-        return if (plan.recordings > 0) listOf(base, recordingsWord(plan.recordings)).filter { it != "Nothing" }.joinToString(" and ") else base
-    }
+    /** What goes. */
+    private fun what(plan: BulkDeletePlan): String = withRecordings(SeveralWords.titlesWord(plan.goingMovies, plan.goingShows, plan.goingEpisodes), plan.recordings)
+
+    /** What was ticked and found, going or not. */
+    private fun ticked(plan: BulkDeletePlan): String = withRecordings(SeveralWords.titlesWord(plan.movies, plan.shows, plan.episodes), plan.recordings)
+
+    private fun withRecordings(base: String, recordings: Int): String =
+        if (recordings > 0) listOf(base, recordingsWord(recordings)).filter { it != "Nothing" }.joinToString(" and ") else base
 
     private fun recordingsWord(n: Int) = if (n == 1) "1 recording" else "${SelectWords.number(n)} recordings"
 

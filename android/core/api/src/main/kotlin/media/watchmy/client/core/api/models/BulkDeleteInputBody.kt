@@ -34,6 +34,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
+ * @param check The check of the preview the admin was shown (previewBulkDelete's check), which the run keeps to. Without it, or once it is used or old, nothing starts (delete-unchecked).
  * @param episodes Episode IDs, of any shows: grouped by show, one delete a show.
  * @param exclude Movies and shows removed from the app: don't add them again from import lists.
  * @param keep Movies and shows: keep them in Radarr and Sonarr, unmonitored, and delete only the files the app lists. Off removes them from the app with their folders.
@@ -45,6 +46,10 @@ import kotlinx.serialization.encoding.Encoder
 @Serializable
 
 data class BulkDeleteInputBody (
+
+    /* The check of the preview the admin was shown (previewBulkDelete's check), which the run keeps to. Without it, or once it is used or old, nothing starts (delete-unchecked). */
+    @SerialName(value = "check")
+    val check: kotlin.String? = null,
 
     /* Episode IDs, of any shows: grouped by show, one delete a show. */
     @SerialName(value = "episodes")
