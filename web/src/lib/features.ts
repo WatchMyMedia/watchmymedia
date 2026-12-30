@@ -258,7 +258,7 @@ function protectionOn(c: Schemas['ChallengeSettings'] | undefined): boolean {
 
 const away: Basic = {
   kind: 'basic', id: 'away', step: 'away', name: 'Away from home', short: 'watching away from home', optional: false,
-  gives: 'An address that reaches the server from anywhere, sign-in protection, and admin settings from anywhere if you want them.',
+  gives: 'An address that reaches the server from anywhere, sign-in protection, and your choice of whether admins can change server settings away from home.',
   needs: 'A name that reaches this server over https, and a free key for the sign-in check.',
   sends: 'The sign-in check’s company sees each sign-in page it checks.',
   tabs: ['security'], tasks: ['/settings/security/away', '/settings/security/sign-in-protection'],
@@ -294,12 +294,13 @@ const away: Basic = {
       }
     }
     const address = s.outsideAddress ? host(s.outsideAddress) : ''
-    const admin = s.remoteAdmin?.enabled ? 'Admin settings from anywhere, over HTTPS' : 'Admin settings stay at home'
+    // As the switch is, which a new server has on; nothing where the server doesn't say.
+    const admin = s.remoteAdmin && (s.remoteAdmin.enabled ? 'Admin settings from anywhere, over HTTPS' : 'Admin settings stay at home')
     if (on && c?.fromConfig) {
       return { state: 'config', on: true, line: [address, 'Sign-in protection on. Its keys come from config.yaml, so they are changed there.'].filter(Boolean).join(' · '), task: { label: 'Open Security', href: '/settings/security' } }
     }
     if (address && on) {
-      return { state: 'on', line: [address, `Sign-in protection on${check ? `, with ${CHECKS[check].product}` : ''}`, admin].join(' · '), task: { label: 'Change', href: '/settings/security/away', guarded: true } }
+      return { state: 'on', line: [address, `Sign-in protection on${check ? `, with ${CHECKS[check].product}` : ''}`, admin].filter(Boolean).join(' · '), task: { label: 'Change', href: '/settings/security/away', guarded: true } }
     }
     if (answer === 'home') return { state: 'on', line: 'Only at home for now. Sign-in protection and an outside address can wait until someone watches away.', task: { label: 'Change', href: '/settings/security/away', guarded: true } }
     if (answer === 'away' || address || on) {

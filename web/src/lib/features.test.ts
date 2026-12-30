@@ -3,7 +3,7 @@ import changelog from '../../../CHANGELOG.md?raw'
 import routes from '../router.tsx?raw'
 import recorded from './features.replies.json'
 import { serverAIState } from './ai/settings'
-import { yourLanguagesLine } from './setupRules'
+import { adminAwayLine, yourLanguagesLine } from './setupRules'
 import { BASICS, CARDS, FEATURES, NO_FEATURE_TABS, NO_FEATURE_TASKS, isDone, type Feature, type FeatureState, type Replies, type StateName } from './features'
 import { troubles } from './featuresPage'
 import { parseSettingsPath, SETTINGS_TABS, settingsPatterns } from './settingsRoutes'
@@ -197,6 +197,19 @@ describe('the words a state says', () => {
     expect(s).toMatchObject({ task: { label: 'Set up Away from home', href: '/settings/security/away', guarded: true }, problem: { title: 'People are signing in from outside, and sign-in protection is off' } })
     // With protection on, the answer still holds.
     expect(stateOf(entry('away'), ...CASES.away.attention!, (r) => { r.settings.challenge = { enabled: true, disabled: false, fromConfig: false, provider: 'turnstile' } }).state).toBe('on')
+  })
+
+  it('says of admin settings from anywhere what setup’s step four says of the same switch, which a new server has on', () => {
+    const line = (r?: Change) => stateOf(entry('away'), ...CASES.away.on!, ...(r ? [r] : [])).line
+    expect(adminAwayLine(replies().settings.remoteAdmin, false)).toMatch(/^On: /)
+    expect(line()).toContain('Admin settings from anywhere, over HTTPS')
+    const off: Change = (r) => { r.settings.remoteAdmin = { enabled: false, fromConfig: false } }
+    expect(adminAwayLine({ enabled: false, fromConfig: false }, false)).toMatch(/^Off: /)
+    expect(line(off)).toContain('Admin settings stay at home')
+    // Nothing is claimed of a switch the server doesn’t tell of.
+    expect(line((r) => { delete r.settings.remoteAdmin })).not.toMatch(/admin settings/i)
+    // Nor is it offered as something off until it is wanted.
+    expect(entry('away').gives).not.toMatch(/if you want/)
   })
 
   it('counts a server without the away answer as set up once it has an address and protection', () => {
