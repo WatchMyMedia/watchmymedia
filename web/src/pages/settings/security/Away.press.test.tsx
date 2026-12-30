@@ -240,6 +240,19 @@ describe('Away from home: the address', () => {
     }
   })
 
+  it('says where an address sends visitors, in the server’s words, when it redirects', async () => {
+    const { d, s, puts } = await open('/settings/security/away/address')
+    const words = 'https://tv.example.net sends visitors on to https://elsewhere.example.org/welcome, so it isn’t this server. Type the address it sends them to, or change where it points.'
+    s.on('POST', '/api/settings/outside-address/check', ({ body }) => ({ status: 200, body: { ok: false, address: (body as { address: string }).address, reason: 'not_this_server', message: words } }))
+    await type(field(), 'tv.example.net')
+    await press(d.button('Check and save the address'))
+    expect(d.words()).toContain(`${words} Nothing was saved.`)
+    expect([...document.querySelectorAll('[role="alert"] .font-mono')].map(said)).toEqual(['https://tv.example.net', 'https://elsewhere.example.org/welcome'])
+    // An address that answers as something else can't be saved anyway.
+    expect(d.maybeButton('Save it without the check')).toBeUndefined()
+    expect(puts()).toEqual([])
+  })
+
   it('answers a check in React’s strict mode, which runs the step’s effects twice as the app does in development', async () => {
     const { d, puts } = await open('/settings/security/away/address', {}, person(true), true)
     await type(field(), 'far.example.org')

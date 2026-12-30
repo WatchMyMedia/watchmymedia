@@ -130,6 +130,17 @@ describe('the address', () => {
     expect(addressParts('No address here.', [undefined])).toEqual([{ text: 'No address here.' }])
   })
 
+  it('marks an address the server names that wasn’t typed, as where a redirect sends visitors', () => {
+    const said = 'https://tv.example.net sends visitors on to https://elsewhere.example.org/welcome, so it isn’t this server. Type https://elsewhere.example.org/welcome.'
+    expect(addressParts(said, ['https://tv.example.net']).filter((p) => p.address).map((p) => p.text)).toEqual([
+      'https://tv.example.net',
+      'https://elsewhere.example.org/welcome',
+      'https://elsewhere.example.org/welcome',
+    ])
+    // The stop after an address is the sentence's.
+    expect(addressParts('Go to https://elsewhere.example.org.', []).at(-1)).toEqual({ text: '.' })
+  })
+
   it('is saved as the server found it, with that people watch away from home', () => {
     expect(addressSave('https://tv.example.net')).toEqual({ outsideAddress: 'https://tv.example.net', awayAnswer: 'away' })
   })

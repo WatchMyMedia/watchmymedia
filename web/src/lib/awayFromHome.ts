@@ -167,9 +167,17 @@ export function addressRefusal(r: OutsideAddressCheck, typed: string): AddressRe
   }
 }
 
-/** Text in pieces, with each of `addresses` in it marked, so a page can draw them as addresses. */
+/** An address with its scheme, as the server's words name one: up to a space, a bracket or a quote, without the stop after it. */
+const NAMED_ADDRESS = /\bhttps?:\/\/[^\s()<>"“”‘’]+/g
+
+/**
+ * Text in pieces, with each of `addresses` in it marked, and any other
+ * address it names with its scheme (where a redirect sends visitors, which
+ * the server says only in its words), so a page can draw them as addresses.
+ */
 export function addressParts(text: string, addresses: readonly (string | undefined)[]): { text: string; address?: true }[] {
-  const marks = [...new Set(addresses.filter((a): a is string => !!a))].sort((a, b) => b.length - a.length)
+  const named = [...text.matchAll(NAMED_ADDRESS)].map((m) => m[0].replace(/[.,;:!?’]+$/, ''))
+  const marks = [...new Set([...addresses, ...named].filter((a): a is string => !!a))].sort((a, b) => b.length - a.length)
   if (!marks.length) return [{ text }]
   const pattern = new RegExp(`(${marks.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`)
   return text.split(pattern).filter(Boolean).map((part) => (marks.includes(part) ? { text: part, address: true } : { text: part }))
