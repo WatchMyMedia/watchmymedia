@@ -9,21 +9,24 @@ import { Button, Card, Field, LoadingRows, Message, fieldInput } from '../../../
 import { errorText, useGo } from '../../../components/settings/hooks'
 import { useKeepFrom } from '../../../components/settings/taskFrom'
 import { TickedOutcome } from '../../../components/settings/TickedOutcome'
+import { sentence } from '../../../lib/format'
 import { mdblistKeyState } from '../../../lib/listsSettings'
 import { sourceDetail } from '../../../lib/ratingsSettings'
 import {
   SCORES_NEXT,
   chosenScores,
   fetchingLede,
-  keyFromLists,
   keyLine,
+  keySaved,
   moveScore,
   resolveScoresStep,
+  savedKeyLine,
   scoresChanged,
   scoresDraft,
   scoresKeyRefusal,
   scoresSteps,
   tickScore,
+  turnOnRefusal,
   turnOnScoresBody,
   type ScoresDraft,
 } from '../../../lib/ratingsTurnOn'
@@ -43,22 +46,22 @@ type TurnedOn = { hint?: string; labels: string[] }
 
 /**
  * Turn on review scores: Get a key → Enter the key → Choose the scores → On.
- * The key's two steps are done already when Lists has a key, which is the
- * same key. Nothing is turned on before Choose the scores' button, which
- * saves the switch and the order together.
+ * The key's two steps are done already when the server has a key as the
+ * task opens, which Lists uses too. Nothing is turned on before Choose the
+ * scores' button, which saves the switch and the order together.
  */
 export function ScoresTurnOnFlow({ step }: { step?: string }) {
   const settings = useQuery(settingsQuery)
   const go = useGo()
   const keep = useKeepFrom()
   const s = settings.data
-  // Read once, as the task opens: a key saved by these steps isn't Lists'.
-  const [fromLists, setFromLists] = useState<boolean | null>(null)
-  if (s && fromLists === null) setFromLists(keyFromLists(s))
+  // Read once, as the task opens: a key these steps save is offered on Enter the key again.
+  const [keyKept, setKeyKept] = useState<boolean | null>(null)
+  if (s && keyKept === null) setKeyKept(keySaved(s))
   const [gotKey, setGotKey] = useState(false)
   const [turning, setTurning] = useState(false)
   const [turnedOn, setTurnedOn] = useState<TurnedOn | null>(null)
-  const progress = { key: s ? mdblistKeyState(s) : 'none', fromLists: !!fromLists, gotKey, turnedOn: !!turnedOn } as const
+  const progress = { key: s ? mdblistKeyState(s) : 'none', keyKept: !!keyKept, gotKey, turnedOn: !!turnedOn } as const
   const current = resolveScoresStep(step, progress)
   // Already on, and not by these steps: Ratings is the place to change it.
   const elsewhere = !!s?.ratingsEnabled && !turnedOn && !turning
@@ -68,30 +71,30 @@ export function ScoresTurnOnFlow({ step }: { step?: string }) {
     else if (current.key !== step) go(keep(stepHref(current.key)), { replace: true })
   }, [s, elsewhere, current.key, step, go, keep])
 
-  const frame: Frame = { tab: 'ratings', crumbs, steps: scoresSteps(!!fromLists), current: current.key, stepHref: fromLists ? undefined : (k) => keep(stepHref(k)) }
+  const frame: Frame = { tab: 'ratings', crumbs, steps: scoresSteps(!!keyKept), current: current.key, stepHref: keyKept ? undefined : (k) => keep(stepHref(k)) }
   if (settings.isError)
     return (
       <FlowFrame {...frame} title="Turn on review scores" next={{ label: 'Try again', onClick: () => void settings.refetch() }}>
         <Message tone="err" title="Couldn’t read the settings">{errorText(settings.error, 'Nothing was changed. Check your connection, then try again.')}</Message>
       </FlowFrame>
     )
-  if (!s || fromLists === null || elsewhere || current.key !== step)
+  if (!s || keyKept === null || elsewhere || current.key !== step)
     return <FlowFrame {...frame} title="Turn on review scores"><LoadingRows rows={3} /></FlowFrame>
 
   if (current.key === 'get') return <GetKeyStep frame={frame} onHave={() => { setGotKey(true); go(keep(stepHref('key'))) }} />
-  if (current.key === 'key') return <KeyStep frame={frame} onward={keep(stepHref('choose'))} back={keep(stepHref('get'))} />
+  if (current.key === 'key') return <KeyStep frame={frame} onward={keep(stepHref('choose'))} back={keep(stepHref('get'))} saved={mdblistKeyState(s) === 'saved'} hint={s.listsMdblistKeyHint} />
   if (current.key === 'choose')
     return (
       <ChooseStep
         frame={frame}
         s={s}
-        fromLists={fromLists}
-        back={fromLists ? undefined : keep(stepHref('key'))}
+        keyKept={keyKept}
+        back={keyKept ? undefined : keep(stepHref('key'))}
         onTurning={setTurning}
         onOn={(t) => { setTurnedOn(t); go(keep(stepHref('on'))) }}
       />
     )
-  return <OnStep frame={frame} fromLists={fromLists} turnedOn={turnedOn!} />
+  return <OnStep frame={frame} keyKept={keyKept} turnedOn={turnedOn!} />
 }
 
 function ScoresHelp() {
@@ -119,8 +122,12 @@ function GetKeyStep({ frame, onHave }: { frame: Frame; onHave: () => void }) {
   )
 }
 
-/** Enter the key: MDBList checks it before the server keeps it. A refusal saves nothing. */
-function KeyStep({ frame, onward, back }: { frame: Frame; onward: string; back: string }) {
+/**
+ * Enter the key: MDBList checks it before the server keeps it. A refusal
+ * saves nothing. Come back to with a key saved on this visit, it says so
+ * and goes on with that key until another is typed.
+ */
+function KeyStep({ frame, onward, back, saved: kept, hint }: { frame: Frame; onward: string; back: string; saved: boolean; hint?: string }) {
   const update = useUpdateSettings()
   const [key, setKey] = useState('')
   const [empty, setEmpty] = useState(false)
@@ -131,7 +138,9 @@ function KeyStep({ frame, onward, back }: { frame: Frame; onward: string; back: 
   const go = useGo()
   // Goes on once the leave check is off.
   useEffect(() => { if (saved) go(onward) }, [saved, go, onward])
+  const withKept = kept && !trimmed
   const save = () => {
+    if (withKept) return go(onward)
     if (!trimmed) return setEmpty(true)
     update.mutate({ listsMdblistKey: trimmed }, { onSuccess: () => setSaved(true) })
   }
@@ -142,12 +151,18 @@ function KeyStep({ frame, onward, back }: { frame: Frame; onward: string; back: 
       lede="The key is checked with MDBList before it is saved."
       help={<ScoresHelp />}
       back={{ label: 'Get a key', href: back }}
-      next={{ label: 'Check and save the key', busy: update.isPending || saved, busyLabel: 'Checking with MDBList…', onClick: save }}
+      next={{ label: withKept ? 'Continue with this key' : 'Check and save the key', busy: update.isPending || saved, busyLabel: 'Checking with MDBList…', onClick: save }}
     >
-      <LeaveCheck when={!!trimmed && !saved && !update.isPending} what="The key you typed isn’t saved, and review scores are still off." />
+      <LeaveCheck when={!!trimmed && !saved && !update.isPending} what={kept ? 'The key you typed isn’t saved. The one saved before stays, and review scores are still off.' : 'The key you typed isn’t saved, and review scores are still off.'} />
       <div className="max-w-xl">
+        {kept && (
+          <p className="mb-4 flex items-start gap-2 text-sm text-emerald-300">
+            <Icon name="check" size={16} strokeWidth={2.6} className="mt-0.5 shrink-0" />
+            <span>{savedKeyLine(hint)}</span>
+          </p>
+        )}
         {refused && <Message tone="err" focus className="mb-4" title={refused.title}>{refused.body}</Message>}
-        <Field label="MDBList API key" error={empty && !trimmed ? 'Paste the key from MDBList’s API page.' : undefined}>
+        <Field label={kept ? 'Another MDBList API key' : 'MDBList API key'} error={empty && !trimmed ? 'Paste the key from MDBList’s API page.' : undefined}>
           {(p) => (
             <input
               {...p}
@@ -172,13 +187,28 @@ function KeyStep({ frame, onward, back }: { frame: Frame; onward: string; back: 
 
 const square = 'grid h-11 w-11 shrink-0 place-items-center rounded-md border border-line-2 text-neutral-200 hover:bg-surface-2 hover:text-accent disabled:border-line disabled:bg-transparent disabled:text-neutral-600'
 
-/** Choose the scores: every source in one list, ticked or not, in order; the button turns scores on with them. */
-function ChooseStep({ frame, s, fromLists, back, onTurning, onOn }: { frame: Frame; s: Settings; fromLists: boolean; back?: string; onTurning: (on: boolean) => void; onOn: (t: TurnedOn) => void }) {
+/**
+ * Choose the scores: every source in one list, ticked or not, in order; the
+ * button turns scores on with them. Leaving with the list changed asks
+ * first, as nothing is saved until the button.
+ */
+function ChooseStep({ frame, s, keyKept, back, onTurning, onOn }: { frame: Frame; s: Settings; keyKept: boolean; back?: string; onTurning: (on: boolean) => void; onOn: (t: TurnedOn) => void }) {
   const overview = useQuery(ratingSourcesQuery)
   const update = useUpdateSettings()
   const sources = overview.data?.sources ?? []
   const [draft, setDraft] = useState<ScoresDraft | null>(null)
-  if (overview.data && !draft) setDraft(scoresDraft(s, overview.data.sources))
+  const [first, setFirst] = useState<ScoresDraft | null>(null)
+  if (overview.data && !draft) {
+    const d = scoresDraft(s, overview.data.sources)
+    setDraft(d)
+    setFirst(d)
+  }
+  // Goes on once the leave check is off.
+  const [on, setOn] = useState<TurnedOn | null>(null)
+  const onward = useRef(onOn)
+  useEffect(() => { onward.current = onOn })
+  useEffect(() => { if (on) onward.current(on) }, [on])
+  const changed = !!draft && !!first && (draft.order.join() !== first.order.join() || chosenScores(draft).join() !== chosenScores(first).join())
   const [said, setSaid] = useState('')
   const list = useRef<HTMLDivElement>(null)
   const refocus = useRef<{ source: string; dir: 'up' | 'down' } | null>(null)
@@ -206,7 +236,7 @@ function ChooseStep({ frame, s, fromLists, back, onTurning, onOn }: { frame: Fra
     const labels = chosen.map((k) => by.get(k)?.label ?? k)
     onTurning(true)
     update.mutate(turnOnScoresBody(draft), {
-      onSuccess: (after) => onOn({ hint: after.listsMdblistKeyHint ?? s.listsMdblistKeyHint, labels }),
+      onSuccess: (after) => setOn({ hint: after.listsMdblistKeyHint ?? s.listsMdblistKeyHint, labels }),
       onError: () => onTurning(false),
     })
   }
@@ -217,11 +247,12 @@ function ChooseStep({ frame, s, fromLists, back, onTurning, onOn }: { frame: Fra
       lede="For everyone on this server, in this order. The first one a title has is the score on its card."
       help={<ScoresHelp />}
       back={back ? { label: 'Enter the key', href: back } : undefined}
-      next={{ label: 'Turn on review scores', busy: update.isPending, busyLabel: 'Turning on…', disabled: !draft || !chosen.length, reason: draft && !chosen.length ? 'Choose at least one score.' : undefined, onClick: turnOn }}
+      next={{ label: 'Turn on review scores', busy: update.isPending || !!on, busyLabel: 'Turning on…', disabled: !draft || !chosen.length, reason: draft && !chosen.length ? 'Choose at least one score.' : undefined, onClick: turnOn }}
     >
+      <LeaveCheck when={changed && !update.isPending && !on} what="The scores you chose and their order aren’t saved, and review scores are still off." />
       <p className="flex max-w-xl items-start gap-2 text-sm text-emerald-300">
         <Icon name="check" size={16} strokeWidth={2.6} className="mt-0.5 shrink-0" />
-        <span>{keyLine(s.listsMdblistKeyHint, fromLists)}</span>
+        <span>{keyLine(s.listsMdblistKeyHint, keyKept)}</span>
       </p>
       <div className="mt-4 max-w-xl">
         {overview.isError ? (
@@ -257,18 +288,18 @@ function ChooseStep({ frame, s, fromLists, back, onTurning, onOn }: { frame: Fra
             </div>
           </Card>
         )}
-        {update.isError && <Message tone="err" focus className="mt-4" title="Review scores weren’t turned on">{errorText(update.error)}</Message>}
+        {update.isError && <Message tone="err" focus className="mt-4" title="Review scores weren’t turned on">{turnOnRefusal(sentence(errorText(update.error)))}</Message>}
       </div>
       <p className="sr-only" aria-live="polite">{said}</p>
     </FlowFrame>
   )
 }
 
-function OnStep({ frame, fromLists, turnedOn }: { frame: Frame; fromLists: boolean; turnedOn: TurnedOn }) {
+function OnStep({ frame, keyKept, turnedOn }: { frame: Frame; keyKept: boolean; turnedOn: TurnedOn }) {
   const overview = useQuery(ratingSourcesQuery)
   return (
     <FlowFrame {...frame} finished="ok" title="Review scores are on" lede={fetchingLede(overview.data?.titles)} next={{ label: 'Open Ratings', href: hub }}>
-      <TickedOutcome changed={scoresChanged(turnedOn.hint, fromLists, turnedOn.labels).map((text) => ({ text, done: true }))} next={SCORES_NEXT} />
+      <TickedOutcome changed={scoresChanged(turnedOn.hint, keyKept, turnedOn.labels).map((text) => ({ text, done: true }))} next={SCORES_NEXT} />
     </FlowFrame>
   )
 }

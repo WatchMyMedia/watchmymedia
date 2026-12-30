@@ -3,7 +3,7 @@ import {
   chosenScores,
   fetchingLede,
   keyEnding,
-  keyFromLists,
+  keySaved,
   keyLine,
   moveScore,
   resolveScoresStep,
@@ -11,7 +11,9 @@ import {
   scoresDraft,
   scoresKeyRefusal,
   scoresSteps,
+  savedKeyLine,
   tickScore,
+  turnOnRefusal,
   turnOnScoresBody,
   type ScoresProgress,
 } from './ratingsTurnOn'
@@ -20,7 +22,7 @@ import type { components } from '../api/schema'
 type Source = components['schemas']['RatingSource']
 const source = (key: string, chosen: boolean): Source => ({ source: key, label: key.toUpperCase(), name: key, chosen, titles: 0 }) as Source
 const sources = [source('tomatoes', true), source('imdb', true), source('metacritic', false), source('letterboxd', false)]
-const none: ScoresProgress = { key: 'none', fromLists: false, gotKey: false, turnedOn: false }
+const none: ScoresProgress = { key: 'none', keyKept: false, gotKey: false, turnedOn: false }
 
 describe('the steps that turn review scores on', () => {
   it('start at getting a key, and open no step past the first not done', () => {
@@ -33,19 +35,19 @@ describe('the steps that turn review scores on', () => {
     expect(resolveScoresStep('on', { ...none, key: 'saved', turnedOn: true }).key).toBe('on')
   })
 
-  it('open Choose the scores when Lists already has the key, which is the same key', () => {
-    const lists = { ...none, key: 'saved', fromLists: true } as const
+  it('open Choose the scores when the server already has the key, whoever saved it', () => {
+    const lists = { ...none, key: 'saved', keyKept: true } as const
     expect(resolveScoresStep(undefined, lists).key).toBe('choose')
     expect(resolveScoresStep('get', lists).key).toBe('choose')
     expect(resolveScoresStep('key', lists).key).toBe('choose')
-    expect(scoresSteps(true).filter((s) => s.note === 'From Lists').map((s) => s.key)).toEqual(['get', 'key'])
+    expect(scoresSteps(true).filter((s) => s.note === 'Saved already').map((s) => s.key)).toEqual(['get', 'key'])
     expect(scoresSteps(false).some((s) => s.note)).toBe(false)
   })
 
-  it('count a key MDBList turned down as no key from Lists', () => {
-    expect(keyFromLists({ listsMdblistConfigured: true })).toBe(true)
-    expect(keyFromLists({ listsMdblistConfigured: true, listsMdblistKeyRefused: true })).toBe(false)
-    expect(keyFromLists({})).toBe(false)
+  it('count a key MDBList turned down as no key', () => {
+    expect(keySaved({ listsMdblistConfigured: true })).toBe(true)
+    expect(keySaved({ listsMdblistConfigured: true, listsMdblistKeyRefused: true })).toBe(false)
+    expect(keySaved({})).toBe(false)
     expect(resolveScoresStep('choose', { ...none, key: 'refused' }).key).toBe('get')
   })
 })
@@ -75,11 +77,19 @@ describe('what the steps say', () => {
     expect(keyEnding('…3f9a')).toBe('3f9a')
     expect(keyEnding('••••3f9a')).toBe('3f9a')
     expect(keyEnding(undefined)).toBeUndefined()
-    expect(keyLine('…3f9a', true)).toBe('Lists already has an MDBList key, ending 3f9a, so there is no key to enter.')
+    expect(keyLine('…3f9a', true)).toBe('The server already has an MDBList key, ending 3f9a, which Lists uses too, so there is no key to enter.')
     expect(keyLine('…3f9a', false)).toBe('MDBList key ending 3f9a is saved.')
     expect(keyLine(undefined, false)).toBe('The MDBList key is saved.')
-    expect(scoresChanged('…3f9a', true, ['RT', 'IMDb'])).toEqual(['Uses the MDBList key Lists has, ending 3f9a', 'Scores to show: RT, IMDb', 'Fetching has started'])
+    expect(scoresChanged('…3f9a', true, ['RT', 'IMDb'])).toEqual(['Uses the MDBList key the server already had, ending 3f9a', 'Scores to show: RT, IMDb', 'Fetching has started'])
     expect(scoresChanged(undefined, false, ['RT'])[0]).toBe('MDBList key saved')
+    // Words no one but Lists could have made true.
+    expect([keyLine('…3f9a', true), ...scoresChanged('…3f9a', true, ['RT']), ...scoresSteps(true).map((s) => s.note ?? '')].join(' ')).not.toMatch(/Lists (has|already)|From Lists/)
+  })
+
+  it('says on Enter the key that a key is saved, and that turning on failed with the key kept', () => {
+    expect(savedKeyLine('…3f9a')).toBe('An MDBList key ending 3f9a is saved. Continue with it, or paste another to replace it.')
+    expect(savedKeyLine(undefined)).toBe('An MDBList key is saved. Continue with it, or paste another to replace it.')
+    expect(turnOnRefusal('The server stopped answering.')).toBe('The server stopped answering. The MDBList key is still saved, and review scores are still off. Try again.')
   })
 
   it('says a refused key saved nothing and scores are still off', () => {

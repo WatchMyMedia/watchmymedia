@@ -1,29 +1,38 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { ApiError } from '../../../api/client'
 import { checkOutsideAddress, settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { useAuth } from '../../../authContext'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { LeaveCheck } from '../../../components/settings/Dialogs'
-import { Choice, Field, LoadingRows, Message, fieldInput } from '../../../components/settings/Frame'
+import { Button, Choice, Field, LoadingRows, Message, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useAway, useGo } from '../../../components/settings/hooks'
-import { useKeepFrom, withFrom } from '../../../components/settings/taskFrom'
+import { useKeepFrom, useTaskFrom, withFrom } from '../../../components/settings/taskFrom'
 import { TickedOutcome } from '../../../components/settings/TickedOutcome'
-import { useRouterState } from '@tanstack/react-router'
 import {
+  addressParts,
   addressRefusal,
   addressSave,
   awayDone,
+  awayFirstStep,
   awayHref,
+  awayPhoneLine,
   awayProtectionHref,
+  awayShutWords,
   awaySteps,
-  awayStep,
   hereWords,
   hostOf,
+  isAwayStep,
+  noteAwayVisit,
   protectionWhere,
+  readAwayVisit,
+  startAwayVisit,
   typedMistake,
+  type AddressRefusal,
 } from '../../../lib/awayFromHome'
 import { CHECKS, checkProvider, type CheckProvider } from '../../../lib/checkProviders'
+import { sentence } from '../../../lib/format'
 import { remoteAdminRefusal } from '../../../lib/securitySettings'
 import { addressNote, pageOrigin, readAddress } from '../../../lib/serverAddress'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
@@ -33,12 +42,15 @@ import { TurnOffRemoteAdminDialog } from './TurnOffDialogs'
 import type { components } from '../../../api/schema'
 
 type Settings = components['schemas']['Settings']
-type Frame = Pick<Parameters<typeof FlowFrame>[0], 'tab' | 'crumbs' | 'steps' | 'current' | 'stepHref'>
+type Frame = Pick<Parameters<typeof FlowFrame>[0], 'tab' | 'crumbs' | 'steps' | 'current' | 'stepHref' | 'keptOut'>
+type Shut = NonNullable<Frame['keptOut']>
 
 const hub = settingsHref('security')
 const crumbs = settingsCrumbs('security', { label: 'Away from home' })
 const SKIP_ADDRESS = 'If you skip: invitations carry no address, and sign-in protection can’t be tried.'
 const SKIP_PROTECTION = 'If you skip: sign-in protection stays off.'
+const skipKeepsAddress = (address: string) => <>If you skip: the address stays <Mono>{address}</Mono>.</>
+const skipKeepsCheck = (check: CheckProvider) => `If you skip: sign-in protection stays on, with ${CHECKS[check].title}.`
 
 /** An address, drawn as one. */
 const Mono = ({ children }: { children: ReactNode }) => <span className="font-mono text-[.93em] [overflow-wrap:anywhere]">{children}</span>
@@ -54,34 +66,61 @@ function SkipNote({ children }: { children: ReactNode }) {
 /**
  * Away from home: Address → Sign-in protection → Admin settings from
  * anywhere → Done. The address is saved only once the server has found
- * itself at it. Sign-in protection is Security's own task, its steps drawn
+ * itself at it, or when nothing answered there, without the check if the
+ * admin says so. Sign-in protection is Security's own task, its steps drawn
  * under this one's second, and can be tried only at that address; admin
- * settings from anywhere can be turned on only from home. Every step can be
- * skipped, and each is still on its own tab.
+ * settings from anywhere can be turned on only from home. Opened without a
+ * step it begins on the first still to do; every step can be skipped, and
+ * each is still on its own tab.
  */
 export function AwayFlow({ step, rest }: { step?: string; rest?: string }) {
   const settings = useQuery(settingsQuery)
   const go = useGo()
   const keep = useKeepFrom()
-  const current = awayStep(step)
-  useEffect(() => {
-    if (current !== step) go(keep(awayHref(current)), { replace: true })
-  }, [current, step, go, keep])
-  // Turning protection off on its Try it step comes here; nothing is on the way out by now.
-  useEffect(() => { if (current !== 'protection') setLeavingFlow(false) }, [current])
-  const frame: Frame = { tab: 'security', crumbs, steps: awaySteps(), current, stepHref: (k) => keep(awayHref(k)) }
   const s = settings.data
+  const named = isAwayStep(step)
+  // Set as admin settings from anywhere is turned off from outside the home
+  // network: the answer closes server settings for this browser, and every
+  // frame then says what that kept and where to carry on.
+  const [shut, setShut] = useState<Shut>()
+  useEffect(() => {
+    if (!s) return
+    if (!named) {
+      // Opened without a step (or with one it doesn't have): a visit begins.
+      if (!step) startAwayVisit(s)
+      go(keep(awayHref(awayFirstStep(s))), { replace: true })
+    } else if (!readAwayVisit().found) startAwayVisit(s)
+  }, [s, named, step, go, keep])
+  // Turning protection off on its Try it step comes here; nothing is on the way out by now.
+  useEffect(() => { if (step !== 'protection') setLeavingFlow(false) }, [step])
+  const current = named ? step : 'address'
+  const frame: Frame = { tab: 'security', crumbs, steps: awaySteps(s ?? {}), current, stepHref: (k) => keep(awayHref(k)), keptOut: shut }
   if (settings.isError)
     return (
       <FlowFrame {...frame} title="Away from home" next={{ label: 'Try again', onClick: () => void settings.refetch() }}>
         <Message tone="err" title="Couldn’t read the settings">{errorText(settings.error, 'Nothing was changed. Check your connection, then try again.')}</Message>
       </FlowFrame>
     )
-  if (!s || current !== step) return <FlowFrame {...frame} title="Away from home"><LoadingRows rows={3} /></FlowFrame>
+  if (!s || !named) return <FlowFrame {...frame} title="Away from home"><LoadingRows rows={3} /></FlowFrame>
   if (current === 'address') return <AddressStep frame={frame} s={s} />
   if (current === 'protection') return <ProtectionStep frame={frame} s={s} rest={rest} />
-  if (current === 'admin') return <AdminStep frame={frame} s={s} />
+  if (current === 'admin') return <AdminStep frame={frame} s={s} onShut={setShut} />
   return <DoneStep frame={frame} s={s} />
+}
+
+/** A refusal's words, with the address and its host drawn as addresses. */
+/**
+ * Why a check got no answer. The server checks one address at a time and
+ * refuses a check that waited too long for another in words of its own, with
+ * no Retry-After, so those are said rather than the usual wait of seconds.
+ */
+function checkFailedWords(error: unknown) {
+  if (error instanceof ApiError && error.status === 429 && error.message && !error.message.startsWith('Request failed with status')) return sentence(error.message)
+  return sentence(errorText(error))
+}
+
+function RefusalBody({ refusal }: { refusal: AddressRefusal }) {
+  return <>{addressParts(refusal.body ?? '', [refusal.address, refusal.host]).map((p, i) => (p.address ? <Mono key={i}>{p.text}</Mono> : p.text))}</>
 }
 
 function AddressHelp() {
@@ -97,7 +136,13 @@ function AddressHelp() {
   )
 }
 
-/** The address: read as typed, then checked by the server, and saved only once it finds itself there. */
+/**
+ * The address: read as typed, then checked by the server, and saved only
+ * once it finds itself there. One that reaches only this computer or the
+ * home is refused before anything is asked. When nothing answered, which a
+ * router at home can cause though the address works from outside, it can
+ * be saved without the check.
+ */
 function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
   const go = useGo()
   const keep = useKeepFrom()
@@ -106,14 +151,32 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
   const kept = s.outsideAddress ?? ''
   const [typed, setTyped] = useState(kept)
   const [mistake, setMistake] = useState<string>()
-  const [refusal, setRefusal] = useState<{ title?: string; body?: string }>()
+  const [refusal, setRefusal] = useState<AddressRefusal>()
   const [saved, setSaved] = useState(false)
+  // A check the admin left the step during answers no one: nothing is saved after it.
+  // Set again as the effect runs, since React's development checks clean an
+  // effect up and run it again on a step that stays.
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => { here.current = false }
+  }, [])
   const below = useId()
   const origin = readAddress(typed)
   const note = origin ? addressNote(origin, pageOrigin()) : undefined
   const next = keep(awayHref('protection'))
   useEffect(() => { if (saved) go(next) }, [saved, go, next])
   const busy = check.isPending || update.isPending || saved
+  const save = async (address: string, unchecked: boolean) => {
+    try {
+      // The server keeps the address as it read it, and that people watch away from home.
+      await update.mutateAsync(addressSave(address))
+      noteAwayVisit({ unchecked: unchecked ? address : undefined })
+      if (here.current) setSaved(true)
+    } catch (error) {
+      if (here.current && visibleConfirmationError(error)) setRefusal({ title: 'The address wasn’t saved', body: `${sentence(errorText(error))} Nothing was changed.` })
+    }
+  }
   const submit = async () => {
     const wrong = typedMistake(typed)
     setRefusal(undefined)
@@ -122,20 +185,17 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
     try {
       answer = await check.mutateAsync(origin!)
     } catch (error) {
-      return setRefusal({ title: 'The address wasn’t checked', body: errorText(error) })
+      // Cancelling the password step leaves the step as it was, with nothing to say.
+      if (here.current && visibleConfirmationError(error)) setRefusal({ title: 'The address wasn’t checked', body: `${checkFailedWords(error)} Nothing was saved.` })
+      return
     }
+    if (!here.current) return
     if (!answer.ok) {
       const r = addressRefusal(answer, typed)
       if (r.field) return setMistake(r.field)
       return setRefusal(r)
     }
-    try {
-      // The server keeps the address as it found it, and that people watch away from home.
-      await update.mutateAsync(addressSave(answer.address))
-      setSaved(true)
-    } catch (error) {
-      if (visibleConfirmationError(error)) setRefusal({ title: 'The address wasn’t saved', body: errorText(error) })
-    }
+    await save(answer.address, false)
   }
   return (
     <FlowFrame
@@ -143,13 +203,26 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
       title="The address people use away from home"
       lede="A name that reaches this server over https. Invitations and links carry it."
       help={<AddressHelp />}
-      extra={<SkipNote>{SKIP_ADDRESS}</SkipNote>}
-      skip={{ label: 'Skip for now', href: keep(awayHref('admin')), disabled: busy }}
+      extra={<SkipNote>{kept ? skipKeepsAddress(kept) : SKIP_ADDRESS}</SkipNote>}
+      skip={{ label: 'Skip for now', href: keep(awayHref(kept ? 'protection' : 'admin')), disabled: busy }}
       next={{ label: 'Check and save the address', guarded: true, busy, busyLabel: check.isPending ? 'Checking the address…' : 'Saving…', onClick: () => void submit() }}
     >
       <LeaveCheck when={origin !== kept && typed.trim() !== '' && !saved && !busy} what="The address you typed isn’t saved." />
       <div className="max-w-xl">
-        {refusal && <Message tone="err" focus className="mb-4" title={refusal.title}>{refusal.body}</Message>}
+        {refusal && (
+          <Message
+            tone="err"
+            focus
+            className="mb-4"
+            title={refusal.title}
+            actions={refusal.unchecked && refusal.address && (
+              <Button small disabled={busy} onClick={() => void save(refusal.address!, true)}>Save it without the check</Button>
+            )}
+          >
+            <RefusalBody refusal={refusal} />
+            {refusal.unchecked && refusal.address && <> If it opens this server on a phone that isn’t on the home Wi-Fi, you can save it without the check.</>}
+          </Message>
+        )}
         <Field label="Address" hint="With https:// in front." error={mistake}>
           {(p) => (
             <input
@@ -172,7 +245,7 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
             />
           )}
         </Field>
-        {note?.tone === 'warn' && <p role="status" className="mt-2 text-sm text-warn">{note.text}</p>}
+        {note?.tone === 'warn' && !mistake && <p role="status" className="mt-2 text-sm text-warn">{note.text}</p>}
         <p id={below} className="mt-2 text-[13px] text-neutral-400">The server opens the address itself and checks that it finds itself there. Nothing is saved until it does.</p>
       </div>
     </FlowFrame>
@@ -182,17 +255,19 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
 /**
  * Sign-in protection, at the address people sign in at: Security's own
  * steps under this one. Opened anywhere else it turns nothing on and sends
- * the admin there; with no address there is nowhere to try it; already on,
- * it says so and goes on.
+ * the admin there, saying first when server settings may stay closed there;
+ * with no address there is nowhere to try it; already on, it says so and
+ * goes on.
  */
 function ProtectionStep({ frame, s, rest }: { frame: Frame; s: Settings; rest?: string }) {
   const keep = useKeepFrom()
-  const from = useRouterState({ select: (r) => new URLSearchParams(r.location.searchStr).get('from') })
+  const from = useTaskFrom()
   const here = pageOrigin()
   const outside = s.outsideAddress || undefined
   const ch = s.challenge
   const on = ch?.enabled ? checkProvider(ch.provider) : null
   const [part, ...under] = (rest ?? '').split('/').filter(Boolean)
+  const skipNote = on ? skipKeepsCheck(on) : SKIP_PROTECTION
   const skip: FooterAction = { label: 'Skip for now', href: keep(awayHref('admin')) }
   const back: FooterAction = { label: 'Address', href: keep(awayHref('address')) }
   const onward: FooterAction = { label: 'Continue to admin settings', href: keep(awayHref('admin')) }
@@ -212,20 +287,31 @@ function ProtectionStep({ frame, s, rest }: { frame: Frame; s: Settings; rest?: 
     )
   if (where === 'elsewhere') {
     const there = readAddress(outside!) || outside!
+    const host = hostOf(there)
+    const carryOn = () => window.location.assign(`${there}${withFrom(awayHref('protection'), from)}`)
+    // At the name, the server may not count this browser as on the home
+    // network; with admin settings from anywhere off it then keeps server
+    // settings, and this step, closed there.
+    const kept = !s.remoteAdmin?.enabled
     return (
       <FlowFrame
         {...frame}
-        title={<>Sign-in protection is set up at <Host>{hostOf(there)}</Host></>}
+        title={<>Sign-in protection is set up at <Host>{host}</Host></>}
         lede="The check has to pass once before it is left on, and it shows only at the name people sign in at."
         back={back}
-        extra={<SkipNote>{SKIP_PROTECTION}</SkipNote>}
-        skip={skip}
-        next={{ label: <>Continue at <Host>{hostOf(there)}</Host></>, onClick: () => window.location.assign(`${there}${withFrom(awayHref('protection'), from)}`) }}
+        extra={!kept && <SkipNote>{skipNote}</SkipNote>}
+        skip={kept ? { label: <>Continue at <Host>{host}</Host> anyway</>, onClick: carryOn } : skip}
+        next={kept ? { label: 'Admin settings from anywhere first', href: onward.href } : { label: <>Continue at <Host>{host}</Host></>, onClick: carryOn }}
       >
         <div className="max-w-2xl">
           <Message tone="warn" title="You’re at another address">
             {hereWords(here).replace(here, '\u0000').split('\u0000').map((t, i) => (i ? <span key={i}><Mono>{here}</Mono>{t}</span> : t))} Nothing has been turned on. Carry on at <Mono>{there}</Mono>: you’ll sign in there and land on this step.
           </Message>
+          {kept && (
+            <Message tone="warn" className="mt-3" title="Server settings are kept at home">
+              Admin settings from anywhere is off. At <Mono>{host}</Mono> the server may not count this browser as on your home network, and then keeps server settings, this step included, closed there. Turn on admin settings from anywhere first, then come back to this step; or carry on at <Mono>{host}</Mono> anyway.
+            </Message>
+          )}
           <p className="mt-3 text-[13.5px] text-neutral-400">The address is saved. People at home sign in as before until the check has passed.</p>
         </div>
       </FlowFrame>
@@ -233,12 +319,12 @@ function ProtectionStep({ frame, s, rest }: { frame: Frame; s: Settings; rest?: 
   }
   const place: ProtectionPlace = {
     href: (check, p) => keep(awayProtectionHref(check, p)),
-    frame: (p, check) => ({ crumbs, steps: awaySteps(p, check), current: 'protection', stepHref: frame.stepHref }),
+    frame: (p, check) => ({ crumbs, steps: awaySteps(s, p, check), current: 'protection', stepHref: frame.stepHref, arrived: p, phoneLine: awayPhoneLine(p, check) }),
     firstBack: back,
     leave: skip,
-    leaveNote: SKIP_PROTECTION,
+    leaveNote: skipNote,
     leaveFromKeys: true,
-    afterOff: { href: keep(awayHref('admin')), note: false },
+    afterOff: { href: keep(awayHref('admin')), note: false, then: () => noteAwayVisit({ turnedOff: true }) },
     help: (check) => <ProtectionHelp check={check} at={hostOf(outside!)} />,
     backByTitle: true,
     namesCheck: true,
@@ -260,8 +346,13 @@ function ProtectionHelp({ check, at }: { check: CheckProvider | null; at: string
   )
 }
 
-/** Admin settings from anywhere: turned on only from home; reached from outside, it can only be left as it is or turned off. */
-function AdminStep({ frame, s }: { frame: Frame; s: Settings }) {
+/**
+ * Admin settings from anywhere: turned on only from home. Reached from
+ * outside, it is on (the server lets an outside admin in only then), and
+ * turning it off closes server settings for this browser at once: the
+ * frame then says so, and that is where the task ends.
+ */
+function AdminStep({ frame, s, onShut }: { frame: Frame; s: Settings; onShut: (shut: Shut | undefined) => void }) {
   const go = useGo()
   const keep = useKeepFrom()
   const update = useUpdateSettings()
@@ -273,7 +364,8 @@ function AdminStep({ frame, s }: { frame: Frame; s: Settings }) {
   const [refused, setRefused] = useState<string>()
   const done = keep(awayHref('done'))
   const locked = !!remote?.fromConfig
-  const cantTurnOn = away && !on
+  // Turned off again on Try it, on the way here.
+  const protectionOff = !!readAwayVisit().turnedOff && !s.challenge?.enabled
   const save = () => {
     setRefused(undefined)
     if (anywhere === on || locked) return go(done)
@@ -293,32 +385,46 @@ function AdminStep({ frame, s }: { frame: Frame; s: Settings }) {
     >
       <fieldset className="max-w-2xl">
         <legend className="sr-only">Admin settings from anywhere</legend>
+        {protectionOff && (
+          <Message tone="info" className="mb-4" title="Sign-in protection is off">
+            It was turned off again on its Try it step, so the sign-in page shows no check. Turn it on later from Settings › Security, or go back to Sign-in protection.
+          </Message>
+        )}
         <Choice name="admin-anywhere" value="home" checked={!anywhere} disabled={locked} onChange={() => setAnywhere(false)} title="Keep server settings at home">
           Server settings open only on your home network or tailnet. Away from home, admins watch like everyone else.
         </Choice>
-        <Choice name="admin-anywhere" value="anywhere" checked={anywhere} disabled={locked || cantTurnOn} onChange={() => setAnywhere(true)} title="Let admins change server settings from anywhere, over HTTPS">
+        <Choice name="admin-anywhere" value="anywhere" checked={anywhere} disabled={locked} onChange={() => setAnywhere(true)} title="Let admins change server settings from anywhere, over HTTPS">
           Admins signed in over HTTPS can change server settings away from home. Risky actions ask for the password again, and each is written to the server’s log.
         </Choice>
         {locked ? (
           <Message className="mt-4" title="Set by network.remote_admin in config.yaml">This can’t be changed here. Change it in config.yaml and restart the server.</Message>
-        ) : cantTurnOn ? (
-          <Message tone="warn" className="mt-4" title="This can’t be turned on from here">
-            You’re reaching the server from outside your home network. It can only be turned on from your home network or tailnet: that’s what keeps a stolen sign-in from opening it. Leave it off for now, or open this step from your home network or tailnet.
-          </Message>
-        ) : !away && (
+        ) : away ? (
+          <p className="mt-3 text-[13.5px] text-neutral-400">You’re reaching the server from outside your home network. Keeping server settings at home closes them for this browser as soon as it is saved, and they can be turned on again only from your home network or tailnet.</p>
+        ) : (
           <p className="mt-3 text-[13.5px] text-neutral-400">This can only be turned on from your home network or tailnet, where you are now. That’s what keeps a stolen sign-in from opening it.</p>
         )}
         {refused && <Message tone="err" focus className="mt-4" title="Admin settings from anywhere stayed off">{refused}</Message>}
       </fieldset>
-      {turningOff && <TurnOffRemoteAdminDialog away={away} onClose={() => setTurningOff(false)} onDone={() => { setTurningOff(false); go(done) }} />}
+      {turningOff && (
+        <TurnOffRemoteAdminDialog
+          away={away}
+          onClose={() => setTurningOff(false)}
+          // Away from home the answer closes server settings for this browser:
+          // the frame says so as it comes, and stays there.
+          onStart={() => { if (away) onShut(awayShutWords(s)) }}
+          onFailed={() => onShut(undefined)}
+          onDone={() => { setTurningOff(false); if (!away) go(done) }}
+        />
+      )}
     </FlowFrame>
   )
 }
 
-/** Done: what is set up now, part by part, read from the server, and what follows from it. */
+/** Done: what this visit changed and what it left, part by part, read from the server, and what follows from it. */
 function DoneStep({ frame, s }: { frame: Frame; s: Settings }) {
   const auth = useAuth()
-  const d = awayDone(s, !!auth.passkeysOn)
+  const [visit] = useState(readAwayVisit)
+  const d = awayDone(s, !!auth.passkeysOn, visit)
   return (
     <FlowFrame
       {...frame}
@@ -327,7 +433,7 @@ function DoneStep({ frame, s }: { frame: Frame; s: Settings }) {
       lede={d.address ? <>People can sign in at <Mono>{d.address}</Mono>.</> : 'What is left can be done later, here or on its own tab.'}
       next={{ label: 'Open Security', href: hub }}
     >
-      <TickedOutcome changed={d.changed} next={d.next} />
+      <TickedOutcome changed={d.changed} kept={d.kept} next={d.next} />
     </FlowFrame>
   )
 }

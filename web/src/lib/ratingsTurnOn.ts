@@ -7,8 +7,9 @@ import { moveRow } from './rowLayout'
 
 // Turn on review scores, the way scores are first turned on: Get a key,
 // Enter the key (MDBList checks it before the server keeps it), Choose the
-// scores, On. A key Lists already has is the same key, so then there is none
-// to get or enter, and the task opens on Choose the scores.
+// scores, On. The server has one MDBList key, which Lists uses too: when it
+// has one as the task opens, whoever saved it, there is none to get or
+// enter, and the task opens on Choose the scores.
 
 type Settings = components['schemas']['Settings']
 type Source = components['schemas']['RatingSource']
@@ -20,33 +21,33 @@ export const SCORES_STEPS: readonly FlowStep[] = [
   { key: 'on', label: 'On' },
 ]
 
-/** The steps as the stepper draws them: the key's two say where it came from when Lists had one. */
-export function scoresSteps(fromLists: boolean): readonly FlowStep[] {
-  return fromLists ? SCORES_STEPS.map((s) => (s.key === 'get' || s.key === 'key' ? { ...s, note: 'From Lists' } : s)) : SCORES_STEPS
+/** The steps as the stepper draws them: the key's two say the key was saved already when the server had one. */
+export function scoresSteps(keyKept: boolean): readonly FlowStep[] {
+  return keyKept ? SCORES_STEPS.map((s) => (s.key === 'get' || s.key === 'key' ? { ...s, note: 'Saved already' } : s)) : SCORES_STEPS
 }
 
 export type ScoresProgress = {
   /** The MDBList key as the server has it now. */
   key: 'none' | 'saved' | 'refused'
-  /** The key was there when the task opened: Lists' key, so its steps aren't offered. */
-  fromLists: boolean
+  /** The server had the key when the task opened, so its steps aren't offered. */
+  keyKept: boolean
   /** "I have my key" was pressed in this visit. */
   gotKey: boolean
   /** Scores were turned on by these steps, in this visit. */
   turnedOn: boolean
 }
 
-/** Whether the key was in place, and accepted, when the task opened. */
-export const keyFromLists = (s: Pick<Settings, 'listsMdblistConfigured' | 'listsMdblistKeyRefused'>) => mdblistKeyState(s) === 'saved'
+/** Whether the server has a key MDBList accepted: read as the task opens, whoever saved it. */
+export const keySaved = (s: Pick<Settings, 'listsMdblistConfigured' | 'listsMdblistKeyRefused'>) => mdblistKeyState(s) === 'saved'
 
 /**
  * The step an address opens. Get a key is done once the key is saved or
  * the admin said they have one; Enter the key once MDBList has accepted
- * one; Choose the scores once scores were turned on here. With Lists' key,
- * the key's steps open Choose the scores.
+ * one; Choose the scores once scores were turned on here. With a key the
+ * server had as the task opened, the key's steps open Choose the scores.
  */
 export function resolveScoresStep(requested: string | undefined, p: ScoresProgress): FlowStep {
-  const asked = p.fromLists && (requested === 'get' || requested === 'key') ? 'choose' : requested
+  const asked = p.keyKept && (requested === 'get' || requested === 'key') ? 'choose' : requested
   return resolveStep(SCORES_STEPS, asked, (k) => {
     if (k === 'get') return p.key === 'saved' || p.gotKey
     if (k === 'key') return p.key === 'saved'
@@ -87,12 +88,26 @@ export function turnOnScoresBody(d: ScoresDraft) {
 /** The key's last four characters, as the server's hint gives them ("…3f9a"), without the mark in front. */
 export const keyEnding = (hint: string | undefined) => hint?.replace(/^[…•.\s]+/u, '') || undefined
 
-/** The line over the list: the key just saved, or Lists' key. */
-export function keyLine(rawHint: string | undefined, fromLists: boolean): string {
+/** The line over the list: the key just saved, or the one the server had already, which Lists uses too. */
+export function keyLine(rawHint: string | undefined, keyKept: boolean): string {
   const hint = keyEnding(rawHint)
   const ending = hint ? `, ending ${hint}` : ''
-  if (fromLists) return `Lists already has an MDBList key${ending}, so there is no key to enter.`
+  if (keyKept) return `The server already has an MDBList key${ending}, which Lists uses too, so there is no key to enter.`
   return hint ? `MDBList key ending ${hint} is saved.` : 'The MDBList key is saved.'
+}
+
+/**
+ * Enter the key, come back to with a key saved on this visit: it says so,
+ * and goes on with it until another is typed.
+ */
+export function savedKeyLine(rawHint: string | undefined): string {
+  const hint = keyEnding(rawHint)
+  return `An MDBList key${hint ? ` ending ${hint}` : ''} is saved. Continue with it, or paste another to replace it.`
+}
+
+/** Turning scores on failed: the key stays, scores stay off, and it can be tried again. */
+export function turnOnRefusal(said: string): string {
+  return `${said} The MDBList key is still saved, and review scores are still off. Try again.`
 }
 
 /**
@@ -112,12 +127,12 @@ export function fetchingLede(titles: number | undefined): string {
   return `Scores are being fetched for ${count(titles)} ${titles === 1 ? 'title' : 'titles'}.`
 }
 
-/** What changed: the key (this one, or Lists'), the scores shown, and that fetching started. */
-export function scoresChanged(rawHint: string | undefined, fromLists: boolean, labels: readonly string[]): string[] {
+/** What changed: the key (this one, or the one the server had), the scores shown, and that fetching started. */
+export function scoresChanged(rawHint: string | undefined, keyKept: boolean, labels: readonly string[]): string[] {
   const hint = keyEnding(rawHint)
   const ending = hint ? `, ending ${hint}` : ''
   return [
-    fromLists ? `Uses the MDBList key Lists has${ending}` : `MDBList key saved${ending}`,
+    keyKept ? `Uses the MDBList key the server already had${ending}` : `MDBList key saved${ending}`,
     `Scores to show: ${labels.join(', ')}`,
     'Fetching has started',
   ]

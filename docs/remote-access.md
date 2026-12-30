@@ -112,6 +112,9 @@ router supports NAT loopback (hairpin NAT); otherwise use Tailscale or the LAN a
 Put the address in **Settings › General › Address for people away from home**, with SWAG as
 well: the [links you send people](accounts-and-security.md#sending-someone-a-link-to-sign-in)
 then use it, also when you make them at home.
+**Settings › Security › Away from home** sets the address, sign-in protection and admin
+settings from anywhere in one go
+([how](accounts-and-security.md#setting-up-away-from-home-in-one-go)).
 
 **Keeping the home network safe.** Only Caddy faces the internet. The server runs as
 a regular user with read-only media mounts. Admin settings, user management and

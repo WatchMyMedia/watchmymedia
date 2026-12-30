@@ -8,10 +8,11 @@ import { Dialog } from '../../../components/Dialog'
 import { DoneTick, OpensElsewhere } from '../../../components/Icon'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, Field, ItemRow, Message, Pill, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
+import { Marked } from '../../../components/settings/Marked'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { useNow } from '../../../components/useNow'
 import { settingsHref } from '../../../lib/settingsRoutes'
-import { databasesWords, hiddenByWords, isAccountId, MAXMIND_ADDS, MAXMIND_SIGN_UP, MAXMIND_TERMS, maxMindRefusal, maxMindRemoved, maxMindSaved, PLACES_DETAIL, PROXY_ADDRESSES_GUIDE, PROXY_ADDRESSES_GUIDE_LABEL, removeMaxMindWords, turnOffWords, UNAVAILABLE, WHAT_IS_FETCHED, type PlacesSetting } from '../../../lib/addressWords'
+import { databasesWords, hiddenByWords, isAccountId, MAXMIND_ADDS, MAXMIND_SIGN_UP, MAXMIND_TERMS, maxMindRefusal, maxMindRemoved, maxMindSaved, PLACES_DETAIL, PROXY_ADDRESSES_GUIDE, PROXY_ADDRESSES_GUIDE_LABEL, removeMaxMindWords, turnOffWords, UNAVAILABLE, UNAVAILABLE_SETTING, WHAT_IS_FETCHED, type PlacesSetting } from '../../../lib/addressWords'
 
 /** How long to watch for what a check for newer databases found, when the server hasn't said. */
 const CHECK_MS = 60_000
@@ -107,7 +108,7 @@ function LookupRow({ p }: { p: PlacesSetting }) {
     >
       {p.available
         ? <p className="mt-1.5 text-sm text-neutral-400">{WHAT_IS_FETCHED[p.source]} Turning this off deletes them.</p>
-        : <p className="mt-1.5 text-[13px] text-warn">{UNAVAILABLE}</p>}
+        : <p className="mt-1.5 text-[13px] text-warn">{UNAVAILABLE} <Marked text={UNAVAILABLE_SETTING} /></p>}
       <div aria-live="polite">{note.state.status !== 'idle' && !stopping && <p className="mt-2"><SaveNote state={note.state} /></p>}</div>
       {stopping && (
         <ConfirmDialog

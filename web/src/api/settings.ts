@@ -27,13 +27,14 @@ export function testTMDB(apiKey: string) {
 
 /**
  * Whether an address reaches this server: the server opens it and looks for
- * itself there. It saves nothing; Away from home saves the address once the
- * answer is `ok`.
+ * itself there, following no redirect. It saves nothing; Away from home saves
+ * the address once the answer is `ok`.
  */
 export type OutsideAddressCheck = components['schemas']['OutsideAddressCheck']
 
 export async function checkOutsideAddress(address: string): Promise<OutsideAddressCheck> {
-  return unwrap(await api.POST('/api/settings/outside-address/check', { body: { address } }))
+  // Away from home the server asks for the password first, as it does to save the address.
+  return withConfirm(async () => unwrap(await api.POST('/api/settings/outside-address/check', { body: { address } })), 'check the address for people away from home')
 }
 
 /** Checks a token from Try it with whichever sign-in check is on. */

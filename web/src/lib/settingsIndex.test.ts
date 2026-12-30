@@ -54,6 +54,15 @@ describe('settingsSearchGroups', () => {
     ])
     expect(r.count).toBe(8)
   })
+
+  it('finds the three tasks Setup & features opens by their names, on their tabs', () => {
+    const found = (typed: string) => searchGroups(settingsSearchGroups(everything), typed).groups.flatMap((g) => g.items.map((i) => `${g.id}#${i.id}`))
+    expect(found('Turn on review scores')).toContain('ratings#ratings-fetch')
+    expect(found('Where addresses are')).toContain('history#places')
+    expect(found('Turn on Where addresses are')).toContain('history#places')
+    expect(found('Away from home')).toContain('security#away-from-home')
+    expect(found('outside address')).toContain('security#away-from-home')
+  })
 })
 
 // Each tab's page files. A tab with settings in the index has at least one.

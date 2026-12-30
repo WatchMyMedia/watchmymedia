@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FROM_RETURNS, withFrom } from './taskFrom'
+import { FROM_RETURNS, fromReturn, knownFrom, withFrom } from './taskFrom'
 
 describe('where a task was opened from', () => {
   it('is carried on the links between its steps', () => {
@@ -16,5 +16,15 @@ describe('where a task was opened from', () => {
 
   it('returns to the page of features, or to first-run setup’s step after Away from home', () => {
     expect(FROM_RETURNS).toEqual({ features: '/settings/features', setup: '/setup?step=transcode' })
+  })
+
+  it('counts only the places it names, so an object’s own names in an address are as no from', () => {
+    for (const odd of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf', 'elsewhere', '']) {
+      expect(knownFrom(odd)).toBeNull()
+      expect(fromReturn(odd, '/settings/history')).toBe('/settings/history')
+    }
+    expect(knownFrom(null)).toBeNull()
+    expect(fromReturn('setup', '/settings/security')).toBe('/setup?step=transcode')
+    expect(fromReturn('features', '/settings/history')).toBe('/settings/features')
   })
 })

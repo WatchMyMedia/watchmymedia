@@ -60,6 +60,11 @@ the user asks in this conversation; see Authority in the root file.
   `draw` takes the app's own routes too, and draws them in its frame.
   A test that draws a player takes hls.js and the browser's video from
   `src/testing/standInVideo.ts` and says what they do.
+  `draw` draws without the `StrictMode` that `src/main.tsx` wraps the app
+  in, so an effect run twice, as React does in development, goes untested:
+  a ref an effect's cleanup clears is set again by the same effect, and a
+  test of such a page draws it inside `<StrictMode>`, as Away from home's
+  address step's does.
 - **What the frame asks on a timer** (`src/Layout.tsx`, Activity's head) is
   asked by every page left open, so the server keeps no line of it in the log
   the Log tab shows. `src/Layout.press.test.tsx` fails on a route that isn't
