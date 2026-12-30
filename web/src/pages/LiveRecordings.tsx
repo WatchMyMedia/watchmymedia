@@ -29,6 +29,9 @@ import {
 } from '../lib/liveWords'
 import { timeOfDay, timeRange } from '../lib/liveGuide'
 import { formatBytes } from '../lib/format'
+import { recordingSelected } from '../lib/bulk'
+import { MAX_SELECTION } from '../lib/selection'
+import { showToast } from '../lib/toast'
 import { useAuth } from '../authContext'
 import { Dialog } from '../components/Dialog'
 import { textInput } from '../components/SettingsPanel'
@@ -37,6 +40,13 @@ import { ClashDialog, RecordingOptions, RuleOptions } from '../components/liveTV
 import { LiveTabs } from '../components/liveTV/LiveTabs'
 import { Icon, IconButton } from '../components/Icon'
 import { WatchedMark } from '../components/Marks'
+import { failed } from '../components/select/answers'
+import { PageBar, PageRun, SelectButton } from '../components/select/PageSelection'
+import { PickCard } from '../components/select/PickCard'
+import { PickCircle, PickCover } from '../components/select/SelectionBar'
+import type { CardPick } from '../components/select/pick'
+import { usePageSelection } from '../components/select/usePageSelection'
+import { useIsAdmin } from '../components/select/useSelection'
 
 type Tab = 'recorded' | 'scheduled' | 'series'
 const TABS: { id: Tab; label: string }[] = [
@@ -207,6 +217,17 @@ function ClashAlert({ r, now, onLeave }: { r: Recording; now: number; onLeave: (
   </section>
 }
 
+/** What a recording is called apart from its page: its program, and which episode of it. */
+const recordingName = (r: Recording, episodic: boolean) => (episodic ? `${r.title}, ${recordingEpisodeWords(r)}` : r.title)
+
+/** The recordings of some sections that can be ticked, in the order drawn. */
+const tickable = ({ groups, oneOffs }: ReturnType<typeof groupRecordings>) =>
+  [...groups.flatMap((g) => g.items.map((r) => recordingSelected(r, recordingName(r, true)))), ...oneOffs.map((r) => recordingSelected(r, recordingName(r, false)))].flatMap((t) => t ?? [])
+
+/**
+ * What was recorded, by show and then on its own. An admin can select
+ * several to delete: only Delete… is for a recording.
+ */
 function RecordedTab({ section, rules, recordingNow, now }: { section: ReturnType<typeof useSection>; rules: RecordingRule[]; recordingNow: Recording[]; now: number }) {
   const { query, items } = section
   const [chip, setChip] = useState<RecordedChip>('')
@@ -214,20 +235,54 @@ function RecordedTab({ section, rules, recordingNow, now }: { section: ReturnTyp
   const chips = recordedChips(items, watchState)
   const on = chips.some((c) => c.value === chip) ? chip : ''
   const shown = on ? items.filter((r) => inRecordedChip(r, on)) : items
-  const { groups, oneOffs } = groupRecordings(shown, rules)
+  const grouped = groupRecordings(shown, rules)
+  const { groups, oneOffs } = grouped
+  const admin = useIsAdmin()
+  const page = usePageSelection(admin ? tickable(grouped) : [], { settled: query.isSuccess })
+  const { sel } = page
+  const [fetchingAll, setFetchingAll] = useState(false)
+  // Select all's second step: the pages not loaded, up to the most at once.
+  const selectRest = async () => {
+    setFetchingAll(true)
+    try {
+      const all = () => tickable(groupRecordings(loaded.filter((r) => !on || inRecordedChip(r, on)), rules))
+      let loaded = items
+      let more = query.hasNextPage
+      while (more && all().length < MAX_SELECTION) {
+        const next = await query.fetchNextPage({ throwOnError: true })
+        loaded = next.data?.pages.flatMap((p) => p.items) ?? loaded
+        more = next.hasNextPage
+      }
+      sel.addAll(all())
+    } catch (e) {
+      showToast({ text: failed('select the rest', e) })
+    } finally {
+      setFetchingAll(false)
+    }
+  }
+  const pick = (r: Recording, episodic: boolean) => {
+    const t = admin ? recordingSelected(r, recordingName(r, episodic)) : undefined
+    return t && page.pick(t.key, t.title.title)
+  }
   if (query.isPending) return <p role="status" className="mt-4 text-sm text-neutral-400">Loading…</p>
   if (query.isError) return <QueryError error={query.error} retry={() => void query.refetch()} />
   if (!items.length) return <Empty>Nothing recorded yet. Record a program from the guide, or choose New recording.</Empty>
   return <>
-    {chips.length > 1 && <div role="group" aria-label="Show" className="mt-4 flex flex-wrap items-center gap-2">
-      {chips.map((c) => <button key={c.value} type="button" aria-pressed={on === c.value} onClick={() => setChip(c.value)} className="chip max-md:min-h-10">{c.label}{c.count !== undefined && <span className="n">{c.count}</span>}</button>)}
+    {sel.mode ? <PageBar page={page} label="Selected recordings" className="mt-4" more={query.hasNextPage && !sel.full ? { label: 'Select the rest', onSelect: () => void selectRest(), busy: fetchingAll } : undefined}>
+      <button type="button" disabled={sel.count === 0} onClick={() => page.setDeleting(true)} className="btn"><Icon name="trash" size={16} />Delete…</button>
+    </PageBar> : <div className="mt-4 flex flex-wrap items-center gap-2 empty:hidden">
+      {chips.length > 1 && <div role="group" aria-label="Show" className="flex flex-wrap items-center gap-2">
+        {chips.map((c) => <button key={c.value} type="button" aria-pressed={on === c.value} onClick={() => setChip(c.value)} className="chip max-md:min-h-10">{c.label}{c.count !== undefined && <span className="n">{c.count}</span>}</button>)}
+      </div>}
+      <SelectButton page={page} className="ml-auto max-md:min-h-10" />
     </div>}
+    <PageRun page={page} />
     {!shown.length && <Empty>{on === 'unwatched' ? 'You’ve watched every recording here.' : 'No recordings of this kind.'}</Empty>}
-    {groups.map((g) => <ShowGroup key={g.key} g={g} now={now} watchState={watchState} recording={recordingNow.find((r) => r.title.trim().toLowerCase() === g.key)} />)}
+    {groups.map((g) => <ShowGroup key={g.key} g={g} now={now} selecting={sel.mode} pick={(r) => pick(r, true)} watchState={watchState} recording={recordingNow.find((r) => r.title.trim().toLowerCase() === g.key)} />)}
     {oneOffs.length > 0 && <section aria-labelledby="h-one" className="mt-8">
       <div className="rowh"><h2 id="h-one">Movies and one-offs</h2><span className="note">{oneOffs.length} {oneOffs.length === 1 ? 'recording' : 'recordings'}</span></div>
       <div className="mt-3.5 grid grid-cols-[repeat(auto-fill,minmax(min(250px,100%),1fr))] gap-x-4 gap-y-5">
-        {oneOffs.map((r) => <OneOff key={r.id} r={r} now={now} />)}
+        {oneOffs.map((r) => <OneOff key={r.id} r={r} now={now} pick={pick(r, false)} />)}
       </div>
     </section>}
     {query.hasNextPage && <button type="button" className={`${secondaryAction} mt-4`} disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? 'Loading…' : 'Show more'}</button>}
@@ -241,7 +296,7 @@ function trouble(r: Recording): string | undefined {
   return undefined
 }
 
-function ShowGroup({ g, now, recording, watchState }: { g: RecordingGroup; now: number; recording?: Recording; watchState: boolean }) {
+function ShowGroup({ g, now, recording, watchState, selecting, pick }: { g: RecordingGroup; now: number; recording?: Recording; watchState: boolean; selecting: boolean; pick: (r: Recording) => CardPick | undefined }) {
   const newest = g.items.find((r) => r.state !== 'failed')
   const latest = dayWords(g.latest, now)
   return <section aria-label={g.title} className="panel mt-3.5 px-4 pb-1 pt-4">
@@ -252,42 +307,45 @@ function ShowGroup({ g, now, recording, watchState }: { g: RecordingGroup; now: 
         <p className="mt-0.5 text-[13.5px] text-neutral-300">{groupLine(g.items, watchState)}{recording ? ` · ${recordingEpisodeWords(recording)} is recording now` : ''}</p>
         <p className="text-[13px] text-neutral-400">{[`Latest recorded ${latest === 'Today' || latest === 'Yesterday' ? latest.toLowerCase() : latest}`, g.rule?.keep ? `keeps the latest ${g.rule.keep}` : ''].filter(Boolean).join(' · ')}</p>
       </div>
-      {newest && <WatchLink r={newest} className="btn btn-primary btn-sm"><Icon name="play" size={13} />Watch {newest.season != null && newest.episode != null ? `S${newest.season} E${newest.episode}` : 'the latest'}</WatchLink>}
+      {newest && !selecting && <WatchLink r={newest} className="btn btn-primary btn-sm"><Icon name="play" size={13} />Watch {newest.season != null && newest.episode != null ? `S${newest.season} E${newest.episode}` : 'the latest'}</WatchLink>}
     </div>
-    <ul>{g.items.map((r) => <EpisodeRow key={r.id} r={r} show={g.title} now={now} />)}</ul>
+    <ul>{g.items.map((r) => <EpisodeRow key={r.id} r={r} show={g.title} now={now} selecting={selecting} pick={pick(r)} />)}</ul>
   </section>
 }
 
-function EpisodeRow({ r, show, now }: { r: Recording; show: string; now: number }) {
+function EpisodeRow({ r, show, now, selecting, pick }: { r: Recording; show: string; now: number; selecting: boolean; pick?: CardPick }) {
   const playable = r.state === 'done' || r.state === 'partial' || r.state === 'recording'
   const problem = trouble(r)
   const name = recordingEpisodeWords(r)
-  return <li className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 border-t border-line py-3">
-    {playable ? <WatchLink r={r} label={`Watch ${show}, ${name}`} className="block w-[128px] shrink-0 rounded-lg hover:ring-2 hover:ring-accent"><Still r={r} className="w-full" /></WatchLink> : <Still r={r} className="w-[128px] opacity-60" />}
-    <div className="min-w-[180px] flex-1">
+  // Selecting: the row ticks, its circle first, and nothing in it opens. One that can't be ticked keeps the others' place.
+  return <li className={`relative flex flex-wrap items-center gap-x-3.5 gap-y-2.5 border-t border-line py-3 ${selecting ? 'max-md:flex-nowrap' : ''} ${pick?.on ? 'picked-row' : ''} ${pick?.waiting ? 'opacity-40' : ''}`}>
+    {selecting && pick && <PickCover onPress={pick.onPress} />}
+    {selecting && (pick ? <PickCircle on={pick.on} label={pick.label} row onPress={pick.onPress} /> : <span className="w-[26px] shrink-0 max-md:w-[30px]" />)}
+    {playable && !selecting ? <WatchLink r={r} label={`Watch ${show}, ${name}`} className="block w-[128px] shrink-0 rounded-lg hover:ring-2 hover:ring-accent"><Still r={r} className="w-full" /></WatchLink> : <Still r={r} className={`w-[128px] shrink-0 ${playable ? '' : 'opacity-60'} ${selecting ? 'max-md:w-[96px]' : ''}`} />}
+    <div className={`flex-1 ${selecting ? 'min-w-0' : 'min-w-[180px]'}`}>
       <p className="flex flex-wrap items-center gap-2 font-semibold">{name}{r.new && !r.watched && <span className="pill pill-gold">New</span>}</p>
       <p className="text-[13px] text-neutral-400">{recordedWords(r, now)}{r.mediaFileId ? '' : r.state === 'done' ? ' · joining your library' : ''}</p>
       {problem && <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-warn"><Icon name="warning" size={13} />{problem}</p>}
     </div>
-    {recordingLeftWords(r) && <span className={`whitespace-nowrap text-[13px] ${r.watched ? 'text-neutral-400' : 'text-accent'}`}>{recordingLeftWords(r)}</span>}
-    {playable && <WatchLink r={r} className="btn btn-sm">Watch</WatchLink>}
-    <RecordingMenu r={r} name={`${show}, ${name}`} />
+    {recordingLeftWords(r) && <span className={`${selecting ? 'max-md:hidden ' : ''}whitespace-nowrap text-[13px] ${r.watched ? 'text-neutral-400' : 'text-accent'}`}>{recordingLeftWords(r)}</span>}
+    {playable && !selecting && <WatchLink r={r} className="btn btn-sm">Watch</WatchLink>}
+    {!selecting && <RecordingMenu r={r} name={`${show}, ${name}`} />}
   </li>
 }
 
-function OneOff({ r, now }: { r: Recording; now: number }) {
+function OneOff({ r, now, pick }: { r: Recording; now: number; pick?: CardPick }) {
   const problem = trouble(r)
   const minutes = recordingMinutes(r)
   const body = <>
-    <Still r={r} className="w-full" />
-    <span className="mt-2 block truncate text-sm font-medium group-hover:text-accent">{r.title}</span>
+    <span className={`block rounded-lg ${r.state === 'failed' ? '' : 'card'}`}><Still r={r} className="w-full" /></span>
+    <span className="card-title mt-2 block truncate text-sm font-medium group-hover:text-accent">{r.title}</span>
     <span className="block truncate text-[12.5px] text-neutral-300">{r.kind !== undefined ? oneOffWords(r) : [r.episodeTitle, `${r.number} ${r.channelName}`, minutes ? `${minutes} min` : ''].filter(Boolean).join(' · ')}</span>
     <span className={`block truncate text-[12.5px] ${problem ? 'text-warn' : 'text-neutral-400'}`}>{problem ?? [recordedWords(r, now).replace(/ · \d+ min$/, ''), r.watched ? '' : recordingLeftWords(r)].filter(Boolean).join(' · ')}</span>
   </>
-  return <div className="relative">
-    {r.state === 'failed' ? <div className="opacity-70">{body}</div> : <WatchLink r={r} className="card group block rounded-lg">{body}</WatchLink>}
-    <span className="absolute right-1.5 top-1.5"><RecordingMenu r={r} name={r.title} onPicture /></span>
-  </div>
+  return <PickCard pick={pick}><div className="relative">
+    {r.state === 'failed' ? <div className="opacity-70">{body}</div> : <WatchLink r={r} className="group block rounded-lg">{body}</WatchLink>}
+    {!pick?.mode && <span className="absolute right-1.5 top-1.5"><RecordingMenu r={r} name={r.title} onPicture /></span>}
+  </div></PickCard>
 }
 
 /** A recording's ⋯: delete it, choosing whether it records again. */

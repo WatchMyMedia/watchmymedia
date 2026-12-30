@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { movieQuery, searchQuery, seasonQuery, showQuery } from '../api/queries'
@@ -8,15 +8,21 @@ import { Poster } from '../components/Poster'
 import { RequestDialog } from '../components/RequestDialog'
 import { useLiveSearch, useNotInLibrary } from '../components/SearchHooks'
 import { Icon, Tip } from '../components/Icon'
+import { PageRun, SelectButton, TitlesBar } from '../components/select/PageSelection'
+import { PickCard } from '../components/select/PickCard'
+import { PickCircle, PickCover } from '../components/select/SelectionBar'
+import type { CardPick } from '../components/select/pick'
+import { usePageSelection } from '../components/select/usePageSelection'
 import { OnLiveTV } from '../components/liveTV/OnLiveTV'
 import { useNow } from '../components/useNow'
+import { episodeFound, movieFound, showFound, titleKey, type SelectedTitle } from '../lib/bulk'
 import { factKey, leadFact, showStatusWords } from '../lib/cardFacts'
 import { leftWords, percentWatched } from '../lib/endTime'
 import { ownTitle } from '../lib/episodeTitle'
 import { formatRuntime, plural } from '../lib/format'
 import { requestSource } from '../lib/requests'
 import {
-  bestMatch, episodeRowWords, requestableLine, requestableState, resultsWords, searchChips, searchMovieLine, searchShowLine, sectionShown,
+  bestMatch, episodeRowWords, foundTitles, requestableLine, requestableState, resultsWords, searchChips, searchMovieLine, searchShowLine, sectionShown,
   type BestMatch, type SearchSection,
 } from '../lib/searchPage'
 import { episodePath } from '../lib/showPage'
@@ -30,12 +36,15 @@ type SearchResults = components['schemas']['SearchResults']
 type Movie = components['schemas']['Movie']
 type Show = components['schemas']['Show']
 type SearchEpisode = components['schemas']['SearchEpisode']
+/** A result's circle, by the title it stands for; `name` where that isn't its own title. */
+type PickOf = (t: SelectedTitle | undefined, name?: string) => CardPick | undefined
 
 /**
  * Search: what the library has first, the best match on top with the
  * person's place in it, episodes that play from the list and what's on live
  * TV; then, set apart, what the library doesn't have, with Request. The
- * words are typed in the app bar's box.
+ * words are typed in the app bar's box. What the library has can be
+ * selected, the best match too.
  */
 export function Search({ q, ask = false }: { q: string; ask?: boolean }) {
   const auth = useAuth()
@@ -49,6 +58,10 @@ export function Search({ q, ask = false }: { q: string; ask?: boolean }) {
   const live = useLiveSearch(asking ? '' : q)
   const missing = useNotInLibrary(asking ? '' : q)
   const [chosen, setChosen] = useState<SearchSection | undefined>(undefined)
+  const found = results.data
+  const listed = useMemo(() => (found ? foundTitles(found, q, chosen) : []).map((title) => ({ key: titleKey(title), title })), [found, q, chosen])
+  // Between two searches nothing is listed yet, and what is ticked waits to see whether it still is.
+  const page = usePageSelection(listed, { settled: results.isSuccess })
   if (!q)
     return (
       <section className="flex max-w-[640px] flex-col gap-2.5 pt-9">
@@ -78,15 +91,23 @@ export function Search({ q, ask = false }: { q: string; ask?: boolean }) {
             <h1 className="text-[28px] font-bold leading-tight tracking-[-.02em]">Results for “{q}”</h1>
             <span className="text-neutral-400">{resultsWords(inLibrary + counts.requests)}</span>
           </div>
-          <div role="group" aria-label="Narrow the results" className="mt-4 flex flex-wrap items-center gap-2">
-            {searchChips(counts).map((c) => (
-              <button key={c.label} type="button" aria-pressed={chosen === c.value} onClick={() => setChosen(c.value)} className="chip">
-                {c.label}
-                <span className="n">{c.count}</span>
-              </button>
-            ))}
-          </div>
-          <Library r={r} best={chosen === undefined ? best : undefined} show={show} />
+          {page.sel.mode ? (
+            <TitlesBar page={page} label="Selected titles" className="mt-4" />
+          ) : (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <div role="group" aria-label="Narrow the results" className="flex flex-wrap items-center gap-2">
+                {searchChips(counts).map((c) => (
+                  <button key={c.label} type="button" aria-pressed={chosen === c.value} onClick={() => setChosen(c.value)} className="chip">
+                    {c.label}
+                    <span className="n">{c.count}</span>
+                  </button>
+                ))}
+              </div>
+              <SelectButton page={page} className="ml-auto max-md:min-h-10" />
+            </div>
+          )}
+          <PageRun page={page} />
+          <Library r={r} best={chosen === undefined ? best : undefined} show={show} pick={(t, name) => t && page.pick(titleKey(t), name ?? t.title, t.kind === 'episode' ? undefined : t.year)} />
           {show('live') && (
             <div className="mt-8 md:mt-10">
               <OnLiveTV hits={live.hits} />
@@ -100,7 +121,7 @@ export function Search({ q, ask = false }: { q: string; ask?: boolean }) {
 }
 
 /** The library's results: the best match beside the shows, then movies and episodes. */
-function Library({ r, best, show }: { r: SearchResults; best?: BestMatch; show: (s: SearchSection) => boolean }) {
+function Library({ r, best, show, pick }: { r: SearchResults; best?: BestMatch; show: (s: SearchSection) => boolean; pick: PickOf }) {
   const shows = best?.kind === 'show' ? r.shows.filter((s) => s.id !== best.item.id) : r.shows
   const movies = best?.kind === 'movie' ? r.movies.filter((m) => m.id !== best.item.id) : r.movies
   return (
@@ -112,13 +133,13 @@ function Library({ r, best, show }: { r: SearchResults; best?: BestMatch; show: 
               <div className="rowh">
                 <h2 id="h-best">Best match</h2>
               </div>
-              {best.kind === 'movie' ? <BestMovie movie={best.item} /> : <BestShow show={best.item} />}
+              {best.kind === 'movie' ? <BestMovie movie={best.item} pick={pick(movieFound(best.item))} /> : <BestShow show={best.item} pick={pick(showFound(best.item))} />}
             </section>
           )}
           {show('shows') && shows.length > 0 && (
             <Titles id="h-shows" heading={best ? 'More shows' : 'Shows'} count={shows.length} className="min-w-0 flex-[1_1_360px]">
               {shows.map((s) => (
-                <TitleCard key={s.id} to={{ to: '/shows/$showId', params: { showId: String(s.id) } }} title={s.title} line={searchShowLine(s)} posterPath={s.posterPath} />
+                <TitleCard key={s.id} to={{ to: '/shows/$showId', params: { showId: String(s.id) } }} title={s.title} line={searchShowLine(s)} posterPath={s.posterPath} pick={pick(showFound(s))} />
               ))}
             </Titles>
           )}
@@ -127,11 +148,11 @@ function Library({ r, best, show }: { r: SearchResults; best?: BestMatch; show: 
       {show('movies') && movies.length > 0 && (
         <Titles id="h-movies" heading={best ? 'More movies' : 'Movies'} count={movies.length} className="mt-8 md:mt-10">
           {movies.map((m) => (
-            <TitleCard key={m.id} to={{ to: '/movies/$movieId', params: { movieId: String(m.id) } }} title={m.title} line={searchMovieLine(m)} posterPath={m.posterPath} />
+            <TitleCard key={m.id} to={{ to: '/movies/$movieId', params: { movieId: String(m.id) } }} title={m.title} line={searchMovieLine(m)} posterPath={m.posterPath} pick={pick(movieFound(m))} />
           ))}
         </Titles>
       )}
-      {show('episodes') && r.episodes.length > 0 && <Episodes episodes={r.episodes} />}
+      {show('episodes') && r.episodes.length > 0 && <Episodes episodes={r.episodes} pick={pick} />}
     </>
   )
 }
@@ -152,32 +173,43 @@ function Titles({ id, heading, count, className = '', children }: { id: string; 
 
 type TitleTarget = { to: '/movies/$movieId'; params: { movieId: string } } | { to: '/shows/$showId'; params: { showId: string } }
 
-function TitleCard({ to, title, line, posterPath }: { to: TitleTarget; title: string; line: string; posterPath?: string }) {
+function TitleCard({ to, title, line, posterPath, pick }: { to: TitleTarget; title: string; line: string; posterPath?: string; pick?: CardPick }) {
   return (
     <li className="min-w-0">
-      <Link {...to} className="card group block">
-        <Poster path={posterPath} alt={title} className="ring-1 ring-inset ring-white/[.07]" />
-        <span className="mt-2 block truncate text-sm font-medium group-hover:text-accent">{title}</span>
-        {line && <span className="mt-px block truncate text-[12.5px] text-neutral-400">{line}</span>}
-      </Link>
+      <PickCard pick={pick}>
+        <Link {...to} className="group block">
+          <span className="card block">
+            <Poster path={posterPath} alt={title} className="ring-1 ring-inset ring-white/[.07]" />
+          </span>
+          <span className="card-title mt-2 block truncate text-sm font-medium group-hover:text-accent">{title}</span>
+          {line && <span className="mt-px block truncate text-[12.5px] text-neutral-400">{line}</span>}
+        </Link>
+      </PickCard>
     </li>
   )
 }
 
 /** A best match's frame: its poster, then the words and buttons. */
-function BestFrame({ to, posterPath, children }: { to: TitleTarget; posterPath?: string; children: ReactNode }) {
+function BestFrame({ to, posterPath, pick, children }: { to: TitleTarget; posterPath?: string; pick?: CardPick; children: ReactNode }) {
   return (
-    <article className="panel mt-3.5 flex items-start gap-4 p-3.5 md:gap-5 md:p-[18px]">
-      {/* The poster is a bigger pointer target for Open; the buttons are the tab stops. */}
-      <Link {...to} tabIndex={-1} aria-hidden="true" className="card block w-[88px] shrink-0 md:w-[150px]">
-        <Poster path={posterPath} alt="" size="w342" />
-      </Link>
-      <div className="flex min-w-0 flex-1 flex-col gap-2.5 self-stretch">{children}</div>
+    <article className={`panel relative mt-3.5 flex items-start gap-4 p-3.5 md:gap-5 md:p-[18px] ${pick?.on ? 'picked' : ''} ${pick?.waiting ? 'opacity-40' : ''}`}>
+      {/* Selecting: the whole panel ticks it, as a card does. */}
+      {pick?.mode && <PickCover onPress={pick.onPress} />}
+      <div className="group/pick relative w-[88px] shrink-0 md:w-[150px]">
+        {pick && <PickCircle on={pick.on} label={pick.label} shown={pick.mode} focusable={pick.mode} onPress={pick.onPress} />}
+        {/* The poster is a bigger pointer target for Open; the buttons are the tab stops. */}
+        <Link {...to} tabIndex={-1} aria-hidden="true" className="card block">
+          <Poster path={posterPath} alt="" size="w342" />
+        </Link>
+      </div>
+      <div inert={pick?.mode || undefined} className={`flex min-w-0 flex-1 flex-col gap-2.5 self-stretch ${pick?.mode ? '[&_.btn]:opacity-40' : ''}`}>
+        {children}
+      </div>
     </article>
   )
 }
 
-function BestMovie({ movie: m }: { movie: Movie }) {
+function BestMovie({ movie: m, pick }: { movie: Movie; pick?: CardPick }) {
   const detail = useQuery(movieQuery(m.id))
   const d = detail.data
   const file = d?.files?.[0]
@@ -189,7 +221,7 @@ function BestMovie({ movie: m }: { movie: Movie }) {
   const facts = [m.year ? String(m.year) : '', m.runtimeMin ? formatRuntime(m.runtimeMin) : '', m.contentRating ?? '', m.genres.slice(0, 2).join(', '), leadFact(m)].filter(Boolean)
   const to: TitleTarget = { to: '/movies/$movieId', params: { movieId: String(m.id) } }
   return (
-    <BestFrame to={to} posterPath={m.posterPath}>
+    <BestFrame to={to} posterPath={m.posterPath} pick={pick}>
       <p className="eyebrow">Movie</p>
       <h3 className="text-[22px] font-bold leading-[1.15] tracking-[-.02em] md:text-[26px]">{m.title}</h3>
       {facts.length > 0 && (
@@ -227,7 +259,7 @@ function BestMovie({ movie: m }: { movie: Movie }) {
   )
 }
 
-function BestShow({ show: s }: { show: Show }) {
+function BestShow({ show: s, pick }: { show: Show; pick?: CardPick }) {
   const detail = useQuery(showQuery(s.id))
   const now = useNow()
   const d = detail.data
@@ -244,7 +276,7 @@ function BestShow({ show: s }: { show: Show }) {
   const pct = resume ? percentWatched(watch.positionMs, watch.durationMs) : 0
   const to: TitleTarget = { to: '/shows/$showId', params: { showId: String(s.id) } }
   return (
-    <BestFrame to={to} posterPath={s.posterPath}>
+    <BestFrame to={to} posterPath={s.posterPath} pick={pick}>
       <p className="eyebrow">TV show</p>
       <h3 className="text-[22px] font-bold leading-[1.15] tracking-[-.02em] md:text-[26px]">{s.title}</h3>
       {facts.length > 0 && (
@@ -294,8 +326,9 @@ function BestShow({ show: s }: { show: Show }) {
   )
 }
 
-/** Episodes, each playing from its row. */
-function Episodes({ episodes }: { episodes: readonly SearchEpisode[] }) {
+/** Episodes, each playing from its row; its circle comes first in the row while selecting. */
+function Episodes({ episodes, pick: pickOf }: { episodes: readonly SearchEpisode[]; pick: PickOf }) {
+  const selecting = episodes.some((e) => pickOf(episodeFound(e))?.mode)
   return (
     <section aria-labelledby="h-eps" className="mt-8 md:mt-10">
       <div className="rowh">
@@ -306,9 +339,14 @@ function Episodes({ episodes }: { episodes: readonly SearchEpisode[] }) {
         {episodes.map((e) => {
           const w = episodeRowWords(e)
           const at = episodePath(e.showId, e.seasonNumber, e.id)
+          const pick = pickOf(episodeFound(e), w.label)
           return (
-            <li key={e.id} className="flex items-center gap-3.5 border-t border-line px-3.5 py-3 first:border-t-0">
-              <Link to={at} aria-label={w.label} className="group flex min-w-0 flex-1 items-center gap-3.5">
+            <li key={e.id} className={`relative flex items-center gap-3.5 border-t border-line px-3.5 py-3 first:border-t-0 ${pick?.on ? 'picked-row' : ''} ${pick?.waiting ? 'opacity-40' : ''}`}>
+              {pick?.mode && <PickCover onPress={pick.onPress} />}
+              {pick?.mode && <PickCircle on={pick.on} label={pick.label} row onPress={pick.onPress} />}
+              {/* A row with no file isn't ticked; it keeps the others' place. */}
+              {selecting && !pick && <span className="w-[26px] shrink-0 max-md:w-[30px]" />}
+              <Link to={at} aria-label={w.label} inert={pick?.mode || undefined} className="group flex min-w-0 flex-1 items-center gap-3.5">
                 <span className="w-24 shrink-0 sm:w-32">
                   <Poster path={e.stillPath ?? e.showPosterPath} size="w300" alt="" ratio="aspect-video" className="ring-1 ring-inset ring-white/[.07]" />
                 </span>
@@ -326,7 +364,8 @@ function Episodes({ episodes }: { episodes: readonly SearchEpisode[] }) {
                   params={{ fileId: String(e.fileId) }}
                   search={{ title: `${e.showTitle} · S${e.seasonNumber}E${e.number}${e.title ? ` ${e.title}` : ''}`, back: at }}
                   aria-label={`Play ${w.label}`}
-                  className="tip-host ib rounded-full"
+                  inert={pick?.mode || undefined}
+                  className={`tip-host ib rounded-full ${pick?.mode ? 'invisible' : ''}`}
                 >
                   <Icon name="play" size={16} />
                   <Tip place="below-end">{`Play ${w.label}`}</Tip>

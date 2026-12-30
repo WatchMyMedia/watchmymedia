@@ -3,18 +3,27 @@ import type { components } from '../api/schema'
 import {
   appDoes,
   appOne,
+  MAX_SCORES,
   barOffers,
   binWords,
   browseTitle,
   bulkDeleteButton,
   bulkDeleteTitle,
   bulkFilesLine,
+  bulkSeerrLine,
   bulkWatchWords,
   deleteSelection,
+  entriesListed,
   episodeRuns,
   goesAlong,
   goingCounts,
+  limitedTitles,
   listedTitles,
+  mixWords,
+  oneShow,
+  recordedLine,
+  recordingSelected,
+  recordingsLeftOut,
   runFailures,
   runHeadline,
   runKept,
@@ -22,15 +31,20 @@ import {
   runLeftSome,
   runNow,
   runWaiting,
+  scoresWords,
+  sonarrSeasons,
+  sonarrWords,
   showsRun,
   staysWords,
   throughLine,
   throughWords,
   titlesWords,
   undoneWords,
+  unlistedWords,
   watchBody,
   watchlistTitles,
   watchlistWords,
+  type SelectedRecording,
   type SelectedTitle,
 } from './bulk'
 
@@ -40,6 +54,7 @@ type App = components['schemas']['BulkDeleteApp']
 
 const movie = (id: number, o: Partial<Extract<SelectedTitle, { kind: 'movie' }>> = {}): SelectedTitle => ({ kind: 'movie', id, title: `Movie ${id}`, year: 2020, tmdbId: 100 + id, watched: false, partway: false, ...o })
 const show = (id: number, o: Partial<Extract<SelectedTitle, { kind: 'show' }>> = {}): SelectedTitle => ({ kind: 'show', id, title: `Show ${id}`, tmdbId: 900 + id, watched: false, partway: false, ...o })
+const recording = (id: string, title = `Program ${id}`): SelectedRecording => ({ kind: 'recording', id, title })
 const episode = (id: number, season: number, number: number, o: Partial<Extract<SelectedTitle, { kind: 'episode' }>> = {}): SelectedTitle => ({ kind: 'episode', id, showId: 7, season, number, title: `Episode ${number}`, watched: false, partway: false, ...o })
 
 describe('what the bar offers', () => {
@@ -51,9 +66,9 @@ describe('what the bar offers', () => {
 
   it('offers what applies to at least one title ticked', () => {
     // A show and a movie partway: the watchlist for both, Continue watching for the movie.
-    expect(barOffers([show(1), movie(2, { partway: true })], { admin: false })).toEqual({ mark: 'watched', watchlist: true, continue: true, delete: false })
+    expect(barOffers([show(1), movie(2, { partway: true })], { admin: false })).toEqual({ mark: 'watched', watchlist: true, continue: true, delete: false, who: false, scores: false, search: false, monitor: undefined })
     // Episodes go on no watchlist; none partway, so Continue watching isn't offered.
-    expect(barOffers([episode(1, 1, 1), episode(2, 1, 2)], { admin: false })).toEqual({ mark: 'watched', watchlist: false, continue: false, delete: false })
+    expect(barOffers([episode(1, 1, 1), episode(2, 1, 2)], { admin: false })).toEqual({ mark: 'watched', watchlist: false, continue: false, delete: false, who: false, scores: false, search: false, monitor: undefined })
     // A movie TMDB doesn't know can't be saved.
     expect(barOffers([movie(1, { tmdbId: undefined })], { admin: false }).watchlist).toBe(false)
   })
@@ -61,6 +76,105 @@ describe('what the bar offers', () => {
   it('offers Delete… to admins only, whoever else may delete one title', () => {
     expect(barOffers([episode(1, 1, 1)], { admin: true }).delete).toBe(true)
     expect(barOffers([episode(1, 1, 1)], { admin: false }).delete).toBe(false)
+  })
+})
+
+describe('what an admin is offered', () => {
+  const all = { admin: true, limits: true, scores: true, sonarr: true }
+
+  it('offers Who can watch… and Fetch scores again when a movie or show is ticked', () => {
+    expect(barOffers([episode(1, 1, 1), movie(2)], all)).toMatchObject({ who: true, scores: true })
+    expect(barOffers([episode(1, 1, 1)], all)).toMatchObject({ who: false, scores: false })
+    // A limit names a title by its TMDB id; scores are fetched for any.
+    expect(barOffers([movie(1, { tmdbId: undefined })], all)).toMatchObject({ who: false, scores: true })
+    expect(barOffers([movie(1)], { admin: true })).toMatchObject({ who: false, scores: false })
+  })
+
+  it('offers only a watchlist for what the library doesn’t have', () => {
+    const absent = movie(0, { missing: true })
+    expect(barOffers([absent], all)).toEqual({ mark: undefined, watchlist: true, continue: false, delete: false, who: false, scores: false, search: false, monitor: undefined })
+    // Beside one it has, what applies to that one is offered, and its id alone is sent.
+    expect(barOffers([absent, movie(4)], all)).toMatchObject({ mark: 'watched', delete: true, who: true })
+    expect(watchBody('watched', [absent, movie(4)])).toEqual({ action: 'watched', movies: [4] })
+    expect(deleteSelection([absent, movie(4)])).toEqual({ movies: [4] })
+    expect(limitedTitles([absent, movie(4)]).map((t) => t.id)).toEqual([4])
+  })
+
+  it('offers Search now for aired episodes, and Unmonitor only when everything ticked is monitored', () => {
+    const gone = { missing: true }
+    expect(barOffers([episode(1, 1, 1, { ...gone, monitored: true })], all)).toMatchObject({ mark: undefined, delete: false, search: true, monitor: 'unmonitor' })
+    expect(barOffers([episode(1, 1, 1, { monitored: true }), episode(2, 1, 2, { ...gone, monitored: false })], all)).toMatchObject({ mark: 'watched', search: true, monitor: 'monitor' })
+    expect(barOffers([episode(1, 1, 9, { ...gone, unaired: true, monitored: true })], all)).toMatchObject({ search: false, monitor: 'unmonitor' })
+    expect(barOffers([episode(1, 1, 1)], { ...all, sonarr: false })).toMatchObject({ search: false, monitor: undefined })
+  })
+})
+
+describe('Sonarr, a season at a time', () => {
+  const ticked = [episode(1, 2, 4), episode(2, 1, 3, { unaired: true }), episode(3, 2, 1), episode(4, 0, 2), episode(5, 1, 1)]
+
+  it('groups what is ticked by season, in order, Specials last, and never sends a season with no episodes', () => {
+    expect(sonarrSeasons('monitor', ticked)).toEqual([{ season: 1, episodes: [1, 3] }, { season: 2, episodes: [1, 4] }, { season: 0, episodes: [2] }])
+    expect(sonarrSeasons('search', [...ticked, episode(6, 3, 1, { unaired: true })])).toEqual([{ season: 1, episodes: [1] }, { season: 2, episodes: [1, 4] }, { season: 0, episodes: [2] }])
+  })
+
+  it('says how many, and which seasons a refusal left', () => {
+    const seasons = sonarrSeasons('search', ticked)
+    expect(sonarrWords('search', 'Sonarr', seasons, seasons, 5)).toBe('Sonarr is searching for 4 of 5 episodes')
+    expect(sonarrWords('monitor', 'Sonarr', sonarrSeasons('monitor', ticked), sonarrSeasons('monitor', ticked).slice(0, 0), 5, 'Sonarr didn’t answer.')).toBe('Season 1, Season 2 and Specials weren’t changed: Sonarr didn’t answer.')
+    expect(sonarrWords('search', 'Sonarr', seasons, seasons.slice(0, 2), 5, 'Sonarr didn’t answer.')).toBe('Sonarr is searching for 3 of 5 episodes. Specials weren’t searched: Sonarr didn’t answer.')
+    const two = seasons.slice(0, 2)
+    expect(sonarrWords('unmonitor', 'Sonarr', two, two, 3)).toBe('Sonarr no longer monitors 3 episodes')
+  })
+})
+
+describe('Fetch scores again, for several', () => {
+  it('says how many are on their way, and that the first 100 go', () => {
+    expect(scoresWords({ done: 4, sent: 4, can: 4, ticked: 4 })).toBe('Fetching scores for 4 titles again. They show here within a few minutes.')
+    expect(scoresWords({ done: 2, sent: 2, can: 2, ticked: 3 })).toContain('for 2 of the 3 titles again')
+    expect(scoresWords({ done: MAX_SCORES, sent: MAX_SCORES, can: 236, ticked: 236 })).toContain('for the first 100 of 236 titles again')
+  })
+
+  it('gives the server’s reason when it stopped', () => {
+    expect(scoresWords({ done: 0, sent: 9, can: 9, ticked: 9 }, 'Review scores are off.')).toBe('No scores were fetched again. Review scores are off.')
+    expect(scoresWords({ done: 5, sent: 9, can: 9, ticked: 9 }, 'Today’s requests are used up.')).toBe('Fetching scores for 5 of 9 titles again. The rest stopped there: Today’s requests are used up.')
+  })
+})
+
+describe('a list’s entry as a title', () => {
+  const entry = (o: object) => ({ rank: 1, mediaType: 'movie', tmdbId: 55, title: 'Amberline', year: 2026, found: true, ...o }) as components['schemas']['MediaListEntry']
+
+  it('is the library’s own title, or one only a watchlist can take, or nothing when TMDB has none', () => {
+    const item = { kind: 'movie', id: 4, title: 'Black Orchard', tmdbId: 101, watched: true }
+    const listed = entriesListed([entry({ item }), entry({ rank: 2 }), entry({ rank: 3, mediaType: 'tv', tmdbId: 56 }), entry({ rank: 4, found: false, tmdbId: undefined })])
+    expect(listed.map((l) => l.key)).toEqual(['movie-4', 'movie-tmdb-55', 'tv-tmdb-56'])
+    expect(listed.map((l) => !!('missing' in l.title && l.title.missing))).toEqual([false, true, true])
+    expect(watchlistTitles(listed.map((l) => l.title))).toEqual([
+      { mediaType: 'movie', tmdbId: 101, title: 'Black Orchard' },
+      { mediaType: 'movie', tmdbId: 55, title: 'Amberline', year: 2026 },
+      { mediaType: 'tv', tmdbId: 56, title: 'Amberline', year: 2026 },
+    ])
+  })
+})
+
+describe('recordings', () => {
+  const rec = (o: object) => ({ id: 'r1', title: 'Harbor Lights', state: 'done', canDelete: true, ...o }) as components['schemas']['LiveTVRecording']
+
+  it('can be ticked once finished, by who may delete it', () => {
+    expect(recordingSelected(rec({}), 'Harbor Lights')).toEqual({ key: 'recording-r1', title: { kind: 'recording', id: 'r1', title: 'Harbor Lights' } })
+    expect(recordingSelected(rec({ state: 'partial' }), 'x')).toBeDefined()
+    for (const o of [{ state: 'recording' }, { state: 'failed' }, { state: 'scheduled' }, { canDelete: false }]) expect(recordingSelected(rec(o), 'x')).toBeUndefined()
+  })
+
+  it('go for good, by the server, and those that can’t are said', () => {
+    const three = [recording('a'), recording('b'), recording('c')]
+    expect(deleteSelection(three)).toEqual({ recordings: ['a', 'b', 'c'] })
+    const p = preview({ recordings: 2, recordedFiles: 2, recordedSize: 9 * 1024 ** 3, files: 2, size: 9 * 1024 ** 3 })
+    expect(bulkDeleteTitle(goingCounts(p, three))).toBe('Delete 2 recordings?')
+    expect(recordedLine(p, true)).toBe('The 2 recording files (9.0 GB) are deleted from the server, for good.')
+    expect(recordedLine({ ...p, recordedFiles: 1 }, false)).toBe('A recording file (9.0 GB) is deleted from the server too, for good.')
+    expect(recordingsLeftOut(p, three)).toBe('1 is gone already, or still recording, so it’s left out.')
+    expect(recordingsLeftOut(p, three.slice(1))).toBeUndefined()
+    expect(listedTitles([recording('a', 'Evening News')])).toEqual(['Evening News'])
   })
 })
 
@@ -141,6 +255,21 @@ describe('what it says afterwards', () => {
     expect(watchlistWords(r({ changed: 1, didNotFit: 2 }))).toBe('1 saved to Watchlist, 2 didn’t fit: a watchlist holds 500')
   })
 
+  it('says what left a watchlist', () => {
+    const wl = { id: 5, name: 'Weekend', titles: 3, inLibrary: 3, posters: [], removeWatched: false, createdAt: '', updatedAt: '' }
+    const r = (changed: number, already: number) => ({ changed, already, didNotFit: 0, skipped: 0, watchlist: wl })
+    expect(unlistedWords(r(4, 0))).toBe('4 removed from Weekend')
+    expect(unlistedWords(r(3, 1))).toBe('3 removed from Weekend, 1 had left it already')
+    expect(unlistedWords(r(0, 1))).toBe('It had left Weekend already.')
+    expect(unlistedWords(r(0, 4))).toBe('They had all left Weekend already.')
+  })
+
+  it('counts a mix by kind beside the count, and one kind not at all', () => {
+    expect(mixWords([movie(1), movie(2), show(3), show(4)])).toBe('· 2 movies, 2 shows')
+    expect(mixWords([movie(1), show(3), episode(5, 1, 1)])).toBe('· 1 movie, 1 show, 1 episode')
+    expect(mixWords([movie(1), movie(2)])).toBe('')
+  })
+
   it('says nothing after an Undo that put everything back, and what stayed otherwise', () => {
     expect(undoneWords({ restored: 3, kept: 0 })).toBeUndefined()
     expect(undoneWords({ restored: 2, kept: 1 })).toBe('Put back 2. 1 changed since, so it stays as it is.')
@@ -182,7 +311,7 @@ describe('the delete dialog', () => {
 
   it('leaves out episodes of a show no app manages', () => {
     const p = preview({ episodes: 14, kept: [{ type: 'episodes', id: 7, title: 'Harbor Lights' }] })
-    expect(goingCounts(p, eps)).toEqual({ movies: 0, shows: 0, episodes: 0 })
+    expect(goingCounts(p, eps)).toEqual({ movies: 0, shows: 0, episodes: 0, recordings: 0 })
   })
 
   it('warns of what goes along', () => {
@@ -200,6 +329,14 @@ describe('the delete dialog', () => {
     expect(episodeRuns([1, 3, 5, 6, 7])).toBe('Episodes 1, 3 and 5 to 7')
     expect(episodeRuns([4])).toBe('Episode 4')
     expect(episodeRuns([1, 2])).toBe('Episodes 1, 2')
+  })
+
+  it('says whose episodes they are when several shows are ticked, and whose alone when one is', () => {
+    const two = [episode(1, 1, 1, { showTitle: 'Harbor Lights' }), episode(2, 1, 2, { showTitle: 'Harbor Lights' }), episode(3, 2, 5, { showId: 9, showTitle: 'Paper Kites' })]
+    expect(listedTitles(two)).toEqual(['Harbor Lights · Season 1 · Episodes 1, 2', 'Paper Kites · Season 2 · Episode 5'])
+    expect(oneShow(two)).toBeUndefined()
+    expect(oneShow(two.slice(0, 2))).toBe('Harbor Lights')
+    expect(bulkSeerrLine('Seerr', 'episodes', 2)).toContain('once for each show')
   })
 })
 

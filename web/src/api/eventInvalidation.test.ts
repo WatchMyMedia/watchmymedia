@@ -8,7 +8,7 @@ import { eventInvalidations, invalidateAfterReconnect } from './eventInvalidatio
 
 function client() {
   const qc = new QueryClient()
-  for (const key of [['items', 1, 0], ['items', 2, 0], ['rows', 1], ['search', 'tide'], ['person', 4], ['collection', 3, 'all'], ['users']]) qc.setQueryData(key, { cached: true })
+  for (const key of [['items', 1, 0], ['items', 2, 0], ['rows', 1], ['search', 'tide'], ['person', 4], ['collection', 1, 5001], ['collection', 3, 'all'], ['users']]) qc.setQueryData(key, { cached: true })
   return qc
 }
 
@@ -24,17 +24,17 @@ describe('plex.sending.changed', () => {
 })
 
 describe('library.changed', () => {
-  it('refetches one library’s grid and rows when it names one', () => {
+  it('refetches one library’s grid, rows and collections, and search, when it names one', () => {
     const qc = client()
     eventInvalidations(qc)['library.changed']({ libraryId: 1 })
-    expect(stale(qc)).toEqual(['["items",1,0]', '["rows",1]'])
+    expect(stale(qc)).toEqual(['["collection",1,5001]', '["items",1,0]', '["rows",1]', '["search","tide"]'])
   })
 
   it('refetches everything when it names none: the person’s limits changed', () => {
     for (const data of [{ libraryId: 0 }, {}]) {
       const qc = client()
       eventInvalidations(qc)['library.changed'](data)
-      expect(stale(qc)).toHaveLength(7)
+      expect(stale(qc)).toHaveLength(8)
     }
   })
 })
