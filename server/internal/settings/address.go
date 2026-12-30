@@ -16,8 +16,9 @@ import (
 // KeyOutsideAddress is the address that reaches this server from anywhere,
 // as an origin ("https://tv.example.net"), typed by an admin; unset while
 // nobody watches from outside. The links people are sent to sign in with
-// use it. The server never connects to it, since it can't tell from inside
-// the home whether it works from outside.
+// use it. The server connects to it only when an admin asks it to check an
+// address (checkOutsideAddress), and even then can tell only that the
+// address leads to this server, not that it works from outside the home.
 const KeyOutsideAddress = "server.outside_address"
 
 // DefaultPort is the port an address on the home network means when it is

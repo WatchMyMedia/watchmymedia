@@ -386,6 +386,7 @@ func registerAuth(h huma.API, deps Deps) {
 			out.Body.ForApproval = u.ForApproval
 			u.MaxQuality = access.From(ctx).MaxQuality()
 			u.AI = aiStatusFor(ctx, deps, u)
+			u.FeaturesSeen = featuresSeenFor(ctx, deps, u)
 			out.Body.User = &u
 			confirmed, ok := deps.Auth.Confirmation(u)
 			if ok {
@@ -637,6 +638,7 @@ func registerAuth(h huma.API, deps Deps) {
 		}
 		u.MaxQuality = access.From(ctx).MaxQuality()
 		u.AI = aiStatusFor(ctx, deps, u)
+		u.FeaturesSeen = featuresSeenFor(ctx, deps, u)
 		return &struct{ Body auth.User }{Body: u}, nil
 	})
 
