@@ -1,5 +1,6 @@
-import type { ButtonHTMLAttributes, Ref } from 'react'
+import { useEffect, useRef, type ButtonHTMLAttributes, type Ref } from 'react'
 import { ICONS, type IconName, type IconPart } from '../lib/icons'
+import { menuShift } from '../lib/menuShift'
 
 export type { IconName } from '../lib/icons'
 
@@ -67,11 +68,36 @@ export type TipPlace = 'below' | 'above' | 'below-start' | 'below-end' | 'above-
  * focus (`.tip` in `index.css`). Screen readers read the control's own
  * `aria-label`, so this is hidden from them. Its parent needs the `tip-host`
  * class; `IconButton` adds both. A control whose words hide at phone width
- * shows it there only (`className="sm:hidden"`).
+ * shows it there only (`className="sm:hidden"`). One that would run off
+ * either side of the window is moved back inside it, as a menu is, or it
+ * would be cut off, or widen the page while it shows.
  */
 export function Tip({ children, place = 'below', className = '' }: { children: string; place?: TipPlace; className?: string }) {
+  const tip = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    const el = tip.current
+    const host = el?.parentElement
+    if (!el || !host) return
+    // Measured whether or not it shows yet: focus given back by a menu that is
+    // closing comes before the button says it is closed. Nothing is painted in between.
+    const fit = () => {
+      el.style.removeProperty('--tip-shift')
+      el.style.display = 'block'
+      const shift = menuShift(el.getBoundingClientRect(), document.documentElement.clientWidth)
+      el.style.display = ''
+      if (shift) el.style.setProperty('--tip-shift', `${shift}px`)
+    }
+    host.addEventListener('pointerenter', fit)
+    host.addEventListener('focus', fit)
+    return () => {
+      host.removeEventListener('pointerenter', fit)
+      host.removeEventListener('focus', fit)
+    }
+  }, [])
+
   return (
-    <span aria-hidden="true" className={`tip tip-${place} ${className}`}>
+    <span ref={tip} aria-hidden="true" className={`tip tip-${place} ${className}`}>
       {children}
     </span>
   )

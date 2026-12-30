@@ -202,8 +202,11 @@ the user asks in this conversation; see Authority in the root file.
   other one sits beside it. A button that is a picture alone is an
   `IconButton`, which won't compile without its name and shows it on hover
   and keyboard focus (`Tip`, for a link or a control whose words hide at
-  phone width). Recording, Live, New, Watched and a score are drawn once,
-  in `src/components/Marks.tsx`. A typed character doing a picture's job
+  phone width). A tooltip that isn't showing is `display: none`, never only
+  see-through, which leaves it laid out and widens the page at phone width;
+  one that shows is moved back inside the window. Recording, Live, New,
+  Watched and a score are drawn once, in `src/components/Marks.tsx`. A typed
+  character doing a picture's job
   (✕ ✓ ▶ ★ ↗, ‹ or › at a link's end, an arrow after a button's words, an
   emoji) fails `src/lib/typedIcons.test.ts`; › between two places and →
   between two values stay words. Cast and AirPlay are Google's and Apple's
