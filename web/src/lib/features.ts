@@ -216,7 +216,9 @@ const posters: Basic = {
     }
     // General's rule: a saved key overrides one in config.yaml, which is then only in waiting.
     if (!s.tmdbKeyHint && s.tmdbKeyFromConfig) return { state: 'config', on: true, line: `TMDB key from config.yaml · ${trailers}`, task: { label: 'Open General', href: '/settings/general' } }
-    return { state: 'on', line: [s.tmdbKeyHint ? `TMDB key ending ${s.tmdbKeyHint}` : 'TMDB key saved', trailers].join(' · '), task: { label: 'Change', href: '/settings/general' } }
+    // The server's hint starts with an ellipsis ("…4f2a"), which "ending" already says.
+    const ending = s.tmdbKeyHint?.replace(/^(…|\.{3})/, '')
+    return { state: 'on', line: [ending ? `TMDB key ending ${ending}` : 'TMDB key saved', trailers].join(' · '), task: { label: 'Change', href: '/settings/general' } }
   },
 }
 

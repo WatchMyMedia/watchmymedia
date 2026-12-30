@@ -67,7 +67,7 @@ const CASES: Record<string, Partial<Record<StateName, Change[]>>> = {
   },
   posters: {
     'not-set-up': [],
-    on: [(r) => { r.settings.tmdbConfigured = true; r.settings.tmdbKeyHint = '4f2a' }],
+    on: [(r) => { r.settings.tmdbConfigured = true; r.settings.tmdbKeyHint = '…4f2a' }],
     config: [(r) => { r.settings.tmdbConfigured = true; r.settings.tmdbKeyFromConfig = true }],
   },
   languages: {
@@ -223,7 +223,7 @@ const problemOf = (s: FeatureState) => (s.state === 'attention' ? s.problem : nu
 
 describe('a card says what its hub says', () => {
   it('Posters: a saved key wins over one in config.yaml, as General says', () => {
-    const s = stateOf(entry('posters'), (r) => { r.settings.tmdbConfigured = true; r.settings.tmdbKeyHint = '4f2a'; r.settings.tmdbKeyFromConfig = true })
+    const s = stateOf(entry('posters'), (r) => { r.settings.tmdbConfigured = true; r.settings.tmdbKeyHint = '…4f2a'; r.settings.tmdbKeyFromConfig = true })
     expect(s).toMatchObject({ state: 'on', line: 'TMDB key ending 4f2a · Trailers from YouTube on' })
   })
 
