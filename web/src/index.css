@@ -95,12 +95,15 @@ body {
   }
   /* A picture-only control's name (Tip and IconButton in components/Icon.tsx),
      shown beside it on hover and on keyboard focus; screen readers read the
-     control's own name. */
+     control's own name. It is not laid out until it shows: hidden but still
+     there, one near the right edge made the whole page wider than a phone.
+     --tip-shift is how far Tip moves it to stay inside the window. */
   .tip-host {
     position: relative;
   }
   .tip {
-    @apply pointer-events-none absolute z-50 whitespace-nowrap rounded-md bg-neutral-100 px-[9px] py-1 text-[12.5px] font-semibold leading-snug text-ground opacity-0 shadow-[0_6px_18px_rgba(0,0,0,.45)] transition-opacity duration-100;
+    @apply pointer-events-none absolute z-50 hidden w-max max-w-[calc(100vw-2.5rem)] whitespace-normal rounded-md bg-neutral-100 px-[9px] py-1 text-[12.5px] font-semibold leading-snug text-ground shadow-[0_6px_18px_rgba(0,0,0,.45)];
+    translate: var(--tip-shift, 0px);
   }
   .tip-below,
   .tip-below-start,
@@ -115,7 +118,7 @@ body {
   .tip-below,
   .tip-above {
     left: 50%;
-    translate: -50% 0;
+    translate: calc(-50% + var(--tip-shift, 0px));
   }
   .tip-below-start,
   .tip-above-start {
@@ -127,14 +130,16 @@ body {
   }
   @media (hover: hover) {
     .tip-host:hover > .tip {
-      @apply opacity-100 delay-300;
+      @apply block;
+      animation: tip-in 100ms 300ms backwards;
     }
   }
   .tip-host:focus-visible > .tip {
-    @apply opacity-100;
+    @apply block;
+    animation: tip-in 100ms backwards;
   }
   .tip-host[aria-expanded='true'] > .tip {
-    @apply opacity-0;
+    @apply hidden;
   }
   /* Primary action: burgundy with white text (13.6:1). */
   .btn-primary {
@@ -458,6 +463,13 @@ body {
 /* A ticked card keeps its wider ring under the pointer. */
 .picked .card:hover {
   @apply ring-[3px];
+}
+
+/* A tooltip fading in, after a moment under the pointer and at once on focus. */
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* The Skip button's fill in "skip after 3 s" mode; duration comes from the element. */
