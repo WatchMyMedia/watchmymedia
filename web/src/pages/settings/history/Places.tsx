@@ -8,8 +8,9 @@ import { Dialog } from '../../../components/Dialog'
 import { DoneTick, OpensElsewhere } from '../../../components/Icon'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, Field, ItemRow, Message, Pill, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
-import { errorText, useInstantSave } from '../../../components/settings/hooks'
+import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { useNow } from '../../../components/useNow'
+import { settingsHref } from '../../../lib/settingsRoutes'
 import { databasesWords, hiddenByWords, isAccountId, MAXMIND_ADDS, MAXMIND_SIGN_UP, MAXMIND_TERMS, maxMindRefusal, maxMindRemoved, maxMindSaved, PLACES_DETAIL, PROXY_ADDRESSES_GUIDE, PROXY_ADDRESSES_GUIDE_LABEL, removeMaxMindWords, turnOffWords, UNAVAILABLE, WHAT_IS_FETCHED, type PlacesSetting } from '../../../lib/addressWords'
 
 /** How long to watch for what a check for newer databases found, when the server hasn't said. */
@@ -84,8 +85,13 @@ function HiddenByProxy({ hidden }: { hidden: PlacesSetting['hiddenBy'] }) {
 
 const unmoved = (asked: PlacesSetting, now: PlacesSetting | undefined) => asked.checkedAt === now?.checkedAt && asked.error === now?.error && asked.databaseDate === now?.databaseDate
 
-/** The switch: on fetches the databases at once, and off asks first, as it deletes them. */
+/**
+ * Off, the row opens Turn on Where addresses are, which says what is fetched
+ * before anything is; on, it is a switch, and off asks first, as it deletes
+ * the databases.
+ */
 function LookupRow({ p }: { p: PlacesSetting }) {
+  const go = useGo()
   const update = useUpdateSettings()
   const note = useInstantSave()
   const [stopping, setStopping] = useState(false)
@@ -94,7 +100,10 @@ function LookupRow({ p }: { p: PlacesSetting }) {
     <ItemRow
       title="Say roughly where addresses are"
       detail={PLACES_DETAIL}
-      control={<Switch label="Say roughly where addresses are" checked={p.enabled} disabled={!p.available || note.state.status === 'saving'} onChange={(on) => { note.reset(); if (on) void turn(true); else setStopping(true) }} />}
+      control={p.enabled || !p.available
+        ? <Switch label="Say roughly where addresses are" checked={p.enabled} disabled={!p.available || note.state.status === 'saving'} onChange={(on) => { note.reset(); if (on) void turn(true); else setStopping(true) }} />
+        // Just turned off here, the button takes the switch's focus.
+        : <Button small autoFocus={note.state.status === 'saved'} onClick={() => go(settingsHref('history', 'places'))}>Turn on…</Button>}
     >
       {p.available
         ? <p className="mt-1.5 text-sm text-neutral-400">{WHAT_IS_FETCHED[p.source]} Turning this off deletes them.</p>
