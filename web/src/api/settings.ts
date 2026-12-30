@@ -25,6 +25,20 @@ export function testTMDB(apiKey: string) {
   return api.POST('/api/settings/tmdb/test', { body: { apiKey } }).then(unwrap)
 }
 
+/**
+ * Whether an address reaches this server: the server opens it and looks for
+ * itself there. It saves nothing; Away from home saves the address once the
+ * answer is `ok`.
+ */
+export type OutsideAddressCheck = { ok: boolean; address: string; reason?: 'invalid' | 'unreachable' | 'not_this_server'; message: string }
+
+// The route is the server's newest; until its generated types are in, its reply is the contract's.
+type Untyped = { POST: (path: string, init: { body: unknown }) => Promise<{ data?: unknown; error?: unknown; response: Response }> }
+
+export async function checkOutsideAddress(address: string): Promise<OutsideAddressCheck> {
+  return unwrap((await (api as unknown as Untyped).POST('/api/settings/outside-address/check', { body: { address } })) as { data?: OutsideAddressCheck; error?: unknown; response: Response })
+}
+
 /** Checks a token from Try it with whichever sign-in check is on. */
 export function checkChallenge(token: string) {
   return api.POST('/api/settings/challenge/check', { body: { token } }).then(unwrap)

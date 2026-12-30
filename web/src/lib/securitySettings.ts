@@ -18,6 +18,15 @@ export const PROTECTION_STEPS: readonly FlowStep[] = [
   { key: 'on', label: 'On' },
 ]
 
+/** Each step's title, in the check's words: the heading on the step, and how another task that holds these steps names them. */
+export function protectionTitle(step: string, check: CheckProvider | null): string {
+  if (step === 'get') return check ? `Get two keys from ${CHECKS[check].company}` : 'Get two keys'
+  if (step === 'keys') return 'Enter the keys'
+  if (step === 'try') return 'Try the check'
+  if (step === 'on') return 'Sign-in protection is on'
+  return 'Choose a check'
+}
+
 export type ProtectionAddress = { check: CheckProvider | null; step?: string }
 
 /**

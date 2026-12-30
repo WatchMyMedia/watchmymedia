@@ -32,9 +32,9 @@ export function TurnOffProtectionDialog({ check, onClose, onStart, onDone, onFai
 /**
  * Turn admin settings away from home off. Away from
  * home it says first that it closes server settings for this admin too, and
- * it asks for the password.
+ * it asks for the password. `onDone` runs once it is off, in place of `onClose`.
  */
-export function TurnOffRemoteAdminDialog({ away, onClose }: { away: boolean; onClose: () => void }) {
+export function TurnOffRemoteAdminDialog({ away, onClose, onDone = onClose }: { away: boolean; onClose: () => void; onDone?: () => void }) {
   const update = useUpdateSettings()
   return (
     <ConfirmDialog
@@ -43,7 +43,7 @@ export function TurnOffRemoteAdminDialog({ away, onClose }: { away: boolean; onC
       guarded
       busy={update.isPending}
       error={update.isError && visibleConfirmationError(update.error) ? errorText(update.error) : undefined}
-      onConfirm={() => update.mutate({ remoteAdmin: false }, { onSuccess: onClose })}
+      onConfirm={() => update.mutate({ remoteAdmin: false }, { onSuccess: onDone })}
       onClose={onClose}
     >
       {away && <p className="text-sm font-semibold text-amber-300">You’re away from home, so this closes server settings for you too, straight away.</p>}
