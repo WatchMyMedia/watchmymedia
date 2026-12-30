@@ -151,10 +151,11 @@ export function HouseholdLanguagesFlow() {
     <FlowFrame
       tab="subtitles"
       crumbs={settingsCrumbs('subtitles', { label: 'Languages for the household' })}
+      exit={from === 'features' ? { label: 'Setup & features', href: '/settings/features' } : undefined}
       title="Languages for the household"
       lede="The languages people on this server watch in, in order. The first one a title has is used."
       help={gate || !saved ? undefined : <HouseholdHelp />}
-      back={gate ? { label: 'Back to Audio & subtitles', href: hub } : { label: 'Cancel', href: hub }}
+      back={gate ? { label: 'Back to Audio & subtitles', href: hub } : { label: 'Cancel', href: from === 'features' ? '/settings/features' : hub }}
       next={gate || !saved ? undefined : {
         label: 'Save languages',
         onClick: save,

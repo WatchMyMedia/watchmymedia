@@ -69,7 +69,6 @@ export function ConversionStep({ ctx }: { ctx: SetupContext }) {
               </select>
             </div>
           </Card>
-          <p className="mt-3 text-sm text-neutral-400">Files a device can play as they are keep their original quality. Settings › Transcoding has the rest: a GPU of your choice, workers on other machines and the test’s details.</p>
         </>
       ) : settings.isError ? (
         <Message tone="err" title="Couldn’t load the transcoding settings" actions={<Button small onClick={() => void settings.refetch()}>Try again</Button>}>{errorText(settings.error)}</Message>

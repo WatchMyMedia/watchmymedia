@@ -83,13 +83,15 @@ export function sourcesNext(saved: LibraryType[], drafts: FolderDrafts, tunerSav
     return n + (work.create ? 1 : 0) + work.folders.length
   }, 0)
   const plan = liveTVSetupPlan(saved.length + made.length, tunerSaved)
+  // The steps drawn: with nothing chosen yet, the path with folders, which most take.
+  const shown = plan.canContinue ? plan : { ...liveTVSetupPlan(1, false), canContinue: false }
   // One folder a card, each making its library, is named for what it makes; anything more is counted.
   const label = toAdd.length === 0
-    ? `Continue to ${plan.steps[1].label}`
+    ? `Continue to ${shown.steps[1].label}`
     : folders === made.length
       ? `Add ${toAdd.length === 1 ? libraryLabel(toAdd[0]) : 'folders'} and continue`
       : `Add ${folders.toLocaleString()} folder${folders === 1 ? '' : 's'} and continue`
-  return { toAdd, plan, label, enabled: plan.canContinue }
+  return { toAdd, plan, shown, label, enabled: plan.canContinue }
 }
 
 /** Said under Next when adding a folder failed, so the way on is clear. */
@@ -216,7 +218,7 @@ export function setupFacts(input: {
     openSubtitles: !sub.available ? 'unavailable' : !sub.username ? 'signed-out' : sub.account ? 'signed-in' : 'failed',
     away: input.away,
     awayReady: !!s.outsideAddress && protection,
-    encoder: caps ? { using: caps.hwaccel === 'software' ? 'Software encoder' : encoderLabel(caps.hwaccel), chosen: s.hwaccel === 'auto' ? 'Auto' : encoderLabel(s.hwaccel), test: encoderTest(s.hwaccel, caps) } : undefined,
+    encoder: caps ? { using: caps.hwaccel === 'software' ? 'Software encoder' : encoderName(caps.hwaccel), chosen: s.hwaccel === 'auto' ? 'Auto' : encoderName(s.hwaccel), test: encoderTest(s.hwaccel, caps) } : undefined,
     backupKeep: s.backupKeep,
   }
 }
@@ -397,6 +399,12 @@ export function accountRefusal(status: number, words: string): { title: string; 
   return { title: 'The account isn’t saved', body: `${words} Your languages aren’t affected.` }
 }
 
+/** An encoder with the maker of the GPU it needs, for someone choosing one for the first time. */
+export function encoderName(backend: string): string {
+  const maker: Record<string, string> = { nvenc: 'NVIDIA', qsv: 'Intel', amf: 'AMD' }
+  return maker[backend] ? `${encoderLabel(backend)} (${maker[backend]})` : encoderLabel(backend)
+}
+
 type Caps = NonNullable<Settings['capabilities']>
 
 /**
@@ -411,10 +419,10 @@ export function conversionWords(preference: string, caps: Caps | undefined): {
 } {
   const test = encoderTest(preference, caps)
   if (!caps || test === 'testing') {
-    return { name: preference === 'auto' ? 'Choosing an encoder' : encoderLabel(preference), pill: { tone: 'off', label: 'Testing' }, line: 'The server is converting a short clip to see what it can do. This takes a minute or so.' }
+    return { name: preference === 'auto' ? 'Choosing an encoder' : encoderName(preference), pill: { tone: 'off', label: 'Testing' }, line: 'The server is converting a short clip to see what it can do. This takes a minute or so.' }
   }
   const software = caps.hwaccel === 'software'
-  const name = software ? 'Software encoder' : encoderLabel(caps.hwaccel)
+  const name = software ? 'Software encoder' : encoderName(caps.hwaccel)
   const height = caps.maxHeight >= 2160 ? 'up to 4K' : 'up to 1080p'
   if (test === 'failed') {
     return {
@@ -422,13 +430,23 @@ export function conversionWords(preference: string, caps: Caps | undefined): {
       pill: { tone: 'warn', label: 'In use for now' },
       line: `${software ? 'This server’s processor converts video' : `${name} converts video`}: ${height}.`,
       failed: {
-        title: `${encoderLabel(preference)} failed its test`,
-        body: `${software ? 'This server’s processor' : name} converts video for now, and setup can finish as it is. ${failureAdvice(preference).replace(/test again\.$/, 'check again here or in Settings › Transcoding.')}`,
+        title: `${encoderName(preference)} failed its test`,
+        body: failedBody(preference, software ? 'this server’s processor' : name),
       },
     }
   }
   const how = preference === 'auto' ? 'Chosen automatically.' : 'Chosen in Settings.'
   return { name, pill: { tone: 'ok', label: 'Working' }, line: `${how} The test converted a short clip with ${software ? 'this server’s processor' : 'this server’s GPU'}: ${height}.` }
+}
+
+/** Why the chosen encoder failed, who converts video meanwhile, and that setup can finish. */
+function failedBody(preference: string, who: string): string {
+  const again = 'Check again here or in Settings › Transcoding.'
+  if (['nvenc', 'qsv', 'amf'].includes(preference)) {
+    return `The GPU’s driver didn’t answer, so ${who} converts video for now. Setup can finish as it is. After fixing the driver, ${again}`
+  }
+  const advice = failureAdvice(preference).replace(/,? then test again\.$/, '.')
+  return `${advice} Until then ${who} converts video, and setup can finish as it is. After that, ${again}`
 }
 
 // ---------------------------------------------------------------- leaving

@@ -45,6 +45,12 @@ describe('the stepper', () => {
     expect(stepStates(steps, 'libraries')).toEqual(['done', 'now', 'todo', 'todo'])
     expect(stepStates(steps, 'saved')).toEqual(['done', 'done', 'done', 'done'])
   })
+
+  it('draws the last step as current when the finished screen comes after it', () => {
+    expect(stepStates(steps, 'saved', false)).toEqual(['done', 'done', 'done', 'now'])
+    expect(stepStates(steps, 'libraries', false)).toEqual(['done', 'now', 'todo', 'todo'])
+    expect(stepStates(steps, 'saved', true)).toEqual(['done', 'done', 'done', 'done'])
+  })
   it('reads as a line on phones', () => {
     expect(phoneStepLine(steps, 'libraries')).toBe('Step 2 of 4 · Libraries · next: Review')
     expect(phoneStepLine(steps, 'saved')).toBe('Step 4 of 4 · Saved')

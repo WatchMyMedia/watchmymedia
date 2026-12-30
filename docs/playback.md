@@ -403,6 +403,11 @@ has (never a commentary or audio description), otherwise on the file’s default
 adds audio languages without having chosen how subtitles start gets subtitles for audio they
 don’t follow.
 
+An admin sets the household's languages, in order, in first-run setup or under
+Settings › Audio & subtitles › Languages for the household; the one list is used for audio and
+for subtitles. Someone who hasn't chosen their own languages gets the household's, and the
+server's fallback subtitle languages start from them until an admin sets their own.
+
 Subtitle size (Smaller, Normal, Larger, Largest), in Settings › Audio & subtitles, is each
 person's too, and each app draws its subtitles at it; subtitles drawn with their own styles
 (ASS) and those burned into the picture keep theirs. The browser and the Cast receiver draw

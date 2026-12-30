@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import { librariesQuery, liveTVCapabilitiesQuery, liveTVSettingsQuery, serverQuery } from '../api/queries'
 import { settingsQuery, useAddLibraryFolder, useCreateLibrary } from '../api/settings'
-import { awayAnswerOf, householdList } from '../api/setup'
+import { awayAnswerOf, householdList, markFeaturesSeen } from '../api/setup'
 import { FolderCheckNote, LibraryForm } from '../components/LibraryForm'
 import { Panel, secondaryButton } from '../components/SettingsPanel'
 import { LoadingRows } from '../components/settings/Frame'
@@ -41,6 +41,13 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
   const liveSettings = useQuery(liveTVSettingsQuery)
   const settings = useQuery(settingsQuery)
   const navigate = useNavigate({ from: '/setup' })
+  const router = useRouter()
+  // Leaving setup, by Exit or any other way once the leave check has let
+  // it go, marks this version's features seen; moving between steps keeps
+  // setup open. (A check that keeps someone on the step leaves it open.)
+  useEffect(() => () => {
+    if (router.state.location.pathname !== '/setup') void markFeaturesSeen()
+  }, [router])
   const libs = libraries.data?.items ?? []
   const sources = liveSettings.data?.sources ?? []
   const tunerSaved = capabilities.data?.setupComplete === true || sources.length > 0
@@ -105,7 +112,7 @@ function SourcesStep({ ctx }: { ctx: SetupContext }) {
   const has = (type: LibraryType) => libs.find((l) => l.type === type)
   const next = sourcesNext(libraryTypes.filter((t) => has(t)), drafts, tunerSaved, { movie: has('movie'), tv: has('tv') })
   // Step one shows the path the server takes once its typed folders are added.
-  const shown: SetupContext = { ...ctx, plan: next.plan, saved: ctx.plan }
+  const shown: SetupContext = { ...ctx, plan: next.shown, saved: ctx.plan }
 
   const editDraft = (type: LibraryType, draft: FolderDraft) => {
     setDrafts((d) => ({ ...d, [type]: draft }))
@@ -178,7 +185,7 @@ function SourcesStep({ ctx }: { ctx: SetupContext }) {
     <SetupFrame
       ctx={shown}
       title="What will this server play?"
-      lede={<>Add movie or TV folders, an HDHomeRun antenna tuner, or both. A tuner alone is enough. In Docker, library folders are the ones you mounted, usually <code>/movies</code> and <code>/tv</code>. Movies and TV Shows can each be in more than one folder, such as one per drive: they are listed together.</>}
+      lede={<>Add movie or TV folders, an HDHomeRun antenna tuner, or both. A tuner alone is enough. In Docker, library folders are the ones you mounted, usually <code>/movies</code> and <code>/tv</code>.</>}
       skipCaption={failedHint ? <span role="alert" className="text-neutral-300">{failedHint}</span> : undefined}
       next={{
         label: adding ? `Adding ${libraryLabel(adding)}…` : next.label,

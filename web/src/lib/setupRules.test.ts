@@ -101,7 +101,11 @@ describe('first-run hints', () => {
 
 describe('step one Next', () => {
   it('stays disabled with nothing typed, nothing added and no tuner', () => {
-    expect(sourcesNext([], drafts(), false)).toMatchObject({ toAdd: [], enabled: false, label: 'Continue to Away from home' })
+    const next = sourcesNext([], drafts(), false)
+    expect(next).toMatchObject({ toAdd: [], enabled: false, label: 'Continue to Posters, details and trailers' })
+    // With nothing chosen, the steps drawn are those with folders, and there is still no Exit.
+    expect(next.shown.steps.map((s) => s.key)).toEqual(['sources', 'tmdb', 'subtitles', 'away', 'transcode'])
+    expect(setupExit(next.shown)).toBeNull()
   })
 
   it('adds a typed folder rather than dropping it, even before any library exists', () => {
@@ -365,12 +369,12 @@ describe('the last screen', () => {
       trailers: false,
       openSubtitles: 'signed-in',
       languages: ['en'],
-      encoder: { using: 'Software encoder', chosen: 'NVIDIA NVENC', test: 'failed' },
+      encoder: { using: 'Software encoder', chosen: 'NVENC (NVIDIA)', test: 'failed' },
     }))
     const detail = (key: string) => screen.setUp.find((l) => l.key === key)?.detail
     expect(detail('tmdb')).toBe('TMDB key from config.yaml · Trailers from YouTube off')
     expect(detail('subtitles')).toBe('English · OpenSubtitles signed in')
-    expect(detail('transcode')).toBe('Software encoder for now: NVIDIA NVENC didn’t pass its test')
+    expect(detail('transcode')).toBe('Software encoder for now: NVENC (NVIDIA) didn’t pass its test')
   })
 })
 
@@ -411,7 +415,11 @@ describe('the steps’ words', () => {
     expect(passed.failed).toBeUndefined()
     const failed = conversionWords('nvenc', caps)
     expect(failed.pill).toEqual({ tone: 'warn', label: 'In use for now' })
-    expect(failed.failed?.body).toMatch(/^This server’s processor converts video for now, and setup can finish as it is\./)
+    expect(failed.failed).toEqual({
+      title: 'NVENC (NVIDIA) failed its test',
+      body: 'The GPU’s driver didn’t answer, so this server’s processor converts video for now. Setup can finish as it is. After fixing the driver, Check again here or in Settings › Transcoding.',
+    })
+    expect(conversionWords('vaapi', caps).failed?.body).toBe('That usually means the server can’t reach the GPU. In Docker, pass /dev/dri to the container. Until then this server’s processor converts video, and setup can finish as it is. After that, Check again here or in Settings › Transcoding.')
   })
 })
 

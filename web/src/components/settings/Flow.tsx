@@ -42,7 +42,7 @@ let shown: { flow: string; index: number } | null = null
  * The page's Settings sidebar and app bar are not drawn while it is open.
  */
 export function FlowFrame({
-  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed, leaving, arrived, exit: exitTo, phoneLine,
+  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed, leaving, arrived, exit: exitTo, phoneLine, doneAfterSteps,
 }: {
   tab: SettingsTab
   crumbs: Crumb[]
@@ -78,6 +78,8 @@ export function FlowFrame({
   arrived?: string
   /** Where Exit goes and what it names, in place of the breadcrumb's parent; null draws no Exit. */
   exit?: Crumb | null
+  /** The finished screen comes after the last step rather than being it, so the last step is drawn as current until `finished`. */
+  doneAfterSteps?: boolean
   /** The stepper's line on phones, in place of "Step 2 of 4 · …". */
   phoneLine?: string
 }) {
@@ -191,7 +193,7 @@ export function FlowFrame({
           <span className="ml-auto sm:ml-0"><AwayChips /></span>
         </div>
       </header>
-      {steps && steps.length > 1 && current && !member && <Stepper steps={steps} current={current} stepHref={finished || closed ? undefined : stepHref} phoneLine={phoneLine} />}
+      {steps && steps.length > 1 && current && !member && <Stepper steps={steps} current={current} stepHref={finished || closed ? undefined : stepHref} phoneLine={phoneLine} finished={doneAfterSteps ? !!finished : undefined} />}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-10 md:px-7">
         <form id={formId} onSubmit={submit} noValidate className={wide ? '' : 'max-w-4xl'}>
           {body}
@@ -250,8 +252,8 @@ function FinishedHead({ tone, title, lede, headingRef }: { tone: 'ok' | 'partial
 
 /** Numbered steps; finished ones are ticked links back. On phones, a
  * progress bar and "Step 2 of 4 · Libraries · next: Review". */
-export function Stepper({ steps, current, stepHref, phoneLine }: { steps: readonly FlowStep[]; current: string; stepHref?: (key: string) => string; phoneLine?: string }) {
-  const states = stepStates(steps, current)
+export function Stepper({ steps, current, stepHref, phoneLine, finished }: { steps: readonly FlowStep[]; current: string; stepHref?: (key: string) => string; phoneLine?: string; finished?: boolean }) {
+  const states = stepStates(steps, current, finished)
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pt-4 md:px-7">
       <div className="sm:hidden">
