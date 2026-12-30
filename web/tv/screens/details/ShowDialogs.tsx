@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { deletePreviewQuery, useDeleteItem, useReplaceFile, type DeleteItem, type DeleteResult, type ReplaceResult } from '../../../src/api/delete'
 import type { components } from '../../../src/api/schema'
@@ -8,6 +8,7 @@ import { Dialog, type DialogAction } from '../../ui/Overlays'
 import { problemWords } from '../../ui/problemWords'
 import { fileName } from './movieLabels'
 import { deleteWhere, replaceBody, unansweredLines } from './showLabels'
+import { upToHereCovers, upToHereQuestion } from './upToHere'
 import { Icon } from '../../ui/Icon'
 
 type Episode = components['schemas']['Episode']
@@ -85,3 +86,16 @@ export function ReplaceDialog({ app, kicker, file, onReplaced, onClose }: { app:
   </Dialog>
 }
 
+/**
+ * The question Mark watched up to here asks: how many it marks, once the
+ * server has counted them, and what that covers. Focus starts on Mark
+ * watched, the press before having asked for it; Return is Cancel.
+ */
+export function UpToHereDialog({ count, season, episode, seasons, onMark, onClose }: { count?: number; season: number; episode: number; seasons: components['schemas']['Season'][]; onMark(): void; onClose(): void }) {
+  return <Dialog title={upToHereQuestion(count)} onCancel={onClose} actions={[
+    { id: 'upto/mark', label: 'Mark watched', variant: 'primary', start: true, onPress: onMark },
+    { id: 'upto/cancel', label: 'Cancel', onPress: onClose },
+  ]}>
+    <p className="dt-dialog-body">{upToHereCovers(season, episode, seasons).map((s) => <Fragment key={s}><span className="dt-dialog-sentence">{s}</span> </Fragment>)}</p>
+  </Dialog>
+}

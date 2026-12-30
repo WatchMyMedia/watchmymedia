@@ -197,6 +197,16 @@ checks and tests see Samsung's.
   ends a title's facts with its `leadRating` (`leadFact`, from the same file).
   Episodes keep TMDB's score. The scores arrive in the replies the screens
   already load.
+  Level 52's (`from52()`): Mark watched up to here, a row of an episode's
+  More (`screens/details/upToHere.ts`), and the only part of acting on
+  several titles this app has: a TV selects nothing. The server says how
+  many it marks (`throughQuery`, asked once More shows the row) and marks
+  them (`bulkWatch` with `through`), both the web's own calls in
+  `../src/api/bulk.ts`. The app asks once before marking, with focus on Mark
+  watched, because a remote can't reach a note's Undo; so it offers none and
+  drops the reply's undo token. The row isn't on a special or on the show's
+  first episode, which have none before them, and it marks on the current
+  server only, as the season's and the show's marks do.
 - **Samsung's store identity** in `platform/samsung/public/config.xml` is permanent: the widget id,
   package id `cPFf0iV3Li` and application id `cPFf0iV3Li.WatchMyMedia` never
   change, and every update is signed with the same Samsung author certificate.
@@ -490,8 +500,8 @@ level 34 sends no counts, so its shows get neither count nor bar.
   end. `VScroll`: a vertical list moved with a transform (`align="start"`
   for one row a screen). `Chips`: chosen is a gold underline.
 - `Dialog` (centred, 960px, `narrow` 820, never taller than the safe area;
-  focus on the `safe` action, which Return also takes; a `foot` line under
-  the actions), `SidePanel` (760px from the right, `wide` 960, `side`
+  focus on the `safe` action, which Return also takes, or on the one marked
+  `start`; a `foot` line under the actions), `SidePanel` (760px from the right, `wide` 960, `side`
   `left` for Servers; a `sub` line, an `above` part that stays over the
   body, and a `foot` that stays under it, where a panel's actions go;
   `bodyKey` takes the body back to its top) with `Option` rows (a radio
@@ -509,7 +519,9 @@ level 34 sends no counts, so its shows get neither count nor bar.
   `Skeleton`, `SkeletonText`, `SkeletonRow`, `ProblemScreen` (a title, why,
   the first action focused, a `foot` line), `TextField`, `QrCode`.
 - `showNote(text)` (`ui/notes.ts`): a short note top right that takes no
-  focus, drawn once by the app (`Notes`).
+  focus, drawn once by the app (`Notes`). A title page's notice (`useNotice`)
+  is drawn in the same place: its `say` takes a note down, and a screen that
+  shows a note takes its notice down first (`clear`).
 - `leftWords`, `endsAtWords` (`ui/timeWords.ts`): "29 min left", "Ends at
   8:41 PM", the same on Home, the title pages and the player.
 - `problemWords(error)` and `signInWords(error)` for failures.
