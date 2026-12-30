@@ -332,17 +332,21 @@ type HealthOutput struct {
 // one run in the background (previewBulkDelete, startBulkDelete,
 // getBulkDelete, stopBulkDelete, and the delete.progress and delete.finished
 // events). A server below this level answers these routes 404.
-// 53: setting the server up and Setup & features. For admins: Settings.householdLanguages and
-// updateSettings' householdLanguages (the languages of everyone who has
-// saved none of their own, which getPreferences then gives them, marked
-// languagesFromHousehold, and where the subtitle search's own languages
-// start), Settings.setupPutAway and updateSettings' setupPutAway (the
-// basics put away for now), Settings.away and updateSettings' awayAnswer
-// (what setup was told about watching away from home, and whether anyone
-// reached the server from outside in 30 days), featuresSeen on getMe and
-// getAuthStatus with markFeaturesSeen (what of the features an admin has
-// seen), getUpdateStatus' currentNotes (this release's notes) and
-// checkOutsideAddress (whether an address reaches this server).
+// 53: setting the server up and Setup & features. For admins:
+// Settings.householdLanguages and updateSettings' householdLanguages (the
+// languages of everyone who has saved none of their own, or saved an empty
+// list, which getPreferences then gives them, marked
+// languagesFromHousehold, with subtitles for foreign audio on until they
+// choose; where the subtitle search's own languages start; and how many
+// accounts there are and how many play with them), Settings.setupPutAway
+// and updateSettings' setupPutAway (the basics put away for now),
+// Settings.away and updateSettings' awayAnswer (what setup was told about
+// watching away from home, and whether anyone reached the server from
+// outside in 30 days), featuresSeen on getMe and getAuthStatus with
+// markFeaturesSeen (what of the features an admin has seen, and when they
+// put away Home's steps of setup), getUpdateStatus' currentNotes (this
+// release's notes) and checkOutsideAddress (whether an address reaches
+// this server, which asks for the password away from home).
 const APILevel = 53
 
 // ServerInfo identifies the server to apps before anyone signs in.

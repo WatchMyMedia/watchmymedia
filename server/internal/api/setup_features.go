@@ -26,6 +26,8 @@ import (
 type HouseholdLanguages struct {
 	Audio     []string `json:"audio" nullable:"false" doc:"Audio languages, BCP 47, in order: a person who has saved no audio languages of their own plays with these. Empty while none are kept."`
 	Subtitles []string `json:"subtitles" nullable:"false" doc:"Subtitle languages, BCP 47, in order: a person who has saved no subtitle languages of their own plays with these, and the subtitle search's own languages start from them until an admin sets those. Empty while none are kept."`
+	People    *int64   `json:"people,omitempty" required:"false" doc:"How many accounts the server has. Absent when they couldn't be counted."`
+	Following *int64   `json:"following,omitempty" required:"false" doc:"How many of those accounts have no language list of their own, audio or subtitles, and so play with these: someone with a list of either kind isn't counted. A list saved empty counts as none. Absent when they couldn't be counted."`
 }
 
 // HouseholdLanguagesUpdate replaces the lists that are sent.
@@ -119,6 +121,13 @@ func setupSettings(ctx context.Context, deps Deps, s *Settings) {
 		deps.Log.WarnContext(ctx, "could not read the household's languages", "err", err)
 	} else {
 		s.HouseholdLanguages = &HouseholdLanguages{Audio: audio, Subtitles: subs}
+		if deps.Queries != nil {
+			if n, err := deps.Queries.CountLanguageFollowers(ctx); err != nil {
+				deps.Log.WarnContext(ctx, "could not count who plays with the household's languages", "err", err)
+			} else {
+				s.HouseholdLanguages.People, s.HouseholdLanguages.Following = &n.People, &n.OnHousehold
+			}
+		}
 	}
 	if s.SetupPutAway, err = deps.Settings.PutAway(ctx); err != nil {
 		deps.Log.WarnContext(ctx, "could not read the basics put away", "err", err)

@@ -9,6 +9,33 @@ import (
 	"context"
 )
 
+const countLanguageFollowers = `-- name: CountLanguageFollowers :one
+SELECT CAST(COUNT(*) AS INTEGER) AS people,
+    CAST(COALESCE(SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM user_preferences p
+        WHERE p.user_id = users.id
+          AND p.key IN ('audio.languages', 'subtitles.languages')
+          AND json_valid(p.value) AND json_type(p.value) = 'array' AND json_array_length(p.value) > 0
+    ) THEN 0 ELSE 1 END), 0) AS INTEGER) AS on_household
+FROM users
+`
+
+type CountLanguageFollowersRow struct {
+	People      int64 `json:"people"`
+	OnHousehold int64 `json:"on_household"`
+}
+
+// The accounts, and those of them with no language list of their own,
+// audio or subtitles, who play with the household's. A list kept empty,
+// or one that can't be read, is none, as the playback preferences read it.
+// One look in user_preferences' key for each account.
+func (q *Queries) CountLanguageFollowers(ctx context.Context) (CountLanguageFollowersRow, error) {
+	row := q.db.QueryRowContext(ctx, countLanguageFollowers)
+	var i CountLanguageFollowersRow
+	err := row.Scan(&i.People, &i.OnHousehold)
+	return i, err
+}
+
 const countUsers = `-- name: CountUsers :one
 SELECT COUNT(*) FROM users
 `

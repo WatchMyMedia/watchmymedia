@@ -20,6 +20,20 @@ UPDATE users SET
     features_seen_setup_strip = CASE WHEN CAST(sqlc.arg(setup_strip) AS INTEGER) = 1 THEN CAST(sqlc.arg(version) AS TEXT) ELSE features_seen_setup_strip END
 WHERE id = sqlc.arg(id);
 
+-- name: CountLanguageFollowers :one
+-- The accounts, and those of them with no language list of their own,
+-- audio or subtitles, who play with the household's. A list kept empty,
+-- or one that can't be read, is none, as the playback preferences read it.
+-- One look in user_preferences' key for each account.
+SELECT CAST(COUNT(*) AS INTEGER) AS people,
+    CAST(COALESCE(SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM user_preferences p
+        WHERE p.user_id = users.id
+          AND p.key IN ('audio.languages', 'subtitles.languages')
+          AND json_valid(p.value) AND json_type(p.value) = 'array' AND json_array_length(p.value) > 0
+    ) THEN 0 ELSE 1 END), 0) AS INTEGER) AS on_household
+FROM users;
+
 -- name: ListSignInAddressesSince :many
 -- The addresses sign-ins used since a time, for whether anyone reached the
 -- server from outside: sessions are few, so the table is read whole.

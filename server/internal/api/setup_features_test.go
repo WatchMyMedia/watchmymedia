@@ -70,6 +70,45 @@ func TestSetupSettingsOnANewServer(t *testing.T) {
 	}
 }
 
+// Settings counts the accounts, and those who play with the household's
+// languages: no list of their own of either kind, a list saved empty
+// counting as none.
+func TestHouseholdLanguagesCountWhoFollows(t *testing.T) {
+	t.Parallel()
+	e := newTestServer(t)
+	counts := func() (int64, int64) {
+		t.Helper()
+		h := readSetup(t, e).HouseholdLanguages
+		if h == nil || h.People == nil || h.Following == nil {
+			t.Fatalf("no counts in %+v", h)
+		}
+		return *h.People, *h.Following
+	}
+	if people, following := counts(); people != 1 || following != 1 {
+		t.Errorf("the admin alone: %d people, %d following", people, following)
+	}
+	save := func(token, body string) {
+		t.Helper()
+		if r := doJSON(t, nil, http.MethodPut, e.URL+"/api/me/preferences", body, nil, "Authorization", "Bearer "+token); r.StatusCode != http.StatusOK {
+			t.Fatalf("saving %s -> %d %s", body, r.StatusCode, r.Body)
+		}
+	}
+	createUser(t, e, "robin", "password2")
+	robin := deviceLogin(t, e.URL, "robin", "password2", "robins-phone", "Robin's phone")
+	createUser(t, e, "sasha", "password3")
+	sasha := deviceLogin(t, e.URL, "sasha", "password3", "sashas-phone", "Sasha's phone")
+	save(robin.Token, `{"subtitles":{"languages":["fr"]}}`)
+	save(sasha.Token, `{"audio":{"languages":[]},"subtitles":{"languages":[]}}`)
+	if people, following := counts(); people != 3 || following != 2 {
+		t.Errorf("with a member's own subtitles: %d people, %d following", people, following)
+	}
+	save(sasha.Token, `{"audio":{"languages":["de"]}}`)
+	save(robin.Token, `{"subtitles":{"languages":[]}}`)
+	if people, following := counts(); people != 3 || following != 2 {
+		t.Errorf("after the members changed theirs: %d people, %d following", people, following)
+	}
+}
+
 // The household's languages are everyone's who has saved none of their
 // own: what the server plays them with, and what getPreferences says, so
 // the apps choose the same. A list someone saved, an empty one too, is

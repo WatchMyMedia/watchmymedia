@@ -407,7 +407,8 @@ An admin can also set the household’s languages, audio and subtitle (servers f
 Someone who has no audio languages of their own plays with the household’s, and the same goes
 for subtitle languages; their Settings shows the household’s list, marked as the household’s,
 until they save one. An empty list counts as none: clearing their own list goes back to the
-household’s. An app that doesn’t read that mark shows the household’s languages as the
+household’s. Settings says how many of the server’s accounts play with the household’s
+languages: those with no list of their own of either kind. An app that doesn’t read that mark shows the household’s languages as the
 person’s own, and saving them there makes them so. While their audio languages are the
 household’s and they haven’t chosen how subtitles start, they get subtitles for audio they
 don’t follow, as they would with a list of their own.
