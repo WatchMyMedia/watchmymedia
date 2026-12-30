@@ -564,7 +564,7 @@ export function runHeadline(r: BulkDeleteRun): string {
   const went = deletedItems(r)
   const all = wentCounts(going)
   const size = r.size > 0 ? `, ${formatBytes(r.size)}` : ''
-  if (r.state === 'stopped') return `Stopped. Deleted ${went.length} of ${titlesWords(all)}${size}.`
+  if (r.state === 'stopped' && went.length < going.length) return `Stopped. Deleted ${went.length} of ${titlesWords(all)}${size}.`
   if (went.length === going.length) return `Deleted ${titlesWords(wentCounts(went))}${size}.`
   if (went.length === 0) return `Nothing was deleted.`
   return `Deleted ${went.length} of ${titlesWords(all)}.`

@@ -457,6 +457,30 @@ describe('the run’s line', () => {
     expect(runKept(run())).toBeUndefined()
   })
 
+  it('counts the same titles while it runs as when it ends: not those no app manages', () => {
+    // The server counts what goes in titles, so a run of 4 movies and one no app manages runs "of 4" and ends "of 4".
+    const items = [
+      item({ id: 1, state: 'deleted' }),
+      item({ id: 2, state: 'failed', errors: [{ connectionId: 1, connection: 'Radarr', files: 0, size: 0, error: 'it didn’t answer' }] }),
+      item({ id: 3, state: 'kept' }),
+      item({ id: 4, state: 'deleted' }),
+      item({ id: 5, state: 'failed', errors: [{ connectionId: 1, connection: 'Radarr', files: 0, size: 0, error: 'it didn’t answer' }] }),
+    ]
+    expect(runHeadline(run({ titles: 4, done: 0, kept: 1, items: items.map((i) => ({ ...i, state: i.state === 'kept' ? 'kept' : 'waiting' })) }))).toBe('Deleting 0 of 4…')
+    const ended = run({ state: 'finished', titles: 4, done: 4, kept: 1, failed: 2, items })
+    expect(runHeadline(ended)).toBe('Deleted 2 of 4 movies.')
+    expect(runFailures(ended)).toEqual(['Radarr couldn’t delete 2: it didn’t answer.'])
+    expect(runKept(ended)).toBe('1 isn’t managed by Radarr or Sonarr, so it stays.')
+  })
+
+  it('says a stop that left nothing as what went', () => {
+    const r = run({ state: 'stopped', titles: 1, done: 1, kept: 1, size: 9.4 * 1024 ** 2, items: [item({ type: 'show', id: 7, title: 'Tin Canary', state: 'deleted' }), item({ type: 'show', id: 8, title: 'Quarry Bells', state: 'kept' })] })
+    expect(runHeadline(r)).toBe('Deleted 1 show, 9.4 MB.')
+    expect(runLeftSome(r)).toBe(false)
+    const left = run({ state: 'stopped', titles: 2, done: 1, items: [item({ type: 'show', id: 7, state: 'deleted' }), item({ type: 'show', id: 9, state: 'stopped' })], size: 9.4 * 1024 ** 2 })
+    expect(runHeadline(left)).toBe('Stopped. Deleted 1 of 2 shows, 9.4 MB.')
+  })
+
   it('shows while any runs, and one this browser started until it is dismissed', () => {
     expect(showsRun(run(), new Set(), new Set())).toBe(true)
     expect(showsRun(run({ state: 'finished' }), new Set(), new Set())).toBe(false)
