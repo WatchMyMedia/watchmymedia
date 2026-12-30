@@ -266,6 +266,28 @@ send anyway, and only while they are asked. They send nothing about the device, 
 nothing of their own logs.
 [The server's log](server-log.md) has what is taken out and what isn't, and how the key works.
 
+### Setting up away from home in one go
+
+**Settings › Security › Away from home › Set up…** goes through the three in order, and opens
+on the first still to do. Each can be skipped, and each is still on its own page afterwards.
+
+1. **The address** people use away from home. The server opens the address itself and saves it
+   only once it finds itself there. It refuses an address that reaches only this computer or the
+   home network (`localhost`, `127.0.0.1`, `192.168.…`, a name without a dot), saying what to type
+   instead; a tailnet name or address is taken. When nothing answers at the address, which some
+   routers cause for a machine inside the home, **Save it without the check** keeps it unchecked,
+   and the last step says so: open it on a phone with Wi-Fi off to see that it works.
+2. **[Sign-in protection](#sign-in-protection)**, the same steps as **Turn on** in Security. The
+   check shows only at the name people sign in at, so from any other address the step sends you
+   there. With admin settings from anywhere off, server settings may not open at that name,
+   since the server may not count you as at home there: the step says so and offers the next
+   step first.
+3. **Admin settings from anywhere**, above. It can be turned on only from the home network or
+   tailnet. Turned off from away from home, it closes server settings for that browser at once,
+   and the task ends there.
+
+The last step lists what this visit changed apart from what it found and left as it was.
+
 ## Security
 
 - **Throttling.** After five failed sign-ins for an account from one address, further
