@@ -526,11 +526,13 @@ logs while holding its own lock, so a session is told apart from its play
 in the sinks' goroutines. `playlog` writes its lines 25 a transaction
 (`linesPerTx`) and leaves the write lock free after each for as long as it
 held it: a play's own writes wait `db.BusyTimeout` for it and then fail.
-Written 200 at a time under the race detector, they made a play's writes
-wait up to 3.6 s on a busy Mac and past 5 s on CI's runner, where a play's
-start failed with "database is locked" (2026-12-29); as they are, 94 ms. What the kept log writes besides lines goes with
-them (`Options.With`), and its limits are held by counts in memory: an idle
-server must not wake its disk for its log (`TestIdleLogLeavesTheDiskAlone`).
+Written 200 at a time, they made a play's writes wait up to 3.6 s under the
+race detector on a busy Mac, and 94 ms as they are (2026-12-29): the likely
+cause of a play's start that failed with "database is locked" in CI's race
+job, which was never made to happen on the Mac. What the kept log writes
+besides lines goes with them (`Options.With`), and its limits are held by
+counts in memory: an idle server must not wake its disk for its log
+(`TestIdleLogLeavesTheDiskAlone`).
 A setting that ends by itself, as detailed
 logging and a worker's hold do, is a `settings.Lasting`.
 

@@ -2,6 +2,8 @@ import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '../api/client'
 import type { components } from '../api/schema'
 import { errorText } from '../components/settings/hooks'
+import { MAX_SCORES, scoredTitles, scoresWords, type SelectedTitle } from './bulk'
+import { fewAtATime } from './fewAtATime'
 
 // What review scores' controls do, kept out of the components so they can be
 // run in a test: Settings › Ratings' switch and Save, and Fetch scores again
@@ -31,6 +33,11 @@ export function orderSave(order: readonly string[]): RatingsSave {
 /** How long the server takes to fetch a title's scores again, about; the title's page is read again then. */
 export const FETCH_AGAIN_MS = 60_000
 
+async function refreshScores(kind: 'movie' | 'show', id: number) {
+  const params = { path: { id } }
+  unwrap(kind === 'movie' ? await api.POST('/api/movies/{id}/ratings/refresh', { params }) : await api.POST('/api/shows/{id}/ratings/refresh', { params }))
+}
+
 /**
  * Fetch scores again, for one movie or show. The server fetches them in the
  * background, so the title's page is read again a minute later, whichever
@@ -39,12 +46,31 @@ export const FETCH_AGAIN_MS = 60_000
  * in its words.
  */
 export async function fetchScoresAgain(qc: QueryClient, kind: 'movie' | 'show', id: number, title: string): Promise<string> {
-  const params = { path: { id } }
   try {
-    unwrap(kind === 'movie' ? await api.POST('/api/movies/{id}/ratings/refresh', { params }) : await api.POST('/api/shows/{id}/ratings/refresh', { params }))
+    await refreshScores(kind, id)
   } catch (error) {
     return `Scores for ${title} weren’t fetched again. ${errorText(error)}`
   }
   setTimeout(() => void qc.invalidateQueries({ queryKey: [kind, id] }), FETCH_AGAIN_MS)
   return `Fetching scores for ${title} again. They show here within a minute.`
+}
+
+/** How many titles' scores are asked for at a time. */
+const SCORES_AT_ONCE = 4
+
+/** What shows a title's scores: its page, and the cards and lists with a lead score. */
+const holdsScores = ['movie', 'show', 'items', 'collection', 'search', 'lists']
+
+/**
+ * Fetch scores again for several titles, a few at a time and the first
+ * MAX_SCORES at most. The first refusal (scores off, the day's requests used
+ * up) stops the rest, since the same would come of each. Resolves to what the
+ * toast says.
+ */
+export async function fetchScoresOfSeveral(qc: QueryClient, titles: readonly SelectedTitle[]): Promise<string> {
+  const can = scoredTitles(titles)
+  const asked = can.slice(0, MAX_SCORES)
+  const { done, error } = await fewAtATime(asked, SCORES_AT_ONCE, (t) => refreshScores(t.kind, t.id))
+  if (done.length) setTimeout(() => holdsScores.forEach((key) => void qc.invalidateQueries({ queryKey: [key] })), FETCH_AGAIN_MS)
+  return scoresWords({ done: done.length, sent: asked.length, can: can.length, ticked: titles.length }, error ? errorText(error) : undefined)
 }

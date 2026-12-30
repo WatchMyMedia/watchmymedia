@@ -14,11 +14,52 @@ type BulkDeleteApp = components['schemas']['BulkDeleteApp']
 type BulkDeleteRun = components['schemas']['BulkDeleteRun']
 type BulkDeleteItem = components['schemas']['BulkDeleteItem']
 
-/** A title ticked on a page, with what the bar needs to know of it. */
+/**
+ * A title ticked on a page, with what the bar needs to know of it. `missing`:
+ * the library doesn't have it. A list's movie or show then has no id here, so
+ * only a watchlist can take it; an episode is one Sonarr can look for.
+ */
 export type SelectedTitle =
-  | { kind: 'movie'; id: number; title: string; year?: number; posterPath?: string; tmdbId?: number; watched: boolean; partway: boolean }
-  | { kind: 'show'; id: number; title: string; year?: number; posterPath?: string; tmdbId?: number; watched: boolean; partway: false }
-  | { kind: 'episode'; id: number; showId: number; season: number; number: number; title: string; watched: boolean; partway: boolean }
+  | { kind: 'movie'; id: number; title: string; year?: number; posterPath?: string; tmdbId?: number; watched: boolean; partway: boolean; missing?: boolean }
+  | { kind: 'show'; id: number; title: string; year?: number; posterPath?: string; tmdbId?: number; watched: boolean; partway: false; missing?: boolean }
+  | {
+      kind: 'episode'
+      id: number
+      showId: number
+      /** Its show, where a page lists episodes of more than one. */
+      showTitle?: string
+      season: number
+      number: number
+      title: string
+      watched: boolean
+      partway: boolean
+      missing?: boolean
+      /** Not aired yet: there is nothing to search for. */
+      unaired?: boolean
+      /** Sonarr monitors it; absent when no Sonarr has the show. */
+      monitored?: boolean
+    }
+
+/** A finished Live TV recording ticked on Recordings, which can only be deleted. */
+export type SelectedRecording = { kind: 'recording'; id: string; title: string }
+
+type Recording = components['schemas']['LiveTVRecording']
+
+/**
+ * A recording as one a delete of several takes, named as its page names it;
+ * none while it is still recording, when nothing was recorded, or when this
+ * person may not delete it.
+ */
+export function recordingSelected(r: Recording, name: string): { key: string; title: SelectedRecording } | undefined {
+  if (!r.canDelete || (r.state !== 'done' && r.state !== 'partial')) return undefined
+  return { key: titleKey({ kind: 'recording', id: r.id }), title: { kind: 'recording', id: r.id, title: name } }
+}
+
+/** What a delete of several takes. */
+export type DeletableTitle = SelectedTitle | SelectedRecording
+
+/** The titles the library has, which marks, Delete and an admin's actions are for. */
+export const inLibrary = (titles: readonly SelectedTitle[]) => titles.filter((t) => !t.missing)
 
 export type BulkAction = 'watched' | 'unwatched' | 'hide'
 
@@ -33,7 +74,51 @@ export function browseTitle(it: BrowseItem): SelectedTitle | undefined {
 }
 
 /** A card's key in a page's selection. */
-export const titleKey = (t: { kind: string; id: number }) => `${t.kind}-${t.id}`
+export const titleKey = (t: { kind: string; id: number | string }) => `${t.kind}-${t.id}`
+
+/** The cards of a page a selection can hold, in the order listed. */
+export function browseListed(items: readonly BrowseItem[]): { key: string; title: SelectedTitle }[] {
+  return items.flatMap((it) => {
+    const title = browseTitle(it)
+    return title ? [{ key: titleKey(it), title }] : []
+  })
+}
+
+type MediaListEntry = components['schemas']['MediaListEntry']
+
+/**
+ * A list's entry as a title the bar acts on: the library's movie or show, or
+ * one it doesn't have, which only a watchlist can take. None for a title TMDB
+ * couldn't find, which nothing can be done with.
+ */
+export function entrySelected(e: MediaListEntry): { key: string; title: SelectedTitle } | undefined {
+  const here = e.item && browseTitle(e.item)
+  if (here) return { key: titleKey(here), title: here }
+  if (e.item || !e.found || !e.tmdbId || (e.mediaType !== 'movie' && e.mediaType !== 'tv')) return undefined
+  const base = { id: 0, title: e.title, year: e.year || undefined, posterPath: e.posterPath, tmdbId: e.tmdbId, watched: false, missing: true }
+  return { key: `${e.mediaType}-tmdb-${e.tmdbId}`, title: e.mediaType === 'movie' ? { kind: 'movie', ...base, partway: false } : { kind: 'show', ...base, partway: false } }
+}
+
+/** The entries of a list's page a selection can hold, in the list's order. */
+export const entriesListed = (entries: readonly MediaListEntry[]) => entries.flatMap((e) => entrySelected(e) ?? [])
+
+type SearchResults = components['schemas']['SearchResults']
+
+/** Search's results as titles the bar acts on. An episode with no file isn't one: nothing on that page is for it. */
+export function movieFound(m: SearchResults['movies'][number]): SelectedTitle {
+  const watched = !!m.watched
+  return { kind: 'movie', id: m.id, title: m.title, year: m.year || undefined, posterPath: m.posterPath, tmdbId: m.tmdbId || undefined, watched, partway: !watched && (m.progress ?? 0) > 0 }
+}
+
+export function showFound(s: SearchResults['shows'][number]): SelectedTitle {
+  return { kind: 'show', id: s.id, title: s.title, year: s.year || undefined, posterPath: s.posterPath, tmdbId: s.tmdbId || undefined, watched: !!s.watched, partway: false }
+}
+
+export function episodeFound(e: SearchResults['episodes'][number]): SelectedTitle | undefined {
+  if (!e.fileId) return undefined
+  const watched = !!e.watched
+  return { kind: 'episode', id: e.id, showId: e.showId, showTitle: e.showTitle, season: e.seasonNumber, number: e.number, title: e.title || `Episode ${e.number}`, watched, partway: !watched && (e.progress ?? 0) > 0 }
+}
 
 /** What the bar offers: each only when it applies to at least one title ticked. */
 export type Offers = {
@@ -45,21 +130,59 @@ export type Offers = {
   continue: boolean
   /** Admins only, whoever else may delete one title. */
   delete: boolean
+  /** Who can watch…: an admin, for movies and shows TMDB knows, which a limit names by their TMDB id. */
+  who: boolean
+  /** Fetch scores again: an admin with review scores on, for movies and shows. */
+  scores: boolean
+  /** Search now, for episodes that have aired, on a show Sonarr has. */
+  search: boolean
+  /** Unmonitor when everything Sonarr has of what is ticked is monitored, else Monitor. */
+  monitor?: 'monitor' | 'unmonitor'
 }
 
-export function barOffers(titles: readonly SelectedTitle[], who: { admin: boolean }): Offers {
+/** Who is asking, and what the server has set up: what the admin's actions need. */
+export type OfferedTo = {
+  /** May delete several: an admin with Radarr or Sonarr connected. */
+  admin: boolean
+  /** An admin, on a server that keeps limits. */
+  limits?: boolean
+  /** An admin, on a server with review scores on. */
+  scores?: boolean
+  /** An admin, on the page of a show Sonarr has. */
+  sonarr?: boolean
+}
+
+export function barOffers(titles: readonly SelectedTitle[], who: OfferedTo): Offers {
+  const here = inLibrary(titles)
+  const episodes = titles.filter((t) => t.kind === 'episode')
   return {
-    mark: titles.length === 0 ? undefined : titles.every((t) => t.watched) ? 'unwatched' : 'watched',
+    mark: here.length === 0 ? undefined : here.every((t) => t.watched) ? 'unwatched' : 'watched',
     watchlist: titles.some((t) => t.kind !== 'episode' && !!t.tmdbId),
-    continue: titles.some((t) => t.kind !== 'show' && t.partway),
-    delete: who.admin && titles.length > 0,
+    continue: here.some((t) => t.kind !== 'show' && t.partway),
+    delete: who.admin && here.length > 0,
+    who: !!who.limits && limitedTitles(titles).length > 0,
+    scores: !!who.scores && scoredTitles(titles).length > 0,
+    search: !!who.sonarr && episodes.some((t) => !t.unaired),
+    monitor: who.sonarr && episodes.length > 0 ? (episodes.every((t) => t.monitored) ? 'unmonitor' : 'monitor') : undefined,
   }
 }
 
-/** The ids a bulk call takes, by kind, in the order ticked. */
+/** The ids a bulk call takes, by kind, in the order ticked: only what the library has. */
 export function byKind(titles: readonly SelectedTitle[]) {
-  const ids = (kind: SelectedTitle['kind']) => titles.filter((t) => t.kind === kind).map((t) => t.id)
+  const ids = (kind: SelectedTitle['kind']) => inLibrary(titles).filter((t) => t.kind === kind).map((t) => t.id)
   return { movies: ids('movie'), shows: ids('show'), episodes: ids('episode') }
+}
+
+type Limited = { kind: 'movie' | 'show'; id: number; title: string; tmdbId: number }
+
+/** The movies and shows a person can be allowed or refused by name: the library's, that TMDB knows. */
+export function limitedTitles(titles: readonly SelectedTitle[]): Limited[] {
+  return inLibrary(titles).flatMap((t) => (t.kind === 'episode' || !t.tmdbId ? [] : [{ kind: t.kind, id: t.id, title: t.title, tmdbId: t.tmdbId }]))
+}
+
+/** The movies and shows whose review scores can be fetched. */
+export function scoredTitles(titles: readonly SelectedTitle[]): { kind: 'movie' | 'show'; id: number }[] {
+  return inLibrary(titles).flatMap((t) => (t.kind === 'episode' ? [] : [{ kind: t.kind, id: t.id }]))
 }
 
 /** The body of a bulk mark or Continue watching change: only the kinds it has, and no shows for Continue watching, which holds movies and episodes. */
@@ -82,18 +205,31 @@ export function watchlistTitles(titles: readonly SelectedTitle[]) {
   )
 }
 
-/** What a selection is, in words: "3 movies", "14 episodes", "2 shows", or "5 titles" for a mix. */
-export function titlesWords(n: { movies: number; shows: number; episodes: number }): string {
-  const kinds = [n.movies, n.shows, n.episodes].filter((x) => x > 0).length
-  if (kinds > 1) return plural(n.movies + n.shows + n.episodes, 'title')
+/** How many of each kind. */
+export type KindCounts = { movies: number; shows: number; episodes: number; recordings?: number }
+
+/** What a selection is, in words: "3 movies", "14 episodes", "2 shows", "4 recordings", or "5 titles" for a mix. */
+export function titlesWords(n: KindCounts): string {
+  const recordings = n.recordings ?? 0
+  const kinds = [n.movies, n.shows, n.episodes, recordings].filter((x) => x > 0).length
+  if (kinds > 1) return plural(n.movies + n.shows + n.episodes + recordings, 'title')
   if (n.shows) return plural(n.shows, 'show')
   if (n.episodes) return plural(n.episodes, 'episode')
+  if (recordings) return plural(recordings, 'recording')
   return plural(n.movies, 'movie')
 }
 
-const kindCounts = (titles: readonly SelectedTitle[]) => {
-  const k = byKind(titles)
-  return { movies: k.movies.length, shows: k.shows.length, episodes: k.episodes.length }
+/** How many of each kind are ticked, whether or not the library has them. */
+export function kindCounts(titles: readonly DeletableTitle[]) {
+  const n = (kind: DeletableTitle['kind']) => titles.filter((t) => t.kind === kind).length
+  return { movies: n('movie'), shows: n('show'), episodes: n('episode'), recordings: n('recording') }
+}
+
+/** Beside the count when the selection mixes kinds: "· 2 movies, 2 shows". Nothing for one kind. */
+export function mixWords(titles: readonly SelectedTitle[]): string {
+  const n = kindCounts(titles)
+  const parts = [n.movies ? plural(n.movies, 'movie') : '', n.shows ? plural(n.shows, 'show') : '', n.episodes ? plural(n.episodes, 'episode') : ''].filter(Boolean)
+  return parts.length > 1 ? `· ${parts.join(', ')}` : ''
 }
 
 /**
@@ -110,7 +246,8 @@ export function bulkWatchWords(action: BulkAction, r: BulkWatchResult, titles: r
     if (r.changed === 0) return ticked === 1 ? 'It wasn’t on Continue watching.' : 'None of these were on Continue watching.'
     return r.changed === ticked ? `${what} taken off Continue watching` : `${r.changed} of ${ticked} taken off Continue watching`
   }
-  const acted = ticked - r.skipped
+  // What the library doesn't have wasn't sent, so it isn't in the server's count of what it skipped.
+  const acted = inLibrary(titles).length - r.skipped
   const done = action === 'watched' ? 'marked watched' : 'marked unwatched'
   if (acted <= 0) return `Nothing was ${done}.`
   return acted === ticked ? `${what} ${done}` : `${acted} of ${what} ${done}`
@@ -141,6 +278,13 @@ export function watchlistWords(r: WatchlistBulkResult): string {
   return parts.join(', ')
 }
 
+/** After Remove from *name*: "4 removed from Weekend", and what had left it already. */
+export function unlistedWords(r: WatchlistBulkResult): string {
+  const name = r.watchlist.name
+  if (r.changed === 0) return r.already === 1 ? `It had left ${name} already.` : `They had all left ${name} already.`
+  return `${r.changed} removed from ${name}${r.already ? `, ${r.already} had left it already` : ''}`
+}
+
 /** After Undo: nothing to say when all went back; what stayed when some had changed since. */
 export function undoneWords(r: UndoResult): string | undefined {
   if (r.kept === 0) return undefined
@@ -148,16 +292,75 @@ export function undoneWords(r: UndoResult): string | undefined {
   return `Put back ${r.restored}. ${r.kept} changed since, so ${r.kept === 1 ? 'it stays' : 'they stay'} as ${r.kept === 1 ? 'it is' : 'they are'}.`
 }
 
+// ------------------------------------------------- an admin's other actions
+
+/** A season's episodes for Sonarr, which is asked a season at a time. */
+export type SeasonEpisodes = { season: number; episodes: number[] }
+
+/** The episodes ticked, by season in order with Specials last, and each season's by number: one call each. */
+export function bySeason(titles: readonly SelectedTitle[]): SeasonEpisodes[] {
+  const seasons = new Map<number, number[]>()
+  for (const t of titles) if (t.kind === 'episode') seasons.set(t.season, [...(seasons.get(t.season) ?? []), t.number])
+  return [...seasons]
+    .sort(([a], [b]) => (a === 0 ? 1 : b === 0 ? -1 : a - b))
+    .map(([season, episodes]) => ({ season, episodes: episodes.sort((a, b) => a - b) }))
+}
+
+export type SonarrAction = 'search' | 'monitor' | 'unmonitor'
+
+/** What Sonarr is asked to act on: Search now leaves out what hasn't aired. */
+export function sonarrSeasons(action: SonarrAction, titles: readonly SelectedTitle[]): SeasonEpisodes[] {
+  return bySeason(action === 'search' ? titles.filter((t) => t.kind === 'episode' && !t.unaired) : titles)
+}
+
+/**
+ * After Search now, Monitor or Unmonitor: "Sonarr is searching for 4
+ * episodes". When a season was refused, the ones before it went ahead:
+ * "Sonarr is searching for 3 of 5 episodes. Season 2 wasn’t searched: …".
+ */
+export function sonarrWords(action: SonarrAction, app: string, seasons: readonly SeasonEpisodes[], done: readonly SeasonEpisodes[], ticked: number, why?: string): string {
+  const n = done.reduce((sum, s) => sum + s.episodes.length, 0)
+  const verb = action === 'search' ? 'is searching for' : action === 'monitor' ? 'monitors' : 'no longer monitors'
+  const what = n === ticked ? plural(n, 'episode') : `${n} of ${plural(ticked, 'episode')}`
+  const left = seasons.filter((s) => !done.includes(s)).map((s) => (s.season === 0 ? 'Specials' : `Season ${s.season}`))
+  const named = left.length > 1 ? `${left.slice(0, -1).join(', ')} and ${left[left.length - 1]}` : left[0]
+  const not = `${left.length > 1 || left[0] === 'Specials' ? 'weren’t' : 'wasn’t'} ${action === 'search' ? 'searched' : 'changed'}`
+  const said = left.length ? `${named} ${not}${why ? `: ${why}` : '.'}` : ''
+  if (n === 0) return said || `${app} wasn’t asked for anything.`
+  return `${app} ${verb} ${what}${said ? `. ${said}` : ''}`
+}
+
+/** The most titles whose scores are fetched again at once: MDBList's free key has a daily limit. */
+export const MAX_SCORES = 100
+
+/**
+ * After Fetch scores again: how many of the titles ticked are on their way.
+ * `can`: those with scores to fetch, `sent`: those asked for (the first
+ * MAX_SCORES), `done`: those the server took before `why` stopped the rest.
+ */
+export function scoresWords({ done, sent, can, ticked }: { done: number; sent: number; can: number; ticked: number }, why?: string): string {
+  if (why) return done === 0 ? `No scores were fetched again. ${why}` : `Fetching scores for ${done} of ${plural(sent, 'title')} again. The rest stopped there: ${why}`
+  const what = can > sent ? `the first ${sent} of ${can} titles` : can < ticked ? `${can} of the ${ticked} titles` : plural(can, 'title')
+  return `Fetching scores for ${what} again. They show here within a few minutes.`
+}
+
 // ---------------------------------------------------------------- deleting
 
-/** The body of a delete of several: the ids by kind. Recordings are other pages'. */
-export function deleteSelection(titles: readonly SelectedTitle[]) {
-  const { movies, shows, episodes } = byKind(titles)
-  return { ...(movies.length ? { movies } : {}), ...(shows.length ? { shows } : {}), ...(episodes.length ? { episodes } : {}) }
+/** The body of a delete of several: the ids by kind. */
+export function deleteSelection(titles: readonly DeletableTitle[]) {
+  const { movies, shows, episodes } = byKind(titles.filter((t) => t.kind !== 'recording'))
+  const recordings = titles.flatMap((t) => (t.kind === 'recording' ? [t.id] : []))
+  return { ...(movies.length ? { movies } : {}), ...(shows.length ? { shows } : {}), ...(episodes.length ? { episodes } : {}), ...(recordings.length ? { recordings } : {}) }
+}
+
+/** The one show every episode ticked is of, for the dialog's title, where the page doesn't say. */
+export function oneShow(titles: readonly DeletableTitle[]): string | undefined {
+  const shows = new Set(titles.map((t) => (t.kind === 'episode' ? t.showTitle : undefined)))
+  return shows.size === 1 ? [...shows][0] : undefined
 }
 
 /** What would go, by kind, leaving out what no app manages. */
-export function goingCounts(p: BulkDeletePreview, titles: readonly SelectedTitle[]) {
+export function goingCounts(p: BulkDeletePreview, titles: readonly DeletableTitle[]) {
   const kept = (type: string) => p.kept.filter((k) => k.type === type)
   const keptShows = new Set(kept('episodes').map((k) => k.id))
   const keptEpisodes = titles.filter((t) => t.kind === 'episode' && keptShows.has(t.showId)).length
@@ -165,17 +368,18 @@ export function goingCounts(p: BulkDeletePreview, titles: readonly SelectedTitle
     movies: Math.max(0, p.movies - kept('movie').length),
     shows: Math.max(0, p.shows - kept('show').length),
     episodes: Math.max(0, p.episodes - keptEpisodes),
+    recordings: p.recordings,
   }
 }
 
 /** "Delete 14 episodes of Harbor Lights?", "Delete 9 movies?", "Delete 12 titles?" */
-export function bulkDeleteTitle(going: { movies: number; shows: number; episodes: number }, show?: string): string {
+export function bulkDeleteTitle(going: KindCounts, show?: string): string {
   const what = titlesWords(going)
   return going.episodes && !going.movies && !going.shows && show ? `Delete ${what} of ${show}?` : `Delete ${what}?`
 }
 
 /** The dialog's button: what its title asks. */
-export function bulkDeleteButton(going: { movies: number; shows: number; episodes: number }): string {
+export function bulkDeleteButton(going: KindCounts): string {
   return `Delete ${titlesWords(going)}`
 }
 
@@ -229,6 +433,20 @@ export function goesAlong(p: BulkDeletePreview, keep: boolean): string[] {
   return out
 }
 
+/** The server's own part: the recordings, which go for good and not to an app's recycling bin. */
+export function recordedLine(p: BulkDeletePreview, alone: boolean): string {
+  const one = p.recordedFiles === 1
+  const files = `${one ? (alone ? 'The recording file' : 'A recording file') : `${alone ? 'The ' : ''}${p.recordedFiles} recording files`} (${formatBytes(p.recordedSize)}) ${one ? 'is' : 'are'} deleted from the server`
+  return `${files}${alone ? '' : ' too'}, for good.`
+}
+
+/** Recordings ticked that can't go: "1 is gone already, or is still recording, so it’s left out." */
+export function recordingsLeftOut(p: BulkDeletePreview, titles: readonly DeletableTitle[]): string | undefined {
+  const n = kindCounts(titles).recordings - p.recordings
+  if (n <= 0) return undefined
+  return `${n} ${n === 1 ? 'is' : 'are'} gone already, or still recording, so ${n === 1 ? 'it’s' : 'they’re'} left out.`
+}
+
 /** "3 of the 12 aren’t managed by Radarr or Sonarr, so they stay." */
 export function staysWords(kept: number, selected: number): string {
   const who = kept === selected ? (kept === 1 ? 'It isn’t' : 'None of them are') : `${kept} of the ${selected} ${kept === 1 ? 'isn’t' : 'aren’t'}`
@@ -237,21 +455,26 @@ export function staysWords(kept: number, selected: number): string {
 }
 
 /** What Seerr is told, once a movie or show. */
-export function bulkSeerrLine(seerr: string | undefined, kind: 'episodes' | 'titles'): string | null {
+export function bulkSeerrLine(seerr: string | undefined, kind: 'episodes' | 'titles', shows = 1): string | null {
   if (!seerr) return null
+  if (kind === 'episodes' && shows > 1) return `${seerr} is told once for each show: it clears its record of the show and rebuilds it from Sonarr, which loses its request history for the show.`
   if (kind === 'episodes') return `${seerr} is told once for the show: it clears its record of the show and rebuilds it from Sonarr, which loses its request history for the show.`
   return `${seerr} is told too, so it stops showing them as available and they can be requested again.`
 }
 
-/** The titles under the dialog's disclosure: "Season 1 · Episodes 1 to 8", "Borrowed Light (2019)". */
-export function listedTitles(titles: readonly SelectedTitle[]): string[] {
+/**
+ * The titles under the dialog's disclosure: "Season 1 · Episodes 1 to 8",
+ * "Borrowed Light (2019)". Episodes of several shows say whose they are.
+ */
+export function listedTitles(titles: readonly DeletableTitle[]): string[] {
   const eps = titles.filter((t): t is Extract<SelectedTitle, { kind: 'episode' }> => t.kind === 'episode')
   const rest = titles.filter((t) => t.kind !== 'episode').map((t) => ('year' in t && t.year ? `${t.title} (${t.year})` : t.title))
-  const seasons = new Map<number, number[]>()
-  for (const e of eps) seasons.set(e.season, [...(seasons.get(e.season) ?? []), e.number])
-  const lines = [...seasons.entries()]
-    .sort(([a], [b]) => (a === 0 ? 1 : b === 0 ? -1 : a - b))
-    .map(([season, numbers]) => `${season === 0 ? 'Specials' : `Season ${season}`} · ${episodeRuns(numbers)}`)
+  const shows = [...new Set(eps.map((e) => e.showId))]
+  const lines = shows.flatMap((id) => {
+    const its = eps.filter((e) => e.showId === id)
+    const name = shows.length > 1 && its[0].showTitle ? `${its[0].showTitle} · ` : ''
+    return bySeason(its).map(({ season, episodes }) => `${name}${season === 0 ? 'Specials' : `Season ${season}`} · ${episodeRuns(episodes)}`)
+  })
   return [...lines, ...rest]
 }
 
@@ -279,7 +502,8 @@ function wentCounts(items: readonly BulkDeleteItem[]) {
   return {
     movies: items.filter((i) => i.type === 'movie').length,
     shows: items.filter((i) => i.type === 'show').length,
-    episodes: items.filter((i) => i.type === 'episodes').reduce((n, i) => n + (i.episodes ?? 0), 0) + items.filter((i) => i.type === 'recording').length,
+    episodes: items.filter((i) => i.type === 'episodes').reduce((n, i) => n + (i.episodes ?? 0), 0),
+    recordings: items.filter((i) => i.type === 'recording').length,
   }
 }
 
@@ -368,8 +592,8 @@ export function showsRun(r: BulkDeleteRun | null | undefined, startedHere: Reado
   return startedHere.has(r.id)
 }
 
-/** The ids of the movies, shows and episodes a run hasn't reached yet, which a page draws dimmed. */
+/** The keys of the movies, shows and recordings a run hasn't reached yet, which a page draws dimmed. */
 export function runWaiting(r: BulkDeleteRun | null | undefined): Set<string> {
   if (!r || (r.state !== 'running' && r.state !== 'stopping')) return new Set()
-  return new Set(r.items.filter((i) => i.state === 'waiting' || i.state === 'deleting').flatMap((i) => (i.id ? [`${i.type === 'episodes' ? 'show' : i.type}-${i.id}`] : [])))
+  return new Set(r.items.filter((i) => i.state === 'waiting' || i.state === 'deleting').flatMap((i) => (i.recordingId ? [`recording-${i.recordingId}`] : i.id ? [`${i.type === 'episodes' ? 'show' : i.type}-${i.id}`] : [])))
 }

@@ -1,3 +1,4 @@
+import { SELECT_API_LEVEL } from '../../src/lib/selection'
 import { SOUND_LEVEL } from '../../src/lib/sound'
 
 // What a server's API level lets the app offer. A feature from a later level
@@ -74,4 +75,16 @@ export const LEVEL_44 = 44
 
 export function from44(apiLevel: number | undefined): boolean {
   return (apiLevel ?? 0) >= LEVEL_44
+}
+
+/**
+ * API level 52: several titles marked in one call. This app selects
+ * nothing: it offers an episode's Mark watched up to here
+ * (`screens/details/upToHere.ts`). Below it an episode's More hasn't the
+ * row and the app asks nothing.
+ */
+export const LEVEL_52 = SELECT_API_LEVEL
+
+export function from52(apiLevel: number | undefined): boolean {
+  return (apiLevel ?? 0) >= LEVEL_52
 }

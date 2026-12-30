@@ -1,7 +1,7 @@
 import type { components } from '../../src/api/schema'
 import { REQUIRED_API_LEVEL } from '../session/session'
 import { WATCHLISTS_API_LEVEL } from '../screens/watchlists/watchlistTv'
-import { LEVEL_34, LEVEL_35, LEVEL_40, LEVEL_41, LEVEL_44 } from '../session/features'
+import { LEVEL_34, LEVEL_35, LEVEL_40, LEVEL_41, LEVEL_44, LEVEL_52 } from '../session/features'
 import { FakeServer, problem } from './server'
 import { FAKE_USER } from './data'
 import { RATINGS_LEVEL } from './ratings'
@@ -23,7 +23,9 @@ const APPROVE_AFTER_MS = 8000
  * the next episode of a show, and ?fakes=formats one at level 41, which
  * keeps a format for each row of titles and words Home's titles type first;
  * ?fakes=ai is one at level 44 with the AI features on (fakes/ai.ts), and
- * ?fakes=ailong the same with answers longer than their panels. A make of
+ * ?fakes=ailong the same with answers longer than their panels;
+ * ?fakes=uptohere is one at level 52, whose episodes offer Mark watched up
+ * to here. A make of
  * TV that needs a later server than these gets one at the level it needs,
  * but for the modes that are about an older server.
  */
@@ -37,6 +39,7 @@ export function fakeApiLevel(mode: string): number {
     case 'formats': return Math.max(LEVEL_41, REQUIRED_API_LEVEL)
     case 'ratings': return Math.max(RATINGS_LEVEL, REQUIRED_API_LEVEL)
     case 'ai': case 'ailong': return Math.max(LEVEL_44, REQUIRED_API_LEVEL)
+    case 'uptohere': return Math.max(LEVEL_52, REQUIRED_API_LEVEL)
     default: return Math.max(LEVEL_35, REQUIRED_API_LEVEL)
   }
 }

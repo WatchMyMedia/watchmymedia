@@ -73,8 +73,8 @@ import { DeleteRunLine } from '../components/select/DeleteRunLine'
 import { PickCircle, PickCover, SelectionBar } from '../components/select/SelectionBar'
 import { TitleActions } from '../components/select/TitleActions'
 import { useCanSelect, useIsAdmin, useSelection, type Listed, type Selection } from '../components/select/useSelection'
-import { throughLine, throughWords, type SelectedTitle } from '../lib/bulk'
-import { seasonsWords } from '../lib/selection'
+import { throughLine, throughWords, titleKey, type SelectedTitle } from '../lib/bulk'
+import { keepListed, seasonsWords } from '../lib/selection'
 
 type Episode = components['schemas']['Episode']
 type SeasonDetail = components['schemas']['SeasonDetail']
@@ -109,8 +109,18 @@ function Loaded({ show: s, number, arrival }: { show: ShowDetail; number?: numbe
   // the others' are held. Kept by show, so moving between its addresses keeps them.
   const selectable = useCanSelect()
   const shown = season.data
-  const pickable = useMemo(() => (shown ? episodeTitles(s.id, shown) : []), [s.id, shown])
+  // An admin can tick the missing ones too while they show, for the Sonarr that has the show to look for.
+  const admin = useIsAdmin()
+  const manage = useCanManage()
+  const inSonarr = admin && manage && !!s.managedBy
+  const missingToo = inSonarr && showMissing
+  const pickable = useMemo(() => (shown ? episodeTitles(s, shown, missingToo) : []), [s, shown, missingToo])
   const sel = useSelection(pickable, { settled: false, hold: `show-${s.id}` })
+  const chooseMissing = (on: boolean) => {
+    setShowMissing(on)
+    // Hidden again, they are no longer listed in any season, so they aren't selected.
+    if (!on && sel.mode) sel.update((p) => keepListed(p, sel.titles.filter((t) => !t.missing).map(titleKey)))
+  }
 
   let top: React.ReactNode
   let below: React.ReactNode = null
@@ -145,8 +155,9 @@ function Loaded({ show: s, number, arrival }: { show: ShowDetail; number?: numbe
         sel={selectable ? sel : undefined}
         pickable={pickable.length}
         current={e?.id}
+        sonarr={inSonarr ? s.managedBy : undefined}
         showMissing={showMissing}
-        onShowMissing={setShowMissing}
+        onShowMissing={chooseMissing}
         deleted={deleted && deleted.season === se.number ? deletedLine(deleted.title, deleted.which) : undefined}
       />
     )
@@ -463,13 +474,25 @@ function usePickSeason(show: ShowDetail) {
 }
 
 /** A season's episodes a selection can hold, in the order listed: those in the library. */
-function episodeTitles(showId: number, se: SeasonDetail): Listed<SelectedTitle>[] {
+function episodeTitles(s: ShowDetail, se: SeasonDetail, missing: boolean): Listed<SelectedTitle>[] {
   return [...se.episodes]
-    .filter((e) => e.hasFile)
+    .filter((e) => e.hasFile || missing)
     .sort((a, b) => a.number - b.number)
     .map((e) => ({
       key: episodeKey(e),
-      title: { kind: 'episode', id: e.id, showId, season: se.number, number: e.number, title: e.title || `Episode ${e.number}`, watched: !!e.watch?.completed, partway: isPartlyWatched(e) },
+      title: {
+        kind: 'episode',
+        id: e.id,
+        showId: s.id,
+        season: se.number,
+        number: e.number,
+        title: e.title || `Episode ${e.number}`,
+        watched: !!e.watch?.completed,
+        partway: isPartlyWatched(e),
+        missing: !e.hasFile,
+        unaired: !e.hasFile && !e.aired,
+        monitored: e.monitored,
+      },
     }))
 }
 
@@ -483,6 +506,7 @@ function SeasonSection({
   sel,
   pickable,
   current,
+  sonarr,
   showMissing,
   onShowMissing,
   deleted,
@@ -495,6 +519,8 @@ function SeasonSection({
   /** How many of the season's episodes a selection can hold. */
   pickable: number
   current?: number
+  /** The Sonarr that has the show, for its admins: missing episodes can be selected while they show. */
+  sonarr?: string
   showMissing: boolean
   onShowMissing: (on: boolean) => void
   deleted?: string
@@ -553,7 +579,7 @@ function SeasonSection({
           onCancel={sel.cancel}
           className="mb-3.5"
         >
-          <TitleActions titles={sel.titles} canDelete={canBulkDelete} onEnd={sel.cancel} onDelete={() => setDeleting(true)} />
+          <TitleActions titles={sel.titles} canDelete={canBulkDelete} onEnd={sel.cancel} onDelete={() => setDeleting(true)} sonarr={sonarr ? { showId: s.id, app: sonarr } : undefined} />
         </SelectionBar>
       )}
       <DeleteRunLine className="mb-3.5" />
@@ -594,6 +620,7 @@ function SeasonSection({
 
       <div className="mb-2 mt-3.5 flex flex-wrap items-center gap-x-[18px] gap-y-2.5">
         <p className="text-[13.5px] text-neutral-300">{seasonLine(se.episodes)}</p>
+        {/* While selecting, what is for the whole season waits: the bar has what is for the episodes ticked. */}
         {mark && (
           <button
             type="button"
@@ -606,19 +633,19 @@ function SeasonSection({
           </button>
         )}
         {options.data?.shows && se.number > 0 && canRequestSeason(se, today) && (
-          <button type="button" onClick={() => setRequesting(true)} className="btn btn-sm">
+          <button type="button" disabled={picking} onClick={() => setRequesting(true)} className={`btn btn-sm ${picking ? 'opacity-40' : ''}`}>
             <Icon name="plus" size={16} />
             Request {seasonName(se.number).toLowerCase()}
           </button>
         )}
         {seasonRequested(se) && <span className="pill">Requested</span>}
         {options.data?.manage && s.managedBy && missingAired > 0 && (
-          <button type="button" disabled={search.isPending} onClick={() => search.mutate({ season: se.number })} className="btn btn-sm">
+          <button type="button" disabled={search.isPending || picking} onClick={() => search.mutate({ season: se.number })} className={`btn btn-sm ${picking ? 'opacity-40' : ''}`}>
             {search.isSuccess ? 'Sonarr is searching' : 'Search now'}
           </button>
         )}
         {options.data?.manage && se.monitored === false && (
-          <button type="button" disabled={monitor.isPending || monitor.isSuccess} onClick={() => monitor.mutate({ season: se.number, monitored: true })} className="btn btn-sm">
+          <button type="button" disabled={monitor.isPending || monitor.isSuccess || picking} onClick={() => monitor.mutate({ season: se.number, monitored: true })} className={`btn btn-sm ${picking ? 'opacity-40' : ''}`}>
             Monitor
           </button>
         )}
@@ -652,9 +679,9 @@ function SeasonSection({
 
       {spoilers.error && <p className="mb-3 text-sm text-warn">Hide spoilers wasn’t saved: {spoilers.error}</p>}
       {view === 'list' ? (
-        <EpisodeList show={s} se={se} episodes={episodes} current={current} hide={spoilers.on} sel={sel} menu={rowMenu} />
+        <EpisodeList show={s} se={se} episodes={episodes} current={current} hide={spoilers.on} sel={sel} missingToo={!!sonarr && showMissing} menu={rowMenu} />
       ) : (
-        <EpisodeStrip show={s} se={se} episodes={episodes} current={current} hide={spoilers.on} sel={sel} />
+        <EpisodeStrip show={s} se={se} episodes={episodes} current={current} hide={spoilers.on} sel={sel} missingToo={!!sonarr && showMissing} />
       )}
       {requesting && <RequestDialog mediaType="tv" tmdbId={s.tmdbId} preselect={[se.number]} onClose={() => setRequesting(false)} />}
       {deleting && sel && (
@@ -713,6 +740,7 @@ function EpisodeList({
   current,
   hide,
   sel: pick,
+  missingToo,
   menu,
 }: {
   show: ShowDetail
@@ -721,6 +749,8 @@ function EpisodeList({
   current?: number
   hide: boolean
   sel?: Selection<SelectedTitle>
+  /** Whether episodes the library doesn't have can be ticked. */
+  missingToo: boolean
   /** An episode's own menu: Mark watched, up to here, Select, Delete. */
   menu?: (x: Episode) => React.ReactNode
 }) {
@@ -730,7 +760,7 @@ function EpisodeList({
       {episodes.map((x) => {
         const sel = x.id === current && !picking
         const key = episodeKey(x)
-        const tickable = picking && x.hasFile
+        const tickable = picking && (x.hasFile || missingToo)
         const ticked = !!pick?.isOn(key)
         const press = (e: { shiftKey: boolean }) => pick?.press(key, e)
         const title = x.title || `Episode ${x.number}`
@@ -823,7 +853,7 @@ function EpisodeList({
 }
 
 /** The season's episodes as a strip of stills, the one on top outlined in gold. */
-function EpisodeStrip({ show: s, se, episodes, current, hide, sel: pick }: { show: ShowDetail; se: SeasonDetail; episodes: Episode[]; current?: number; hide: boolean; sel?: Selection<SelectedTitle> }) {
+function EpisodeStrip({ show: s, se, episodes, current, hide, sel: pick, missingToo }: { show: ShowDetail; se: SeasonDetail; episodes: Episode[]; current?: number; hide: boolean; sel?: Selection<SelectedTitle>; missingToo: boolean }) {
   const picking = !!pick?.mode
   const list = useRef<HTMLUListElement>(null)
   // Bring the episode on top into the strip's view without scrolling the page.
@@ -843,7 +873,7 @@ function EpisodeStrip({ show: s, se, episodes, current, hide, sel: pick }: { sho
         const own = ownTitle(x.title, x.number)
         const label = `${seasonName(se.number)}, episode ${x.number}${own ? `: ${own}` : ''}${x.watch?.completed ? ', watched' : ''}${st ? `, ${st.label}` : ''}`
         const key = episodeKey(x)
-        const tickable = picking && x.hasFile
+        const tickable = picking && (x.hasFile || missingToo)
         const ticked = !!pick?.isOn(key)
         const press = (e: { shiftKey: boolean }) => pick?.press(key, e)
         return (
@@ -862,7 +892,7 @@ function EpisodeStrip({ show: s, se, episodes, current, hide, sel: pick }: { sho
               className={`group flex min-w-0 flex-1 flex-col rounded-lg ${sel && !picking ? 'outline-2 outline-offset-2 outline-accent' : ''}`}
             >
               {st ? (
-                <span className="relative grid aspect-video place-items-center overflow-hidden rounded-lg border border-dashed border-line-3 text-xs font-semibold text-neutral-400">
+                <span className={`relative grid aspect-video place-items-center overflow-hidden rounded-lg border border-dashed border-line-3 text-xs font-semibold text-neutral-400 ${ticked ? 'ring-[3px] ring-accent' : ''}`}>
                   {st.thumb}
                 </span>
               ) : (

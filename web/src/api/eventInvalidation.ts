@@ -27,6 +27,9 @@ export function invalidateLibrary(qc: QueryClient, libraryId: number) {
   void qc.invalidateQueries({ queryKey: ['files', libraryId] })
   void qc.invalidateQueries({ queryKey: ['items', libraryId] })
   void qc.invalidateQueries({ queryKey: ['rows', libraryId] })
+  // Several can be deleted from a collection's page and from search, which stay open while they go.
+  void qc.invalidateQueries({ queryKey: ['collection', libraryId] })
+  void qc.invalidateQueries({ queryKey: ['search'] })
   void qc.invalidateQueries({ queryKey: ['home'] })
   // Lists match the library when read: what they have, and which rows show, moved.
   void qc.invalidateQueries({ queryKey: ['lists'] })

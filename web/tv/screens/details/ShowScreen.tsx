@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fileOn, plansOn, seasonOn, showOn, showRelatedOn } from '../../session/sourceQueries'
 import type { Source } from '../../session/peerRegistry'
 import { chosenCopies, titleKey, type ChosenCopy } from '../../session/chosenCopies'
@@ -11,6 +11,7 @@ import { mergeSeason, type MergedEpisode, type ServerSeason } from './showCopies
 import { copyServer, useMarkEverywhere, useShowCopies } from './useCopies'
 import { SourceGone } from './MovieScreen'
 import { requestOptionsQuery, useMonitorEpisodes, useReportProblem, useSearchMissing } from '../../../src/api/requests'
+import { bulkWatch, throughQuery } from '../../../src/api/bulk'
 import { useMarkSeasonWatched, useMarkShowWatched } from '../../../src/api/watch'
 import { useFollowShow } from '../../../src/api/follows'
 import { watchlistTitle } from '../../../src/lib/watchlists'
@@ -23,6 +24,7 @@ import { playOn, SourceContext, useBack, useEntry, useFocus, useKeys, useNav, us
 import type { ScreenProps } from '../../app/routes'
 import { Clock } from '../../ui/Clock'
 import { ProblemScreen, Skeleton, SkeletonRow, SkeletonText } from '../../ui/States'
+import { showNote } from '../../ui/notes'
 import { problemWords, statusOf, titleGoneWords } from '../../ui/problemWords'
 import { RequestDialog, type RequestTarget } from '../requests/RequestDialog'
 import { useNow } from '../live/clock'
@@ -33,7 +35,7 @@ import { trackLine, versionsLine } from './fileWords'
 import { EpisodeRow } from './EpisodeRow'
 import { SeasonBar } from './SeasonBar'
 import { ShowAbout } from './ShowAbout'
-import { DeleteEpisodeDialog, ReplaceDialog } from './ShowDialogs'
+import { DeleteEpisodeDialog, ReplaceDialog, UpToHereDialog } from './ShowDialogs'
 import { ShowTop } from './ShowTop'
 import { AudioPanel, FileDetailsPanel, MorePanelRows, ReportPanel, VersionsPanel, type MoreRow } from './TitlePanels'
 import { useFocusHint } from '../browse/browseHooks'
@@ -50,6 +52,7 @@ import {
   FOLLOW_LIMIT, abilities, arrivalOf, episodeKicker, episodeMore, episodePlay, episodeVersions, followRefused, missingOf, onTopFor, replacedMessage, seasonActions, seasonChoiceLabel, seasonChoices, seasonLine, seasonMark,
   seasonName, showMark, topActions, zoneOffset, type SeasonChoice, type SeasonOffer, type Zone,
 } from './showLabels'
+import { UP_TO_HERE, offersUpToHere, upToHereDone, upToHereLine } from './upToHere'
 import { useWatchlistsOn } from '../watchlists/useWatchlistsOn'
 import './details.css'
 
@@ -206,7 +209,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
   const detailed: MediaFileDetail[] = described.map((v) => detailOf(v.id) ?? v)
   const planFor = (id: number) => plans.data?.items.find((x) => x.fileId === id)
 
-  const { notice, say, fail } = useNotice()
+  const { notice, say, fail, clear } = useNotice()
   const watchlistsOn = useWatchlistsOn()
   const mark = useMarkEverywhere()
   const markSeason = useMarkSeasonWatched()
@@ -216,9 +219,14 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
   const search = useSearchMissing(show.id)
   const monitor = useMonitorEpisodes(show.id)
   const [searched, setSearched] = useState<string>()
-  const [dialog, setDialog] = useState<'more' | 'copies' | 'versions' | 'report' | 'tracks' | 'file' | 'replace' | 'delete' | { request: number[] } | { season: number }>()
+  const [dialog, setDialog] = useState<'more' | 'copies' | 'versions' | 'report' | 'tracks' | 'file' | 'replace' | 'delete' | 'upTo' | { request: number[] } | { season: number }>()
   const [remembered, setRemembered] = useState<Record<string, ChosenCopy>>({})
   const [moreAt, setMoreAt] = useState<string>()
+
+  // Mark watched up to here is the current server's, as the season's and the show's marks are. It is counted once More shows it.
+  const upToHere = own && !!season && !!e && !e.on && offersUpToHere(source.apiLevel, season.number, e, season.episodes, show.seasons)
+  const through = useQuery({ ...throughQuery(e?.id ?? 0), enabled: upToHere && (dialog === 'more' || dialog === 'upTo') })
+  const markUpTo = useMutation({ mutationFn: (episodeId: number) => bulkWatch(qc, { action: 'watched', through: episodeId }) })
 
   // Scrolling: the part with focus decides how far up the page is (zoneOffset).
   const [zone, setZone] = useState<Zone>('top')
@@ -330,6 +338,13 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
     const targets = epCopies.length ? epCopies.map((c) => ({ source: sourceOf(c.server.id), type: 'episode' as const, id: c.titleId })) : [{ source, type: 'episode' as const, id: e.id }]
     mark.mark(targets, watched).then(() => say({ title: markedMessage(watched) }), (err: unknown) => fail('Couldn’t change the watched mark', err))
   }
+  const doMarkUpTo = () => {
+    setDialog(undefined)
+    markUpTo.mutate(e.id, {
+      onSuccess: (r) => { clear(); showNote(upToHereDone(r.episodes), 'check') },
+      onError: (err) => fail('Couldn’t change the watched marks', err),
+    })
+  }
   const doSearch = (episode?: number) => {
     const searching = () => { setSearched(searchKey(episode)); say({ title: `${show.managedBy ?? 'Sonarr'} is searching for ${episode === undefined ? season.name.toLowerCase() || `season ${season.number}` : `episode ${episode}`}` }) }
     search.mutate({ season: season.number, episodes: episode === undefined ? undefined : [episode] }, {
@@ -369,6 +384,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
   const moreItems: MoreRow[] = [
     ...(local && versions.length > 1 ? [{ id: 'more/versions', label: 'Choose a version', detail: versionsLine(detailed), next: true, onPress: () => open('versions', 'more/versions') }] : []),
     ...(probe && (probe.audio.length > 0 || probe.subtitles.length > 0) ? [{ id: 'more/tracks', label: 'Audio and subtitles', detail: trackLine(probe), next: true, onPress: () => open('tracks', 'more/tracks') }] : []),
+    ...(upToHere ? [{ id: 'more/upTo', label: UP_TO_HERE, detail: upToHereLine(through.data?.episodes, through.isError), busy: markUpTo.isPending, onPress: () => setDialog('upTo') }] : []),
     ...(fileDetail ? [{ id: 'more/file', label: 'File details', detail: 'How it plays on this TV', next: true, onPress: () => open('file', 'more/file') }] : []),
     ...(more.report ? [{ id: 'more/report', label: 'Report a problem', next: true, onPress: () => open('report', 'more/report') }] : []),
     ...(more.replace ? [{ id: 'more/replace', label: 'Replace file', danger: true, onPress: () => open('replace', 'more/replace') }] : []),
@@ -393,7 +409,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
       <div className="dt-show">
         <div className={`dt-show__top${topZone ? '' : ' dt-head--away'}`}>
           <ShowTop show={show} season={season.number} e={e} why={pin?.why} gone={pin?.gone} missing={ownEpisode ? missingOf(e, options.data) : undefined} actions={top}
-            hasMore={moreItems.length > 0} marking={mark.busy} searching={searched === searchKey(e.number)} today={today} now={now}
+            hasMore={moreItems.length > 0} marking={mark.busy || markUpTo.isPending} searching={searched === searchKey(e.number)} today={today} now={now}
             also={epView.also} playLabel={epView.playLabel} line={epLine}
             pick={epView.button ? { label: epView.button, onPress: () => { setMoreAt(undefined); setDialog('copies') } } : undefined}
             recap={recap.offered ? { standOut: recapStandsOut(recap.recap, now), onPress: recap.show } : undefined}
@@ -404,7 +420,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
         </div>
         <div className={`dt-seasons${topZone ? '' : ' dt-head--away'}`}>
           <SeasonBar tabs={tabs} chosen={tab} shown={season.number} showMissing={missingOn} line={missingOn ? seasonLine(here, season.episodes, missingOn, today) : nextEpisodeLine(season.episodes, today)} mark={sMark} marking={markSeason.isPending}
-            actions={seasonOwn} searching={searched === searchKey()} start={!top.request && !top.search && !top.monitor && !top.inbox && !e.hasFile}
+            actions={seasonOwn} searching={searched === searchKey()} start={!top.request && !top.search && !top.monitor && !top.inbox && !e.hasFile && moreItems.length === 0}
             // The switch goes with Show missing: focus goes to the chosen tab rather than nowhere.
             onTab={pickTab} onHold={(n) => setDialog({ season: n })} onShowMissing={(on) => { setShowMissing(on); if (!on) focus.restore([`tab/${tab}`, 'season/mark']) }} onRequest={() => setDialog({ request: [season.number] })} onSearch={() => doSearch()} onMonitor={doMonitor}
             onMark={doMarkSeason}/>
@@ -434,6 +450,7 @@ function ShowPage({ show, route, source }: { show: ShowDetail; route: ScreenProp
       closeDialog()
       report.mutate({ itemType: 'episode', itemId: e.id, fileId: version?.id, kind }, { onSuccess: (r) => say({ title: reportSent(!!r.seerrIssueId) }), onError: (err) => fail('Couldn’t send the report', err) })
     }}/>}
+    {dialog === 'upTo' && <UpToHereDialog count={through.data?.episodes} season={season.number} episode={e.number} seasons={show.seasons} onMark={doMarkUpTo} onClose={closeDialog}/>}
     {dialog === 'replace' && e.files[0] && <ReplaceDialog app={show.managedBy ?? 'Sonarr'} kicker={kicker} file={e.files[0]} onClose={closeDialog}
       onReplaced={(r) => { closeDialog(); say({ title: replacedMessage(r) }) }}/>}
     {dialog === 'delete' && <DeleteEpisodeDialog showId={show.id} kicker={kicker} e={e} onClose={closeDialog} onDeleted={() => {

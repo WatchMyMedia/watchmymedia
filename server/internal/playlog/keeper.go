@@ -262,10 +262,11 @@ func (k *Keeper) playOf(e entry) string {
 // linesPerTx is the most lines one transaction writes. The lines are
 // nobody's wait, while a play's own writes (Activity's start, its reports)
 // wait for the write lock for db.BusyTimeout and then fail: a batch of 200
-// in one transaction, five statements a line, held it for 0.4 s under the
-// race detector on a busy Mac, and past those 5 s on CI's runner beside
-// the package's other tests, where a play's start failed with "database
-// is locked". 25, two statements a line, held it for 16 ms there.
+// in one transaction held it for 0.4 s under the race detector on a busy
+// Mac, and a play's write waited up to 3.6 s for its turn. 25 held it for
+// 16 ms, and none waited over 94 ms. That is the likely cause of a play's
+// start that failed with "database is locked" in CI's race job; the
+// failure itself was never made to happen on the Mac.
 //
 // A connection waiting for the lock looks again only every 100 ms or so
 // (SQLite's busy handler), so a backlog written in transactions back to

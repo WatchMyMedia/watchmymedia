@@ -17,6 +17,8 @@ export function useListView(entries: readonly MediaListEntry[]) {
       setCount(LIST_STEP)
     },
     shown: filtered.slice(0, count),
+    /** Every title under the chip, shown yet or not. */
+    filtered,
     of: filtered.length,
     showing: showingWords(Math.min(count, filtered.length), filtered.length),
     more: Math.max(0, Math.min(LIST_STEP, filtered.length - count)),

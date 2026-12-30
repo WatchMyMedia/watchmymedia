@@ -1,3 +1,4 @@
+import { episodeFound, movieFound, showFound, type SelectedTitle } from './bulk'
 import type { components } from '../api/schema'
 import { ownTitle } from './episodeTitle'
 import { formatDate, plural } from './format'
@@ -35,6 +36,22 @@ export function bestMatch(r: Pick<SearchResults, 'movies' | 'shows'>, q: string)
   for (const item of r.shows) consider({ kind: 'show', item })
   for (const item of r.movies) consider({ kind: 'movie', item })
   return best?.m
+}
+
+/**
+ * What the library has of the results under a chip, in the order drawn: the
+ * best match, shows, movies, then the episodes with a file. A range of a
+ * selection runs in this order.
+ */
+export function foundTitles(r: SearchResults, q: string, chosen: SearchSection | undefined): SelectedTitle[] {
+  const best = chosen === undefined ? bestMatch(r, q) : undefined
+  const isBest = (kind: 'movie' | 'show', id: number) => best?.kind === kind && best.item.id === id
+  return [
+    ...(best ? [best.kind === 'movie' ? movieFound(best.item) : showFound(best.item)] : []),
+    ...(sectionShown(chosen, 'shows') ? r.shows.filter((s) => !isBest('show', s.id)).map(showFound) : []),
+    ...(sectionShown(chosen, 'movies') ? r.movies.filter((m) => !isBest('movie', m.id)).map(movieFound) : []),
+    ...(sectionShown(chosen, 'episodes') ? r.episodes.flatMap((e) => episodeFound(e) ?? []) : []),
+  ]
 }
 
 /** The chips over the results, with a count each; a section with nothing in it has no chip. */

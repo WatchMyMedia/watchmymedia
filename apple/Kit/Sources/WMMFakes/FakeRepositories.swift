@@ -463,6 +463,8 @@ public final class FakeLibraryRepository: LibraryRepository {
     var downloads: [Int: QueueDownload] = [:]
     /// Episodes whose file was deleted, by ID.
     var deleted: Set<Int> = []
+    /// Movies deleted, by ID: they leave the Movies grid.
+    var deletedMovies: Set<Int> = []
     private var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var typedListeners: [UUID: AsyncStream<LibraryChange>.Continuation] = [:]
 
@@ -697,7 +699,7 @@ public final class FakeLibraryRepository: LibraryRepository {
         try checkOnline()
         let all = onCabin ? (query.libraryID == FakeCabin.movieLibrary ? FakeCabin.movies : FakeCabin.shows)
             : query.libraryID == FakeData.movieLibrary ? (largeLibrary ? FakeData.largeMovies : FakeData.movies) : FakeData.shows
-        var list = all.filter { item in
+        var list = all.filter { !($0.kind == .movie && deletedMovies.contains($0.id)) }.filter { item in
             switch query.filter {
             case .all: true
             case .continuing: !item.watched && item.kind == .show
@@ -739,7 +741,7 @@ public final class FakeLibraryRepository: LibraryRepository {
             list = list.filter { query.contentRatings.contains($0.contentRating ?? unratedContentRating) }
         }
         return ItemPage(
-            items: Array(list.dropFirst(query.offset).prefix(query.limit)).map(older), total: list.count, offset: query.offset,
+            items: Array(list.dropFirst(query.offset).prefix(query.limit)).map { older(applied($0)) }, total: list.count, offset: query.offset,
             genres: Array(Set(all.flatMap(\.genres))).sorted(),
             decades: Array(Set(all.compactMap { $0.year.map { $0 / 10 * 10 } })).sorted(by: >),
             summary: summary(libraryID: query.libraryID),
@@ -997,6 +999,38 @@ public final class FakeLibraryRepository: LibraryRepository {
         }
         // A mark on another server: the server in use's screens hear only that something changed, as with the real ones.
         root?.changed(.unknown)
+    }
+
+    /// Several marks at once, as a bulk mark makes them: the screens hear once, after all of them.
+    func markAll(_ targets: [WatchTarget], watched: Bool?) {
+        for target in targets { marks[target] = watched }
+    }
+
+    /// The marks these targets have, for an Undo.
+    func marks(for targets: [WatchTarget]) -> [WatchTarget: Bool?] {
+        Dictionary(uniqueKeysWithValues: targets.map { ($0, marks[$0]) })
+    }
+
+    /// Puts marks back as they were.
+    func restore(_ before: [WatchTarget: Bool?]) {
+        for (target, mark) in before { marks[target] = mark }
+    }
+
+    /// Takes titles off Continue watching, or puts them back.
+    func hideAll(_ targets: [WatchTarget], hidden: Bool) {
+        for target in targets {
+            if hidden { hiddenFromContinue.insert(target) } else { hiddenFromContinue.remove(target) }
+        }
+    }
+
+    /// Whether an episode or movie is watched now, marks included.
+    func isWatched(_ target: WatchTarget, base: Bool) -> Bool {
+        if let mark = marks[target] { return mark }
+        if case .episode(let id) = target {
+            let showID = id / 1000, number = id % 1000 / 10
+            if let mark = marks[.season(showID: showID, number: number)] ?? marks[.show(id: showID)] { return mark }
+        }
+        return base
     }
 
     /// Tells the screens following ``changes()`` and ``libraryChanges()`` what changed, as the real repository does.

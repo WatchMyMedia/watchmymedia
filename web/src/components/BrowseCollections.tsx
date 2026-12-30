@@ -1,18 +1,23 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { ApiError } from '../api/client'
 import { libraryCollectionQuery, libraryCollectionsQuery } from '../api/queries'
 import { requestOptionsQuery, type Requestable } from '../api/requests'
+import { browseListed, titleKey } from '../lib/bulk'
 import { collectionHave, collectionLine, yearsWords } from '../lib/collections'
 import { requestableLine, requestableState } from '../lib/searchPage'
 import { LibraryCard } from './LibraryCard'
 import { Poster } from './Poster'
 import { RequestDialog } from './RequestDialog'
 import { Icon } from './Icon'
+import { PageRun, SelectButton, TitlesBar } from './select/PageSelection'
+import { usePageSelection } from './select/usePageSelection'
 
 /**
  * A movie library's Collections tab: each TMDB collection it has two films of
  * or more, and, opened, the library's films of it with those it lacks set
- * apart, to request. The open collection is in the address.
+ * apart, to request. The open collection is in the address. The films it has
+ * can be selected; those it lacks can't.
  */
 export function BrowseCollections({ libraryId, open, onOpen, onBack }: { libraryId: number; open?: number; onOpen: (id: number) => void; onBack: () => void }) {
   const list = useQuery(libraryCollectionsQuery(libraryId))
@@ -41,6 +46,8 @@ function CollectionView({ libraryId, id, onBack }: { libraryId: number; id: numb
   const c = useQuery(libraryCollectionQuery(libraryId, id))
   const options = useQuery(requestOptionsQuery)
   const [asking, setAsking] = useState<Requestable | null>(null)
+  const listed = useMemo(() => browseListed(c.data?.movies ?? []), [c.data])
+  const page = usePageSelection(listed, { settled: c.isSuccess })
   const back = (
     <button type="button" onClick={onBack} className="inline-flex min-h-9 items-center gap-1.5 text-sm text-neutral-300 hover:text-accent">
       <Icon name="arrow-left" size={15} />
@@ -58,7 +65,13 @@ function CollectionView({ libraryId, id, onBack }: { libraryId: number; id: numb
     return (
       <div>
         {back}
-        <p className="mt-4 text-red-400">{c.error.message}</p>
+        {/* Deleting from here can end the collection itself: how that went stays. */}
+        <PageRun page={page} className="mt-4" />
+        {c.error instanceof ApiError && c.error.status === 404 ? (
+          <p className="mt-4 text-neutral-400">The library doesn’t have two movies of this collection, so it isn’t one of its collections now.</p>
+        ) : (
+          <p className="mt-4 text-red-400">{c.error.message}</p>
+        )}
       </div>
     )
   const d = c.data
@@ -72,10 +85,15 @@ function CollectionView({ libraryId, id, onBack }: { libraryId: number; id: numb
         </h2>
         <p className="mt-1 text-sm text-neutral-300">{[collectionHave(d), yearsWords(d.firstYear, d.lastYear)].filter(Boolean).join(' · ')}</p>
       </div>
+      <div className="mt-4 flex flex-wrap justify-end empty:hidden">
+        <SelectButton page={page} />
+      </div>
+      {page.sel.mode && <TitlesBar page={page} label="Selected movies" className="mt-4" />}
+      <PageRun page={page} />
       <ul className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(min(104px,42%),1fr))] gap-x-3 gap-y-[18px] md:grid-cols-[repeat(auto-fill,minmax(min(152px,42%),1fr))] md:gap-x-4 md:gap-y-[22px]">
         {d.movies.map((m) => (
           <li key={`${m.kind}-${m.id}`} className="min-w-0">
-            <LibraryCard item={m} />
+            <LibraryCard item={m} pick={m.kind === 'unmatched' ? undefined : page.pick(titleKey(m), m.title, m.year)} />
           </li>
         ))}
       </ul>
