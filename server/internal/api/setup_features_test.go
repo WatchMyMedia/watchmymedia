@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"watchmymedia/server/internal/activity"
@@ -478,6 +479,26 @@ func TestCurrentNotesOnADevelopmentBuild(t *testing.T) {
 	r := doJSON(t, e.client, http.MethodGet, e.URL+"/api/settings/updates", "", nil)
 	if r.StatusCode != http.StatusOK || strings.Contains(string(r.Body), "currentNotes") {
 		t.Errorf("a development build's update status -> %d %s", r.StatusCode, r.Body)
+	}
+}
+
+// A release's build has its notes in the update status, with checking for
+// updates off.
+func TestCurrentNotesOnARelease(t *testing.T) {
+	t.Parallel()
+	e := newTestServerWith(t, func(d *Deps) {
+		d.Version = "v3.6.0-rc.1"
+		d.releaseNotes = fstest.MapFS{
+			"notes/.gitkeep": {},
+			"notes/3.6.0.md": {Data: []byte("What 3.6.0 changes.\n\n- One fictional thing\n")},
+		}
+	})
+	var status UpdateStatus
+	if r := doJSON(t, e.client, http.MethodGet, e.URL+"/api/settings/updates", "", &status); r.StatusCode != http.StatusOK {
+		t.Fatalf("update status -> %d %s", r.StatusCode, r.Body)
+	}
+	if status.Enabled || status.CurrentNotes != "What 3.6.0 changes.\n\n- One fictional thing" {
+		t.Errorf("a release's update status: enabled %v, notes %q", status.Enabled, status.CurrentNotes)
 	}
 }
 

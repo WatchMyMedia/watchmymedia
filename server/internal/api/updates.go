@@ -28,6 +28,9 @@ func registerUpdates(h huma.API, deps Deps) {
 	}
 	enabled := checker.URL != ""
 	notes, _ := updates.CurrentNotes(checker.Version)
+	if deps.releaseNotes != nil {
+		notes, _ = updates.NotesIn(deps.releaseNotes, checker.Version)
+	}
 	status := func(s updates.Status) *UpdateStatusOutput {
 		return &UpdateStatusOutput{Body: UpdateStatus{Enabled: enabled, Status: s, CurrentNotes: notes}}
 	}

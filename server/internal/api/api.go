@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"mime"
@@ -207,6 +208,9 @@ type Deps struct {
 	// outsideChecker asks addresses for checkOutsideAddress; nil makes the
 	// server's own (tests give one with shorter waits).
 	outsideChecker *outsideChecker
+	// releaseNotes stands in for the notes the build embedded, laid out as
+	// their folder is (notes/X.Y.Z.md); nil reads the build's own.
+	releaseNotes fs.FS
 }
 
 // clientGone reports whether a request failed because its client went away:

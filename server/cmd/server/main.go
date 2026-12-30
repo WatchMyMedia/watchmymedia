@@ -198,8 +198,11 @@ func backupCommand(args []string) error {
 // startAuth is the sign-ins as the server starts. Machines' requests to
 // join are kept in memory, so the sign-ins made to approve one ended with
 // the server that held it: they are signed out (TestStartEndsApprovals).
-func startAuth(ctx context.Context, q *db.Queries, cfg config.AuthConfig, log *slog.Logger) *auth.Service {
+// startAuth makes the accounts' service for the server of this version,
+// which a new account's features-seen marks start at.
+func startAuth(ctx context.Context, q *db.Queries, cfg config.AuthConfig, version string, log *slog.Logger) *auth.Service {
 	s := auth.New(q, cfg.SessionTTL, cfg.SecureCookies)
+	s.SetVersion(version)
 	s.SetDeviceTTL(cfg.DeviceSessionTTL)
 	s.SetPasskeysOff(cfg.Passkeys.Disabled)
 	if err := s.EndEveryApproval(ctx); err != nil {
@@ -277,8 +280,7 @@ func serve(parent context.Context) error {
 		}
 		return ""
 	}
-	authSvc := startAuth(ctx, queries, cfg.Auth, in(logline.SignIn))
-	authSvc.SetVersion(version)
+	authSvc := startAuth(ctx, queries, cfg.Auth, version, in(logline.SignIn))
 	logCtx, stopLog := context.WithCancel(context.Background())
 	defer stopLog()
 	if err := kept.Start(logCtx, serverlog.Options{Conn: conn, Queries: queries, Settings: store, Resolve: playOf,
