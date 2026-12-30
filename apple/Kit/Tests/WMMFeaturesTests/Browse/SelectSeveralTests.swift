@@ -148,8 +148,132 @@ import WMMModel
         sheet.keep = true
         #expect(!sheet.asksExclude, "only with Remove")
         #expect(sheet.filesLine?.hasPrefix("5 selected · 4 files") == true)
-        #expect(sheet.disclosure == "The 5 movies")
+        #expect(sheet.disclosure == "The 4 movies", "the one that stays has its own list")
+        #expect(sheet.listed == BulkWords.listed([movie(500).title, movie(501).title, movie(502).title, movie(503).title]))
+        #expect(sheet.keptDisclosure == "The one that stays")
+        #expect(sheet.leftOutLines.isEmpty && !sheet.nothingGoes)
         #expect(BulkWords.historyStays == "Your watch history stays.")
+    }
+
+    @Test func aDeleteKeepsToTheCheckOfThePreviewItShows() async throws {
+        let s = selection()
+        s.start()
+        s.selectAll([movie(501), movie(503)])
+        s.askDelete(away: false, account: "Robin")
+        let sheet = try #require(s.deleting)
+        await sheet.load()
+        let check = try #require(sheet.state.value?.check)
+        await sheet.confirm()
+        #expect(bulk.deletesStarted.count == 1 && bulk.deletesStarted.first?.2 == check)
+    }
+
+    @Test func aStartTheServerHasNoCheckForChecksAgainBeforeDeleteCanBePressed() async throws {
+        bulk.forgetsNextCheck = true
+        let s = selection()
+        s.start()
+        s.selectAll([movie(501), movie(503)])
+        s.askDelete(away: false, account: "Robin")
+        let sheet = try #require(s.deleting)
+        await sheet.load()
+        let first = try #require(sheet.state.value?.check)
+        let hold = Hold()
+        bulk.previewWait = { await hold.wait() }
+        let confirming = Task { await sheet.confirm() }
+        #expect(await eventually { hold.held == 1 })
+        #expect(sheet.checking && !sheet.canDelete, "Delete waits for the new check")
+        #expect(sheet.state.value?.check == first && sheet.title == "Delete 2 movies?", "the last preview stays in view meanwhile")
+        bulk.previewWait = nil
+        hold.release()
+        await confirming.value
+        #expect(bulk.deletesStarted.isEmpty && bulk.checksSent == [first])
+        #expect(sheet.message == BulkWords.checkedAgain)
+        let second = try #require(sheet.state.value?.check)
+        #expect(second != first && sheet.canDelete && !sheet.checking)
+        await sheet.confirm()
+        #expect(bulk.deletesStarted.first?.2 == second, "the start keeps to the new check")
+        #expect(s.deleting == nil)
+    }
+
+    @Test func aStartWhoseCheckLetNothingGoSaysSoAndAsksNothing() async throws {
+        let s = selection()
+        s.start()
+        s.selectAll([movie(501), movie(503)])
+        s.askDelete(away: false, account: "Robin")
+        let sheet = try #require(s.deleting)
+        await sheet.load()
+        // Radarr stopped answering since the sheet's check.
+        bulk.unanswering = ["Radarr"]
+        bulk.refusesNextStart = APIError(status: 422, message: "None of these can be deleted now.", problemType: BulkProblem.deleteNothing)
+        await sheet.confirm()
+        #expect(bulk.deletesStarted.isEmpty)
+        #expect(sheet.nothingGoes && sheet.title == "Can’t delete these 2 movies")
+        #expect(sheet.message == BulkWords.nothingStarted)
+        #expect(sheet.nothingLines == ["Radarr can’t delete its 2 movies now: it didn’t answer. They’re left out, so they stay."])
+        #expect(!sheet.canDelete)
+    }
+
+    @Test func anAppThatDoesntAnswerLeavesItsTitlesOutOfWhatGoes() async throws {
+        let runs = BulkDeleteRuns(bulk: { [bulk] in bulk })
+        // 500 and 502 are Radarr 4K's, which doesn't answer; Radarr no longer
+        // has 503; 504 is no app's: only 501 goes.
+        bulk.unanswering = ["Radarr 4K"]
+        bulk.titleFails = [503: "it no longer has it"]
+        let s = selection(runs: runs)
+        s.start()
+        s.selectAll([movie(500), movie(501), movie(502), movie(503), movie(504)])
+        s.askDelete(away: false, account: "Robin")
+        let sheet = try #require(s.deleting)
+        await sheet.load()
+        #expect(sheet.title == "Delete 1 movie?" && sheet.button == "Delete 1 movie")
+        #expect(sheet.filesLine?.hasPrefix("5 selected · 1 file · ") == true)
+        #expect(sheet.leftOutLines == [
+            "Radarr 4K can’t delete its 2 movies now: it didn’t answer. They’re left out, so they stay.",
+            "Radarr can’t delete \(movie(503).title.title) now: it no longer has it. It’s left out, so it stays.",
+        ])
+        #expect(sheet.leftOutDisclosure == "The 3 left out" && sheet.leftOutTitles.count == 3)
+        #expect(sheet.keptLine == "1 of the 5 isn’t managed by Radarr or Sonarr, so it stays. Delete it where it was downloaded, or on disk.")
+        #expect(sheet.apps.map { $0.heading.components(separatedBy: " · ").prefix(2).joined(separator: " · ") } == ["Radarr · 1 movie"])
+        #expect(sheet.warnings.isEmpty, "Radarr 4K is said once, with what it leaves out")
+        #expect(sheet.disclosure == "The movie" && sheet.listed == BulkWords.listed([movie(501).title]))
+        #expect(sheet.seerrLine == "Seerr is told too, so it stops showing it as available and it can be requested again.")
+        #expect(sheet.canDelete)
+        await sheet.confirm()
+        await bulk.finishRun()
+        let run = try #require(try await bulk.deleteRun())
+        #expect(run.titles == 1 && run.kept == 1, "the title no app manages is kept from the start, and not counted")
+        #expect(run.items.map(\.id) == [501, 504] && run.items.map(\.state) == [.deleted, .kept], "what was left out isn't in the run")
+        await runs.refresh()
+        #expect(runs.line?.hasPrefix("Deleted 1 movie, ") == true)
+    }
+
+    @Test func whenNothingCanGoTheSheetSaysWhyAndOnlyCloses() async throws {
+        bulk.unanswering = ["Radarr 4K"]
+        let s = selection()
+        s.start()
+        s.selectAll([movie(500), movie(502), movie(504)])
+        s.askDelete(away: false, account: "Robin")
+        let sheet = try #require(s.deleting)
+        #expect(sheet.title == "Delete 3 movies?", "before the preview, what was ticked")
+        await sheet.load()
+        #expect(sheet.nothingGoes && sheet.title == "Can’t delete these 3 movies")
+        #expect(sheet.nothingLines == [
+            "1 of the 3 isn’t managed by Radarr or Sonarr, so it stays. Delete it where it was downloaded, or on disk.",
+            "Radarr 4K can’t delete its 2 movies now: it didn’t answer. They’re left out, so they stay.",
+        ])
+        #expect(!sheet.canDelete && sheet.filesLine == nil && !sheet.asksKeep && sheet.seerrLine == nil)
+        await sheet.confirm()
+        #expect(bulk.checksSent.isEmpty, "nothing is sent")
+    }
+
+    @Test func oneTitleNoAppManagesSaysSo() async throws {
+        let s = selection()
+        s.start()
+        s.selectAll([movie(504)])
+        s.askDelete(away: false, account: "Robin")
+        let sheet = try #require(s.deleting)
+        await sheet.load()
+        #expect(sheet.title == "Can’t delete this movie")
+        #expect(sheet.nothingLines == ["It isn’t managed by Radarr or Sonarr, so WatchMyMedia can’t delete it. Delete it where it was downloaded, or on disk."])
     }
 
     @Test func aConfirmedDeleteEndsTheModeAndItsRunRunsToTheEnd() async throws {
@@ -252,6 +376,18 @@ import WMMModel
         #expect(sheet.seerrLine?.hasPrefix("Seerr is told once for the show") == true)
     }
 
+    @Test func episodesWhoseSonarrDoesntAnswerCantGo() async throws {
+        bulk.unanswering = ["Sonarr"]
+        let picker = try await makePicker()
+        picker.toggleSeason()
+        picker.selection.askDelete(away: false, account: nil)
+        let sheet = try #require(picker.selection.deleting)
+        await sheet.load()
+        #expect(sheet.title == "Can’t delete these 8 episodes of Harbor Lights")
+        #expect(sheet.nothingLines == ["Sonarr can’t delete the episodes it holds now: it didn’t answer. They’re left out, so they stay."])
+        #expect(!sheet.canDelete)
+    }
+
     // MARK: Mark watched up to here
 
     private func showPage(_ arrival: ShowArrival) async -> ShowPageModel {
@@ -293,6 +429,19 @@ import WMMModel
         await model.confirmThrough()
         #expect(model.throughQuestion == nil && model.message == "11 episodes marked watched")
         #expect(bulk.throughSent.last?.preview == false)
+    }
+}
+
+/// Holds a call until released, and says how many it holds.
+@MainActor
+final class Hold {
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    var held: Int { waiting.count }
+    func wait() async { await withCheckedContinuation { waiting.append($0) } }
+    func release() {
+        let all = waiting
+        waiting = []
+        all.forEach { $0.resume() }
     }
 }
 

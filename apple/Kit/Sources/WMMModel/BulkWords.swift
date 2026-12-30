@@ -208,13 +208,34 @@ public enum BulkWords {
 
     // MARK: Deleting
 
-    /// What would go, by kind, leaving out what no app manages.
+    /// Whether a ticked title is one that stays, by the preview's kept and left-out titles.
+    private static func stays(_ preview: BulkDeletePreview, _ title: SelectedTitle) -> Bool {
+        let staying = preview.kept.map { ($0.type, $0.id) } + preview.leftOut.map { ($0.type, $0.id) }
+        return staying.contains { type, id in
+            guard let id else { return false }
+            switch type {
+            case .episodes: return title.kind == .episode && title.showID == id
+            case .movie: return title.kind == .movie && title.id == id
+            case .show: return title.kind == .show && title.id == id
+            case .recording: return false
+            }
+        }
+    }
+
+    /// The titles ticked that go: not those no app manages, nor those an app that didn't answer holds.
+    public static func goingTitles(_ preview: BulkDeletePreview, titles: [SelectedTitle]) -> [SelectedTitle] {
+        titles.filter { !stays(preview, $0) }
+    }
+
+    /// What would go, by kind, leaving out what no app manages and what an
+    /// app that didn't answer holds.
     public static func going(_ preview: BulkDeletePreview, titles: [SelectedTitle]) -> (movies: Int, shows: Int, episodes: Int) {
-        let keptShows = Set(preview.kept.filter { $0.type == .episodes }.compactMap(\.id))
-        let keptEpisodes = titles.count { $0.kind == .episode && $0.showID.map(keptShows.contains) == true }
-        return (max(0, preview.movies - preview.kept.count { $0.type == .movie }),
-                max(0, preview.shows - preview.kept.count { $0.type == .show }),
-                max(0, preview.episodes - keptEpisodes))
+        let staying = preview.kept.map { ($0.type, $0.id) } + preview.leftOut.map { ($0.type, $0.id) }
+        let stayingShows = Set(staying.filter { $0.0 == .episodes }.compactMap(\.1))
+        let stayingEpisodes = titles.count { $0.kind == .episode && $0.showID.map(stayingShows.contains) == true }
+        return (max(0, preview.movies - staying.count { $0.0 == .movie }),
+                max(0, preview.shows - staying.count { $0.0 == .show }),
+                max(0, preview.episodes - stayingEpisodes))
     }
 
     /// "Delete 14 episodes of Harbor Lights?", "Delete 9 movies?", "Delete 12 titles?"
@@ -222,6 +243,17 @@ public enum BulkWords {
         let what = titles(movies: going.movies, shows: going.shows, episodes: going.episodes)
         if going.episodes > 0, going.movies == 0, going.shows == 0, let show { return "Delete \(what) of \(show)?" }
         return "Delete \(what)?"
+    }
+
+    /// The title when none of what is ticked can go, which asks nothing:
+    /// "Can’t delete these 2 movies", "Can’t delete this movie", "Can’t
+    /// delete these 3 episodes of Harbor Lights".
+    public static func nothingTitle(_ ticked: (movies: Int, shows: Int, episodes: Int), show: String?) -> String {
+        let n = ticked.movies + ticked.shows + ticked.episodes
+        let what = titles(movies: ticked.movies, shows: ticked.shows, episodes: ticked.episodes)
+        let these = n == 1 ? "this \(what.replacingOccurrences(of: "1 ", with: "", options: .anchored))" : "these \(what)"
+        if ticked.episodes > 0, ticked.movies == 0, ticked.shows == 0, let show { return "Can’t delete \(these) of \(show)" }
+        return "Can’t delete \(these)"
     }
 
     /// The button: what the title asks. "Delete 9 movies".
@@ -241,12 +273,16 @@ public enum BulkWords {
         return "\(app.connection) · \(what) · \(formatBytes(app.sizeBytes))"
     }
 
-    /// What goes into an app's bin, or goes for good.
-    public static func bin(_ app: BulkDeleteApp) -> (text: String, forGood: Bool) {
-        guard let bin = app.recycleBin else { return ("\(app.connection) deletes them for good: it has no recycling bin set.", true) }
+    /// What goes into an app's bin, or goes for good. `one`: its part is one
+    /// thing (``appOne(_:episodes:)``), which is "it".
+    public static func bin(_ app: BulkDeleteApp, one: Bool = false) -> (text: String, forGood: Bool) {
+        guard let bin = app.recycleBin else { return ("\(app.connection) deletes \(one ? "it" : "them") for good: it has no recycling bin set.", true) }
         let after = app.recycleDays > 0 ? ", which is emptied after \(plural(app.recycleDays, "day"))." : "."
-        return ("They go to \(app.connection)’s recycling bin (\(bin))\(after)", false)
+        return ("\(one ? "It goes" : "They go") to \(app.connection)’s recycling bin (\(bin))\(after)", false)
     }
+
+    /// Whether an app's part is one thing: one file of episodes, or one movie or show.
+    public static func appOne(_ app: BulkDeleteApp, episodes: Bool) -> Bool { episodes ? app.files == 1 : app.titles == 1 }
 
     /// What an app does with what is selected.
     public static func appDoes(_ app: BulkDeleteApp, episodes: Bool, keep: Bool) -> String {
@@ -256,7 +292,7 @@ public enum BulkWords {
         let one = app.titles == 1
         let what = app.kind == .radarr ? (one ? "movie’s" : "\(formatCount(app.titles)) movies’") : (one ? "show’s" : "\(formatCount(app.titles)) shows’")
         if keep { return "\(app.connection) deletes the \(what) files and keeps \(one ? "it" : "them"), unmonitored." }
-        return "\(app.connection) deletes the \(what) folders."
+        return "\(app.connection) deletes the \(what) \(one ? "folder" : "folders")."
     }
 
     /// The apps that answered, which can delete.
@@ -265,7 +301,7 @@ public enum BulkWords {
     }
 
     /// The warnings for what goes along: an episode not ticked that shares a
-    /// file, files in folders the apps don't list, an app that didn't answer.
+    /// file, and files in folders the apps don't list.
     public static func goesAlong(_ preview: BulkDeletePreview, keep: Bool) -> [String] {
         var out: [String] = []
         let others = preview.otherEpisodes
@@ -280,11 +316,42 @@ public enum BulkWords {
             let kinds = appKinds(apps)
             out.append("The folders also hold \(plural(extra, "file")) \(kinds.joined(separator: " and ")) \(kinds.count == 1 ? "doesn’t" : "don’t") list. \(extra == 1 ? "It goes" : "They go") too.")
         }
-        for app in preview.apps {
-            guard let error = app.error else { continue }
-            out.append("Couldn’t reach \(app.connection): \(error). It can’t delete \(app.unreachable == 1 ? "that title" : "those \(formatCount(app.unreachable))") until it answers.")
-        }
         return out
+    }
+
+    /// What an app that didn't answer leaves out, and why: "Radarr 4K can’t
+    /// delete its 2 movies now: it didn’t answer. They’re left out, so they
+    /// stay." One line an app that failed itself, then one a reason for
+    /// titles whose own call failed. The server never deletes them in this
+    /// run, however soon the app answers.
+    public static func leftOutLines(_ preview: BulkDeletePreview) -> [String] {
+        let leftOut = preview.leftOut
+        let shows = leftOut.filter { $0.error == nil && ($0.type == .show || $0.type == .episodes) }
+        let episodesOnly = !shows.isEmpty && shows.allSatisfy { $0.type == .episodes }
+        func stays(_ one: Bool) -> String { one ? "It’s left out, so it stays." : "They’re left out, so they stay." }
+        // An app that failed itself: all it holds is left out.
+        let whole: [String] = preview.apps.compactMap { app in
+            let n = app.unreachable
+            guard n > 0 else { return nil }
+            let sonarrEpisodes = app.kind == .sonarr && episodesOnly
+            let kind = app.kind == .radarr ? (n == 1 ? "movie" : "movies") : (n == 1 ? "show" : "shows")
+            let what = sonarrEpisodes ? "the episodes it holds" : "its \(n == 1 ? "" : "\(formatCount(n)) ")\(kind)"
+            return "\(app.connection) can’t delete \(what) now: \(app.error ?? "it didn’t answer"). \(stays(n == 1 && !sonarrEpisodes))"
+        }
+        // A title whose own call failed: that title alone, by app and reason.
+        var alone: [(key: String, titles: [BulkLeftOutTitle])] = []
+        for title in leftOut {
+            guard let error = title.error, let connection = title.connection else { continue }
+            let key = "\(title.connectionID.map(String.init) ?? connection)\u{0}\(error)"
+            if let i = alone.firstIndex(where: { $0.key == key }) { alone[i].titles.append(title) } else { alone.append((key, [title])) }
+        }
+        let one: [String] = alone.compactMap { group in
+            guard let first = group.titles.first, let connection = first.connection, let error = first.error else { return nil }
+            if group.titles.count > 1 { return "\(connection) can’t delete \(formatCount(group.titles.count)) of these now: for each, \(error). \(stays(false))" }
+            let what = first.type == .episodes ? "the episodes of \(first.title)" : first.title
+            return "\(connection) can’t delete \(what) now: \(error). \(stays(first.type != .episodes))"
+        }
+        return whole + one
     }
 
     /// "Radarr", "Radarr and Sonarr": which apps the import-lists choice is about.
@@ -308,12 +375,18 @@ public enum BulkWords {
         return "\(formatCount(kept)) of the \(formatCount(selected)) \(one ? "isn’t" : "aren’t") managed by Radarr or Sonarr, so \(one ? "it stays" : "they stay"). \(where_)"
     }
 
-    /// What Seerr is told, once a movie or show.
-    public static func seerr(_ seerr: String?, episodes: Bool) -> String? {
+    /// What Seerr is told, once a movie or show. `shows`: the shows whose
+    /// episodes go; `titles`: the movies and shows Seerr is told about, so
+    /// one is "it".
+    public static func seerr(_ seerr: String?, episodes: Bool, shows: Int = 1, titles: Int = 2) -> String? {
         guard let seerr else { return nil }
+        if episodes, shows > 1 {
+            return "\(seerr) is told once for each show: it clears its record of the show and rebuilds it from Sonarr, which loses its request history for the show."
+        }
         if episodes {
             return "\(seerr) is told once for the show: it clears its record of the show and rebuilds it from Sonarr, which loses its request history for the show."
         }
+        if titles == 1 { return "\(seerr) is told too, so it stops showing it as available and it can be requested again." }
         return "\(seerr) is told too, so it stops showing them as available and they can be requested again."
     }
 
@@ -349,10 +422,23 @@ public enum BulkWords {
         return "Episodes \(list)"
     }
 
-    /// The disclosure's name: "The 9 movies", "The 14 episodes".
+    /// The disclosure's name: "The 9 movies", "The 14 episodes", "The movie".
     public static func disclosure(_ going: (movies: Int, shows: Int, episodes: Int)) -> String {
-        "The \(titles(movies: going.movies, shows: going.shows, episodes: going.episodes))"
+        let what = titles(movies: going.movies, shows: going.shows, episodes: going.episodes)
+        return going.movies + going.shows + going.episodes == 1 ? "The \(what.replacingOccurrences(of: "1 ", with: "", options: .anchored))" : "The \(what)"
     }
+
+    /// The disclosures of what stays: "The one that stays", "The 3 that stay".
+    public static func keptDisclosure(_ n: Int) -> String { n == 1 ? "The one that stays" : "The \(formatCount(n)) that stay" }
+
+    /// "The one left out", "The 2 left out".
+    public static func leftOutDisclosure(_ n: Int) -> String { n == 1 ? "The one left out" : "The \(formatCount(n)) left out" }
+
+    /// After Delete, when the server had no record of the check the sheet showed.
+    public static let checkedAgain = "These were checked again, as the server had no record of the last check. Look it over, then delete."
+
+    /// After Delete, when the server's check let nothing go.
+    public static let nothingStarted = "None of these can be deleted now, so nothing was started."
 
     // MARK: The run
 
@@ -371,7 +457,8 @@ public enum BulkWords {
         case .stopped, .finished: break
         }
         let went = run.items.filter { $0.state == .deleted }
-        let all = counts(run.items)
+        // Titles no app manages are kept from the start, and Delete didn't count them.
+        let all = counts(run.items.filter { $0.state != .kept })
         let size = run.sizeBytes > 0 ? ", \(formatBytes(run.sizeBytes))" : ""
         let allWords = titles(movies: all.movies, shows: all.shows, episodes: all.episodes)
         if run.state == .stopped { return "Stopped. Deleted \(formatCount(went.count)) of \(allWords)\(size)." }
@@ -385,9 +472,12 @@ public enum BulkWords {
         return "Deleted \(formatCount(went.count)) of \(allWords)."
     }
 
-    /// One show's episodes and nothing else: one title to the server.
+    /// One show's episodes and nothing else that goes: one title to the
+    /// server. Titles no app manages are among the items, kept from the
+    /// start, and not among the run's titles.
     public static func oneShow(_ run: BulkDeleteRun) -> Bool {
-        run.titles == 1 && run.movies == 0 && run.recordings == 0 && (run.items.first.map { $0.type == .episodes } ?? (run.episodes > 0))
+        run.titles == 1 && run.movies == 0 && run.recordings == 0
+            && (run.items.first { $0.state != .kept }.map { $0.type == .episodes } ?? (run.episodes > 0))
     }
 
     /// A title an app couldn't delete, or one the stop left: the line warns.

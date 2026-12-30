@@ -74,9 +74,10 @@ final class RealBulkRepository: BulkRepository {
         return try await store.call { try await $0.previewBulkDelete(body: .json(body)).ok.body.json }.model
     }
 
-    func startDelete(_ titles: BulkTitles, choices: BulkDeleteChoices) async throws -> BulkDeleteRun {
+    func startDelete(_ titles: BulkTitles, choices: BulkDeleteChoices, check: String?) async throws -> BulkDeleteRun {
+        // The same selection the preview had, with its check: the run deletes only what that preview said goes.
         let body = Components.Schemas.BulkDeleteInputBody(
-            episodes: ids(titles.episodes), exclude: choices.keep ? nil : choices.exclude, keep: choices.keep, movies: ids(titles.movies), shows: ids(titles.shows))
+            check: check, episodes: ids(titles.episodes), exclude: choices.keep ? nil : choices.exclude, keep: choices.keep, movies: ids(titles.movies), shows: ids(titles.shows))
         let run = try await store.call { try await $0.startBulkDelete(body: .json(body)).accepted.body.json }.model
         events.notify(.deletes)
         return run
@@ -163,8 +164,8 @@ extension Components.Schemas.BulkDeletePreview {
             movies: Int(movies), shows: Int(shows), episodes: Int(episodes), recordings: Int(recordings), skipped: Int(skipped),
             files: Int(files), sizeBytes: size, apps: apps.compactMap(\.model), recordedFiles: Int(recordedFiles), trailers: Int(trailers),
             otherEpisodes: otherEpisodes.map { BulkOtherEpisode(show: $0.show, season: Int($0.season), episode: Int($0.episode)) },
-            keptFiles: Int(keptFiles), kept: kept.compactMap(\.model), seerr: Mapping.nonBlank(seerr), running: running,
-            keep: choices.keep, exclude: choices.exclude
+            keptFiles: Int(keptFiles), kept: kept.compactMap(\.model), leftOut: (leftOut ?? []).compactMap(\.model), seerr: Mapping.nonBlank(seerr),
+            running: running, keep: choices.keep, exclude: choices.exclude, check: Mapping.nonBlank(check)
         )
     }
 }
@@ -213,5 +214,14 @@ extension Components.Schemas.BulkDeleteTitle {
     var model: BulkKeptTitle? {
         guard let type = BulkTitleType(rawValue: _type.rawValue) else { return nil }
         return BulkKeptTitle(type: type, title: title, id: id.map(Int.init))
+    }
+}
+
+extension Components.Schemas.BulkDeleteLeftOut {
+    /// Nil for a kind of title this version doesn't know.
+    var model: BulkLeftOutTitle? {
+        guard let type = BulkTitleType(rawValue: _type.rawValue) else { return nil }
+        return BulkLeftOutTitle(type: type, title: title, id: id.map(Int.init), connectionID: connectionId.map(Int.init),
+                                connection: Mapping.nonBlank(connection), error: Mapping.nonBlank(error))
     }
 }

@@ -3,9 +3,11 @@ import Observation
 import WMMModel
 
 /// The one sheet for deleting several movies or episodes: what goes, each
-/// app's block with no choice of app, the choices once for all, the titles
-/// under a disclosure, and the password again away from home. Delete
-/// starts the server's background run and the sheet closes.
+/// app's block with no choice of app, what stays and why, the choices once
+/// for all, the titles under a disclosure, and the password again away from
+/// home. Delete starts the server's background run, which keeps to the
+/// preview the sheet showed, and the sheet closes. When nothing can go the
+/// sheet says why and asks nothing.
 @MainActor
 @Observable
 public final class BulkDeleteModel: Identifiable {
@@ -13,6 +15,8 @@ public final class BulkDeleteModel: Identifiable {
     public let titles: [SelectedTitle]
     public private(set) var state: Loadable<BulkDeletePreview> = .loading
     public private(set) var deleting = false
+    /// Checking again while the last preview stays in view: Delete waits.
+    public private(set) var checking = false
     /// Keep the movies and shows in Radarr and Sonarr, unmonitored.
     public var keep = false
     /// Don't add them again from import lists (only with Remove).
@@ -25,10 +29,13 @@ public final class BulkDeleteModel: Identifiable {
     /// The titles listed under the disclosure.
     public var showsTitles = false
     public var showsKept = false
+    public var showsLeftOut = false
     /// Runs once the run starts: the page closes the sheet and the mode.
     @ObservationIgnored public var onStarted: (@MainActor (BulkDeleteRun) -> Void)?
 
     @ObservationIgnored private let bulk: any BulkRepository
+    /// The choices take the server's defaults once: checking again keeps what was chosen.
+    @ObservationIgnored private var chose = false
     public let account: String?
     /// Ticked titles on another server, which this delete leaves out.
     public let leftOut: Int
@@ -46,14 +53,31 @@ public final class BulkDeleteModel: Identifiable {
 
     public func load() async {
         state = .loading
+        await check()
+    }
+
+    /// Previews the selection, and keeps the preview's check for Delete.
+    private func check() async {
         do {
             let preview = try await bulk.previewDelete(titles.bulkTitles)
-            keep = preview.keep
-            exclude = preview.exclude
+            if !chose {
+                keep = preview.keep
+                exclude = preview.exclude
+                chose = true
+            }
             state = .loaded(preview)
         } catch {
             state = .failed(error.displayMessage)
         }
+    }
+
+    /// Checks again with the last preview in view, then says `why`: Delete
+    /// stays off until the new preview is here, and keeps to it.
+    private func checkAgain(_ why: String) async {
+        checking = true
+        await check()
+        checking = false
+        if state.value != nil { message = why }
     }
 
     // MARK: What it says
@@ -64,24 +88,38 @@ public final class BulkDeleteModel: Identifiable {
         return titles.allSatisfy { $0.kind == .episode } && shows.count == 1 ? shows.first : nil
     }
 
-    public var episodesOnly: Bool { titles.allSatisfy { $0.kind == .episode } }
+    private var ticked: (movies: Int, shows: Int, episodes: Int) {
+        (titles.count { $0.kind == .movie }, titles.count { $0.kind == .show }, titles.count { $0.kind == .episode })
+    }
 
+    /// What goes: neither the titles no app manages nor those an app that didn't answer holds.
     private var going: (movies: Int, shows: Int, episodes: Int) {
-        guard let preview = state.value else {
-            return (titles.count { $0.kind == .movie }, 0, titles.count { $0.kind == .episode })
-        }
+        guard let preview = state.value else { return ticked }
         return BulkWords.going(preview, titles: titles)
     }
 
     private var goingCount: Int { going.movies + going.shows + going.episodes }
 
-    public var title: String { BulkWords.deleteTitle(going, show: show) }
+    /// The titles ticked that go, for the disclosure and Seerr's line.
+    private var goingTitles: [SelectedTitle] { state.value.map { BulkWords.goingTitles($0, titles: titles) } ?? titles }
+
+    /// The preview is here and none of what is ticked can go: the sheet says
+    /// why, and its only button is OK.
+    public var nothingGoes: Bool { state.value != nil && goingCount == 0 }
+
+    /// Only episodes go: their apps delete files, with no choice of keeping the show.
+    public var episodesOnly: Bool {
+        state.value == nil ? titles.allSatisfy { $0.kind == .episode } : going.movies == 0 && going.shows == 0
+    }
+
+    public var title: String { nothingGoes ? BulkWords.nothingTitle(ticked, show: show) : BulkWords.deleteTitle(going, show: show) }
     public var button: String { BulkWords.deleteButton(going) }
-    public var disclosure: String { BulkWords.disclosure((titles.count { $0.kind == .movie }, 0, titles.count { $0.kind == .episode })) }
-    public var listed: [String] { BulkWords.listed(titles) }
+    public var disclosure: String { BulkWords.disclosure(going) }
+    public var listed: [String] { BulkWords.listed(goingTitles) }
 
     public var filesLine: String? {
-        state.value.map { BulkWords.files($0, selected: titles.count, going: goingCount) }
+        guard !nothingGoes else { return nil }
+        return state.value.map { BulkWords.files($0, selected: titles.count, going: goingCount) }
     }
 
     /// Each app that answered, with its heading, what it does and where the files go.
@@ -96,27 +134,53 @@ public final class BulkDeleteModel: Identifiable {
     public var apps: [AppBlock] {
         guard let preview = state.value else { return [] }
         return BulkWords.answering(preview).map { app in
-            let bin = BulkWords.bin(app)
+            let bin = BulkWords.bin(app, one: BulkWords.appOne(app, episodes: episodesOnly))
             return AppBlock(heading: BulkWords.app(app, episodes: episodesOnly), does: BulkWords.appDoes(app, episodes: episodesOnly, keep: keep), bin: bin.text, forGood: bin.forGood)
         }
     }
 
     public var warnings: [String] { state.value.map { BulkWords.goesAlong($0, keep: keep) } ?? [] }
-    public var seerrLine: String? { BulkWords.seerr(state.value?.seerr, episodes: episodesOnly) }
+
+    /// What Seerr is told, for the shows and movies that go.
+    public var seerrLine: String? {
+        guard let preview = state.value, !BulkWords.answering(preview).isEmpty else { return nil }
+        let going = goingTitles
+        let shows = Set(going.filter { $0.kind == .episode }.compactMap(\.showID)).count
+        let told = going.count { $0.kind != .episode } + shows
+        return BulkWords.seerr(preview.seerr, episodes: episodesOnly, shows: shows, titles: told)
+    }
+
+    /// How many of the titles ticked no app manages: a show's episodes that
+    /// stay count as each episode ticked.
+    private var keptCount: Int {
+        guard let preview = state.value else { return 0 }
+        let keptShows = Set(preview.kept.filter { $0.type == .episodes }.compactMap(\.id))
+        return preview.kept.count { $0.type != .episodes } + titles.count { $0.kind == .episode && $0.showID.map(keptShows.contains) == true }
+    }
 
     /// "3 of the 12 aren’t managed by Radarr or Sonarr, so they stay.", with the titles under it.
     public var keptLine: String? {
         guard let preview = state.value, !preview.kept.isEmpty else { return nil }
-        // A show's episodes that stay count as each episode ticked.
-        let keptShows = Set(preview.kept.filter { $0.type == .episodes }.compactMap(\.id))
-        let kept = preview.kept.count { $0.type != .episodes } + titles.count { $0.kind == .episode && $0.showID.map(keptShows.contains) == true }
-        return BulkWords.stays(kept, of: titles.count)
+        return BulkWords.stays(keptCount, of: titles.count)
     }
 
     public var keptTitles: [String] { state.value?.kept.map(\.title) ?? [] }
+    public var keptDisclosure: String { BulkWords.keptDisclosure(keptTitles.count) }
+
+    /// Each Radarr or Sonarr that couldn't say what it would do, and the titles it leaves out.
+    public var leftOutLines: [String] { state.value.map(BulkWords.leftOutLines) ?? [] }
+    public var leftOutTitles: [String] { state.value?.leftOut.map(\.title) ?? [] }
+    public var leftOutDisclosure: String { BulkWords.leftOutDisclosure(leftOutTitles.count) }
+
+    /// Why nothing can go: those no app manages, then those left out.
+    public var nothingLines: [String] {
+        guard nothingGoes else { return [] }
+        let why = (keptLine.map { [$0] } ?? []) + leftOutLines
+        return why.isEmpty ? [BulkWords.stays(titles.count, of: titles.count)] : why
+    }
 
     /// Movies and shows go from Radarr and Sonarr, or stay there unmonitored: episodes have no such choice.
-    public var asksKeep: Bool { !episodesOnly && state.value.map { !BulkWords.answering($0).isEmpty } == true }
+    public var asksKeep: Bool { !nothingGoes && !episodesOnly && state.value.map { !BulkWords.answering($0).isEmpty } == true }
 
     /// "Don’t add them again from import lists", only with Remove.
     public var asksExclude: Bool { asksKeep && !keep }
@@ -127,20 +191,21 @@ public final class BulkDeleteModel: Identifiable {
     public var runningElsewhere: Bool { state.value?.running == true }
 
     public var canDelete: Bool {
-        guard let preview = state.value, !deleting, !preview.running, preview.files > 0 || preview.recordedFiles > 0 else { return false }
+        guard let preview = state.value, !deleting, !checking, !preview.running, goingCount > 0 else { return false }
         return !asksPassword || !password.isEmpty
     }
 
     // MARK: Delete
 
     public func confirm() async {
-        guard canDelete else { return }
+        guard canDelete, let preview = state.value else { return }
         deleting = true
         message = nil
         defer { deleting = false }
         do {
             if asksPassword { try await bulk.confirmPassword(password) }
-            let run = try await bulk.startDelete(titles.bulkTitles, choices: BulkDeleteChoices(keep: keep, exclude: !keep && exclude))
+            // The check names the preview this sheet shows, which the run keeps to.
+            let run = try await bulk.startDelete(titles.bulkTitles, choices: BulkDeleteChoices(keep: keep, exclude: !keep && exclude), check: preview.check)
             onStarted?(run)
         } catch let error as APIError where error.wantsPassword {
             // The server wants it again: away, or the last one is over ten minutes old.
@@ -152,6 +217,12 @@ public final class BulkDeleteModel: Identifiable {
             message = "That password is wrong."
         } catch let error as APIError where error.problemType == BulkProblem.deleteRunning {
             message = "Another delete is running. Try again when it ends."
+        } catch let error as APIError where error.deleteUnchecked {
+            // The server has no record of the check this sheet showed (it
+            // restarted, or the check is old): check again, and show what that says first.
+            await checkAgain(BulkWords.checkedAgain)
+        } catch let error as APIError where error.deleteNothing {
+            await checkAgain(BulkWords.nothingStarted)
         } catch {
             message = error.displayMessage
         }

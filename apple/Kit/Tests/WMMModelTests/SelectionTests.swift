@@ -129,7 +129,7 @@ import WMMModel
         #expect(!BulkWords.troubled(movies))
         #expect(BulkWords.runLeft(movies) == ["2 aren’t managed by Radarr or Sonarr, so they stay."])
         movies.items[6] = movie(.failed)
-        #expect(BulkWords.run(movies) == "Deleted 6 of 9 movies.")
+        #expect(BulkWords.run(movies) == "Deleted 6 of 7 movies.", "the titles kept from the start weren't counted before Delete either")
         #expect(BulkWords.troubled(movies))
 
         var show = BulkDeleteRun(id: "b", state: .running, titles: 1, episodes: 14, items: [.init(type: .episodes, title: "Harbor Lights", id: 100, episodes: 14, state: .deleting)])
@@ -141,6 +141,14 @@ import WMMModel
         show.sizeBytes = 31_400_000_000
         show.items[0].state = .deleted
         #expect(BulkWords.run(show).hasPrefix("Deleted 14 episodes, "))
+
+        // A movie no app manages is among the items, kept from the start, and not among the titles.
+        let withKept = BulkDeleteRun(id: "c", state: .running, titles: 1, episodes: 14, kept: 1, items: [
+            .init(type: .movie, title: "Borrowed Light", id: 504, state: .kept),
+            .init(type: .episodes, title: "Harbor Lights", id: 100, episodes: 14, state: .deleting),
+        ])
+        #expect(BulkWords.oneShow(withKept))
+        #expect(BulkWords.run(withKept) == "Deleting 14 episodes…")
     }
 
     @Test func countsAndSeasons() {
@@ -186,6 +194,13 @@ import WMMModel
         #expect(BulkWords.bin(radarr).text == "They go to Radarr’s recycling bin (/data/recycle), which is emptied after 7 days.")
         let fourK = BulkDeleteApp(connection: "Radarr 4K", kind: .radarr, titles: 2, files: 2, sizeBytes: 1)
         #expect(BulkWords.bin(fourK) == ("Radarr 4K deletes them for good: it has no recycling bin set.", true))
+        // One movie, or one file of episodes, is "it", as the web says it.
+        let one = BulkDeleteApp(connection: "Radarr", kind: .radarr, titles: 1, files: 1, sizeBytes: 1, recycleBin: "/data/recycle", recycleDays: 7)
+        #expect(BulkWords.appOne(one, episodes: false))
+        #expect(BulkWords.appDoes(one, episodes: false, keep: false) == "Radarr deletes the movie’s folder.")
+        #expect(BulkWords.bin(one, one: true).text == "It goes to Radarr’s recycling bin (/data/recycle), which is emptied after 7 days.")
+        #expect(BulkWords.bin(fourK, one: true).text == "Radarr 4K deletes it for good: it has no recycling bin set.")
+        #expect(BulkWords.appDoes(radarr, episodes: false, keep: false) == "Radarr deletes the 7 movies’ folders.")
         #expect(BulkWords.stays(3, of: 12) == "3 of the 12 aren’t managed by Radarr or Sonarr, so they stay. Delete them where they were downloaded, or on disk.")
         #expect(BulkWords.episodeRuns([1, 3, 5, 6, 7]) == "Episodes 1, 3 and 5 to 7")
         #expect(BulkWords.episodeRuns([4]) == "Episode 4")
@@ -201,8 +216,78 @@ import WMMModel
         run.items[0].state = .kept
         run.items[1].state = .failed
         run.items[1].errors = [("Radarr 4K", "It didn’t answer")]
-        #expect(BulkWords.run(run) == "Deleted 7 of 9 movies.")
+        #expect(BulkWords.run(run) == "Deleted 7 of 8 movies.")
         #expect(BulkWords.runLeft(run) == ["Radarr 4K couldn’t delete 1: it didn’t answer.", "1 isn’t managed by Radarr or Sonarr, so it stays."])
+    }
+
+    private static func movies(_ ids: ClosedRange<Int>) -> [SelectedTitle] { ids.map { SelectedTitle(kind: .movie, id: $0, title: "M\($0)") } }
+
+    @Test func whatGoesLeavesOutWhatStaysAndWhatIsLeftOut() {
+        let ticked = Self.movies(1...5)
+        let preview = BulkDeletePreview(movies: 5, files: 2, apps: [], kept: [BulkKeptTitle(type: .movie, title: "M5", id: 5)],
+                                        leftOut: [BulkLeftOutTitle(type: .movie, title: "M1", id: 1), BulkLeftOutTitle(type: .movie, title: "M2", id: 2)])
+        let going = BulkWords.going(preview, titles: ticked)
+        #expect(going.movies == 2 && going.shows == 0 && going.episodes == 0)
+        #expect(BulkWords.deleteTitle(going, show: nil) == "Delete 2 movies?")
+        #expect(BulkWords.deleteButton(going) == "Delete 2 movies")
+        #expect(BulkWords.goingTitles(preview, titles: ticked).map(\.id) == [3, 4])
+        #expect(BulkWords.disclosure(going) == "The 2 movies")
+        #expect(BulkWords.disclosure((1, 0, 0)) == "The movie")
+
+        let episodes = (1...6).map { SelectedTitle(kind: .episode, id: 1000 + $0, title: "E\($0)", showID: $0 <= 4 ? 100 : 101, showTitle: $0 <= 4 ? "Harbor Lights" : "Copperline") }
+        let leftShow = BulkDeletePreview(episodes: 6, leftOut: [BulkLeftOutTitle(type: .episodes, title: "Harbor Lights", id: 100)])
+        #expect(BulkWords.going(leftShow, titles: episodes).episodes == 2, "a show's episodes left out count as each episode ticked")
+    }
+
+    @Test func whenNothingGoesTheTitleSaysSoAndAsksNothing() {
+        #expect(BulkWords.nothingTitle((2, 0, 0), show: nil) == "Can’t delete these 2 movies")
+        #expect(BulkWords.nothingTitle((1, 0, 0), show: nil) == "Can’t delete this movie")
+        #expect(BulkWords.nothingTitle((0, 0, 3), show: "Harbor Lights") == "Can’t delete these 3 episodes of Harbor Lights")
+        #expect(BulkWords.nothingTitle((0, 0, 1), show: "Harbor Lights") == "Can’t delete this episode of Harbor Lights")
+        #expect(BulkWords.nothingTitle((1, 0, 2), show: nil) == "Can’t delete these 3 titles")
+        #expect(BulkWords.nothingStarted == "None of these can be deleted now, so nothing was started.")
+        #expect(BulkWords.checkedAgain == "These were checked again, as the server had no record of the last check. Look it over, then delete.")
+    }
+
+    @Test func eachAppThatDidntAnswerSaysWhatItLeavesOut() {
+        let radarr4K = BulkDeleteApp(connection: "Radarr 4K", kind: .radarr, titles: 0, files: 0, sizeBytes: 0, unreachable: 2, error: "it didn’t answer")
+        let radarr = BulkDeleteApp(connection: "Radarr", kind: .radarr, titles: 0, files: 0, sizeBytes: 0, unreachable: 1, error: "it refused the API key")
+        let whole = BulkDeletePreview(movies: 3, apps: [radarr4K, radarr], leftOut: [
+            BulkLeftOutTitle(type: .movie, title: "Ninety Fathoms", id: 1), BulkLeftOutTitle(type: .movie, title: "Low Orbit", id: 2),
+            BulkLeftOutTitle(type: .movie, title: "Quiet Field", id: 3),
+        ])
+        #expect(BulkWords.leftOutLines(whole) == [
+            "Radarr 4K can’t delete its 2 movies now: it didn’t answer. They’re left out, so they stay.",
+            "Radarr can’t delete its movie now: it refused the API key. It’s left out, so it stays.",
+        ])
+        #expect(BulkWords.goesAlong(whole, keep: false).isEmpty, "an app that didn't answer is said once, with what it leaves out")
+
+        // Titles whose own call failed: one line a reason, by app.
+        let gone = { (id: Int, title: String) in BulkLeftOutTitle(type: .movie, title: title, id: id, connectionID: 1, connection: "Radarr", error: "it no longer has it") }
+        let some = BulkDeletePreview(movies: 4, apps: [BulkDeleteApp(connection: "Radarr", kind: .radarr, titles: 1, files: 1, sizeBytes: 1)],
+                                     leftOut: [gone(1, "Quiet Field"), gone(2, "Low Orbit"),
+                                               BulkLeftOutTitle(type: .episodes, title: "Harbor Lights", id: 100, connectionID: 3, connection: "Sonarr", error: "it had an error")])
+        #expect(BulkWords.leftOutLines(some) == [
+            "Radarr can’t delete 2 of these now: for each, it no longer has it. They’re left out, so they stay.",
+            "Sonarr can’t delete the episodes of Harbor Lights now: it had an error. They’re left out, so they stay.",
+        ])
+        #expect(BulkWords.leftOutLines(BulkDeletePreview(movies: 1, leftOut: [gone(1, "Quiet Field")]))
+            == ["Radarr can’t delete Quiet Field now: it no longer has it. It’s left out, so it stays."])
+
+        // Sonarr that didn't answer, for episodes alone.
+        let sonarr = BulkDeleteApp(connection: "Sonarr", kind: .sonarr, titles: 0, files: 0, sizeBytes: 0, unreachable: 1, error: "it didn’t answer")
+        let episodes = BulkDeletePreview(episodes: 8, apps: [sonarr], leftOut: [BulkLeftOutTitle(type: .episodes, title: "Harbor Lights", id: 100)])
+        #expect(BulkWords.leftOutLines(episodes) == ["Sonarr can’t delete the episodes it holds now: it didn’t answer. They’re left out, so they stay."])
+        #expect(BulkWords.leftOutDisclosure(1) == "The one left out" && BulkWords.leftOutDisclosure(3) == "The 3 left out")
+        #expect(BulkWords.keptDisclosure(1) == "The one that stays" && BulkWords.keptDisclosure(3) == "The 3 that stay")
+    }
+
+    @Test func seerrsLineFollowsHowManyItIsToldAbout() {
+        #expect(BulkWords.seerr("Seerr", episodes: false, titles: 1) == "Seerr is told too, so it stops showing it as available and it can be requested again.")
+        #expect(BulkWords.seerr("Seerr", episodes: false, titles: 3) == "Seerr is told too, so it stops showing them as available and they can be requested again.")
+        #expect(BulkWords.seerr("Seerr", episodes: true, shows: 1)?.hasPrefix("Seerr is told once for the show:") == true)
+        #expect(BulkWords.seerr("Seerr", episodes: true, shows: 2)?.hasPrefix("Seerr is told once for each show:") == true)
+        #expect(BulkWords.seerr(nil, episodes: false, titles: 1) == nil)
     }
 
     @Test func offersFollowWhatIsTicked() {
