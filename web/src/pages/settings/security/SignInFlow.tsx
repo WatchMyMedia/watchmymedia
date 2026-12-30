@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useRouterState } from '@tanstack/react-router'
 import { checkChallenge, settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
@@ -16,7 +17,7 @@ import { Icon, OpensElsewhere } from '../../../components/Icon'
 
 const hub = settingsHref('security')
 
-type Common = Pick<Parameters<typeof FlowFrame>[0], 'tab' | 'crumbs' | 'steps' | 'stepHref' | 'current'>
+type Common = Pick<Parameters<typeof FlowFrame>[0], 'tab' | 'crumbs' | 'steps' | 'stepHref' | 'current' | 'arrived' | 'phoneLine'>
 
 /**
  * Where these steps are drawn: Security's own task, or a step of another
@@ -36,8 +37,11 @@ export type ProtectionPlace = {
   leaveNote?: ReactNode
   /** Offers `leave` on Enter the keys too. */
   leaveFromKeys?: boolean
-  /** Where turning protection off again on Try it goes, and whether Security's hub says it's off. */
-  afterOff: { href: string; note: boolean }
+  /**
+   * Where turning protection off again on Try it goes, whether Security's
+   * hub says it's off, and what the other task notes of it on the way.
+   */
+  afterOff: { href: string; note: boolean; then?: () => void }
   /** Help beside every step, in place of each step's own. */
   help?: (check: CheckProvider | null) => ReactNode
   /** Back names the step before by its title, as another task's steps do. */
@@ -83,10 +87,13 @@ export function SignInProtectionFlow({ step: requestedStep, rest, place = SECURI
   const resolved = ch ? (holding ? { check: address.check, step: holding } : resolveProtection(address, { saved, enabled: ch.enabled, ...flags })) : null
   const offered = ch && !ch.fromConfig && !ch.disabled
   const target = resolved && place.href(resolved.check, resolved.step.key)
-  const asked = place.href(address.check, address.step ?? '')
+  // The address as it is, not as this flow would write it: a check it doesn't
+  // know, or a step another task draws as its own (Away from home's On is its
+  // next step), is written like the step it opens, and has to be moved there.
+  const at = useRouterState({ select: (s) => s.location.pathname })
   useEffect(() => {
-    if (target && offered && target !== asked) go(target, { replace: true })
-  }, [go, offered, asked, target])
+    if (target && offered && new URL(target, window.location.origin).pathname !== at) go(target, { replace: true })
+  }, [go, offered, at, target])
 
   if (!ch || !offered || !resolved) {
     const block = saved ? `auth.${saved}` : 'auth.turnstile or auth.recaptcha'
@@ -339,7 +346,7 @@ function TryStep({ common, check, siteKey }: { common: Common; check: CheckProvi
           onClose={() => setTurningOff(false)}
           onStart={() => setLeavingFlow(true)}
           onFailed={() => setLeavingFlow(false)}
-          onDone={() => { if (place.afterOff.note) noteTurnedOff(check); go(place.afterOff.href, { replace: true }) }}
+          onDone={() => { if (place.afterOff.note) noteTurnedOff(check); place.afterOff.then?.(); go(place.afterOff.href, { replace: true }) }}
         />
       )}
     </FlowFrame>
