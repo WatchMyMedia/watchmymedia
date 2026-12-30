@@ -6,6 +6,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import media.watchmy.client.fake.FakeBulkDeleteRepository
+import media.watchmy.client.model.BulkDeleteRefused
+import media.watchmy.client.model.BulkDeleteRepository
 import media.watchmy.client.model.BulkDeleteRun
 import media.watchmy.client.model.BulkDeleteWords
 import media.watchmy.client.model.Picked
@@ -46,6 +48,109 @@ class BulkDeleteViewModelTest {
         advanceTimeBy(10)
         assertTrue(vm.state.value.step is BulkDeleteViewModel.Step.Started)
         assertEquals(Triple(movies, false, true), deletes.lastStart)
+        assertEquals("the start keeps to the preview shown", plan.check, deletes.lastCheck)
+    }
+
+    @Test
+    fun `a start the server has no record of the check for checks again, with Delete off until it has`() = runTest(main.dispatcher) {
+        val slow = FakeBulkDeleteRepository({ User(1, "Sam", isAdmin = true) }, seerr = true, scope = CoroutineScope(main.dispatcher), stepMs = 1_000, latencyMs = { 100 })
+        val vm = BulkDeleteViewModel(slow)
+        vm.open(movies)
+        advanceUntilIdle()
+        val first = confirm(vm).plan.check
+        vm.setExclude(true)
+        // As a server that restarted since the preview.
+        slow.forgetChecks()
+        vm.delete()
+        // The start's refusal comes after two calls of 100 ms (the password's state, then the start); the new preview takes one more.
+        advanceTimeBy(250)
+        assertTrue("checking again", confirm(vm).rechecking)
+        assertFalse("Delete waits for the new preview", confirm(vm).canDelete)
+        advanceUntilIdle()
+        assertFalse(confirm(vm).rechecking)
+        assertEquals(BulkDeleteWords.CHECKED_AGAIN, confirm(vm).error)
+        assertTrue("the choices made stay", confirm(vm).exclude)
+        val again = confirm(vm).plan.check
+        assertTrue(again != null && again != first)
+        assertTrue(confirm(vm).canDelete)
+        vm.delete()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.step is BulkDeleteViewModel.Step.Started)
+        assertEquals(again, slow.lastCheck)
+    }
+
+    @Test
+    fun `a check that is used is refused the second time`() = runTest(main.dispatcher) {
+        val vm = BulkDeleteViewModel(deletes)
+        vm.open(movies)
+        advanceUntilIdle()
+        val check = confirm(vm).plan.check
+        deletes.start(movies, check, keep = false, exclude = false)
+        // Once that run is over, so the second start isn't turned away for it.
+        advanceUntilIdle()
+        val refused = runCatching { deletes.start(movies, check, keep = false, exclude = false) }.exceptionOrNull()
+        assertTrue(refused.toString(), refused is BulkDeleteRefused && refused.why == BulkDeleteRefused.Why.Unchecked)
+    }
+
+    @Test
+    fun `a start whose preview let nothing go checks again and says nothing was started`() = runTest(main.dispatcher) {
+        var refuse = true
+        val nothing = object : BulkDeleteRepository by deletes {
+            override suspend fun start(picked: Picked, check: String?, keep: Boolean, exclude: Boolean): BulkDeleteRun {
+                if (refuse) throw BulkDeleteRefused(BulkDeleteRefused.Why.Nothing, 422, BulkDeleteWords.NOTHING_STARTED)
+                return deletes.start(picked, check, keep, exclude)
+            }
+        }
+        val vm = BulkDeleteViewModel(nothing)
+        vm.open(movies)
+        advanceUntilIdle()
+        vm.delete()
+        advanceUntilIdle()
+        assertEquals(BulkDeleteWords.NOTHING_STARTED, confirm(vm).error)
+        refuse = false
+        vm.delete()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.step is BulkDeleteViewModel.Step.Started)
+    }
+
+    @Test
+    fun `titles an app didn't answer for are left out of the counts and said`() = runTest(main.dispatcher) {
+        val vm = BulkDeleteViewModel(deletes)
+        // One in Radarr, one in Radarr Archive, which doesn't answer, one Radarr no longer has, and one no app manages.
+        vm.open(Picked(movies = listOf(502, 509, 503, 507)))
+        advanceUntilIdle()
+        val plan = confirm(vm).plan
+        assertEquals(4, plan.ticked)
+        assertEquals("Delete 1 movie?", BulkDeleteWords.title(plan))
+        assertEquals("1 of the 4 isn’t managed by Radarr or Sonarr, so it stays.", BulkDeleteWords.kept(plan))
+        assertEquals(
+            listOf(
+                "Radarr Archive can’t delete its movie now: it didn’t answer. It’s left out, so it stays.",
+                "Radarr can’t delete An Honest Winter now: it no longer has it. It’s left out, so it stays.",
+            ),
+            BulkDeleteWords.leftOut(plan),
+        )
+        assertEquals("Seerr is told too, so it stops showing it as available and it can be requested again.", BulkDeleteWords.seerr(plan))
+        assertTrue(confirm(vm).canDelete)
+        vm.delete()
+        advanceTimeBy(10)
+        val run = (vm.state.value.step as BulkDeleteViewModel.Step.Started).run
+        assertEquals("the run counts what goes", 1, run.titles)
+    }
+
+    @Test
+    fun `when nothing can go, Delete is off`() = runTest(main.dispatcher) {
+        val vm = BulkDeleteViewModel(deletes)
+        vm.open(Picked(movies = listOf(509, 507)))
+        advanceUntilIdle()
+        val plan = confirm(vm).plan
+        assertTrue(plan.nothing)
+        assertFalse(confirm(vm).canDelete)
+        assertEquals("Can’t delete these 2 movies", BulkDeleteWords.nothingTitle(plan))
+        assertEquals(
+            listOf("1 of the 2 isn’t managed by Radarr or Sonarr, so it stays.", "Radarr Archive can’t delete its movie now: it didn’t answer. It’s left out, so it stays."),
+            BulkDeleteWords.nothingWhy(plan),
+        )
     }
 
     @Test
@@ -90,7 +195,7 @@ class BulkDeleteViewModelTest {
         val line = DeleteRunViewModel(deletes)
         line.started(run)
         runCurrent()
-        assertEquals("Deleting 0 of 4…", BulkDeleteWords.running(line.state.value.run!!))
+        assertEquals("the run counts what goes, not what no app manages", "Deleting 0 of 3…", BulkDeleteWords.running(line.state.value.run!!))
         advanceTimeBy(1_500)
         line.read()
         runCurrent()

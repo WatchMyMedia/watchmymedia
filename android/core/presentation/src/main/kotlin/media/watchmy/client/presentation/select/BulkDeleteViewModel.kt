@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.BulkDeletePlan
+import media.watchmy.client.model.BulkDeleteRefused
 import media.watchmy.client.model.BulkDeleteRepository
 import media.watchmy.client.model.BulkDeleteRun
 import media.watchmy.client.model.BulkDeleteWords
@@ -22,8 +23,11 @@ import media.watchmy.client.model.errorMessage
  * The one delete dialog for several titles: the server's preview of what
  * each Radarr and Sonarr would do, the choice to keep whole titles in them
  * unmonitored and the import-lists box (unticked), and, away from home, the
- * password again. Delete starts the run on the server and closes the dialog;
- * the run's line takes it from there.
+ * password again. Delete starts the run on the server, which deletes only
+ * what the preview shown said goes, and closes the dialog; the run's line
+ * takes it from there. When the server has no record of that preview (it
+ * restarted, or the dialog stayed open past ten minutes), the dialog checks
+ * again and shows what that says before Delete can be pressed.
  */
 class BulkDeleteViewModel(private val deletes: BulkDeleteRepository) : ViewModel() {
     sealed interface Step {
@@ -37,9 +41,11 @@ class BulkDeleteViewModel(private val deletes: BulkDeleteRepository) : ViewModel
             val needsPassword: Boolean = false,
             val password: String = "",
             val busy: Boolean = false,
+            /** The server is asked again what would go: Delete waits for the new preview. */
+            val rechecking: Boolean = false,
             val error: String? = null,
         ) : Step {
-            val canDelete: Boolean get() = !busy && !plan.running && !plan.nothing && (!needsPassword || password.isNotEmpty())
+            val canDelete: Boolean get() = !busy && !rechecking && !plan.running && !plan.nothing && (!needsPassword || password.isNotEmpty())
         }
 
         data class Failed(val message: String) : Step
@@ -89,14 +95,31 @@ class BulkDeleteViewModel(private val deletes: BulkDeleteRepository) : ViewModel
                     return@launch
                 }
             }
-            attempt { deletes.start(picked, step.keep, step.exclude) }
+            // The check names the preview this dialog shows, which the run keeps to.
+            attempt { deletes.start(picked, step.plan.check, step.keep, step.exclude) }
                 .onSuccess { run -> _state.update { it.copy(step = Step.Started(run)) } }
                 .onFailure { e ->
-                    // The server wants the password after all: the confirmation ran out, or the device left home.
-                    if (e is ApiException && e.status == 403) confirm { it.copy(busy = false, needsPassword = true, error = BulkDeleteWords.AWAY) }
-                    else confirm { it.copy(busy = false, error = errorMessage(e)) }
+                    when {
+                        e is BulkDeleteRefused && e.why == BulkDeleteRefused.Why.Unchecked -> checkAgain(picked, BulkDeleteWords.CHECKED_AGAIN)
+                        e is BulkDeleteRefused -> checkAgain(picked, BulkDeleteWords.NOTHING_STARTED)
+                        // The server wants the password after all: the confirmation ran out, or the device left home.
+                        e is ApiException && e.status == 403 -> confirm { it.copy(busy = false, needsPassword = true, error = BulkDeleteWords.AWAY) }
+                        else -> confirm { it.copy(busy = false, error = errorMessage(e)) }
+                    }
                 }
         }
+    }
+
+    /**
+     * Asks the server again what would go, keeping the choices made and
+     * Delete off until it answers, then says [why]. When nothing goes now,
+     * the dialog says so and asks nothing.
+     */
+    private suspend fun checkAgain(picked: Picked, why: String) {
+        confirm { it.copy(busy = false, rechecking = true, error = null) }
+        attempt { deletes.preview(picked) }
+            .onSuccess { plan -> confirm { it.copy(plan = plan, rechecking = false, error = why) } }
+            .onFailure { e -> confirm { it.copy(rechecking = false, error = errorMessage(e)) } }
     }
 
     /** Cancel, or the dialog closed. */

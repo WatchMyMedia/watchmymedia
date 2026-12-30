@@ -258,7 +258,8 @@ fun GridSelectLayer(select: GridSelect, phone: Boolean, modifier: Modifier = Mod
             state = step,
             userName = user?.name,
             show = null,
-            listed = movieLines(select.state.deletable.map { it.title to it.year }),
+            // What goes: once the server has said, not the movies it keeps or leaves out.
+            listed = movieLines(select.state.deleting((step.step as? BulkDeleteViewModel.Step.Confirm)?.plan).map { it.title to it.year }),
             leftOut = select.state.deleteLeftOut,
             onKeep = deleting::setKeep,
             onExclude = deleting::setExclude,

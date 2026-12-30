@@ -523,6 +523,12 @@ internal class Http(
             return ApiException(null, message, e)
         }
 
+        /** The problem type of the server's refusal behind [e], as https://watchmy.media/problems/delete-unchecked; null for none. */
+        fun problemType(e: ApiException): String? {
+            val body = ((e.cause as? ClientException)?.response as? ClientError<*>)?.body as? String ?: return null
+            return runCatching { Serializer.kotlinxSerializationJson.decodeFromString(ErrorModel.serializer(), body).type }.getOrNull()?.toString()
+        }
+
         /** The `detail` of the server's problem+json body, as a sentence. */
         fun detail(body: Any?): String? {
             val text = body as? String ?: return null

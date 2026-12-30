@@ -10,13 +10,16 @@ import media.watchmy.client.core.api.models.ConfirmPasswordInputBody
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.BulkDeleteApp
 import media.watchmy.client.model.BulkDeletePlan
+import media.watchmy.client.model.BulkDeleteRefused
 import media.watchmy.client.model.BulkDeleteRepository
 import media.watchmy.client.model.BulkDeleteRun
 import media.watchmy.client.model.BulkDeleteWords
 import media.watchmy.client.model.BulkKeptTitle
+import media.watchmy.client.model.BulkLeftOutTitle
 import media.watchmy.client.model.BulkOtherEpisode
 import media.watchmy.client.model.Picked
 import media.watchmy.client.core.api.models.BulkDeleteApp as ApiBulkDeleteApp
+import media.watchmy.client.core.api.models.BulkDeleteLeftOut as ApiBulkDeleteLeftOut
 import media.watchmy.client.core.api.models.BulkDeletePreview as ApiBulkDeletePreview
 import media.watchmy.client.core.api.models.BulkDeleteRun as ApiBulkDeleteRun
 import media.watchmy.client.core.api.models.BulkDeleteTitle as ApiBulkDeleteTitle
@@ -25,7 +28,9 @@ import media.watchmy.client.core.api.models.BulkDeleteTitle as ApiBulkDeleteTitl
  * /api/delete/bulk on the server in use, for admins, from
  * [media.watchmy.client.model.SEVERAL_API_LEVEL]. Away from home the server
  * wants the password again first, which [needsPassword] reads from
- * /api/auth/status and [confirmPassword] gives.
+ * /api/auth/status and [confirmPassword] gives. A start sends back the
+ * check of the preview the dialog shows, and the server deletes only what
+ * that preview said goes.
  */
 internal class RealBulkDeleteRepository(
     private val store: LocalStore,
@@ -63,18 +68,22 @@ internal class RealBulkDeleteRepository(
         }
     }
 
-    override suspend fun start(picked: Picked, keep: Boolean, exclude: Boolean): BulkDeleteRun {
+    override suspend fun start(picked: Picked, check: String?, keep: Boolean, exclude: Boolean): BulkDeleteRun {
         val body = BulkDeleteInputBody(
             movies = picked.movies.ifEmpty { null },
             shows = picked.shows.ifEmpty { null },
             episodes = picked.episodes.ifEmpty { null },
             keep = keep.takeIf { it },
             exclude = exclude.takeIf { it && !keep },
+            check = check?.takeIf { it.isNotBlank() },
         )
         try {
             return deletes { it.startBulkDelete(body) }.toModel()
         } catch (e: ApiException) {
             if (e.status == 409) throw ApiException(409, BulkDeleteWords.RUNNING, e)
+            // 428 is only ever this refusal; 422 is also a selection too large, which keeps the server's words.
+            if (e.status == 428 || Http.problemType(e) == DELETE_UNCHECKED) throw BulkDeleteRefused(BulkDeleteRefused.Why.Unchecked, e.status ?: 428, e.message.orEmpty(), e)
+            if (Http.problemType(e) == DELETE_NOTHING) throw BulkDeleteRefused(BulkDeleteRefused.Why.Nothing, e.status ?: 422, BulkDeleteWords.NOTHING_STARTED, e)
             throw e
         }
     }
@@ -92,6 +101,11 @@ internal class RealBulkDeleteRepository(
         deletes { it.stopBulkDelete() }.toModel()
     } catch (e: ApiException) {
         if (e.status == 404) null else throw e
+    }
+
+    private companion object {
+        const val DELETE_UNCHECKED = "https://watchmy.media/problems/delete-unchecked"
+        const val DELETE_NOTHING = "https://watchmy.media/problems/delete-nothing"
     }
 }
 
@@ -117,6 +131,8 @@ internal fun ApiBulkDeletePreview.toModel() = BulkDeletePlan(
     seerr = seerr?.takeIf { it.isNotBlank() },
     running = running,
     titles = selectedTitles.toInt(),
+    leftOut = leftOut.orEmpty().filter { it.type != ApiBulkDeleteLeftOut.Type.unknown_default_open_api }.map { it.toModel() },
+    check = check?.takeIf { it.isNotBlank() },
 )
 
 private fun ApiBulkDeleteApp.toModel() = BulkDeleteApp(
@@ -135,6 +151,17 @@ private fun ApiBulkDeleteTitle.toModel() = BulkKeptTitle(
     title = title,
     movieId = id.takeIf { type == ApiBulkDeleteTitle.Type.movie },
     showId = id.takeIf { type == ApiBulkDeleteTitle.Type.show || type == ApiBulkDeleteTitle.Type.episodes },
+    episodes = type == ApiBulkDeleteTitle.Type.episodes,
+)
+
+private fun ApiBulkDeleteLeftOut.toModel() = BulkLeftOutTitle(
+    title = title,
+    movieId = id.takeIf { type == ApiBulkDeleteLeftOut.Type.movie },
+    showId = id.takeIf { type == ApiBulkDeleteLeftOut.Type.show || type == ApiBulkDeleteLeftOut.Type.episodes },
+    episodes = type == ApiBulkDeleteLeftOut.Type.episodes,
+    app = connection?.takeIf { it.isNotBlank() },
+    appId = connectionId,
+    error = error?.takeIf { it.isNotBlank() },
 )
 
 internal fun ApiBulkDeleteRun.toModel() = BulkDeleteRun(

@@ -85,10 +85,12 @@ private val DialogWidth = Modifier.padding(horizontal = 24.dp).widthIn(max = 560
 /**
  * The one delete dialog for several: what goes ("14 files · 31.4 GB"), a
  * block for each Radarr and Sonarr with what it does and no choice of app,
- * what else goes or stays, Keep in Radarr with the import-lists box
- * unticked, the list of what goes behind a disclosure, and, away from home,
- * the password again, kept in view above the buttons. [show] names the
- * episodes' show in the title; [listed] is what the disclosure lists.
+ * what else goes or stays, what an app that didn't answer leaves out, Keep
+ * in Radarr with the import-lists box unticked, the list of what goes behind
+ * a disclosure, and, away from home, the password again, kept in view above
+ * the buttons. When nothing can go, it says why and asks nothing, with OK
+ * alone. [show] names the episodes' show in the title; [listed] is what the
+ * disclosure lists.
  */
 @Composable
 internal fun BulkDeleteDialog(
@@ -108,6 +110,8 @@ internal fun BulkDeleteDialog(
     if (step is BulkDeleteViewModel.Step.Started) return
     val confirm = step as? BulkDeleteViewModel.Step.Confirm
     val busy = confirm?.busy == true
+    // Everything ticked stays: no app manages it, or an app that holds it didn't answer.
+    val nothing = confirm?.plan?.nothing == true
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
         modifier = DialogWidth,
@@ -116,8 +120,13 @@ internal fun BulkDeleteDialog(
         shape = RoundedCornerShape(28.dp),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(confirm?.let { BulkDeleteWords.title(it.plan, show) } ?: "Delete ${state.picked?.let { SeveralWords.titlesWord(it.movies.size, it.shows.size, it.episodes.size) }.orEmpty()}?", style = Title)
-                confirm?.let { Text(BulkDeleteWords.files(it.plan), style = TextStyle(fontFamily = Inter, fontSize = 14.sp, color = WmmColors.TextMuted)) }
+                val title = when {
+                    confirm == null -> "Delete ${state.picked?.let { SeveralWords.titlesWord(it.movies.size, it.shows.size, it.episodes.size) }.orEmpty()}?"
+                    nothing -> BulkDeleteWords.nothingTitle(confirm.plan, show)
+                    else -> BulkDeleteWords.title(confirm.plan, show)
+                }
+                Text(title, style = Title)
+                if (confirm != null && !nothing) Text(BulkDeleteWords.files(confirm.plan), style = TextStyle(fontFamily = Inter, fontSize = 14.sp, color = WmmColors.TextMuted))
             }
         },
         text = {
@@ -126,7 +135,12 @@ internal fun BulkDeleteDialog(
                     CircularProgressIndicator(Modifier.size(28.dp), color = WmmColors.Accent, strokeWidth = 3.dp)
                 }
                 is BulkDeleteViewModel.Step.Failed -> Text(step.message, style = Body)
-                is BulkDeleteViewModel.Step.Confirm -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                is BulkDeleteViewModel.Step.Confirm -> if (nothing) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        BulkDeleteWords.nothingWhy(step.plan).forEach { Text(it, style = Body) }
+                        if (leftOut > 0) Text(SeveralWords.leftOut(leftOut), style = Small)
+                    }
+                } else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         DeletePlanBody(step, show, listed, leftOut, onKeep, onExclude)
                     }
@@ -138,9 +152,12 @@ internal fun BulkDeleteDialog(
             }
         },
         confirmButton = {
-            if (confirm != null) DangerButton(BulkDeleteWords.button(confirm.plan), onDelete, enabled = confirm.canDelete, busy = busy)
+            when {
+                nothing -> GoldTextButton(BulkDeleteWords.OK, onCancel)
+                confirm != null -> DangerButton(BulkDeleteWords.button(confirm.plan), onDelete, enabled = confirm.canDelete, busy = busy)
+            }
         },
-        dismissButton = { GoldTextButton(SelectWords.CANCEL, onCancel, enabled = !busy, color = WmmColors.TextSoft) },
+        dismissButton = if (nothing) null else ({ GoldTextButton(SelectWords.CANCEL, onCancel, enabled = !busy, color = WmmColors.TextSoft) }),
     )
 }
 
@@ -148,18 +165,20 @@ internal fun BulkDeleteDialog(
 private fun DeletePlanBody(step: BulkDeleteViewModel.Step.Confirm, show: String?, listed: List<String>, leftOut: Int, onKeep: (Boolean) -> Unit, onExclude: (Boolean) -> Unit) {
     val plan = step.plan
     if (plan.running) Text(BulkDeleteWords.RUNNING, style = Body.copy(color = WmmColors.Warn))
-    val selected = plan.titles + plan.kept.size
-    BulkDeleteWords.kept(plan, if (plan.episodes > 0 && plan.movies == 0) plan.episodes + plan.kept.size else selected)?.let { Warning(it) }
+    BulkDeleteWords.kept(plan)?.let { Warning(it) }
     // Deleting acts on the server in use: what is ticked on another server is counted, not deleted.
     if (leftOut > 0) Text(SeveralWords.leftOut(leftOut), style = Small)
+    // Titles an app couldn't say what it would do with stay, and are said apart, with their names.
+    val leftOutLines = BulkDeleteWords.leftOut(plan)
+    leftOutLines.forEach { Warning(it) }
+    if (leftOutLines.isNotEmpty()) Disclosure(BulkDeleteWords.leftOutHeading(plan), plan.leftOut.map { it.title }, open = true)
     val apps = plan.apps.filter { it.files > 0 || it.titles > 0 }
     // One app for episodes needs no heading of its own: its words name it.
-    val plain = apps.size == 1 && plan.movies == 0 && plan.shows == 0
+    val plain = apps.size == 1 && plan.goingMovies == 0 && plan.goingShows == 0
     apps.forEach { app -> AppBlock(app, plan, step.keep, heading = !plain) }
     BulkDeleteWords.recordings(plan)?.let { Text(it, style = Body) }
     BulkDeleteWords.otherEpisodes(plan)?.let { Warning(it) }
     BulkDeleteWords.trailers(plan)?.let { Text(it, style = Small) }
-    BulkDeleteWords.unreachable(plan).forEach { Text(it, style = Body.copy(color = WmmColors.Warn)) }
     Text(DELETE_HISTORY_NOTE, style = Small)
     BulkDeleteWords.seerr(plan)?.let { Text(it, style = Small) }
     if (plan.offersKeep) KeepChoice(step, apps.filter { it.titles > 0 }, onKeep, onExclude)
@@ -229,10 +248,10 @@ private fun Choice(label: String, selected: Boolean, enabled: Boolean, onClick: 
     }
 }
 
-/** "The 14 episodes", opening to the seasons' runs, or the movies by name. */
+/** "The 14 episodes", opening to the seasons' runs, or the movies by name; [open] at first, or closed. */
 @Composable
-private fun Disclosure(heading: String, lines: List<String>) {
-    var open by rememberSaveable { mutableStateOf(false) }
+private fun Disclosure(heading: String, lines: List<String>, open: Boolean = false) {
+    var open by rememberSaveable { mutableStateOf(open) }
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button, onClickLabel = if (open) "Hide" else "Show") { open = !open },
