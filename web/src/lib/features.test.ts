@@ -3,6 +3,7 @@ import changelog from '../../../CHANGELOG.md?raw'
 import routes from '../router.tsx?raw'
 import recorded from './features.replies.json'
 import { serverAIState } from './ai/settings'
+import { yourLanguagesLine } from './setupRules'
 import { BASICS, CARDS, FEATURES, NO_FEATURE_TABS, NO_FEATURE_TASKS, isDone, type Feature, type FeatureState, type Replies, type StateName } from './features'
 import { troubles } from './featuresPage'
 import { parseSettingsPath, SETTINGS_TABS, settingsPatterns } from './settingsRoutes'
@@ -180,7 +181,15 @@ describe('the words a state says', () => {
   })
 
   it('puts the household’s languages in order', () => {
-    expect(stateOf(entry('languages'), ...CASES.languages.on!)).toMatchObject({ line: 'English, then Spanish' })
+    expect(stateOf(entry('languages'), ...CASES.languages.on!)).toMatchObject({ line: 'The household’s: English, then Spanish' })
+  })
+
+  it('says the household’s languages in the words Audio & subtitles has for them', () => {
+    const list = ['en', 'es', 'fr']
+    const s = stateOf(entry('languages'), (r) => { r.settings.householdLanguages = { audio: list, subtitles: list, people: 3, following: 2 } })
+    const theirs = { languages: list, fromHousehold: true }
+    expect(`${s.line}.`).toBe(yourLanguagesLine(theirs, theirs))
+    expect(s.line).toBe('The household’s: English, Spanish, then French')
   })
 
   it('turns away from home to Needs attention when people come from outside a server told only at home', () => {

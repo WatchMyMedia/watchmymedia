@@ -10,7 +10,7 @@
 
 import type { components } from '../api/schema'
 import type { SettingsTab } from './settingsRoutes'
-import { languageName, relativeTime } from './format'
+import { relativeTime } from './format'
 import { libraryState } from './librariesSettings'
 import { channelCounts, guideNotice } from './liveTVSettings'
 import { connectionChecklist, hubBanners, hubLede, things, todoKeys } from './integrationsSettings'
@@ -24,6 +24,7 @@ import { hubStatus, noWorkersYet, versionWords } from './workers'
 import { encoderLabel } from './workerWords'
 import { encoderTest, fallbackBanner, gpuName } from './transcodingSettings'
 import { serviceState } from './youSettings'
+import { languagesLine } from './setupRules'
 import { databasesWords, UNAVAILABLE } from './addressWords'
 import { CHECKS, checkProvider, otherCheck } from './checkProviders'
 import { hardwareUnreachableWords } from './windowsService'
@@ -154,10 +155,6 @@ export function dayOrDate(iso: string, now: number): string {
   return `on ${monthDay(iso)}`
 }
 const host = (address: string) => address.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
-/** "English, then Spanish". */
-export function languageOrder(codes: readonly string[]): string {
-  return codes.map((c) => languageName(c)).join(', then ')
-}
 
 // Each rule is handed the replies its entry `reads`; the page calls it only
 // once they are all in, so `need` only narrows the types.
@@ -249,7 +246,8 @@ const languages: Basic = {
       const line = signIn === 'signed-in' ? 'Each person chooses their own.' : 'Each person chooses their own, and subtitle downloads stay at 5 a day without an OpenSubtitles account.'
       return { state: 'not-set-up', line, task: { label: 'Choose languages', href: '/settings/subtitles/household-languages' } }
     }
-    return { state: 'on', line: [languageOrder(chosen), account].filter(Boolean).join(' · '), task: { label: 'Change', href: '/settings/subtitles/household-languages' } }
+    const list = `${s.householdLanguages ? 'The household’s: ' : ''}${languagesLine(chosen)}`
+    return { state: 'on', line: [list, account].filter(Boolean).join(' · '), task: { label: 'Change', href: '/settings/subtitles/household-languages' } }
   },
 }
 
