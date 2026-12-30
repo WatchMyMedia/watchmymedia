@@ -296,6 +296,24 @@ export type NextLine = { key: string; title: string; detail: string; href: strin
 export const AWAY_TASK_FROM_SETUP = '/settings/security/away?from=setup'
 
 /**
+ * Step four's line on admin settings from anywhere: what this server's
+ * switch is now, as Settings › Security says it, and what the Away from
+ * home task's last step does about it. Set in config.yaml or the
+ * environment, the task can't change it either, so where to is said
+ * instead. With the rest in place (`ready`) the step doesn't open the task,
+ * so nothing is said of it.
+ */
+export function adminAwayLine(remote: Settings['remoteAdmin'], ready: boolean): string {
+  const task = (does: string) => (ready ? '' : ` The task’s last step ${does}.`)
+  if (!remote) return `Whether admins can change server settings away from home, over HTTPS.${task('asks')}`
+  const now = remote.enabled
+    ? 'On: admins signed in over HTTPS can change server settings away from home.'
+    : 'Off: server settings open only on your home network or tailnet.'
+  if (remote.fromConfig) return `${now} Set by network.remote_admin in config.yaml or by WATCHMYMEDIA_REMOTE_ADMIN: change it there and restart the server.`
+  return now + task(remote.enabled ? 'asks whether to keep that' : 'can turn it on')
+}
+
+/**
  * The last screen: what is set up, what is still to do with what it costs
  * and a link to it, at most three things to do next, and the filled button.
  */

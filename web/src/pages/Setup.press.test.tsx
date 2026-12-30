@@ -31,6 +31,8 @@ function baseSettings() {
     away: { answer: '' as '' | 'home' | 'away', reachedFromOutside: false },
     outsideAddress: undefined as string | undefined,
     challenge: { enabled: false },
+    // As a new server has it.
+    remoteAdmin: { enabled: true, fromConfig: false },
   }
 }
 
@@ -321,6 +323,39 @@ describe('each step', () => {
     refuse({})
     await press(d.button('Try again'))
     expect(radio('home').checked).toBe(true)
+  })
+
+  describe('Away: admin settings from anywhere say what this server’s switch is', () => {
+    const at = async (settings: Partial<ReturnType<typeof baseSettings>>) => {
+      stand({ libraries: [movies], settings: { away: { answer: 'away', reachedFromOutside: false }, ...settings } })
+      return (await draw(<App />, { path: '/setup?step=away' })).words()
+    }
+
+    it('on, as a new server has it: the task’s last step asks whether to keep it', async () => {
+      const words = await at({ remoteAdmin: { enabled: true, fromConfig: false } })
+      expect(words).toContain('On: admins signed in over HTTPS can change server settings away from home. The task’s last step asks whether to keep that.')
+      expect(words).not.toContain('server settings open only on your home network')
+    })
+
+    it('off: the task’s last step can turn it on', async () => {
+      const words = await at({ remoteAdmin: { enabled: false, fromConfig: false } })
+      expect(words).toContain('Off: server settings open only on your home network or tailnet. The task’s last step can turn it on.')
+    })
+
+    it('set by the config file or the environment: on or off, and changed there', async () => {
+      const there = 'Set by network.remote_admin in config.yaml or by WATCHMYMEDIA_REMOTE_ADMIN: change it there and restart the server.'
+      expect(await at({ remoteAdmin: { enabled: true, fromConfig: true } })).toContain(`On: admins signed in over HTTPS can change server settings away from home. ${there}`)
+      const off = await at({ remoteAdmin: { enabled: false, fromConfig: true } })
+      expect(off).toContain(`Off: server settings open only on your home network or tailnet. ${there}`)
+      expect(off).not.toContain('The task’s last step')
+    })
+
+    it('with the name and sign-in protection in place, says nothing of a task the step doesn’t open', async () => {
+      const words = await at({ outsideAddress: 'https://watch.example.com', challenge: { enabled: true } })
+      expect(words).toContain('On: admins signed in over HTTPS can change server settings away from home.')
+      expect(words).toContain('Admin settings from anywhere stay as they are, in Settings › Security.')
+      expect(words).not.toContain('The task’s last step')
+    })
   })
 
   it('Video conversion: says the encoder, how many plays at once, and finishes', async () => {
