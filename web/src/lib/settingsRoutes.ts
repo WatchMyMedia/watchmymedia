@@ -123,6 +123,8 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
   subtitles: [
     { path: 'opensubtitles', kind: 'flow', task: 'opensubtitles' },
     { path: 'fallback-languages', kind: 'flow', task: 'fallback-languages' },
+    // The household's languages, which people with none of their own play with.
+    { path: 'household-languages', kind: 'flow', task: 'household-languages' },
   ],
   ai: [{ path: 'add/*step', kind: 'flow', task: 'add-key' }],
   'server-ai': [{ path: 'turn-on/*step', kind: 'flow', task: 'turn-on' }],

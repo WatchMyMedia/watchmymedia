@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { useAuth } from '../../../authContext'
-import { Button, Card, Field, ItemRow, LoadingRows, Message, Pill, fieldInput, type PillTone } from '../../../components/settings/Frame'
+import { Button, Card, Field, ItemRow, LoadingRows, Message, Pill, Section, fieldInput, type PillTone } from '../../../components/settings/Frame'
 import { ConfirmDialog, LeaveCheck } from '../../../components/settings/Dialogs'
 import { FlowFrame } from '../../../components/settings/Flow'
 import { errorText, useGo } from '../../../components/settings/hooks'
@@ -15,6 +15,8 @@ import {
   serviceLede, serviceState, type Notice, type ServiceState,
 } from '../../../lib/youSettings'
 import { LanguageList } from './LanguageList'
+import { householdLanguagesOf, householdList } from '../../../api/setup'
+import { languagesLine } from '../../../lib/setupRules'
 import { selectInput, setFlash, useLeaveAfterSave, useRowSave } from './hooks'
 import { RowNote } from './RowNote'
 
@@ -27,6 +29,7 @@ const PILL: Record<ServiceState, { tone: PillTone; label: string }> = {
 
 const signInHref = settingsHref('subtitles', 'opensubtitles')
 const fallbackHref = settingsHref('subtitles', 'fallback-languages')
+const householdHref = settingsHref('subtitles', 'household-languages')
 
 /**
  * The server subtitle service, below a person's own choices on Audio &
@@ -42,6 +45,32 @@ export function SubtitleService() {
     <section aria-labelledby="subtitle-service" className="mt-10 border-t border-line pt-8">
       {auth.adminAllowed ? <ServiceBlock /> : <KeptOut limit={auth.adminLimit ?? 'network'} />}
     </section>
+  )
+}
+
+/**
+ * For the household, on Audio & subtitles for an admin let in: the
+ * household's languages, which people with none of their own play with.
+ * Nothing on a server that keeps none.
+ */
+export function ForTheHousehold() {
+  const auth = useAuth()
+  const allowed = !!auth.user?.isAdmin && auth.adminAllowed
+  const settings = useQuery({ ...settingsQuery, enabled: allowed })
+  const go = useGo()
+  if (!allowed || !householdLanguagesOf(settings.data)) return null
+  const languages = householdList(settings.data)
+  return (
+    <Section title="For the household">
+      <Card>
+        <ItemRow
+          setting="household-languages"
+          title="Languages for the household"
+          detail={householdDetail(languages)}
+          control={<Button small variant={languages.length ? 'secondary' : 'primary'} onClick={() => go(householdHref)}>{languages.length ? 'Change' : 'Choose'}</Button>}
+        />
+      </Card>
+    </Section>
   )
 }
 
@@ -92,14 +121,18 @@ function ServiceBlock() {
     )
   }
   const state = serviceState(s)
+  // Downloads follow the household's languages where the server keeps them.
+  const fetches = householdLanguagesOf(settings.data) ? 'Fetches subtitles a title doesn’t have, in the household’s languages. ' : ''
   if (state === 'unavailable') {
     return (
       <>
         <ServiceHead lede={serviceLede(s)} pill={PILL[state]} />
-        <Card padded>
-          <p>This build of WatchMyMedia has no OpenSubtitles key, so it can’t look for subtitles online. Subtitles inside your files still work.</p>
-          <p className="mt-2 text-sm text-neutral-400">The Docker image, the downloads and the Mac app have one.</p>
-        </Card>
+        <div className="space-y-4">
+          <Card padded>
+            <p>This build of WatchMyMedia has no OpenSubtitles key, so it can’t look for subtitles online. Subtitles inside your files still work.</p>
+            <p className="mt-2 text-sm text-neutral-400">The Docker image, the downloads and the Mac app have one.</p>
+          </Card>
+        </div>
       </>
     )
   }
@@ -122,7 +155,7 @@ function ServiceBlock() {
           <ItemRow
             setting="opensubtitles"
             title="OpenSubtitles account"
-            detail={accountLine(s)}
+            detail={`${fetches}${accountLine(s)}`}
             control={s.username ? (
               <>
                 <Button small onClick={() => go(signInHref)}>Change login</Button>
@@ -157,6 +190,13 @@ function ServiceBlock() {
       )}
     </>
   )
+}
+
+/** The household's row: its languages, and whom they are for. */
+function householdDetail(languages: string[]) {
+  return languages.length
+    ? `${languagesLine(languages)}. For people added from now on, and anyone who hasn’t chosen their own.`
+    : 'None chosen. People added from now on start with none, and anyone who hasn’t chosen their own plays each file’s own.'
 }
 
 function DownloadsRow({ value, state, onChange }: { value: 'everyone' | 'admins'; state?: ReturnType<typeof useRowSave<'everyone' | 'admins'>>['rows'][string]; onChange: (v: 'everyone' | 'admins') => void }) {
