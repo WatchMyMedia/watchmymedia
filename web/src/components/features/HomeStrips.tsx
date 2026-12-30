@@ -1,28 +1,27 @@
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { featuresSeenQuery, markFeaturesSeen, putAwayOf } from '../../api/features'
-import { serverQuery } from '../../api/queries'
+import { useQuery } from '@tanstack/react-query'
+import { markFeaturesSeen, putAwayOf, useFeaturesSeen, type SeenPart } from '../../api/features'
+import { librariesQuery, serverQuery } from '../../api/queries'
 import { useAuth } from '../../authContext'
 import { BASICS, CARDS } from '../../lib/features'
 import { setupGuide } from '../../lib/featuresPage'
-import { addedWords, homeStrip, stepsLeftWords } from '../../lib/featuresSeen'
+import { addedWords, homeStrip, setupStripDismissed, stepsLeftWords } from '../../lib/featuresSeen'
 import { HrefLink } from '../settings/Frame'
 import { useNow } from '../useNow'
 import { entryView, useReplies } from './replies'
 
-// Dismissing the setup strip is kept in this browser, for this admin: the
-// server keeps the version a strip was last dismissed on, which a new
-// account starts at, so it can't say this strip was dismissed.
+// A server that keeps no record of the setup strip's dismissal with the
+// account has it kept in this browser, for this admin.
 const STEPS_DISMISSED = 'wmm.homeSetupStepsDismissed'
 
-function stepsDismissed(user: number | undefined): boolean {
+function dismissedHere(user: number | undefined): boolean {
   try {
     return user !== undefined && (JSON.parse(localStorage.getItem(STEPS_DISMISSED) ?? '[]') as unknown[]).includes(user)
   } catch {
     return false
   }
 }
-function dismissSteps(user: number | undefined) {
+function dismissHere(user: number | undefined) {
   if (user === undefined) return
   try {
     const kept = JSON.parse(localStorage.getItem(STEPS_DISMISSED) ?? '[]') as unknown
@@ -34,36 +33,46 @@ function dismissSteps(user: number | undefined) {
 /**
  * Home's strips for an admin after the TMDB one, one at a time: setup steps
  * left, a version that added a feature, and the page introducing itself
- * once. Each opens Setup & features, and Dismiss ends it.
+ * once. Each opens Setup & features, and Dismiss ends it, for this admin
+ * in every browser where the server keeps it.
+ *
+ * What was seen comes with the auth status, and the libraries and the
+ * server's version are the frame's own replies, so the strips ask for
+ * nothing of their own once the setup strip is dismissed: only the setup
+ * steps read the settings and Live TV's, while that strip can show.
  */
 export function HomeStrips() {
   const auth = useAuth()
-  const qc = useQueryClient()
   const user = auth.user?.id
-  const replies = useReplies(BASICS)
-  const seen = useQuery(featuresSeenQuery)
+  const seen = useFeaturesSeen()
+  const kept = setupStripDismissed(seen)
+  const [hidden, setHidden] = useState<'steps' | 'strip' | null>(null)
+  const [failed, setFailed] = useState(false)
+  const stepsDismissed = hidden === 'steps' || (kept ?? dismissedHere(user))
+  const replies = useReplies(BASICS, !stepsDismissed, { libraries: librariesQuery })
   const server = useQuery(serverQuery)
-  const [dismissed, setDismissed] = useState(() => stepsDismissed(user))
-  const [gone, setGone] = useState(false)
   const now = useNow()
   const guide = setupGuide(BASICS.map((basic) => {
     const v = entryView(basic, replies, now, user)
     return { basic, view: v.kind === 'state' ? v : { kind: v.kind } }
   }), putAwayOf(replies.data.settings) ?? [])
-  if (gone || guide.waiting || seen.isPending) return null
+  if (hidden === 'strip' || (!stepsDismissed && guide.waiting) || server.isPending) return null
   const strip = homeStrip({
     libraries: 0, tmdb: true,
-    stepsLeft: guide.left.map((b) => b.short),
-    stepsDismissed: dismissed,
-    seen: seen.data ?? undefined,
+    stepsLeft: stepsDismissed ? [] : guide.left.map((b) => b.short),
+    stepsDismissed,
+    seen: seen ?? undefined,
     running: server.data?.version,
     cards: CARDS,
   })
   if (!strip || strip.kind === 'tmdb') return null
   const dismiss = () => {
-    if (strip.kind === 'steps') { dismissSteps(user); setDismissed(true); return }
-    setGone(true)
-    markFeaturesSeen({ strip: true }).then(() => qc.invalidateQueries({ queryKey: featuresSeenQuery.queryKey }), () => setGone(false))
+    setFailed(false)
+    const steps = strip.kind === 'steps'
+    if (steps && kept === null) { dismissHere(user); setHidden('steps'); return }
+    const part: SeenPart = steps ? { setupStrip: true } : { strip: true }
+    setHidden(steps ? 'steps' : 'strip')
+    markFeaturesSeen(part).then(() => auth.refresh(), () => { setHidden(null); setFailed(true) })
   }
   const gold = strip.kind !== 'steps'
   const open = strip.kind === 'steps' ? 'See them' : strip.kind === 'version' ? 'See what’s new' : 'Open it'
@@ -73,6 +82,7 @@ export function HomeStrips() {
         {strip.kind === 'steps' && <><strong className="text-neutral-100">{strip.left.length === 1 ? '1 setup step left:' : `${strip.left.length} setup steps left:`}</strong> {stepsLeftWords(strip.left)}.</>}
         {strip.kind === 'version' && <><strong className="text-neutral-100">New in {strip.version}:</strong> {addedWords(strip.names)}.</>}
         {strip.kind === 'page' && <><strong className="text-neutral-100">New: Setup &amp; features</strong> shows what this server can do and what is left to set up.</>}
+        {failed && <span className="mt-1 block text-warn">Couldn’t dismiss this. Try again.</span>}
       </p>
       <div className="flex flex-wrap gap-2">
         <HrefLink href="/settings/features" className="btn">{open}</HrefLink>
