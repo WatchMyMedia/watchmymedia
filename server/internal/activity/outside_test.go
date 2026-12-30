@@ -27,6 +27,27 @@ func TestPlayedFromOutside(t *testing.T) {
 	if ask() {
 		t.Fatal("plays at home and on the tailnet counted as outside")
 	}
+	// A play with no address, as one through a proxy that names nobody, is
+	// kept as remote, and isn't from outside, running or ended.
+	hidden, err := tr.Begin(ctx, Start{UserID: 2, UserName: "bob", RecordHistory: true, Device: DeviceFrom("dev-h", "", "", "", "", "test"),
+		Item: movie(3, "Hidden"), DurationMs: time.Hour.Milliseconds(), Stream: Stream{Mode: "direct"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ask() {
+		t.Fatal("a running play with no address counted as outside")
+	}
+	c.add(time.Minute)
+	if _, err := tr.Heartbeat(ctx, hidden, 2, 0, Report{PositionMs: 60_000, State: StateStopped}); err != nil {
+		t.Fatal(err)
+	}
+	var remote int
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM activity_daily WHERE network = 'remote'`).Scan(&remote); err != nil || remote == 0 {
+		t.Fatalf("the play with no address isn't in the day's remote total (%d, %v)", remote, err)
+	}
+	if ask() {
+		t.Fatal("an ended play with no address counted as outside")
+	}
 	// A play from the internet counts while it runs, before it is in the
 	// day's totals.
 	id, err := tr.Begin(ctx, Start{UserID: 2, UserName: "bob", RecordHistory: true, Device: DeviceFrom("dev-b", "", "", "", "", "test"),
@@ -73,7 +94,8 @@ func TestPlayedFromOutside(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(plan, "\n")
-	if strings.Contains(strings.ReplaceAll(joined, "SCAN CONSTANT ROW", ""), "SCAN") || !strings.Contains(joined, "activity_daily USING PRIMARY KEY") || !strings.Contains(joined, "plays_open_idx") {
+	if strings.Contains(strings.ReplaceAll(joined, "SCAN CONSTANT ROW", ""), "SCAN") || !strings.Contains(joined, "activity_daily USING PRIMARY KEY") ||
+		!strings.Contains(joined, "plays USING INDEX plays_day_idx (local_day=?)") || !strings.Contains(joined, "plays_open_idx") {
 		t.Errorf("plan reads more than it needs:\n%s", joined)
 	}
 }

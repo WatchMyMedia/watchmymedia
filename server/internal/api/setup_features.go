@@ -45,7 +45,7 @@ type PutAwayUpdate struct {
 // whether that still holds.
 type AwaySettings struct {
 	Answer             string `json:"answer" enum:",home,away" doc:"What setup was told: home (only at home for now) or away (away from home too); empty before it was asked."`
-	ReachedFromOutside bool   `json:"reachedFromOutside" doc:"A sign-in or a play in the last 30 days came from the internet, as Activity names a network: not at home and not on the tailnet. A play through a proxy that names no client counts, as Activity keeps it as from the internet."`
+	ReachedFromOutside bool   `json:"reachedFromOutside" doc:"A sign-in or a play in the last 30 days came from the internet, as Activity names a network: not at home and not on the tailnet. Only an address the server knows counts: a sign-in or a play whose address it couldn't learn, as through a proxy that names no client, isn't from the internet here, though Activity lists such a play as remote."`
 }
 
 // outsideDays is how far back reachedFromOutside looks.

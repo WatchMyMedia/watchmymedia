@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -362,7 +363,8 @@ func TestAwayFromHome(t *testing.T) {
 		{"100.101.102.103", 0, false}, // the tailnet
 		{"203.0.113.7", time.Hour, true},
 		{"203.0.113.7", 31 * 24 * time.Hour, false},
-		{"", 0, false}, // through a proxy that names nobody
+		{"", 0, false},               // through a proxy that names nobody
+		{"not an address", 0, false}, // nothing the server could read
 	} {
 		signedInFrom(c.ip, c.ago)
 		// Reading Settings is a request of this sign-in's, which may touch
@@ -371,12 +373,23 @@ func TestAwayFromHome(t *testing.T) {
 			t.Errorf("a sign-in from %q %v ago: reached from outside %v", c.ip, c.ago, got)
 		}
 	}
-	// A play from the internet, as Activity keeps it in the day's totals.
-	if _, err := e.conn.ExecContext(t.Context(), `INSERT INTO activity_daily (local_day, user_id, item_type, mode, network, plays, played_ms) VALUES (?, 1, 'movie', 'direct', 'remote', 1, 60000)`, tracker.Today()); err != nil {
-		t.Fatal(err)
+	// A play with no address, which Activity keeps as remote, isn't from
+	// outside; one from the internet is.
+	played := func(ip netip.Addr, id int64) {
+		t.Helper()
+		item := activity.Item{Type: "movie", ItemID: id, MovieID: &id, Title: fmt.Sprintf("Fictional film %d", id)}
+		if _, err := tracker.Begin(t.Context(), activity.Start{UserID: 1, UserName: "admin", RecordHistory: true, Device: activity.DeviceFrom(fmt.Sprintf("dev-%d", id), "", "", "", "", "test"),
+			IP: ip, Item: item, DurationMs: time.Hour.Milliseconds(), Stream: activity.Stream{Mode: "direct"}}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	played(netip.Addr{}, 1)
+	if readSetup(t, e).Away.ReachedFromOutside {
+		t.Error("a play with no address counted as from outside")
+	}
+	played(netip.MustParseAddr("203.0.113.9"), 2)
 	if !readSetup(t, e).Away.ReachedFromOutside {
-		t.Error("a play from the internet today didn't count")
+		t.Error("a play from the internet didn't count")
 	}
 }
 
