@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useAuth } from '../authContext'
+import { bulkDeletePreviewQuery, startBulkDelete } from '../api/bulk'
+import { problemOf } from '../api/problems'
+import { ConfirmationCancelled } from '../api/withConfirm'
+import { answering, appDoes, appKinds, appOne, binWords, bulkDeleteButton, bulkDeleteTitle, bulkFilesLine, bulkSeerrLine, deleteSelection, goesAlong, goingCounts, kindCounts, listedTitles, oneShow, recordedLine, recordingsLeftOut, staysWords, titlesWords, type DeletableTitle } from '../lib/bulk'
+import { formatBytes, plural } from '../lib/format'
+import { usePasswordConfirm } from './passkeys'
+import { useAway } from './settings/hooks'
 import { deletePreviewQuery, useDeleteItem, useReplaceFile, type DeleteItem, type DeleteResult, type ReplaceResult } from '../api/delete'
 import {
   appName,
@@ -21,7 +29,6 @@ import {
   type Choices,
   type Piece,
 } from '../lib/delete'
-import { formatBytes } from '../lib/format'
 import { Icon } from './Icon'
 
 const btn = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md px-[18px] text-sm'
@@ -346,3 +353,232 @@ export function ReplaceFileDialog({
     </Modal>
   )
 }
+
+/**
+ * Delete several movies, shows, episodes or recordings: one dialog, built
+ * from one preview, for admins. What the library doesn't have is left out. What goes is said for each app in a block of its
+ * own (one app's is a line), with no choice of app; then what goes with
+ * it, what stays, and the choices asked once for all. Away from home the
+ * password is asked for in the dialog. Confirmed, the dialog closes and
+ * the run goes on in the background.
+ */
+export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarted }: { titles: readonly DeletableTitle[]; show?: string; onClose: () => void; onStarted: () => void }) {
+  const qc = useQueryClient()
+  const auth = useAuth()
+  const { away, confirmed } = useAway()
+  const password = usePasswordConfirm()
+  const titles = ticked.filter((t) => t.kind === 'recording' || !t.missing)
+  const show = page ?? oneShow(titles)
+  const selection = deleteSelection(titles)
+  const preview = useQuery(bulkDeletePreviewQuery(selection))
+  const [keep, setKeep] = useState<boolean | null>(null)
+  const [exclude, setExclude] = useState<boolean | null>(null)
+  const [recordAgain, setRecordAgain] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const titleId = 'bulk-delete-title'
+  const p = preview.data
+  const going = p ? goingCounts(p, titles) : undefined
+  const heading = (text: string, sub?: string) => (
+    <div className="flex flex-col gap-1">
+      <h2 id={titleId} className="text-2xl font-extrabold leading-tight">
+        {text}
+      </h2>
+      {sub && <p className="text-sm text-neutral-400">{sub}</p>}
+    </div>
+  )
+  const closeOnly = (label = 'Close') => (
+    <div className="mt-1 flex justify-end">
+      <button type="button" className={cancelBtn} onClick={onClose}>
+        {label}
+      </button>
+    </div>
+  )
+
+  if (!p || !going) {
+    return (
+      <Modal titleId={titleId} onClose={onClose}>
+        {heading(bulkDeleteTitle(kindCounts(titles), show))}
+        <p className={bodyText}>{preview.isError ? preview.error.message : 'Checking what these delete…'}</p>
+        {preview.isError && closeOnly()}
+      </Modal>
+    )
+  }
+  const goingCount = going.movies + going.shows + going.episodes + going.recordings
+  const leftOut = recordingsLeftOut(p, titles)
+  const kept = p.kept.length
+  if (goingCount === 0) {
+    return (
+      <Modal titleId={titleId} onClose={onClose}>
+        {heading(bulkDeleteTitle(kindCounts(titles), show))}
+        <p className={bodyText}>{leftOut ?? staysWords(titles.length, titles.length)}</p>
+        {closeOnly('OK')}
+      </Modal>
+    )
+  }
+
+  const apps = answering(p)
+  // Recordings are the server's own to delete: with no app in it, there is nothing to choose of one.
+  const onlyEpisodes = going.movies === 0 && going.shows === 0
+  const recorded = p.recordedFiles > 0
+  const kind = onlyEpisodes ? 'episodes' : 'titles'
+  const k = keep ?? p.choices.keep
+  const x = !k && (exclude ?? p.choices.exclude)
+  const asks = away && !confirmed
+  const names = appKinds(apps)
+  const appsName = names.join(' and ')
+  const whole = !onlyEpisodes && apps.length > 0
+  const keptStays = kept > 0 && titles.length > 1
+  const seerr = apps.length ? bulkSeerrLine(p.seerr, kind, new Set(titles.flatMap((t) => (t.kind === 'episode' ? [t.showId] : []))).size) : null
+
+  const start = async () => {
+    setError('')
+    setBusy(true)
+    try {
+      if (asks && !(await password.submit())) return
+      await startBulkDelete(qc, { ...selection, ...(whole ? { keep: k, exclude: x } : {}), ...(recorded ? { recordAgain } : {}) }, p.apps)
+      onStarted()
+    } catch (e) {
+      if (e instanceof ConfirmationCancelled) return
+      setError(problemOf(e) === 'delete-running' ? 'A delete of several is running already: wait for it to end, or stop it.' : e instanceof Error ? e.message : 'Couldn’t start the delete. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const oneLine = (a: (typeof apps)[number]) => {
+    const bin = binWords(a, appOne(a, kind))
+    return (
+      <>
+        {appDoes(a, kind, k)}{' '}
+        <span className={bin.forGood ? 'text-orange-300' : ''}>
+          {bin.text}
+          {bin.path && <Text pieces={[{ path: bin.path }]} />}
+          {bin.after}
+        </span>
+      </>
+    )
+  }
+
+  return (
+    <Modal titleId={titleId} onClose={onClose}>
+      {heading(bulkDeleteTitle(going, show), bulkFilesLine(p, titles.length, goingCount))}
+      {keptStays && (
+        <>
+          <Warning>{staysWords(kept, titles.length)}</Warning>
+          <details className={disclosure} open>
+            <summary className={summaryLine}>The {kept === 1 ? 'one' : kept} that {kept === 1 ? 'stays' : 'stay'}</summary>
+            <ul className={titleList}>
+              {p.kept.map((t) => (
+                <li key={`${t.type}-${t.id ?? t.recordingId}`}>{t.title}</li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+      {leftOut && <Warning>{leftOut}</Warning>}
+      {apps.length === 1 ? (
+        <p className={bodyText}>{oneLine(apps[0])}</p>
+      ) : apps.length === 0 ? null : (
+        <div>
+          <p className={legend}>What goes</p>
+          <div className={group}>
+            {apps.map((a) => (
+              <div key={a.connectionId} className="border-t border-line-2 px-3.5 py-3 first:border-t-0">
+                <p className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                  <b className="text-[15px] font-semibold">{a.connection}</b>
+                  <span className="text-sm text-neutral-400">
+                    {a.kind === 'radarr' ? plural(a.titles, 'movie') : onlyEpisodes ? plural(a.files, 'file') : plural(a.titles, 'show')} · {formatBytes(a.size)}
+                  </span>
+                </p>
+                <p className={`${bodyText} mt-1`}>{oneLine(a)}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {recorded && <p className={`${bodyText} ${apps.length ? '' : 'text-orange-300'}`}>{recordedLine(p, apps.length === 0)}</p>}
+      {goesAlong(p, k).map((w) => (
+        <Warning key={w}>{w}</Warning>
+      ))}
+      <p className="text-sm leading-relaxed text-neutral-400">Your watch history stays.</p>
+      {(p.trailers > 0 || seerr) && (
+        <p className="text-sm leading-relaxed text-neutral-400">
+          {p.trailers > 0 && 'Their trailers go too. '}
+          {seerr}
+        </p>
+      )}
+      {whole && (
+        <>
+          <fieldset className="m-0 min-w-0 border-0 p-0">
+            <legend className={legend}>In {appsName}</legend>
+            <div className={group}>
+              <label className={option}>
+                <input type="radio" name="bulk-delete-keep" className={box} checked={!k} onChange={() => setKeep(false)} />
+                <span className="text-[15px]">Remove from {appsName}</span>
+              </label>
+              <label className={option}>
+                <input type="radio" name="bulk-delete-keep" className={box} checked={k} onChange={() => setKeep(true)} />
+                <span className="text-[15px]">Keep in {appsName}, unmonitored</span>
+              </label>
+            </div>
+          </fieldset>
+          <div className={group}>
+            <label className={option}>
+              <input type="checkbox" className={box} disabled={k} checked={x} onChange={(e) => setExclude(e.target.checked)} />
+              <span className="text-[15px]">Don’t add {goingCount === 1 ? 'it' : 'them'} again from import lists</span>
+            </label>
+          </div>
+        </>
+      )}
+      {recorded && (
+        <div className={group}>
+          <label className={option}>
+            <input type="checkbox" className={box} checked={recordAgain} onChange={(e) => setRecordAgain(e.target.checked)} />
+            <span className="text-[15px]">Allow {p.recordedFiles === 1 ? 'this' : 'these'} to be recorded again</span>
+          </label>
+        </div>
+      )}
+      <details className={disclosure}>
+        <summary className={summaryLine}>The {goingCount === 1 ? titlesWords(going).replace(/^1 /, '') : titlesWords(going)}</summary>
+        <ul className={titleList}>
+          {listedTitles(titles.filter((t) => !p.kept.some((c) => (c.type === 'episodes' ? t.kind === 'episode' && t.showId === c.id : c.type === t.kind && (c.recordingId ?? c.id) === t.id)))).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </details>
+      {p.running && <Warning>A delete of several is running already: wait for it to end, or stop it.</Warning>}
+      {asks && (
+        <div className="flex flex-col gap-2.5 border-t border-line-2 pt-4">
+          <p className="text-sm leading-normal text-neutral-200">You’re away from home, so WatchMyMedia checks it’s you before deleting.</p>
+          <label className="flex flex-col gap-1.5 text-[13.5px] text-neutral-300">
+            Password for {auth.user?.name}
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password.password}
+              onChange={(e) => password.setPassword(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && password.password && void start()}
+              className="min-h-11 rounded-lg border border-line-3 bg-ground px-3 text-[15px] text-neutral-100"
+            />
+          </label>
+          {password.error && <p className="text-sm text-warn">{password.error}</p>}
+          <p className="text-[13px] leading-normal text-neutral-400">It won’t ask again in this browser for 10 minutes. At home it never asks.</p>
+        </div>
+      )}
+      {error && <Warning>{error}</Warning>}
+      <div className="mt-1 flex flex-wrap justify-end gap-2 max-md:[&>button]:flex-auto">
+        <button type="button" className={cancelBtn} onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className={dangerBtn} disabled={busy || p.running || (asks && (!password.password || password.wait > 0))} onClick={() => void start()}>
+          {busy ? 'Starting…' : bulkDeleteButton(going)}
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+const disclosure = 'rounded-[10px] border border-line-2 bg-surface [&[open]>summary]:border-b [&[open]>summary]:border-line-2'
+const summaryLine = 'flex min-h-11 cursor-pointer items-center px-3.5 text-[14.5px] font-semibold'
+const titleList = 'grid grid-cols-2 gap-x-[18px] gap-y-1.5 px-3.5 py-3 text-[13.5px] text-neutral-300 max-md:grid-cols-1'

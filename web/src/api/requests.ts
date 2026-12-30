@@ -1,4 +1,6 @@
-import { keepPreviousData, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import type { SeasonEpisodes, SonarrAction } from '../lib/bulk'
+import { fewAtATime } from '../lib/fewAtATime'
 import { api, unwrap } from './client'
 import type { components } from './schema'
 
@@ -49,15 +51,17 @@ export const requestSettingsQuery = queryOptions({
 })
 
 /** Anything showing requests or missing episodes is stale after a change. */
+function invalidateRequests(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: ['requests'] })
+  void qc.invalidateQueries({ queryKey: ['show'] })
+  void qc.invalidateQueries({ queryKey: ['movie'] })
+  // A collection's films the library lacks carry their request state.
+  void qc.invalidateQueries({ queryKey: ['collection'] })
+}
+
 function useInvalidateRequests() {
   const qc = useQueryClient()
-  return () => {
-    void qc.invalidateQueries({ queryKey: ['requests'] })
-    void qc.invalidateQueries({ queryKey: ['show'] })
-    void qc.invalidateQueries({ queryKey: ['movie'] })
-    // A collection's films the library lacks carry their request state.
-    void qc.invalidateQueries({ queryKey: ['collection'] })
-  }
+  return () => invalidateRequests(qc)
 }
 
 export function useCreateRequest() {
@@ -110,22 +114,30 @@ export function useResolveProblem() {
   })
 }
 
+const searchMissing = async (showId: number, body: { season: number; episodes?: number[] }) => unwrap(await api.POST('/api/shows/{id}/search', { params: { path: { id: showId } }, body }))
+
+const monitorEpisodes = async (showId: number, body: { season: number; episodes?: number[]; monitored: boolean }) =>
+  unwrap(await api.POST('/api/shows/{id}/monitor', { params: { path: { id: showId } }, body }))
+
 /** Admins: have Sonarr search for a season's (or some episodes') files now. */
 export function useSearchMissing(showId: number) {
   const inv = useInvalidateRequests()
-  return useMutation({
-    mutationFn: async (body: { season: number; episodes?: number[] }) =>
-      unwrap(await api.POST('/api/shows/{id}/search', { params: { path: { id: showId } }, body })),
-    onSuccess: inv,
-  })
+  return useMutation({ mutationFn: (body: { season: number; episodes?: number[] }) => searchMissing(showId, body), onSuccess: inv })
 }
 
 /** Admins: monitor or unmonitor a season (or some episodes) in Sonarr. */
 export function useMonitorEpisodes(showId: number) {
   const inv = useInvalidateRequests()
-  return useMutation({
-    mutationFn: async (body: { season: number; episodes?: number[]; monitored: boolean }) =>
-      unwrap(await api.POST('/api/shows/{id}/monitor', { params: { path: { id: showId } }, body })),
-    onSuccess: inv,
-  })
+  return useMutation({ mutationFn: (body: { season: number; episodes?: number[]; monitored: boolean }) => monitorEpisodes(showId, body), onSuccess: inv })
+}
+
+/**
+ * Admins: Search now, Monitor or Unmonitor for episodes of several seasons,
+ * one call a season and one after another. Stops at the first refused: which
+ * seasons went ahead, and why the rest didn't.
+ */
+export async function askSonarr(qc: QueryClient, showId: number, action: SonarrAction, seasons: readonly SeasonEpisodes[]) {
+  const r = await fewAtATime(seasons, 1, (s) => (action === 'search' ? searchMissing(showId, s) : monitorEpisodes(showId, { ...s, monitored: action === 'monitor' })))
+  if (r.done.length) invalidateRequests(qc)
+  return r
 }

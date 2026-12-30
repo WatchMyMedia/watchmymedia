@@ -88,6 +88,8 @@ public enum Symbol: String, CaseIterable, Sendable {
     case tryAgain
     case sort, filter, grid, list, reorder, moveUp, moveDown
     case show, hide
+    /// Select, which starts ticking several titles.
+    case select
     case copy
     /// Replace a file: not Refresh's arrows.
     case replace
@@ -181,6 +183,7 @@ public enum Symbol: String, CaseIterable, Sendable {
         case .moveDown: "arrow.down"
         case .show: "eye"
         case .hide: "eye.slash"
+        case .select: "checkmark.circle"
         case .copy: "doc.on.doc"
         case .replace: "arrow.left.arrow.right"
         case .folder: "folder"

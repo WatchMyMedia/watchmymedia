@@ -198,6 +198,12 @@ object WmmIcons {
     /** Done (saved, linked, approved, in the library): the same tick as [Chosen]. */
     val Done = Chosen
 
+    /** Select, and Select episodes…: two ticked lines, with its word. */
+    val Select = lines("select", "M3.5 6.5l1.8 1.8L8.5 5M12.5 7H21M3.5 16.5l1.8 1.8L8.5 15M12.5 17H21")
+
+    /** Mark watched up to here: two ticks over a line, with its words. */
+    val UpToHere = lines("up-to-here", "M2.5 11.5l4 4 7.5-8.5M11 14.5l1.5 1.5 8-9M5 21h14")
+
     /** Mark unwatched, with its word. */
     val MarkUnwatched = lines("mark-unwatched", KEY_BACK)
 

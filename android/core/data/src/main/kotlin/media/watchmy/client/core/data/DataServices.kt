@@ -178,6 +178,9 @@ class DataServices internal constructor(
     val follows: FollowsRepository = RealFollowsRepository(store, http, events)
     val watchlists: WatchlistRepository = RealWatchlistRepository(store, http, events, scope)
 
+    /** Deleting several titles at once, for admins. */
+    val deletes: media.watchmy.client.model.BulkDeleteRepository = RealBulkDeleteRepository(store, http, events, clock)
+
     /** The AI features on the server in use; off below their level and while the server has them off. */
     val ai: media.watchmy.client.model.AiRepository = RealAiRepository(store, http, events, scope)
 

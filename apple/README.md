@@ -1196,6 +1196,48 @@ kids; `-fakesOneWatchlist` keeps only Watchlist, so the button toggles.
 `UITests/WatchlistsTests.swift` and `TVUITests/WatchlistsTests.swift` drive
 the button and the picker.
 
+## Several titles at once
+
+From API level 52 (`ServerFeatures.selectSeveral`) a person ticks several
+titles and acts on them together. The calls are `BulkRepository` (WMMModel,
+`RealBulkRepository` in WMMData); the server keeps an Undo for a minute and
+the app offers it for 6 s. Actions keep the ticks; only a confirmed delete
+ends selecting. Titles from other servers are left out of what the actions
+do, and the count says so. Home's rows don't select.
+
+- **iPhone and iPad**: ⋯ on Movies and TV Shows holds Select, then Edit
+  rows, and a card's context menu has Select. While selecting
+  (`TitleSelection`, WMMFeatures) the rows above the grid hide; a sort keeps
+  the ticks and a filter keeps only those still listed. iPhone's bottom bar
+  (`SelectionBottomBar`) has Mark watched, Watchlist, Download and More
+  (Remove from Continue watching, then Delete… for admins); iPad's top bar
+  has the same in words (`SelectionPadActions`). On iPad the circle shows
+  under the pointer, Shift-click ticks a range, Command-click one, Command-A
+  all. A show page's season ⋯ has Select episodes… (`EpisodePickerSheet`,
+  a centred sheet with stills on iPad), and an episode's ⋯ starts with Mark
+  watched up to here, with Undo after.
+- **Delete** (`BulkDeleteModel`, `BulkDeleteSheet`) asks once for movies
+  and episodes: what each Radarr or Sonarr does, which titles no app
+  manages and stay, Remove from Radarr or Keep it unmonitored, and the
+  password away from home or when the server asks for it. The run goes on
+  on the server; its line (`DeleteRunLine`, `BulkDeleteRuns`) sits above the
+  tabs with Stop, then what it did, from delete.progress and
+  delete.finished. A tab's own page and the pages pushed over it each carry
+  the line: an inset on the first isn't seen under the others.
+- **Apple TV** has no selecting: an episode's More has Mark watched up to
+  here under Mark watched, which asks once on its own screen and says how
+  many it marked, with no Undo.
+
+`-fakesSelect` puts the fakes at level 52 (`FakeBulkRepository`): Radarr
+with a recycling bin, Radarr 4K without one, and Sonarr for two shows,
+Harbor Lights among them; two of the ten movies and the other shows are
+managed by neither. `-fakesAway` makes the admin away from home, so Delete
+asks for the password (`password`). `SelectSeveralTests` (WMMFeaturesTests)
+and `BulkRepositoryTests` (WMMDataTests) cover the selection and the calls,
+and `UITests/SelectSeveralTests.swift` drives the screens (the
+`WatchMyMediaE2E` scheme, as above; `make apple-test-sim` leaves `UITests/`
+out).
+
 ## AI features
 
 From API level 44 a server whose admin turned AI on offers four things to

@@ -29,6 +29,8 @@ import media.watchmy.client.core.api.models.EventActivityStartedId
 import media.watchmy.client.core.api.models.EventActivityStopped
 import media.watchmy.client.core.api.models.EventActivityUpdated
 import media.watchmy.client.core.api.models.EventAiChanged
+import media.watchmy.client.core.api.models.EventDeleteFinished
+import media.watchmy.client.core.api.models.EventDeleteProgress
 import media.watchmy.client.core.api.models.EventFollowsChanged
 import media.watchmy.client.core.api.models.EventLibraryChanged
 import media.watchmy.client.core.api.models.EventListsChanged

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import media.watchmy.client.model.SelectWords
 import media.watchmy.client.model.seasonName
 import media.watchmy.client.model.EpisodeDetail
 import media.watchmy.client.model.SeasonDetail
@@ -100,9 +101,18 @@ internal fun missingMeta(ep: EpisodeDetail): String {
  * season, every episode with a file not downloaded yet, at the Settings quality.
  */
 @Composable
-internal fun SeasonDownloadMenu(summary: SeasonSummary, season: SeasonDetail, downloads: DownloadsViewModel.State, onDownloadSeason: (List<Long>, Int) -> Unit) {
+internal fun SeasonDownloadMenu(
+    summary: SeasonSummary,
+    season: SeasonDetail,
+    downloads: DownloadsViewModel.State,
+    onDownloadSeason: (List<Long>, Int) -> Unit,
+    /** Select episodes…, first, where the server can act on several at once. */
+    onSelectEpisodes: (() -> Unit)? = null,
+) {
     val todo = season.episodes.filter { it.playable }.mapNotNull { ep -> ep.versions.firstOrNull()?.let { ep to it } }.filter { (_, v) -> downloads.all.forFile(v.fileId) == null }
-    if (!downloads.canDownload || todo.isEmpty()) return
+    val download = downloads.enabled && downloads.canDownload && todo.isNotEmpty()
+    val select = onSelectEpisodes?.takeIf { season.episodes.any { it.hasFile } }
+    if (!download && select == null) return
     var menu by remember { mutableStateOf(false) }
     val name = seasonName(summary.number)
     Box {
@@ -112,7 +122,19 @@ internal fun SeasonDownloadMenu(summary: SeasonSummary, season: SeasonDetail, do
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Color(0xFF1C1C1F), shape = RoundedCornerShape(12.dp)) {
-            DropdownMenuItem(
+            if (select != null) {
+                DropdownMenuItem(
+                    modifier = Modifier.width(280.dp),
+                    leadingIcon = { Icon(WmmIcons.Select, contentDescription = null, tint = Color(0xFFE5E5E5)) },
+                    text = { Text(SelectWords.SELECT_EPISODES, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = Color(0xFFE5E5E5))) },
+                    onClick = {
+                        menu = false
+                        select()
+                    },
+                )
+                if (download) androidx.compose.material3.HorizontalDivider(color = WmmColors.Line2)
+            }
+            if (download) DropdownMenuItem(
                 modifier = Modifier.width(280.dp),
                 leadingIcon = { Icon(WmmIcons.Download, contentDescription = null, tint = Color(0xFFE5E5E5)) },
                 text = {

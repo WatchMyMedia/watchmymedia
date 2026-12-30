@@ -86,6 +86,8 @@ public struct ServerFeatures: Hashable, Sendable {
         public static let liveChange = 42
         /// AI features, on a key an admin or each person enters: getAI says which this person has.
         public static let ai = 44
+        /// Several titles at once: bulk marks with Undo, watchlists and deletes.
+        public static let selectSeveral = 52
     }
 
     /// The server's API level; 0 when it isn't known.
@@ -194,6 +196,11 @@ public struct ServerFeatures: Hashable, Sendable {
     /// them on; which this person has is getAI's to say
     /// (``AIStatus/has(_:)``), never this level alone.
     public var ai: Bool { apiLevel >= Level.ai }
+    /// 52: several titles at once. Library grids and a season's episodes
+    /// offer Select, which marks, hides, saves to a watchlist or (for
+    /// admins) deletes them in one call; an episode offers Mark watched up
+    /// to here. Below it none of this is offered.
+    public var selectSeveral: Bool { apiLevel >= Level.selectSeveral }
 }
 
 extension Server {

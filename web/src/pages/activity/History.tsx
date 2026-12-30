@@ -20,8 +20,11 @@ import { useReadAtTop } from '../../components/activity/useReadAtTop'
 import { useToday } from '../../components/activity/useToday'
 import { Icon } from '../../components/Icon'
 import { MoreMenu, type MoreItem } from '../../components/MoreMenu'
+import { PickCircle, SelectionBar } from '../../components/select/SelectionBar'
+import { useSelection, type Listed } from '../../components/select/useSelection'
 import { thumb } from '../../components/thumb'
-import { placeWords, sentShort, showingWords, timeWords, viewingsWords, watchedWords } from '../../lib/activityWords'
+import { personName, placeWords, sentShort, showingWords, timeWords, viewingsWords, watchedWords } from '../../lib/activityWords'
+import { pressAction, pressRow, rowPicked } from '../../lib/selection'
 import { noonOn } from '../../lib/days'
 import { sittingWords, waitedAt, watchedParts, wentWords } from '../../lib/oneViewing'
 import { REASONS } from '../../lib/reasons'
@@ -51,15 +54,9 @@ export function History({ search: asked }: { search: HistorySearch }) {
   const earlier = useReadAtTop(list.queryKey, history)
   // By viewing, not by line: a run that grows as earlier days load stays open, and picked.
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set())
-  // The viewings chosen to delete, while they are being chosen.
-  const [picked, setPicked] = useState<ReadonlySet<number> | null>(null)
   const [asking, setAsking] = useState(false)
-  // Its menu began the choosing, and gets focus back as that ends.
+  // Its menu began the selecting, and gets focus back as that ends.
   const menu = useRef<HTMLDivElement>(null)
-  const stopChoosing = () => {
-    toMenu(menu.current)
-    setPicked(null)
-  }
 
   const filtered = Object.values(filters).some((v) => v !== undefined)
   const pages = history.data?.pages
@@ -74,16 +71,20 @@ export function History({ search: asked }: { search: HistorySearch }) {
   const opened = useQueries({ queries: [...open].map((g) => ({ ...historyGroupQuery(g), enabled: false })) })
   const places = [...rows, ...opened.flatMap((g) => g.data?.items ?? [])]
 
-  // What isn't in the list any more isn't chosen: Delete takes what can be seen.
-  if (picked?.size) {
-    const kept = new Set(rows.filter((r) => picked.has(r.groupId)).map((r) => r.groupId))
-    if (kept.size < picked.size) setPicked(kept)
+  // The viewings selected to delete, by viewing, not by line: a run ticked
+  // stays as ticked when earlier days add to it. What isn't in the list any
+  // more isn't selected: Delete takes what can be seen.
+  const listed = useMemo<Listed<number>[]>(() => rows.map((r) => ({ key: String(r.groupId), title: r.groupId })), [rows])
+  const sel = useSelection(listed, { settled: !history.isPlaceholderData })
+  const stopSelecting = () => {
+    toMenu(menu.current)
+    sel.cancel()
   }
 
   const more: MoreItem[] = [
     { label: 'Fold a run of episodes into one row', checked: folds, onSelect: () => set({ fold: folds ? false : undefined }) },
     { label: 'Export as CSV', href: historyCSV(filters) },
-    ...(manage ? [{ label: 'Delete viewings…', divider: true, onSelect: () => setPicked(new Set()) }] : []),
+    ...(manage ? [{ label: 'Delete viewings…', divider: true, onSelect: sel.start }] : []),
   ]
 
   return (
@@ -106,16 +107,12 @@ export function History({ search: asked }: { search: HistorySearch }) {
         </div>
       </div>
 
-      {picked && (
-        <div role="status" className="sticky top-[62px] z-30 mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-line-2 bg-surface-2 px-4 py-2.5 text-sm">
-          <span>{picked.size ? `${viewingsWords(picked.size)} chosen` : 'Choose the viewings to delete.'}</span>
-          <button type="button" onClick={stopChoosing} className={`${smallButton} ml-auto`}>
-            Cancel
-          </button>
-          <button type="button" disabled={!picked.size} onClick={() => setAsking(true)} className={smallButton}>
+      {sel.mode && (
+        <SelectionBar label="Selected viewings" count={sel.count} full={sel.full} onAll={!sel.everything && listed.length > 0 ? sel.all : undefined} onCancel={stopSelecting} className="mt-3">
+          <button type="button" disabled={!sel.count} onClick={() => setAsking(true)} className="btn">
             Delete…
           </button>
-        </div>
+        </SelectionBar>
       )}
 
       {!history.isFetchNextPageError && <Failed of={history} />}
@@ -126,12 +123,15 @@ export function History({ search: asked }: { search: HistorySearch }) {
           d.entries.map((entry) => {
             const groups = entry.rows.map((r) => r.groupId)
             const isOpen = groups.some((g) => open.has(g))
+            const keys = groups.map(String)
+            const on = rowPicked(sel.picked, keys)
             return (
               <EntryRow
                 key={entry.key}
                 entry={entry}
                 people={admin}
-                pick={picked && <Pick entry={entry} picked={groups.filter((g) => picked.has(g)).length} onPick={(on) => setPicked(withThese(picked, groups, on))} />}
+                picked={on === true}
+                pick={sel.mode && <PickCircle on={on} row label={pickLabel(entry, admin)} onPress={(e) => sel.update((p, all) => pressRow(p, keys, all, pressAction(e)))} />}
                 end={<RowToggle open={isOpen} label={openLabel(entry, !admin, isOpen)} onToggle={() => setOpen(withThese(open, groups, !isOpen))} />}
               >
                 {isOpen && (entry.rows.length > 1 ? <OpenedRun entry={entry} /> : <OpenedViewing viewing={entry.rows[0]} />)}
@@ -144,13 +144,13 @@ export function History({ search: asked }: { search: HistorySearch }) {
       {first && rows.length > 0 && <ListFoot words={showingWords(rows.length, first.total, first.totalCapped)} rest="earlier days" of={history} onMore={earlier} />}
       <TownsCredit rows={places} />
 
-      {asking && !!picked?.size && (
+      {asking && sel.count > 0 && (
         <DeleteViewings
-          groups={[...picked]}
+          groups={sel.titles}
           onClose={() => setAsking(false)}
           onDone={() => {
             setAsking(false)
-            stopChoosing()
+            stopSelecting()
           }}
         />
       )}
@@ -171,24 +171,11 @@ function withThese<T>(was: ReadonlySet<T>, these: readonly T[], on: boolean): Re
   return next
 }
 
-/** Its tick box, with room around it for a thumb; neither ticked nor clear while only some of a run is chosen. */
-function Pick({ entry, picked, onPick }: { entry: Entry; picked: number; onPick: (on: boolean) => void }) {
+/** A line's circle's name: what it is, whose, and when ("Select The Glass Coast, 2024 · Movie, Robin, 8:41 PM"). */
+function pickLabel(entry: Entry, people: boolean): string {
   const [first] = entry.rows
-  const all = picked === entry.rows.length
-  return (
-    <label className="-my-2 -ml-2 grid size-9 shrink-0 cursor-pointer place-items-center max-md:size-11">
-      <input
-        type="checkbox"
-        checked={all}
-        ref={(box) => {
-          if (box) box.indeterminate = picked > 0 && !all
-        }}
-        onChange={() => onPick(!all)}
-        aria-label={`Choose ${entry.rows.length > 1 ? `${entry.rows.length} episodes of ${itemWords(first.item).title}` : itemSaid(first.item)}`}
-        className="size-4 accent-[var(--color-accent)]"
-      />
-    </label>
-  )
+  const what = entry.rows.length > 1 ? `${entry.rows.length} episodes of ${itemWords(first.item).title}` : itemSaid(first.item)
+  return `Select ${what}${people ? `, ${personName(first.user)}` : ''}, ${timeWords(beganAt(first))}`
 }
 
 // ---------------------------------------------------------------- the filters

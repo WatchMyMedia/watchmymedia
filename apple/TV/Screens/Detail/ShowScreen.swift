@@ -42,6 +42,8 @@ struct ShowScreen: View {
                 oneCard: OneCardContext(services: services, choices: CopyChoices())
             )
             model.playback = services.playback
+            // Mark watched up to here (API level 52).
+            model.bulk = services.bulk
             return model
         }(),
         // Recap is the server in use's: another server's page has none.
@@ -125,6 +127,14 @@ private struct ShowPageView: View {
                 Task { await model.confirm(dialog) }
             } onDismiss: {
                 model.dialog = nil
+            }
+        }
+        // Mark watched up to here asks once; Menu is Cancel. Either way focus goes back to More.
+        .fullScreenCover(item: $model.throughQuestion, onDismiss: { focus = .more }) { question in
+            ThroughQuestionView(question: question, busy: model.busy) {
+                Task { await model.confirmThrough() }
+            } onCancel: {
+                model.throughQuestion = nil
             }
         }
         .fullScreenCover(item: $model.report) { report in
@@ -872,7 +882,7 @@ private struct ShowPanels: View {
 
     private enum EpisodeRow: Hashable {
         case version(Int)
-        case sound, subtitles, watched, files, report, replace, delete
+        case sound, subtitles, watched, through, files, report, replace, delete
     }
 
     private func episodeRows(_ episode: EpisodeDetail) -> [EpisodeRow] {
@@ -883,6 +893,8 @@ private struct ShowPanels: View {
             if !first.subtitles.isEmpty { rows.append(.subtitles) }
         }
         if episode.actions().watchToggle != nil { rows.append(.watched) }
+        // Directly under Mark watched: this episode and every aired one before it.
+        if model.offersThrough { rows.append(.through) }
         if episode.hasFile && !episode.versions.isEmpty { rows.append(.files) }
         if model.canReport { rows.append(.report) }
         if model.canReplace { rows.append(.replace) }
@@ -987,6 +999,18 @@ private struct ShowPanels: View {
             .buttonStyle(TVListRowStyle())
             .disabled(model.busy)
             .accessibilityIdentifier("episodeWatchToggle")
+        case .through:
+            Button {
+                go(nil)
+                Task { await model.askThrough() }
+            } label: {
+                TVRowLabel(title: "Mark watched up to here", line: model.throughLine)
+            }
+            .buttonStyle(TVListRowStyle())
+            .disabled(model.busy)
+            // How many it covers, asked once the panel shows the row.
+            .task(id: episode.id) { await model.countThrough() }
+            .accessibilityIdentifier("episode-mark-through")
         case .files:
             Button { go(.episode(.files)) } label: { TVRowLabel(title: "File details", opens: true) }
                 .buttonStyle(TVListRowStyle())
@@ -1010,6 +1034,64 @@ private struct ShowPanels: View {
             } label: { TVRowLabel(title: "Delete episode…") }
             .buttonStyle(TVListRowStyle())
             .accessibilityIdentifier("episode-delete")
+        }
+    }
+}
+
+/// Mark watched up to here's question, drawn as Delete episode…'s: "Mark 16
+/// episodes watched?", what it covers, then Mark watched (focused) and
+/// Cancel. There's no Undo on a TV: this is the check.
+private struct ThroughQuestionView: View {
+    let question: ShowPageModel.ThroughQuestion
+    let busy: Bool
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+    @FocusState private var markFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Image(symbol: .watched)
+                .font(.system(size: 48, weight: .bold))
+                .foregroundStyle(Palette.ground)
+                .frame(width: 112, height: 112)
+                .background(Palette.gold, in: Circle())
+                .padding(.bottom, 8)
+                .accessibilityHidden(true)
+            Text(question.title)
+                .font(.tv(.title3))
+                .foregroundStyle(Palette.text)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Text(question.body)
+                .font(.tv(.body))
+                .foregroundStyle(Palette.textSecondary)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 24) {
+                Button(action: onConfirm) { Text("\(Image(symbol: .watched)) Mark watched") }
+                    .buttonStyle(TVButtonStyle(kind: .primary))
+                    .frame(minWidth: 220)
+                    .focused($markFocused)
+                    .disabled(busy)
+                    .accessibilityIdentifier("through-confirm")
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(TVButtonStyle())
+                    .frame(minWidth: 220)
+                    .accessibilityIdentifier("through-cancel")
+            }
+            .padding(.top, 14)
+            .focusSection()
+            .defaultFocus($markFocused, true)
+        }
+        .padding(.horizontal, 300)
+        .padding(.vertical, TVLayout.safeTop)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.ground.opacity(0.94))
+        .onExitCommand(perform: onCancel)
+        .task {
+            for _ in 0..<5 where !markFocused {
+                markFocused = true
+                try? await Task.sleep(for: .milliseconds(120))
+            }
         }
     }
 }

@@ -9,6 +9,9 @@ import { addedWords, leftToWatch, newFlag, showCardLine, youWords } from '../lib
 import { formatDate, formatRuntime, formatBytes } from '../lib/format'
 import { useNow } from './useNow'
 import { FactText } from './Marks'
+import { PickCard } from './select/PickCard'
+import { cornerClass, type CardPick } from './select/pick'
+import { PickCircle, PickCover } from './select/SelectionBar'
 
 /**
  * A title in a library's grid: the poster with New ("2 new" for a show's new
@@ -17,7 +20,7 @@ import { FactText } from './Marks'
  * and where it stands ("Next episode Dec 1", "Ended"). Files not matched yet keep their own card. role is a person's
  * part in it, on their page.
  */
-export function LibraryCard({ item, role }: { item: BrowseItem; role?: string }) {
+export function LibraryCard({ item, role, pick }: { item: BrowseItem; role?: string; pick?: CardPick }) {
   if (item.kind === 'unmatched') return <PosterCard item={item} />
   const show = item.kind === 'show'
   const first = show ? showCardLine(item) : movieLine(item)
@@ -25,10 +28,10 @@ export function LibraryCard({ item, role }: { item: BrowseItem; role?: string })
   const second = show ? showStatusWords(item) : ''
   const links = posterLinks(item, first)
   return (
-    <div>
+    <PickCard pick={pick}>
       <CardPicture {...links.picture}>
         <Poster path={item.posterPath} alt={item.title} />
-        {flag && <CardFlag>{flag}</CardFlag>}
+        {flag && <CardFlag className={cornerClass(pick)}>{flag}</CardFlag>}
         {item.watched && <WatchedTick />}
         {!item.watched && item.progress ? <CardProgress pct={Math.round(item.progress * 100)} /> : null}
       </CardPicture>
@@ -36,7 +39,7 @@ export function LibraryCard({ item, role }: { item: BrowseItem; role?: string })
       <CardLine segments={links.line} className={show ? 'text-neutral-300' : 'text-neutral-400'} />
       {second && <CardLine segments={[{ text: second }]} />}
       {role && <CardLine segments={[{ text: role }]} />}
-    </div>
+    </PickCard>
   )
 }
 
@@ -48,7 +51,7 @@ const cell = `${cellBase} text-neutral-300`
  * viewer sorts by. Narrow windows keep the title, the length or next episode
  * and where the person stands. columns adds Quality and Size.
  */
-export function BrowseList({ items, type, columns = {} }: { items: BrowseItem[]; type: 'movie' | 'tv'; columns?: { quality?: boolean; size?: boolean } }) {
+export function BrowseList({ items, type, columns = {}, pick }: { items: BrowseItem[]; type: 'movie' | 'tv'; columns?: { quality?: boolean; size?: boolean }; pick?: (item: BrowseItem) => CardPick | undefined }) {
   const head = 'shrink-0 truncate'
   // Reviews, wide enough for "RT Audience 88%", while titles have lead review scores; else TMDB's Rating.
   const scoreHead = scoreColumn(items)
@@ -56,6 +59,7 @@ export function BrowseList({ items, type, columns = {} }: { items: BrowseItem[];
   return (
     <div>
       <div aria-hidden="true" className="flex items-center gap-3 border-b border-line-2 px-2.5 pb-2 md:gap-4 text-xs font-semibold uppercase tracking-[.04em] text-dim">
+        {pick && items.some((it) => pick(it)?.mode) && <span className="w-[26px] shrink-0 max-md:w-[30px]" />}
         <span className="w-9 shrink-0 md:w-11" />
         <span className="min-w-0 flex-1">{type === 'tv' ? 'Show' : 'Title'}</span>
         {type === 'movie' ? (
@@ -81,7 +85,7 @@ export function BrowseList({ items, type, columns = {} }: { items: BrowseItem[];
       <ul>
         {items.map((it, i) => (
           <li key={`${it.kind}-${it.id}`} data-row={i} className="scroll-mt-24 border-t border-surface-2 first:border-t-0">
-            <ListRow item={it} columns={columns} type={type} score={score} />
+            <ListRow item={it} columns={columns} type={type} score={score} pick={pick?.(it)} />
           </li>
         ))}
       </ul>
@@ -89,7 +93,7 @@ export function BrowseList({ items, type, columns = {} }: { items: BrowseItem[];
   )
 }
 
-function ListRow({ item, columns, type, score }: { item: BrowseItem; columns: { quality?: boolean; size?: boolean }; type: 'movie' | 'tv'; score: string }) {
+function ListRow({ item, columns, type, score, pick }: { item: BrowseItem; columns: { quality?: boolean; size?: boolean }; type: 'movie' | 'tv'; score: string; pick?: CardPick }) {
   const you = youWords(item)
   // The lead review score, else TMDB's.
   const lead = leadFact(item)
@@ -129,7 +133,17 @@ function ListRow({ item, columns, type, score }: { item: BrowseItem; columns: { 
       {type === 'movie' && <span className={`${cellBase} w-[110px] max-sm:w-[84px] ${you?.gold ? 'text-accent' : 'text-neutral-400'}`}>{you?.text ?? ''}</span>}
     </>
   )
-  const row = 'group flex items-center gap-3 rounded-[10px] px-2.5 py-2 hover:bg-surface md:gap-4'
+  const rowBase = 'group flex items-center gap-3 rounded-[10px] px-2.5 py-2 md:gap-4'
+  const row = `${rowBase} hover:bg-surface`
+  // Selecting: the row ticks, its circle first, and it opens nothing.
+  if (pick?.mode)
+    return (
+      <div className={`relative ${rowBase} ${pick.on ? 'picked-row' : 'hover:bg-surface'} ${pick.waiting ? 'opacity-40' : ''}`}>
+        <PickCover onPress={pick.onPress} />
+        <PickCircle on={pick.on} label={pick.label} row onPress={pick.onPress} />
+        {body}
+      </div>
+    )
   if (item.kind === 'movie')
     return (
       <Link to="/movies/$movieId" params={{ movieId: String(item.id) }} className={row}>

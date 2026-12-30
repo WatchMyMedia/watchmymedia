@@ -57,6 +57,10 @@ import media.watchmy.client.mobile.rows.RowActions
 import media.watchmy.client.mobile.rows.bleed
 import media.watchmy.client.mobile.rows.librarySeeAll
 import media.watchmy.client.mobile.rows.rowEditorRoute
+import media.watchmy.client.mobile.select.GridSelect
+import media.watchmy.client.mobile.select.GridSelectLayer
+import media.watchmy.client.mobile.select.SelectOverflow
+import media.watchmy.client.mobile.select.SelectTopBar
 import media.watchmy.client.model.ImageSize
 import media.watchmy.client.model.LibraryRepository
 import media.watchmy.client.model.LibraryType
@@ -96,6 +100,7 @@ internal fun ArrangedLibraryScreen(
     onNotMatched: () -> Unit,
     sortMenu: @Composable () -> Unit,
     chips: @Composable () -> Unit,
+    select: GridSelect,
 ) {
     val library = LocalAppServices.current.library
     val title = if (type == LibraryType.Tv) "TV Shows" else "Movies"
@@ -110,7 +115,11 @@ internal fun ArrangedLibraryScreen(
     val actions = libraryRowActions(onPlay, onOpenShow, onOpenMovie, onNavigate, onNotMatched, rowsVm)
 
     Column(Modifier.fillMaxSize().background(WmmColors.Ground)) {
-        MainTopBar(title, userName, onSearch = { onNavigate(MobileRoutes.Search) }, onAvatar = { onNavigate(MobileRoutes.Settings) })
+        if (select.selecting) {
+            SelectTopBar(select.bar, select.actions)
+        } else {
+            MainTopBar(title, userName, onSearch = { onNavigate(MobileRoutes.Search) }, onAvatar = { onNavigate(MobileRoutes.Settings) }) { SelectOverflow(select) }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             PullToRefreshBox(state.refreshing, { vm.refresh(); rowsVm.refresh() }, Modifier.fillMaxSize()) {
                 LazyVerticalGrid(
@@ -139,10 +148,11 @@ internal fun ArrangedLibraryScreen(
                             chips()
                         }
                     }
-                    gridItems(type, state, vm, library, onOpenShow, onOpenMovie, onPlay, onNotMatched)
+                    gridItems(type, state, vm, library, onOpenShow, onOpenMovie, onPlay, onNotMatched, select)
                 }
             }
             MessageHost(state.message ?: rows.message, { vm.messageShown(); rowsVm.messageShown() }, Modifier.align(Alignment.BottomCenter))
+            GridSelectLayer(select, phone = true, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -207,6 +217,7 @@ private fun LazyGridScope.gridItems(
     onOpenMovie: (Long) -> Unit,
     onPlay: (PlayRequest) -> Unit,
     onNotMatched: () -> Unit,
+    select: GridSelect,
 ) {
     val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan) = { GridItemSpan(maxLineSpan) }
     val status = state.loadStatus(type, vm)
@@ -227,6 +238,8 @@ private fun LazyGridScope.gridItems(
                     onSetWatched = { vm.setWatched(item, it) },
                     titleSize = 13.sp,
                     subtitleSize = 11.sp,
+                    onSelect = select.onSelect(item),
+                    pick = select.pick(item),
                 )
             }
             if (state.loadingMore || state.moreError != null) {

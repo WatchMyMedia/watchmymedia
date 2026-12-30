@@ -37,7 +37,10 @@ class FakeAppServices(
     ai: media.watchmy.client.model.AiState? = null,
     /** This device is an Amazon Fire TV, and says so where the data layer has it say so. */
     fireTv: Boolean = false,
+    /** Acting on several titles at once, which a server offers from [media.watchmy.client.model.SEVERAL_API_LEVEL]; false is an older server. */
+    severalAtOnceOn: Boolean = true,
 ) : AppServices {
+    private val severalAtOnce = { severalAtOnceOn }
     override val servers = FakeServerRepository(signedIn, several)
     override val auth = FakeAuthRepository(signedIn, servers)
     private val arr = FakeArr()
@@ -52,9 +55,9 @@ class FakeAppServices(
         formatsOn = { level() >= ROW_FORMATS_API_LEVEL },
         tonight = this.ai::tonightNow,
     )
-    override val library = FakeLibraryRepository(arr, level, rowsData, user = { auth.user.value?.name }, following = follows::following, servers = servers).also { it.offline = offline }
+    override val library = FakeLibraryRepository(arr, level, rowsData, user = { auth.user.value?.name }, following = follows::following, servers = servers, several = severalAtOnce).also { it.offline = offline }
     override val rows = FakeRowsRepository(rowsData, level)
-    override val watchlists = FakeWatchlistRepository(rowsData, level)
+    override val watchlists = FakeWatchlistRepository(rowsData, level).also { it.severalAnyway = severalAtOnceOn }
     override val live = FakeLiveRepository(level, { auth.user.value }).also { it.offline = offline }
     override val livePlayback = LivePlaybackControllerFactory {
         val server = servers.current.value?.server?.id
@@ -81,6 +84,9 @@ class FakeAppServices(
         override suspend fun plansOn(serverId: String?, fileIds: List<Long>): Map<Long, PlaybackPlan> = plans(fileIds)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Deleting several at once, for admins (Sam on the Living room server); [FakeBulkDeleteRepository.away] asks for the password. */
+    override val deletes = FakeBulkDeleteRepository({ auth.user.value }, seerr, scope, severalAtOnce)
 
     init {
         // Tonight's picks, its offer and the person's AI are Home's Tonight row: Home reads it again, as for ai.changed and tonight.changed.
