@@ -106,24 +106,26 @@ describe('Settings › Ratings', () => {
     return draw(<RatingsSettings />)
   }
 
-  it('leads with adding a key, and the switch can’t be turned on without one', async () => {
+  it('leads with turning scores on, which starts by getting a key where there is none', async () => {
     const html = await page({})
     const words = text(html)
-    expect(words).toContain('Next step Add an MDBList key')
+    expect(words).toContain('Next step Turn on review scores')
+    expect(words).toContain('The steps say where to get one, check it with MDBList and let you choose the scores.')
     expect(words).toContain('No key')
-    expect(words).toContain('Add an MDBList key first.')
-    expect(button(html, 'Fetch review scores')).toMatch(/role="switch" aria-checked="false".* disabled=""/)
+    // Off, there is no switch: scores are turned on by the steps.
+    expect(button(html, 'Fetch review scores')).toBe('')
+    expect(words).toContain('Turn on…')
   })
 
   it('is off until an admin turns it on, and says what MDBList sees', async () => {
     const html = await page({ listsMdblistConfigured: true, listsMdblistKeyHint: '••••3f9a' })
     const words = text(html)
-    expect(words).not.toContain('Next step')
+    expect(words).toContain('Next step Turn on review scores')
+    expect(words).toContain('The MDBList key is saved, so the steps start at choosing the scores to show.')
     expect(words).toMatch(/Ratings .*Off/)
     expect(words).toContain('Key saved · ••••3f9a')
     expect(words).toContain('the server sends MDBList the TMDB id of every movie and show in your libraries')
-    expect(button(html, 'Fetch review scores')).toContain('aria-checked="false"')
-    expect(button(html, 'Fetch review scores')).not.toContain('disabled=""')
+    expect(button(html, 'Fetch review scores')).toBe('')
     expect(words).not.toContain('Titles with scores')
   })
 
