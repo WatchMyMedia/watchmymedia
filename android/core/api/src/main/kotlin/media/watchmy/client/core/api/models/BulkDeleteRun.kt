@@ -36,20 +36,20 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param by The admin who started it.
- * @param done
- * @param episodes
+ * @param done Of titles, those the run has been through.
+ * @param episodes Episodes the run deletes, of shows not going whole.
  * @param failed Titles at least one app couldn't delete.
  * @param files Files deleted so far.
  * @param id
- * @param items In the order the run takes them.
- * @param kept Titles no Radarr or Sonarr manages, which stayed.
- * @param movies
+ * @param items In the order the run takes them, with those kept among them. Titles the preview left out aren't here.
+ * @param kept Titles no Radarr or Sonarr manages, which stayed: their items are kept from the start.
+ * @param movies Movies the run deletes, not those kept.
  * @param recordings
- * @param shows
+ * @param shows Whole shows the run deletes, not those kept.
  * @param propertySize
  * @param startedAt
  * @param state
- * @param titles Movies, shows and recordings in the run, a show once however many of its episodes go: what done counts to.
+ * @param titles Movies, shows and recordings the run deletes, a show once however many of its episodes go: what done counts to. Titles no app manages (kept) aren't among them.
  * @param finishedAt
  */
 @Serializable
@@ -60,9 +60,11 @@ data class BulkDeleteRun (
     @SerialName(value = "by")
     val by: kotlin.String,
 
+    /* Of titles, those the run has been through. */
     @SerialName(value = "done")
     val done: kotlin.Long,
 
+    /* Episodes the run deletes, of shows not going whole. */
     @SerialName(value = "episodes")
     val episodes: kotlin.Long,
 
@@ -77,20 +79,22 @@ data class BulkDeleteRun (
     @SerialName(value = "id")
     val id: kotlin.String,
 
-    /* In the order the run takes them. */
+    /* In the order the run takes them, with those kept among them. Titles the preview left out aren't here. */
     @SerialName(value = "items")
     val items: kotlin.collections.List<BulkDeleteItem>,
 
-    /* Titles no Radarr or Sonarr manages, which stayed. */
+    /* Titles no Radarr or Sonarr manages, which stayed: their items are kept from the start. */
     @SerialName(value = "kept")
     val kept: kotlin.Long,
 
+    /* Movies the run deletes, not those kept. */
     @SerialName(value = "movies")
     val movies: kotlin.Long,
 
     @SerialName(value = "recordings")
     val recordings: kotlin.Long,
 
+    /* Whole shows the run deletes, not those kept. */
     @SerialName(value = "shows")
     val shows: kotlin.Long,
 
@@ -103,7 +107,7 @@ data class BulkDeleteRun (
     @SerialName(value = "state")
     val state: BulkDeleteRun.State,
 
-    /* Movies, shows and recordings in the run, a show once however many of its episodes go: what done counts to. */
+    /* Movies, shows and recordings the run deletes, a show once however many of its episodes go: what done counts to. Titles no app manages (kept) aren't among them. */
     @SerialName(value = "titles")
     val titles: kotlin.Long,
 

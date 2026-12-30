@@ -41,10 +41,10 @@ import kotlinx.serialization.encoding.Encoder
  * @param kind
  * @param propertySize
  * @param titles Movies and shows it holds files of.
- * @param error Why it couldn't be asked, for the first such title.
+ * @param error Why all its titles were left out, in plain words to follow its name: \"it didn't answer\", \"it refused the API key\". Never the app's address; the server's log has the detail. Empty when only some titles failed: those carry their own error in leftOut.
  * @param recycleBin Where the app moves what it deletes; empty when it deletes for good.
  * @param recycleDays Days the recycling bin keeps files; 0 when it is never emptied.
- * @param unreachable Titles the app couldn't be asked about. It can't delete them until it answers.
+ * @param unreachable Its titles left out because the app itself failed (it didn't answer, refused the API key, or its settings couldn't be read): they are in leftOut, not counted in titles, and the run doesn't delete them.
  */
 @Serializable
 
@@ -75,7 +75,7 @@ data class BulkDeleteApp (
     @SerialName(value = "titles")
     val titles: kotlin.Long,
 
-    /* Why it couldn't be asked, for the first such title. */
+    /* Why all its titles were left out, in plain words to follow its name: \"it didn't answer\", \"it refused the API key\". Never the app's address; the server's log has the detail. Empty when only some titles failed: those carry their own error in leftOut. */
     @SerialName(value = "error")
     val error: kotlin.String? = null,
 
@@ -87,7 +87,7 @@ data class BulkDeleteApp (
     @SerialName(value = "recycleDays")
     val recycleDays: kotlin.Long? = null,
 
-    /* Titles the app couldn't be asked about. It can't delete them until it answers. */
+    /* Its titles left out because the app itself failed (it didn't answer, refused the API key, or its settings couldn't be read): they are in leftOut, not counted in titles, and the run doesn't delete them. */
     @SerialName(value = "unreachable")
     val unreachable: kotlin.Long? = null
 
