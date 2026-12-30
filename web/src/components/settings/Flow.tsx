@@ -42,7 +42,7 @@ let shown: { flow: string; index: number } | null = null
  * The page's Settings sidebar and app bar are not drawn while it is open.
  */
 export function FlowFrame({
-  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed, leaving, arrived,
+  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed, leaving, arrived, exit: exitTo, phoneLine, doneAfterSteps,
 }: {
   tab: SettingsTab
   crumbs: Crumb[]
@@ -76,10 +76,16 @@ export function FlowFrame({
    * is on something still on the page.
    */
   arrived?: string
+  /** Where Exit goes and what it names, in place of the breadcrumb's parent; null draws no Exit. */
+  exit?: Crumb | null
+  /** The finished screen comes after the last step rather than being it, so the last step is drawn as current until `finished`. */
+  doneAfterSteps?: boolean
+  /** The stepper's line on phones, in place of "Step 2 of 4 · …". */
+  phoneLine?: string
 }) {
   const auth = useAuth()
   const go = useGo()
-  const exit = parentOf(crumbs)
+  const exit = exitTo === undefined ? parentOf(crumbs) : exitTo
   const server = tabInfo(tab).group === 'server'
   const isAdmin = auth.user?.isAdmin ?? false
   const closed = server && isAdmin && !auth.adminAllowed
@@ -176,16 +182,18 @@ export function FlowFrame({
     <div className="flex min-h-screen flex-col bg-ground">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 md:px-7">
-          <HrefLink href={exit.href ?? '/settings'} onClick={leaving && ((e) => { e.preventDefault(); leaving(exit.href ?? '/settings') })} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
-            <Icon name="close" size={16} />
-            <span className="sm:hidden">Exit</span>
-            <span className="hidden sm:inline">Exit to {exit.label}</span>
-          </HrefLink>
+          {exit && (
+            <HrefLink href={exit.href ?? '/settings'} onClick={leaving && ((e) => { e.preventDefault(); leaving(exit.href ?? '/settings') })} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
+              <Icon name="close" size={16} />
+              <span className="sm:hidden">Exit</span>
+              <span className="hidden sm:inline">Exit to {exit.label}</span>
+            </HrefLink>
+          )}
           <Breadcrumb crumbs={crumbs} onFollow={leaving} className="order-3 basis-full sm:order-none sm:basis-auto sm:flex-1" />
           <span className="ml-auto sm:ml-0"><AwayChips /></span>
         </div>
       </header>
-      {steps && steps.length > 1 && current && !member && <Stepper steps={steps} current={current} stepHref={finished || closed ? undefined : stepHref} />}
+      {steps && steps.length > 1 && current && !member && <Stepper steps={steps} current={current} stepHref={finished || closed ? undefined : stepHref} phoneLine={phoneLine} finished={doneAfterSteps ? !!finished : undefined} />}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-10 md:px-7">
         <form id={formId} onSubmit={submit} noValidate className={wide ? '' : 'max-w-4xl'}>
           {body}
@@ -244,29 +252,30 @@ function FinishedHead({ tone, title, lede, headingRef }: { tone: 'ok' | 'partial
 
 /** Numbered steps; finished ones are ticked links back. On phones, a
  * progress bar and "Step 2 of 4 · Libraries · next: Review". */
-export function Stepper({ steps, current, stepHref }: { steps: readonly FlowStep[]; current: string; stepHref?: (key: string) => string }) {
-  const states = stepStates(steps, current)
+export function Stepper({ steps, current, stepHref, phoneLine, finished }: { steps: readonly FlowStep[]; current: string; stepHref?: (key: string) => string; phoneLine?: string; finished?: boolean }) {
+  const states = stepStates(steps, current, finished)
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pt-4 md:px-7">
       <div className="sm:hidden">
         <div className="flex gap-1" aria-hidden="true">
-          {states.map((s, i) => <i key={i} className={`h-1 flex-1 rounded-full ${s === 'done' ? 'bg-emerald-400' : s === 'now' ? 'bg-accent' : 'bg-line-2'}`} />)}
+          {states.map((s, i) => <i key={i} className={`h-1 flex-1 rounded-full ${steps[i].skipped ? 'bg-line-2' : s === 'done' ? 'bg-emerald-400' : s === 'now' ? 'bg-accent' : 'bg-line-2'}`} />)}
         </div>
-        <p className="mt-2 text-[13px] text-neutral-400">{phoneStepLine(steps, current)}</p>
+        <p className="mt-2 text-[13px] text-neutral-400">{phoneLine ?? phoneStepLine(steps, current)}</p>
       </div>
       <ol aria-label="Steps" className="hidden sm:flex">
         {steps.map((step, i) => {
           const state = states[i]
-          const mark = state === 'done' ? <Icon name="check" size={14} strokeWidth={2.8} /> : String(i + 1)
+          const skipped = step.skipped && state === 'done'
+          const mark = skipped ? '–' : state === 'done' ? <Icon name="check" size={14} strokeWidth={2.8} /> : String(i + 1)
           const label = state === 'done' && stepHref && i < steps.length - 1 ? (
             <HrefLink href={stepHref(step.key)} className="underline decoration-line-2 underline-offset-[3px] hover:text-neutral-100">{step.label}</HrefLink>
           ) : step.label
           return (
             <li key={step.key} aria-current={state === 'now' ? 'step' : undefined} className={`relative flex flex-1 flex-col items-center gap-1.5 px-1 text-center text-[13px] ${state === 'now' ? 'font-semibold text-neutral-100' : state === 'done' ? 'text-neutral-300' : 'text-neutral-500'}`}>
-              {i > 0 && <span aria-hidden="true" className={`absolute top-3.5 right-1/2 h-[1.5px] w-full ${states[i - 1] === 'done' ? 'bg-emerald-800' : 'bg-line-2'}`} />}
-              <span aria-hidden="true" className={`relative z-10 grid h-7 w-7 place-items-center rounded-full border-[1.5px] text-[13px] font-semibold ${state === 'done' ? 'border-emerald-800 bg-emerald-950 text-emerald-300' : state === 'now' ? 'border-accent bg-accent text-black' : 'border-line-2 bg-ground'}`}>{mark}</span>
+              {i > 0 && <span aria-hidden="true" className={`absolute top-3.5 right-1/2 h-[1.5px] w-full ${states[i - 1] === 'done' && !skipped ? 'bg-emerald-800' : 'bg-line-2'}`} />}
+              <span aria-hidden="true" className={`relative z-10 grid h-7 w-7 place-items-center rounded-full border-[1.5px] text-[13px] font-semibold ${skipped ? 'border-line-2 bg-ground text-neutral-400' : state === 'done' ? 'border-emerald-800 bg-emerald-950 text-emerald-300' : state === 'now' ? 'border-accent bg-accent text-black' : 'border-line-2 bg-ground'}`}>{mark}</span>
               <span>
-                <span className="sr-only">{state === 'done' ? 'Done: ' : state === 'now' ? 'Current: ' : ''}</span>
+                <span className="sr-only">{skipped ? 'Skipped: ' : state === 'done' ? 'Done: ' : state === 'now' ? 'Current: ' : ''}</span>
                 {label}
                 {step.note && <small className="block text-[11.5px] font-normal text-neutral-500">{step.note}</small>}
                 {step.guarded && <GuardedStepNote />}
