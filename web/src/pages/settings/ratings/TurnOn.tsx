@@ -7,7 +7,7 @@ import { FlowFrame } from '../../../components/settings/Flow'
 import { LeaveCheck } from '../../../components/settings/Dialogs'
 import { Button, Card, Field, LoadingRows, Message, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
-import { useKeepFrom } from '../../../components/settings/taskFrom'
+import { useKeepOrigin } from '../../../components/settings/useFlowOrigin'
 import { TickedOutcome } from '../../../components/settings/TickedOutcome'
 import { sentence } from '../../../lib/format'
 import { mdblistKeyState } from '../../../lib/listsSettings'
@@ -53,7 +53,7 @@ type TurnedOn = { hint?: string; labels: string[] }
 export function ScoresTurnOnFlow({ step }: { step?: string }) {
   const settings = useQuery(settingsQuery)
   const go = useGo()
-  const keep = useKeepFrom()
+  const keep = useKeepOrigin('ratings')
   const s = settings.data
   // Read once, as the task opens: a key these steps save is offered on Enter the key again.
   const [keyKept, setKeyKept] = useState<boolean | null>(null)

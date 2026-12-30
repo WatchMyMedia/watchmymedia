@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { exitFor, finishedFor, followsExit, originFrom, returnFor, withOrigin } from './flowOrigin'
+import { exitFor, finishedFor, followsExit, originFrom, returnFor, wayBack, withOrigin } from './flowOrigin'
+
+const sources = import.meta.glob<string>('../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true })
 
 describe('where a task goes back to', () => {
   it('reads only the two places a task is opened from', () => {
@@ -23,6 +25,26 @@ describe('where a task goes back to', () => {
     expect(withOrigin('/settings/ratings/turn-on', 'features')).toBe('/settings/ratings/turn-on?from=features')
     expect(withOrigin('/settings/transcoding/workers/add?kind=mac', 'features')).toBe('/settings/transcoding/workers/add?kind=mac&from=features')
     expect(withOrigin('/settings/security/away#address', 'setup')).toBe('/settings/security/away?from=setup#address')
+  })
+
+  it('leaves an address that says where it is from, and one with no place to add', () => {
+    expect(withOrigin('/settings/history/places?from=setup', 'features')).toBe('/settings/history/places?from=setup')
+    expect(withOrigin('/settings/history/places?x=1&from=setup#top', 'features')).toBe('/settings/history/places?x=1&from=setup#top')
+    expect(withOrigin('/settings/history/places', null)).toBe('/settings/history/places')
+  })
+
+  it('is the one place the two return addresses are written', () => {
+    // featuresSeen reads which address the browser is at; it sends nobody there.
+    const elsewhere = Object.entries(sources)
+      .filter(([path]) => !/\.test\.tsx?$/.test(path) && !/\/(flowOrigin|featuresSeen)\.ts$/.test(path))
+      .filter(([, text]) => /['"`]\/setup\?step=transcode|['"`]\/settings\/features['"`]/.test(text))
+      .map(([path]) => path)
+    expect(elsewhere).toEqual([])
+  })
+
+  it('names the way back as a button or a banner says it', () => {
+    expect(wayBack('features')).toEqual({ label: 'Back to Setup & features', href: '/settings/features' })
+    expect(wayBack('setup')).toEqual({ label: 'Continue to Video conversion', href: '/setup?step=transcode' })
   })
 
   it('exits to where the task was opened from, else one level up', () => {

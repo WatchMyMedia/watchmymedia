@@ -1,16 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useRouterState } from '@tanstack/react-router'
 import { settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { householdChange, householdLanguagesOf, householdList } from '../../../api/setup'
 import { useAuth } from '../../../authContext'
 import { FlowFrame } from '../../../components/settings/Flow'
+import { useTaskOrigin } from '../../../components/settings/useFlowOrigin'
 import { LeaveCheck } from '../../../components/settings/Dialogs'
 import { Button, Card, LoadingRows, Message, fieldInput } from '../../../components/settings/Frame'
 import { errorText } from '../../../components/settings/hooks'
 import { IconButton } from '../../../components/Icon'
 import { adminAwayWording } from '../../../lib/adminAway'
 import { sameValue } from '../../../lib/drafts'
+import { wayBack } from '../../../lib/flowOrigin'
 import { languageName } from '../../../lib/format'
 import { commonLanguages, MAX_LANGUAGES, moveLanguage } from '../../../lib/languagePreferences'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
@@ -159,7 +160,8 @@ export function HouseholdLanguagesFlow() {
   const allowed = !!auth.user?.isAdmin && auth.adminAllowed
   const settings = useQuery({ ...settingsQuery, enabled: allowed })
   const update = useUpdateSettings()
-  const from = useRouterState({ select: (s) => String((s.location.search as Record<string, unknown>).from ?? '') })
+  // The frame's Exit and Cancel go back there; the banner on the tab offers it too.
+  const from = useTaskOrigin('subtitles')
   const { leaving, leave } = useLeaveAfterSave()
   const saved = settings.data ? householdList(settings.data) : null
   const keeps = !!householdLanguagesOf(settings.data)
@@ -174,7 +176,7 @@ export function HouseholdLanguagesFlow() {
       onSuccess: (after) => {
         // The server keeps the search's languages as OpenSubtitles names them (pt-br, zh), so they are compared so.
         const counted = householdLanguagesOf(after)
-        setFlash('subtitles', { ...householdSavedNotice(list, searchesFollow(list, after.subtitles.languages), counted), ...(from === 'features' ? { back: { label: 'Back to Setup & features', href: '/settings/features' } } : {}) })
+        setFlash('subtitles', { ...householdSavedNotice(list, searchesFollow(list, after.subtitles.languages), counted), ...(from ? { back: wayBack(from) } : {}) })
         leave(hub)
       },
     })
@@ -187,11 +189,10 @@ export function HouseholdLanguagesFlow() {
     <FlowFrame
       tab="subtitles"
       crumbs={settingsCrumbs('subtitles', { label: 'Languages for the household' })}
-      exit={from === 'features' ? { label: 'Setup & features', href: '/settings/features' } : undefined}
       title="Languages for the household"
       lede="The languages people on this server watch in, in order. The first one a title has is used."
       help={gate || !saved ? undefined : <HouseholdHelp />}
-      back={gate ? { label: 'Back to Audio & subtitles', href: hub } : { label: 'Cancel', href: from === 'features' ? '/settings/features' : hub }}
+      back={gate ? { label: 'Back to Audio & subtitles', href: hub } : { label: 'Cancel', href: hub }}
       next={gate || !saved ? undefined : {
         label: 'Save languages',
         onClick: save,

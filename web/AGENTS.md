@@ -441,7 +441,11 @@ the user asks in this conversation; see Authority in the root file.
   task opened from the page carries `?from=features`, and one opened from
   first-run setup `?from=setup`: `FlowFrame` reads it, so Exit and a
   finished task's last buttons go back there without the task passing
-  anything (`src/lib/flowOrigin.ts`).
+  anything. `src/lib/flowOrigin.ts` is the one place either address is
+  written and the only names `from` can have; a task that itself says,
+  goes back to or passes on where it was opened from uses
+  `useTaskOrigin`, `useTaskEnd` and `useKeepOrigin`
+  (`src/components/settings/useFlowOrigin.ts`).
 - **The link that shows someone how to sign in** (API level 49,
   `outsideAddress`): `ShareSignIn` (`src/pages/settings/users/`) draws the
   message, the copy buttons and the QR code, in Add a person's last step and

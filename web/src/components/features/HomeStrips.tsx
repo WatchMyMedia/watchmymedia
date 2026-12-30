@@ -5,6 +5,7 @@ import { librariesQuery, serverQuery } from '../../api/queries'
 import { useAuth } from '../../authContext'
 import { BASICS, CARDS } from '../../lib/features'
 import { setupGuide } from '../../lib/featuresPage'
+import { FEATURES_HREF } from '../../lib/flowOrigin'
 import { addedWords, homeStrip, setupStripDismissed, stepsLeftWords } from '../../lib/featuresSeen'
 import { HrefLink } from '../settings/Frame'
 import { useNow } from '../useNow'
@@ -85,7 +86,7 @@ export function HomeStrips() {
         {failed && <span className="mt-1 block text-warn">Couldn’t dismiss this. Try again.</span>}
       </p>
       <div className="flex flex-wrap gap-2">
-        <HrefLink href="/settings/features" className="btn">{open}</HrefLink>
+        <HrefLink href={FEATURES_HREF} className="btn">{open}</HrefLink>
         <button type="button" className="inline-flex min-h-[44px] items-center rounded-md px-3.5 text-sm text-neutral-300 hover:bg-surface-2 hover:text-neutral-100" onClick={dismiss}>Dismiss</button>
       </div>
     </div>

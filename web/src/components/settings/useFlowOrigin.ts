@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouterState } from '@tanstack/react-router'
-import { originFrom, returnFor, type FlowOrigin } from '../../lib/flowOrigin'
+import { originFrom, returnFor, withOrigin, type FlowOrigin } from '../../lib/flowOrigin'
 import { parseSettingsPath, type SettingsTab } from '../../lib/settingsRoutes'
 
 // Where a task was opened from (`?from=features`, `?from=setup`), held the
@@ -41,13 +41,25 @@ export function useFlowOrigin(tab: SettingsTab): FlowOrigin | null {
   return from
 }
 
+/** Where the task on screen was opened from, as its frame holds it, for what the task itself says and links to. */
+export function useTaskOrigin(tab: SettingsTab): FlowOrigin | null {
+  const location = useRouterState({ select: (s) => ({ search: s.location.searchStr, path: s.location.pathname }) })
+  if (!location.path.startsWith('/settings/')) return null
+  return originFrom(location.search) ?? keptOrigin(tab, parseSettingsPath(location.path)?.task ?? '')
+}
+
 /**
- * Where a task's own ending goes once it is done (a one-step task's Save,
- * a connection's task): back to the page or setup it was opened from, else
- * `own`, its tab.
+ * Where a task's own ending goes once it is done or left (a one-step task's
+ * Save, Leave it running): back to the page or setup it was opened from,
+ * else `own`, its tab.
  */
 export function useTaskEnd(tab: SettingsTab): (own: string) => string {
-  const location = useRouterState({ select: (s) => ({ search: s.location.searchStr, path: s.location.pathname }) })
-  const from = location.path.startsWith('/settings/') ? originFrom(location.search) ?? keptOrigin(tab, parseSettingsPath(location.path)?.task ?? '') : null
+  const from = useTaskOrigin(tab)
   return (own) => returnFor(from) ?? own
+}
+
+/** Adds where the task was opened from to a link to another of its steps, so a reload there, or the same step at another address, keeps it. */
+export function useKeepOrigin(tab: SettingsTab): (href: string) => string {
+  const from = useTaskOrigin(tab)
+  return useCallback((href: string) => withOrigin(href, from), [from])
 }

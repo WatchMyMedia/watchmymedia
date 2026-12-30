@@ -8,7 +8,7 @@ import { FlowFrame, type FooterAction } from '../../../components/settings/Flow'
 import { LeaveCheck } from '../../../components/settings/Dialogs'
 import { Button, Choice, Field, LoadingRows, Message, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useAway, useGo } from '../../../components/settings/hooks'
-import { useKeepFrom, useTaskFrom, withFrom } from '../../../components/settings/taskFrom'
+import { useKeepOrigin, useTaskOrigin } from '../../../components/settings/useFlowOrigin'
 import { TickedOutcome } from '../../../components/settings/TickedOutcome'
 import {
   addressParts,
@@ -32,6 +32,7 @@ import {
   type AddressRefusal,
 } from '../../../lib/awayFromHome'
 import { CHECKS, checkProvider, type CheckProvider } from '../../../lib/checkProviders'
+import { withOrigin } from '../../../lib/flowOrigin'
 import { sentence } from '../../../lib/format'
 import { remoteAdminRefusal } from '../../../lib/securitySettings'
 import { addressNote, pageOrigin, readAddress } from '../../../lib/serverAddress'
@@ -76,7 +77,7 @@ function SkipNote({ children }: { children: ReactNode }) {
 export function AwayFlow({ step, rest }: { step?: string; rest?: string }) {
   const settings = useQuery(settingsQuery)
   const go = useGo()
-  const keep = useKeepFrom()
+  const keep = useKeepOrigin('security')
   const s = settings.data
   const named = isAwayStep(step)
   // Set as admin settings from anywhere is turned off from outside the home
@@ -145,7 +146,7 @@ function AddressHelp() {
  */
 function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
   const go = useGo()
-  const keep = useKeepFrom()
+  const keep = useKeepOrigin('security')
   const update = useUpdateSettings()
   const check = useMutation({ mutationFn: checkOutsideAddress })
   const kept = s.outsideAddress ?? ''
@@ -260,8 +261,8 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
  * goes on.
  */
 function ProtectionStep({ frame, s, rest }: { frame: Frame; s: Settings; rest?: string }) {
-  const keep = useKeepFrom()
-  const from = useTaskFrom()
+  const keep = useKeepOrigin('security')
+  const from = useTaskOrigin('security')
   const here = pageOrigin()
   const outside = s.outsideAddress || undefined
   const ch = s.challenge
@@ -288,7 +289,7 @@ function ProtectionStep({ frame, s, rest }: { frame: Frame; s: Settings; rest?: 
   if (where === 'elsewhere') {
     const there = readAddress(outside!) || outside!
     const host = hostOf(there)
-    const carryOn = () => window.location.assign(`${there}${withFrom(awayHref('protection'), from)}`)
+    const carryOn = () => window.location.assign(`${there}${withOrigin(awayHref('protection'), from)}`)
     // At the name, the server may not count this browser as on the home
     // network; with admin settings from anywhere off it then keeps server
     // settings, and this step, closed there.
@@ -354,7 +355,7 @@ function ProtectionHelp({ check, at }: { check: CheckProvider | null; at: string
  */
 function AdminStep({ frame, s, onShut }: { frame: Frame; s: Settings; onShut: (shut: Shut | undefined) => void }) {
   const go = useGo()
-  const keep = useKeepFrom()
+  const keep = useKeepOrigin('security')
   const update = useUpdateSettings()
   const { away } = useAway()
   const remote = s.remoteAdmin

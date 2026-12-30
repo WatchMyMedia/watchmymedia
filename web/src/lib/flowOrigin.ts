@@ -31,8 +31,9 @@ export function returnFor(origin: FlowOrigin | null): string | null {
   return origin ? RETURNS[origin] : null
 }
 
-/** An address with `?from=` added, for a task opened from the page or from setup. */
-export function withOrigin(href: string, origin: FlowOrigin): string {
+/** An address with `?from=` added, for a task opened from the page or from setup; one that has its own keeps it, and none is added for null. */
+export function withOrigin(href: string, origin: FlowOrigin | null): string {
+  if (!origin || /[?&]from=/.test(href)) return href
   const [path, hash = ''] = href.split('#')
   const sep = path.includes('?') ? '&' : '?'
   return `${path}${sep}from=${origin}${hash ? `#${hash}` : ''}`
@@ -55,8 +56,8 @@ export type NextBasic = { label: string; href: string }
 
 type Link = { label: string; href: string }
 
-/** The way back to where the task was opened from, as a button says it. */
-function wayBack(origin: FlowOrigin): Link {
+/** The way back to where the task was opened from, as a button or a banner says it. */
+export function wayBack(origin: FlowOrigin): Link {
   return origin === 'setup' ? { label: 'Continue to Video conversion', href: SETUP_RETURN_HREF } : { label: 'Back to Setup & features', href: FEATURES_HREF }
 }
 
