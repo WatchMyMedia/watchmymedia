@@ -290,6 +290,43 @@ describe('a show’s missing episodes', () => {
     expect(p.words()).toContain('Sonarr is searching for 1 episode')
   })
 
+  const deleteTicked = async () => {
+    await press([...bar()!.querySelectorAll('button')].find((b) => b.textContent === 'More')!)
+    await choose(/^Delete/)
+  }
+
+  it('move the page off the episode on top when it is deleted with others, to one that stays', async () => {
+    const preview = (episodes: number) => ({ movies: 0, shows: 0, episodes, recordings: 0, skipped: 0, files: episodes, size: 2000, apps: [{ connectionId: 1, connection: 'Sonarr', kind: 'sonarr', titles: 1, files: episodes, size: 2000, extra: 0 }], recordedFiles: 0, recordedSize: 0, trailers: 0, otherEpisodes: [], keptFiles: 0, kept: [], choices: { keep: false, exclude: false }, running: false, maxSelection: 500, selectedTitles: episodes })
+    server.on('POST', '/api/delete/bulk/preview', (r) => ({ status: 200, body: preview((r.body as { episodes: number[] }).episodes.length) }))
+    server.on('POST', '/api/delete/bulk', () => ({ status: 202, body: { id: 'r1', state: 'running', by: 'Robin', startedAt: '', titles: 1, done: 0, movies: 0, shows: 0, episodes: 1, recordings: 0, files: 1, size: 0, failed: 0, kept: 0, items: [] } }))
+    const p = await draw(withToasts(<ShowPage showId={7} season={1} episodeId={72} />), { auth: person(true), path: '/shows/7/seasons/1/episodes/72' })
+    await press(p.button('Select'))
+    await press(circle('episode 2, Part 2'))
+    await deleteTicked()
+    await press(p.button('Delete 1 episode'))
+    // Part 3 has no file, so the one before comes up.
+    expect(p.path()).toBe('/shows/7/seasons/1/episodes/71')
+
+    const all = await draw(withToasts(<ShowPage showId={7} season={1} episodeId={72} />), { auth: person(true), path: '/shows/7/seasons/1/episodes/72' })
+    await press(all.button('Select'))
+    await press(circle('episode 1, Part 1'))
+    await press(circle('episode 2, Part 2'))
+    await deleteTicked()
+    await press(all.button('Delete 2 episodes'))
+    expect(all.path()).toBe('/shows/7/seasons/1')
+  })
+
+  it('stay on the episode on top when it isn’t among those deleted', async () => {
+    server.on('POST', '/api/delete/bulk/preview', () => ({ status: 200, body: { movies: 0, shows: 0, episodes: 1, recordings: 0, skipped: 0, files: 1, size: 1000, apps: [{ connectionId: 1, connection: 'Sonarr', kind: 'sonarr', titles: 1, files: 1, size: 1000, extra: 0 }], recordedFiles: 0, recordedSize: 0, trailers: 0, otherEpisodes: [], keptFiles: 0, kept: [], choices: { keep: false, exclude: false }, running: false, maxSelection: 500, selectedTitles: 1 } }))
+    server.on('POST', '/api/delete/bulk', () => ({ status: 202, body: { id: 'r1', state: 'running', by: 'Robin', startedAt: '', titles: 1, done: 0, movies: 0, shows: 0, episodes: 1, recordings: 0, files: 1, size: 0, failed: 0, kept: 0, items: [] } }))
+    const p = await draw(withToasts(<ShowPage showId={7} season={1} episodeId={72} />), { auth: person(true), path: '/shows/7/seasons/1/episodes/72' })
+    await press(p.button('Select'))
+    await press(circle('episode 1, Part 1'))
+    await deleteTicked()
+    await press(p.button('Delete 1 episode'))
+    expect(p.path()).toBe('/shows/7/seasons/1/episodes/72')
+  })
+
   it('leave the selection when they are hidden again, and aren’t offered to anyone else', async () => {
     const p = await draw(withToasts(<ShowPage showId={7} />), { auth: person(true) })
     await press(p.button('Show missing'))

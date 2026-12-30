@@ -388,7 +388,7 @@ export function ReplaceFileDialog({
  * password is asked for in the dialog. Confirmed, the dialog closes and
  * the run goes on in the background.
  */
-export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarted }: { titles: readonly DeletableTitle[]; show?: string; onClose: () => void; onStarted: () => void }) {
+export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarted }: { titles: readonly DeletableTitle[]; show?: string; onClose: () => void; onStarted: (going: DeletableTitle[]) => void }) {
   const qc = useQueryClient()
   const auth = useAuth()
   const { away, confirmed } = useAway()
@@ -472,7 +472,7 @@ export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarte
     try {
       if (asks && !(await password.submit())) return
       await startBulkDelete(qc, { ...selection, ...(whole ? { keep: k, exclude: x } : {}), ...(recorded ? { recordAgain } : {}) }, p.apps)
-      onStarted()
+      onStarted(goingNow)
     } catch (e) {
       if (e instanceof ConfirmationCancelled) return
       const problem = problemOf(e)

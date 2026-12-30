@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   afterEpisodeDelete,
+  afterEpisodesDelete,
   afterSeasonDelete,
   arrivalSeason,
   askableSeasons,
@@ -104,6 +105,17 @@ describe('after a delete', () => {
     expect(afterEpisodeDelete(eps, 103)).toEqual({ episode: eps[2], which: 'previous' })
     expect(afterEpisodeDelete([ep(1)], 101)).toBeUndefined()
     expect(afterEpisodeDelete(eps, 999)).toBeUndefined()
+  })
+  it('after a delete of several, moves on to an episode that stays and has a file', () => {
+    const file = (n: number, hasFile = true) => ({ ...ep(n), hasFile })
+    const eps = [file(1), file(2), file(3), file(4, false), file(5), file(6)]
+    // S1 E2 on top, E2 and E3 going, E4 missing: E5 comes up.
+    expect(afterEpisodesDelete(eps, new Set([102, 103]), 102)).toEqual({ episode: eps[4], which: 'next' })
+    // Everything after it going: the one before.
+    expect(afterEpisodesDelete(eps, new Set([105, 106]), 105)).toEqual({ episode: eps[2], which: 'previous' })
+    // Every episode with a file going: none, so the season opens.
+    expect(afterEpisodesDelete(eps, new Set([101, 102, 103, 105, 106]), 103)).toBeUndefined()
+    expect(afterEpisodesDelete(eps, new Set([102]), 999)).toBeUndefined()
   })
   it('says what was deleted and what is on top now', () => {
     expect(deletedLine('Neap', 'next')).toBe('Deleted “Neap”. Showing the next episode.')

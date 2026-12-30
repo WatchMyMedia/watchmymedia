@@ -40,6 +40,7 @@ import { reviewLines } from '../lib/reviews'
 import { crewLine } from '../lib/personPage'
 import {
   afterEpisodeDelete,
+  afterEpisodesDelete,
   afterSeasonDelete,
   arrivalSeason,
   askableSeasons,
@@ -689,9 +690,17 @@ function SeasonSection({
           titles={sel.titles}
           show={s.title}
           onClose={() => setDeleting(false)}
-          onStarted={() => {
+          onStarted={(going) => {
+            // Only what the run deletes: an episode no app manages, or one left out, stays on top.
+            const gone = new Set(going.flatMap((t) => (t.kind === 'episode' && t.showId === s.id ? [t.id] : [])))
             setDeleting(false)
             sel.cancel()
+            if (current === undefined || !gone.has(current)) return
+            // The episode on top is going: one that stays moves up, as after deleting one, else the season opens.
+            const to = afterEpisodesDelete(listed, gone, current)
+            const params = { showId: String(s.id), number: String(se.number) }
+            if (to) void navigate({ to: '/shows/$showId/seasons/$number/episodes/$episodeId', params: { ...params, episodeId: String(to.episode.id) }, replace: true })
+            else void navigate({ to: '/shows/$showId/seasons/$number', params, replace: true })
           }}
         />
       )}
