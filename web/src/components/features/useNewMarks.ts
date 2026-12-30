@@ -7,8 +7,8 @@ import type { SettingsTab } from '../../lib/settingsRoutes'
 
 /**
  * Which tabs carry the gold New mark for this admin: Setup & features while
- * any card is New, and a card's own tabs while it is, from the same cards
- * the page's New box lists. Only admins have a record of what they have
+ * any card is New, and while a card is, its own tabs and any other it is
+ * set up on (`newOn`), from the same cards the page's New box lists. Only admins have a record of what they have
  * seen, so nobody else sees a mark.
  */
 export function useNewMarks(admin: boolean): Partial<Record<SettingsTab, boolean>> {
@@ -20,9 +20,7 @@ export function useNewMarks(admin: boolean): Partial<Record<SettingsTab, boolean
   if (newEntries(CARDS, seen, running).length) marks.features = true
   for (const e of CARDS) {
     if (!isNew(e.since, seen, running)) continue
-    for (const t of e.tabs) marks[t] = true
-    // AI features are also each person's own tab.
-    if (e.id === 'ai') marks.ai = true
+    for (const t of [...e.tabs, ...(e.newOn ?? [])]) marks[t] = true
   }
   return marks
 }

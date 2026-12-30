@@ -437,7 +437,10 @@ the user asks in this conversation; see Authority in the root file.
   reach (`src/lib/features.replies.json`, a new server's, changed by each
   case), or whose task's address the router lacks. An entry is New while
   its `since` is newer than the version the admin last left the page on
-  (`featuresSeen.page`), and on a build that isn't a release none is. A
+  (`featuresSeen.page`), and on a build that isn't a release none is. Its
+  mark sits on the entry's `tabs`, and on the tabs it names in `newOn`,
+  where a task of its own is though the tab is another entry's (Workers, on
+  Transcoding) or each person's; `features.test.ts` fails on one left out. A
   task opened from the page carries `?from=features`, and one opened from
   first-run setup `?from=setup`: `FlowFrame` reads it, so Exit and a
   finished task's last buttons go back there without the task passing

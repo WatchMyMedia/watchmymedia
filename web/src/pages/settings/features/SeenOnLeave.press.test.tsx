@@ -41,14 +41,21 @@ afterEach(() => {
 
 const tab = (name: string) => [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Settings sections"] a')].find((a) => (a.textContent ?? '').includes(name))!
 
+const markedNew = () => [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Settings sections"] a')]
+  .filter((a) => [...a.querySelectorAll('span')].some((m) => m.textContent === 'New'))
+  .map((a) => a.getAttribute('href')).sort()
+
 describe('the sidebar’s New marks', () => {
   it('are on Setup & features and on each new card’s own tab, and nowhere else', async () => {
     const { auth } = app()
     await draw(router.routeTree, { path: '/settings', auth })
-    const marked = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Settings sections"] a')]
-      .filter((a) => [...a.querySelectorAll('span')].some((m) => m.textContent === 'New'))
-      .map((a) => a.getAttribute('href'))
-    expect(marked.sort()).toEqual(['/settings/features', '/settings/history'])
+    expect(markedNew()).toEqual(['/settings/features', '/settings/history'])
+  })
+
+  it('are on the tab a new card is set up on, though another entry owns that tab: Workers, on Transcoding', async () => {
+    const { auth } = app({ page: 'v3.2.2', strip: 'v3.2.2' })
+    await draw(router.routeTree, { path: '/settings', auth })
+    expect(markedNew()).toEqual(['/settings/features', '/settings/history', '/settings/transcoding'])
   })
 
   it('are on no tab once nothing is new', async () => {

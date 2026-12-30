@@ -388,6 +388,18 @@ describe('every Server tab', () => {
   })
 })
 
+describe('every card’s New mark', () => {
+  it('reaches each tab the card is set up on: its own, or one it names beside another entry’s', () => {
+    for (const card of CARDS) {
+      const at = new Set(card.tasks.flatMap((a) => parseSettingsPath(a)?.tab ?? []))
+      const marked = [...card.tabs, ...(card.newOn ?? [])]
+      expect([...at].filter((t) => !marked.includes(t)), `${card.name} is set up on tabs it doesn’t mark`).toEqual([])
+      // Named only for a task of its own there, and never twice.
+      for (const t of card.newOn ?? []) expect(at.has(t) && !card.tabs.includes(t), `${card.name}: ${t}`).toBe(true)
+    }
+  })
+})
+
 describe('every Settings task', () => {
   const flows = settingsPatterns().filter((p) => p.kind === 'flow')
   const named = new Set(FEATURES.flatMap((e) => e.tasks).flatMap((a) => {

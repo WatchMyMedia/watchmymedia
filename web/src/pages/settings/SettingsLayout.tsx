@@ -117,7 +117,7 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
       ),
     security: (current) => protection?.enabled && <span className={`text-xs font-medium ${current ? 'md:text-emerald-700' : ''} text-emerald-400`}>On</span>,
   }
-  // New while an entry of Setup & features is new to this admin: the page itself, and each new entry's own tabs, beside any count they show.
+  // New while an entry of Setup & features is new to this admin: the page itself, and the tabs each new entry is set up on, beside any count they show.
   for (const tab of Object.keys(marks) as SettingsTab[]) {
     const own = extra[tab]
     extra[tab] = (current) => <>{own?.(current)}<NewMark /></>

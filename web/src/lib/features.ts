@@ -117,6 +117,12 @@ type Base = {
   sends: string
   /** The Server tabs that are this feature's. */
   tabs: readonly SettingsTab[]
+  /**
+   * Tabs its New mark also sits on, since a task of its own is there, though
+   * the tab is another entry's or each person's. The way back from a task
+   * goes by `tabs` alone.
+   */
+  newOn?: readonly SettingsTab[]
   /** The task addresses that set it up, from Settings' addresses. */
   tasks: readonly string[]
   /** The version it arrived in. */
@@ -487,7 +493,7 @@ const ai: Card = {
   gives: 'Fix matches, ask the library in plain words, recaps, and questions while watching.',
   needs: 'A key from Anthropic, OpenAI or Google, which you pay for.',
   sends: 'What each answer needs goes to the provider you choose.',
-  tabs: ['server-ai'], tasks: ['/settings/server-ai/turn-on', '/settings/ai/add'],
+  tabs: ['server-ai'], newOn: ['ai'], tasks: ['/settings/server-ai/turn-on', '/settings/ai/add'],
   since: '3.1.0',
   reads: ['serverAI'],
   states: ['not-set-up', 'on', 'attention'],
@@ -567,7 +573,7 @@ const notifications: Card = {
   gives: 'People follow shows and are told when an episode arrives.',
   needs: 'Nothing for the server. With the browser closed, an https address.',
   sends: 'A closed browser is reached through its maker’s push service.',
-  tabs: [], tasks: ['/settings/notifications'],
+  tabs: [], newOn: ['notifications'], tasks: ['/settings/notifications'],
   since: '1.5.0',
   reads: [],
   states: ['ready'],
@@ -581,7 +587,7 @@ const workers: Card = {
   gives: 'Other machines convert video, so a small server doesn’t have to.',
   needs: 'Another machine on your network, on this server’s version.',
   sends: 'Nothing leaves your network.',
-  tabs: [], tasks: ['/settings/transcoding/workers/add'],
+  tabs: [], newOn: ['transcoding'], tasks: ['/settings/transcoding/workers/add'],
   since: '3.2.3',
   reads: ['workers'],
   states: ['not-set-up', 'on', 'attention'],
