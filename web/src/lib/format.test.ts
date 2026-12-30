@@ -33,8 +33,9 @@ describe('sentence', () => {
     expect(sentence('a library involved is being scanned; try again when the scan ends')).toBe('A library involved is being scanned; try again when the scan ends.')
     expect(sentence(' folder not found ')).toBe('Folder not found.')
   })
-  it('gives ffmpeg no capital', () => {
+  it('gives ffmpeg and an address no capital', () => {
     expect(sentence('ffmpeg stopped with code 1')).toBe('ffmpeg stopped with code 1.')
+    expect(sentence('https://tv.example.net sends visitors on to another address')).toBe('https://tv.example.net sends visitors on to another address.')
   })
 
   it('leaves a sentence that ends already as it ends', () => {

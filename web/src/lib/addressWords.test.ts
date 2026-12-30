@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import { errorText } from '../components/settings/hooks'
 import { addressesWords, databasesWords, fetchingWords, hiddenByWords, inHistoryWords, isAccountId, maxMindRefusal, maxMindSaved, newestOnly, maxMindRemoved, offWords, onNetwork, placeNews, placeOnMap, PLACES_CREDIT, PLACES_DETAIL, removeMaxMindWords, roughlyWhere, seenWords, turnOffWords, viewingsLast, type Place, type PlacesSetting } from './addressWords'
+import { placesFailedWords, placesFetchingWords, placesOnWords, placesScreen, placesTaskFacts } from './addressWords'
 
 const now = new Date(2026, 11, 23, 18, 0)
 const at = (month: number, day: number, hour = 12) => new Date(2026, month - 1, day, hour).toISOString()
@@ -196,5 +197,35 @@ describe('looking places up, in words', () => {
     // The browser couldn't reach this server, which is the one connection to check.
     expect(maxMindRefusal(new TypeError('x'), errorText).text).toBe('The server didn’t answer, so nothing was changed. Check the connection and try again.')
     expect([422, 429, 503].map((status) => said(status, 'x').text).filter((t) => /connection|seconds/.test(t))).toEqual([])
+  })
+})
+
+describe('Turn on Where addresses are', () => {
+  const off = { available: true, enabled: false, state: 'off' } as const
+  it('opens the screen the lookup stands at', () => {
+    expect(placesScreen(off)).toBe('turn-on')
+    expect(placesScreen({ ...off, available: false })).toBe('unavailable')
+    expect(placesScreen({ ...off, enabled: true, state: 'fetching' })).toBe('fetching')
+    expect(placesScreen({ ...off, enabled: true, state: 'off' })).toBe('fetching')
+    expect(placesScreen({ ...off, enabled: true, state: 'failed' })).toBe('failed')
+    expect(placesScreen({ ...off, enabled: true, state: 'ready' })).toBe('on')
+  })
+
+  it('says what MaxMind’s databases are when the server fetches those', () => {
+    expect(placesTaskFacts('maxmind')[0].text).toContain('MaxMind’s GeoLite town and network databases')
+    expect(placesFetchingWords('maxmind').size).toBe('MaxMind’s two databases')
+    expect(placesFetchingWords().size).toBe('About 65 MB')
+  })
+
+  it('says why a fetch failed in the server’s words, as a sentence', () => {
+    expect(placesFailedWords('the disk is full').body).toBe('The disk is full. Where addresses are is on with nothing to look in yet, so Activity shows addresses without a place.')
+    expect(placesFailedWords().body).toBe('Where addresses are is on with nothing to look in yet, so Activity shows addresses without a place.')
+  })
+
+  it('names the month of the databases in place, and their size', () => {
+    const w = placesOnWords({ source: 'dbip', databaseDate: '2026-12-01T00:30:00Z', sizeBytes: 134_995_641 }, 'en-US')
+    expect(w.changed[0]).toBe('December’s databases fetched, 135 MB on disk')
+    expect(placesOnWords({ source: 'maxmind' }).changed[0]).toBe('The databases fetched')
+    expect(placesOnWords({ source: 'maxmind' }).next.at(-1)).toBe('Newer databases are fetched about twice a week.')
   })
 })

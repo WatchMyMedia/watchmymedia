@@ -29,6 +29,8 @@ async function page(places: PlacesSetting | undefined, saves: (body: Record<stri
 const box = () => document.querySelector('[data-setting="places"]')
 const said = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const toggle = () => box()!.querySelector<HTMLButtonElement>('[role="switch"]')!
+/** Off, the lookup is turned on by its steps, which this button opens; there is no switch to turn. */
+const turnOn = () => [...box()!.querySelectorAll('button')].find((b) => b.textContent === 'Turn on…')
 /** What a screen reader is told of the databases, which it is only by a region that was there before its words. */
 const told = () => box()!.querySelector('p.sr-only[role="status"]')
 const refuses = (status: number, detail: string) => () => ({ status, body: { title: 'No', status, detail } })
@@ -61,7 +63,8 @@ describe('Settings › Watch history: where addresses are', () => {
 
   it('says what it does and fetches before it is turned on, and that no address leaves the server', async () => {
     const { d } = await page(off)
-    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(box()!.querySelector('[role="switch"]')).toBeNull()
+    expect(turnOn()).toBeDefined()
     expect(said(box())).toContain('a town or a part of a large city and nothing finer')
     expect(said(box())).toContain('so no address leaves it')
     expect(said(box())).toContain('two free databases by DB-IP from downloads.watchmy.media: about 65 MB to download, 135 MB on disk. It asks for newer ones once a day, and they change once a month. Turning this off deletes them.')
@@ -70,19 +73,13 @@ describe('Settings › Watch history: where addresses are', () => {
     expect(document.querySelector('input')).toBeNull()
   })
 
-  it('is turned on with one press, and says how fetching goes until they’re in', async () => {
-    const { d, s, puts, now } = await page(off, () => fetching)
-    const region = told()
-    const saved = box()!.querySelector('[aria-live="polite"]')!
-    expect([region, saved].map((r) => r?.textContent)).toEqual(['', ''])
-    await press(toggle())
-    expect(puts()).toEqual([{ placesEnabled: true }])
-    expect(toggle().getAttribute('aria-checked')).toBe('true')
-    expect(said(box())).toContain('Saved.')
+  it('opens its steps to be turned on, and says how fetching goes until they’re in', async () => {
+    const { d, s, puts, now } = await page(fetching)
     expect(said(box())).toContain('The server is fetching them, about 65 MB.')
-    expect(said(saved)).toBe('Saved.')
+    const region = told()
     expect(said(region)).toMatch(/^Databases: The server is fetching them/)
     expect(d.button('Fetching…').hasAttribute('disabled')).toBe(true)
+    expect(puts()).toEqual([])
     now(ready)
     await pass(4_000)
     expect(said(box())).toContain('From December 1, 2026 · 135 MB on disk · checked 2 h ago')
@@ -94,11 +91,17 @@ describe('Settings › Watch history: where addresses are', () => {
     expect(s.to('GET', '/api/settings')).toHaveLength(asked)
   })
 
-  it('stays off, and says why, when it can’t be turned on', async () => {
-    await page(off, refuses(500, 'the setting couldn’t be saved'))
-    await press(toggle())
-    expect(said(box())).toContain('The setting couldn’t be saved. It’s back as it was.')
-    expect(toggle().getAttribute('aria-checked')).toBe('false')
+  it('opens Turn on Where addresses are from its button', async () => {
+    const { d } = await page(off)
+    await press(turnOn()!)
+    expect(d.path()).toBe('/settings/history/places')
+  })
+
+  it('can’t be turned on, and says why, on a server that never reaches the internet', async () => {
+    const { d } = await page({ ...off, available: false })
+    expect(toggle().hasAttribute('disabled')).toBe(true)
+    expect(turnOn()).toBeUndefined()
+    expect(d.maybeButton('Turn on…')).toBeUndefined()
   })
 
   it('asks before it is turned off, which deletes the databases', async () => {
@@ -113,7 +116,8 @@ describe('Settings › Watch history: where addresses are', () => {
     await answerDialog(/^Turn off/)
     expect(puts()).toEqual([{ placesEnabled: false }])
     expect(dialog()).toBeNull()
-    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    // Off, its steps turn it on again, and their button takes the switch's focus.
+    expect(document.activeElement).toBe(turnOn())
     expect(said(box())).toContain('Saved. The databases are deleted.')
   })
 
@@ -162,6 +166,7 @@ describe('Settings › Watch history: where addresses are', () => {
     const { d } = await page({ ...off, available: false })
     expect(toggle().disabled).toBe(true)
     expect(said(box())).toContain('This server is told never to reach the internet')
+    expect(said(box())).toContain('To change that, set updates.enabled to true in the server’s config.yaml')
     expect(said(box())).not.toContain('65 MB')
     expect(d.maybeButton('Set up…')).toBeUndefined()
   })
@@ -282,6 +287,6 @@ describe('Settings › Watch history: MaxMind’s databases', () => {
     await type(d.input('License key'), 'made-up-key')
     await press(d.button('Save'))
     expect(row()).toContain('MaxMind’s databases are fetched once looking addresses up is on.')
-    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(turnOn()).toBeDefined()
   })
 })

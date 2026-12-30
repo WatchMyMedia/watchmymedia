@@ -103,7 +103,13 @@ const PATTERNS: Partial<Record<SettingsTab, Pattern[]>> = {
     { path: ':id/watch/:part', kind: 'flow', task: 'watch-part' },
     { path: ':id', kind: 'item', task: 'person' },
   ],
-  security: [{ path: 'sign-in-protection/*step', kind: 'flow', task: 'sign-in-protection' }],
+  security: [
+    { path: 'sign-in-protection/*step', kind: 'flow', task: 'sign-in-protection' },
+    // Away from home: the address, sign-in protection (its own steps under it, in `rest`) and admin settings from anywhere.
+    { path: 'away/*step', kind: 'flow', task: 'away' },
+  ],
+  ratings: [{ path: 'turn-on/*step', kind: 'flow', task: 'turn-on' }],
+  history: [{ path: 'places', kind: 'flow', task: 'places' }],
   transcoding: [
     { path: 'encoder/*step', kind: 'flow', task: 'encoder' },
     { path: 'upload-limit', kind: 'item', task: 'upload-limit' },
