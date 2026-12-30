@@ -32,6 +32,9 @@ struct WatchMyMediaApp: App {
     @State private var live: LiveWatch
     /// What the person has of the AI features, which every entry point reads.
     @State private var ai: AIStore
+    /// A delete of several titles running on the server: its line above the
+    /// tabs on every page, until it ends and is dismissed.
+    @State private var deleteRuns: BulkDeleteRuns
 
     init() {
         // Launch to Home's first content, and MetricKit's reports for Copy diagnostics.
@@ -55,6 +58,7 @@ struct WatchMyMediaApp: App {
         _servers = State(initialValue: ServersModel(servers: services.servers, downloads: services.downloads, navigator: navigator))
         _follows = State(initialValue: FollowsStore(repository: services.follows))
         _watchlists = State(initialValue: WatchlistStore(repository: services.watchlists, sleep: Self.watchlistBannerSleep))
+        _deleteRuns = State(initialValue: BulkDeleteRuns(bulk: { [services] in services.bulk }))
         _newEpisodes = State(initialValue: newEpisodes)
         BackgroundSync.register(services, newEpisodes: newEpisodes)
         let cast = CastServicesFactory.make(services: services, arguments: ProcessInfo.processInfo.arguments)
@@ -96,6 +100,7 @@ struct WatchMyMediaApp: App {
                 .environment(newEpisodes)
                 .environment(servers)
                 .environment(ai)
+                .environment(deleteRuns)
                 .environment(\.imageLoader, services.images)
                 .preferredColorScheme(.dark)
                 .tint(Palette.gold)
@@ -125,6 +130,8 @@ struct WatchMyMediaApp: App {
                 .task { await extras.follow() }
                 .task { await follows.listen() }
                 .task { await watchlists.listen() }
+                // Again for each server, which may or may not delete several at once.
+                .task(id: "\(services.servers.current?.server.id ?? "")|\(services.servers.current?.server.apiLevel ?? 0)") { await deleteRuns.follow() }
                 .task { await recordings.follow() }
                 // A recording set or stopped here starts or ends its Live Activity.
                 .task {

@@ -57,8 +57,18 @@ struct MainTabView: View {
                             if flow.addingServer == nil { navigator.setPath($0.keepingTask(of: navigator.path(for: tab)), for: tab) }
                         })) {
                             root(tab)
-                                .safeAreaInset(edge: .bottom) { CastMiniController() }
-                                .navigationDestination(for: Route.self, destination: destination)
+                                .safeAreaInset(edge: .bottom) {
+                                    VStack(spacing: 0) {
+                                        // A delete of several, running, above the tabs.
+                                        DeleteRunLine()
+                                        CastMiniController()
+                                    }
+                                }
+                                .navigationDestination(for: Route.self) { route in
+                                    // The root's inset stays under a pushed page, and a show's episodes are deleted from one.
+                                    destination(route)
+                                        .safeAreaInset(edge: .bottom, spacing: 0) { DeleteRunLine() }
+                                }
                         }
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { CastButton() } }
                         // "Saved to Watchlist" with Undo, over this tab's pages, above the tab bar.

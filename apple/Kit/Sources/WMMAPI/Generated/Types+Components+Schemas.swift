@@ -3010,6 +3010,1018 @@ extension Components {
                 case year
             }
         }
+        /// - Remark: Generated from `#/components/schemas/BulkDeleteApp`.
+        public struct BulkDeleteApp: Codable, Hashable, Sendable {
+            /// The connection's name: Radarr 4K.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/connection`.
+            public var connection: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/connectionId`.
+            public var connectionId: Swift.Int64
+            /// Why it couldn't be asked, for the first such title.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/error`.
+            public var error: Swift.String?
+            /// Files in the folders of the movies and shows that go which the app doesn't list. They go too when the titles are removed from the app.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/extra`.
+            public var extra: Swift.Int64
+            /// Files it lists and deletes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/files`.
+            public var files: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/kind`.
+            @frozen public enum KindPayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case radarr
+                case sonarr
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "radarr": self = .radarr
+                    case "sonarr": self = .sonarr
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .radarr: return "radarr"
+                    case .sonarr: return "sonarr"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.radarr, .sonarr]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/kind`.
+            public var kind: Components.Schemas.BulkDeleteApp.KindPayload
+            /// Where the app moves what it deletes; empty when it deletes for good.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/recycleBin`.
+            public var recycleBin: Swift.String?
+            /// Days the recycling bin keeps files; 0 when it is never emptied.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/recycleDays`.
+            public var recycleDays: Swift.Int64?
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/size`.
+            public var size: Swift.Int64
+            /// Movies and shows it holds files of.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/titles`.
+            public var titles: Swift.Int64
+            /// Titles the app couldn't be asked about. It can't delete them until it answers.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/unreachable`.
+            public var unreachable: Swift.Int64?
+            /// Creates a new `BulkDeleteApp`.
+            ///
+            /// - Parameters:
+            ///   - connection: The connection's name: Radarr 4K.
+            ///   - connectionId:
+            ///   - error: Why it couldn't be asked, for the first such title.
+            ///   - extra: Files in the folders of the movies and shows that go which the app doesn't list. They go too when the titles are removed from the app.
+            ///   - files: Files it lists and deletes.
+            ///   - kind:
+            ///   - recycleBin: Where the app moves what it deletes; empty when it deletes for good.
+            ///   - recycleDays: Days the recycling bin keeps files; 0 when it is never emptied.
+            ///   - size:
+            ///   - titles: Movies and shows it holds files of.
+            ///   - unreachable: Titles the app couldn't be asked about. It can't delete them until it answers.
+            public init(
+                connection: Swift.String,
+                connectionId: Swift.Int64,
+                error: Swift.String? = nil,
+                extra: Swift.Int64,
+                files: Swift.Int64,
+                kind: Components.Schemas.BulkDeleteApp.KindPayload,
+                recycleBin: Swift.String? = nil,
+                recycleDays: Swift.Int64? = nil,
+                size: Swift.Int64,
+                titles: Swift.Int64,
+                unreachable: Swift.Int64? = nil
+            ) {
+                self.connection = connection
+                self.connectionId = connectionId
+                self.error = error
+                self.extra = extra
+                self.files = files
+                self.kind = kind
+                self.recycleBin = recycleBin
+                self.recycleDays = recycleDays
+                self.size = size
+                self.titles = titles
+                self.unreachable = unreachable
+            }
+            public enum CodingKeys: String, CodingKey {
+                case connection
+                case connectionId
+                case error
+                case extra
+                case files
+                case kind
+                case recycleBin
+                case recycleDays
+                case size
+                case titles
+                case unreachable
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BulkDeleteChoices`.
+        public struct BulkDeleteChoices: Codable, Hashable, Sendable {
+            /// Don't add them again from import lists. Off.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteChoices/exclude`.
+            public var exclude: Swift.Bool
+            /// Keep movies and shows in the app, unmonitored. Off.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteChoices/keep`.
+            public var keep: Swift.Bool
+            /// Creates a new `BulkDeleteChoices`.
+            ///
+            /// - Parameters:
+            ///   - exclude: Don't add them again from import lists. Off.
+            ///   - keep: Keep movies and shows in the app, unmonitored. Off.
+            public init(
+                exclude: Swift.Bool,
+                keep: Swift.Bool
+            ) {
+                self.exclude = exclude
+                self.keep = keep
+            }
+            public enum CodingKeys: String, CodingKey {
+                case exclude
+                case keep
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody`.
+        public struct BulkDeleteInputBody: Codable, Hashable, Sendable {
+            /// Episode IDs, of any shows: grouped by show, one delete a show.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody/episodes`.
+            public var episodes: [Swift.Int64]?
+            /// Movies and shows removed from the app: don't add them again from import lists.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody/exclude`.
+            public var exclude: Swift.Bool?
+            /// Movies and shows: keep them in Radarr and Sonarr, unmonitored, and delete only the files the app lists. Off removes them from the app with their folders.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody/keep`.
+            public var keep: Swift.Bool?
+            /// Movie IDs.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody/movies`.
+            public var movies: [Swift.Int64]?
+            /// Recordings, and recorded files among the titles: allow them to be recorded again.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody/recordAgain`.
+            public var recordAgain: Swift.Bool?
+            /// Finished Live TV recordings, as deleteLiveTVRecordingFile deletes them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody/recordings`.
+            public var recordings: [Swift.String]?
+            /// Show IDs: the whole show goes, its episodes listed in episodes with it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody/shows`.
+            public var shows: [Swift.Int64]?
+            /// Creates a new `BulkDeleteInputBody`.
+            ///
+            /// - Parameters:
+            ///   - episodes: Episode IDs, of any shows: grouped by show, one delete a show.
+            ///   - exclude: Movies and shows removed from the app: don't add them again from import lists.
+            ///   - keep: Movies and shows: keep them in Radarr and Sonarr, unmonitored, and delete only the files the app lists. Off removes them from the app with their folders.
+            ///   - movies: Movie IDs.
+            ///   - recordAgain: Recordings, and recorded files among the titles: allow them to be recorded again.
+            ///   - recordings: Finished Live TV recordings, as deleteLiveTVRecordingFile deletes them.
+            ///   - shows: Show IDs: the whole show goes, its episodes listed in episodes with it.
+            public init(
+                episodes: [Swift.Int64]? = nil,
+                exclude: Swift.Bool? = nil,
+                keep: Swift.Bool? = nil,
+                movies: [Swift.Int64]? = nil,
+                recordAgain: Swift.Bool? = nil,
+                recordings: [Swift.String]? = nil,
+                shows: [Swift.Int64]? = nil
+            ) {
+                self.episodes = episodes
+                self.exclude = exclude
+                self.keep = keep
+                self.movies = movies
+                self.recordAgain = recordAgain
+                self.recordings = recordings
+                self.shows = shows
+            }
+            public enum CodingKeys: String, CodingKey {
+                case episodes
+                case exclude
+                case keep
+                case movies
+                case recordAgain
+                case recordings
+                case shows
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BulkDeleteItem`.
+        public struct BulkDeleteItem: Codable, Hashable, Sendable {
+            /// episodes: how many of the show's episodes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/episodes`.
+            public var episodes: Swift.Int64?
+            /// Why it failed, when nothing went.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/error`.
+            public var error: Swift.String?
+            /// The apps that couldn't delete it, and why; the others went ahead.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/errors`.
+            public var errors: [Components.Schemas.DeleteDone]?
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/files`.
+            public var files: Swift.Int64
+            /// The movie or show.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/id`.
+            public var id: Swift.Int64?
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/recordingId`.
+            public var recordingId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/size`.
+            public var size: Swift.Int64
+            /// kept: no app manages it, so it stays. stopped: the run was stopped before it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/state`.
+            @frozen public enum StatePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case waiting
+                case deleting
+                case deleted
+                case failed
+                case kept
+                case stopped
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "waiting": self = .waiting
+                    case "deleting": self = .deleting
+                    case "deleted": self = .deleted
+                    case "failed": self = .failed
+                    case "kept": self = .kept
+                    case "stopped": self = .stopped
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .waiting: return "waiting"
+                    case .deleting: return "deleting"
+                    case .deleted: return "deleted"
+                    case .failed: return "failed"
+                    case .kept: return "kept"
+                    case .stopped: return "stopped"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.waiting, .deleting, .deleted, .failed, .kept, .stopped]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// kept: no app manages it, so it stays. stopped: the run was stopped before it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/state`.
+            public var state: Components.Schemas.BulkDeleteItem.StatePayload
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/title`.
+            public var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/type`.
+            @frozen public enum _TypePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case movie
+                case show
+                case episodes
+                case recording
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "movie": self = .movie
+                    case "show": self = .show
+                    case "episodes": self = .episodes
+                    case "recording": self = .recording
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .movie: return "movie"
+                    case .show: return "show"
+                    case .episodes: return "episodes"
+                    case .recording: return "recording"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.movie, .show, .episodes, .recording]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteItem/type`.
+            public var _type: Components.Schemas.BulkDeleteItem._TypePayload
+            /// Creates a new `BulkDeleteItem`.
+            ///
+            /// - Parameters:
+            ///   - episodes: episodes: how many of the show's episodes.
+            ///   - error: Why it failed, when nothing went.
+            ///   - errors: The apps that couldn't delete it, and why; the others went ahead.
+            ///   - files:
+            ///   - id: The movie or show.
+            ///   - recordingId:
+            ///   - size:
+            ///   - state: kept: no app manages it, so it stays. stopped: the run was stopped before it.
+            ///   - title:
+            ///   - _type:
+            public init(
+                episodes: Swift.Int64? = nil,
+                error: Swift.String? = nil,
+                errors: [Components.Schemas.DeleteDone]? = nil,
+                files: Swift.Int64,
+                id: Swift.Int64? = nil,
+                recordingId: Swift.String? = nil,
+                size: Swift.Int64,
+                state: Components.Schemas.BulkDeleteItem.StatePayload,
+                title: Swift.String,
+                _type: Components.Schemas.BulkDeleteItem._TypePayload
+            ) {
+                self.episodes = episodes
+                self.error = error
+                self.errors = errors
+                self.files = files
+                self.id = id
+                self.recordingId = recordingId
+                self.size = size
+                self.state = state
+                self.title = title
+                self._type = _type
+            }
+            public enum CodingKeys: String, CodingKey {
+                case episodes
+                case error
+                case errors
+                case files
+                case id
+                case recordingId
+                case size
+                case state
+                case title
+                case _type = "type"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BulkDeletePreview`.
+        public struct BulkDeletePreview: Codable, Hashable, Sendable {
+            /// Each app that holds some of it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/apps`.
+            public var apps: [Components.Schemas.BulkDeleteApp]
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/choices`.
+            public var choices: Components.Schemas.BulkDeleteChoices
+            /// Episodes, of shows not going whole.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/episodes`.
+            public var episodes: Swift.Int64
+            /// Files that go, across every app and the recordings.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/files`.
+            public var files: Swift.Int64
+            /// Titles no Radarr or Sonarr manages, with no recordings to delete. They stay.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/kept`.
+            public var kept: [Components.Schemas.BulkDeleteTitle]
+            /// Files of the titles that go which no app holds. They stay.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/keptFiles`.
+            public var keptFiles: Swift.Int64
+            /// The most titles one delete of several takes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/maxSelection`.
+            public var maxSelection: Swift.Int64
+            /// Movies that would go.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/movies`.
+            public var movies: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/otherEpisodes`.
+            public var otherEpisodes: [Components.Schemas.BulkOtherEpisode]
+            /// Files WatchMyMedia recorded, which the server deletes itself, not to a recycling bin.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/recordedFiles`.
+            public var recordedFiles: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/recordedSize`.
+            public var recordedSize: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/recordings`.
+            public var recordings: Swift.Int64
+            /// A delete of several is running on the server: another can't start until it ends.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/running`.
+            public var running: Swift.Bool
+            /// The Seerr that is told, once a movie or show.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/seerr`.
+            public var seerr: Swift.String?
+            /// What the run counts to: movies, shows (a show once, however many of its episodes go) and recordings.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/selectedTitles`.
+            public var selectedTitles: Swift.Int64
+            /// Whole shows that would go.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/shows`.
+            public var shows: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/size`.
+            public var size: Swift.Int64
+            /// IDs left out: not here, named twice, or a recording not finished.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/skipped`.
+            public var skipped: Swift.Int64
+            /// The movies' trailer files, which go with them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/trailers`.
+            public var trailers: Swift.Int64
+            /// Creates a new `BulkDeletePreview`.
+            ///
+            /// - Parameters:
+            ///   - apps: Each app that holds some of it.
+            ///   - choices:
+            ///   - episodes: Episodes, of shows not going whole.
+            ///   - files: Files that go, across every app and the recordings.
+            ///   - kept: Titles no Radarr or Sonarr manages, with no recordings to delete. They stay.
+            ///   - keptFiles: Files of the titles that go which no app holds. They stay.
+            ///   - maxSelection: The most titles one delete of several takes.
+            ///   - movies: Movies that would go.
+            ///   - otherEpisodes:
+            ///   - recordedFiles: Files WatchMyMedia recorded, which the server deletes itself, not to a recycling bin.
+            ///   - recordedSize:
+            ///   - recordings:
+            ///   - running: A delete of several is running on the server: another can't start until it ends.
+            ///   - seerr: The Seerr that is told, once a movie or show.
+            ///   - selectedTitles: What the run counts to: movies, shows (a show once, however many of its episodes go) and recordings.
+            ///   - shows: Whole shows that would go.
+            ///   - size:
+            ///   - skipped: IDs left out: not here, named twice, or a recording not finished.
+            ///   - trailers: The movies' trailer files, which go with them.
+            public init(
+                apps: [Components.Schemas.BulkDeleteApp],
+                choices: Components.Schemas.BulkDeleteChoices,
+                episodes: Swift.Int64,
+                files: Swift.Int64,
+                kept: [Components.Schemas.BulkDeleteTitle],
+                keptFiles: Swift.Int64,
+                maxSelection: Swift.Int64,
+                movies: Swift.Int64,
+                otherEpisodes: [Components.Schemas.BulkOtherEpisode],
+                recordedFiles: Swift.Int64,
+                recordedSize: Swift.Int64,
+                recordings: Swift.Int64,
+                running: Swift.Bool,
+                seerr: Swift.String? = nil,
+                selectedTitles: Swift.Int64,
+                shows: Swift.Int64,
+                size: Swift.Int64,
+                skipped: Swift.Int64,
+                trailers: Swift.Int64
+            ) {
+                self.apps = apps
+                self.choices = choices
+                self.episodes = episodes
+                self.files = files
+                self.kept = kept
+                self.keptFiles = keptFiles
+                self.maxSelection = maxSelection
+                self.movies = movies
+                self.otherEpisodes = otherEpisodes
+                self.recordedFiles = recordedFiles
+                self.recordedSize = recordedSize
+                self.recordings = recordings
+                self.running = running
+                self.seerr = seerr
+                self.selectedTitles = selectedTitles
+                self.shows = shows
+                self.size = size
+                self.skipped = skipped
+                self.trailers = trailers
+            }
+            public enum CodingKeys: String, CodingKey {
+                case apps
+                case choices
+                case episodes
+                case files
+                case kept
+                case keptFiles
+                case maxSelection
+                case movies
+                case otherEpisodes
+                case recordedFiles
+                case recordedSize
+                case recordings
+                case running
+                case seerr
+                case selectedTitles
+                case shows
+                case size
+                case skipped
+                case trailers
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BulkDeleteRun`.
+        public struct BulkDeleteRun: Codable, Hashable, Sendable {
+            /// The admin who started it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/by`.
+            public var by: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/done`.
+            public var done: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/episodes`.
+            public var episodes: Swift.Int64
+            /// Titles at least one app couldn't delete.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/failed`.
+            public var failed: Swift.Int64
+            /// Files deleted so far.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/files`.
+            public var files: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/finishedAt`.
+            public var finishedAt: Foundation.Date?
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/id`.
+            public var id: Swift.String
+            /// In the order the run takes them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/items`.
+            public var items: [Components.Schemas.BulkDeleteItem]
+            /// Titles no Radarr or Sonarr manages, which stayed.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/kept`.
+            public var kept: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/movies`.
+            public var movies: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/recordings`.
+            public var recordings: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/shows`.
+            public var shows: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/size`.
+            public var size: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/startedAt`.
+            public var startedAt: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/state`.
+            @frozen public enum StatePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case running
+                case stopping
+                case finished
+                case stopped
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "running": self = .running
+                    case "stopping": self = .stopping
+                    case "finished": self = .finished
+                    case "stopped": self = .stopped
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .running: return "running"
+                    case .stopping: return "stopping"
+                    case .finished: return "finished"
+                    case .stopped: return "stopped"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.running, .stopping, .finished, .stopped]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/state`.
+            public var state: Components.Schemas.BulkDeleteRun.StatePayload
+            /// Movies, shows and recordings in the run, a show once however many of its episodes go: what done counts to.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteRun/titles`.
+            public var titles: Swift.Int64
+            /// Creates a new `BulkDeleteRun`.
+            ///
+            /// - Parameters:
+            ///   - by: The admin who started it.
+            ///   - done:
+            ///   - episodes:
+            ///   - failed: Titles at least one app couldn't delete.
+            ///   - files: Files deleted so far.
+            ///   - finishedAt:
+            ///   - id:
+            ///   - items: In the order the run takes them.
+            ///   - kept: Titles no Radarr or Sonarr manages, which stayed.
+            ///   - movies:
+            ///   - recordings:
+            ///   - shows:
+            ///   - size:
+            ///   - startedAt:
+            ///   - state:
+            ///   - titles: Movies, shows and recordings in the run, a show once however many of its episodes go: what done counts to.
+            public init(
+                by: Swift.String,
+                done: Swift.Int64,
+                episodes: Swift.Int64,
+                failed: Swift.Int64,
+                files: Swift.Int64,
+                finishedAt: Foundation.Date? = nil,
+                id: Swift.String,
+                items: [Components.Schemas.BulkDeleteItem],
+                kept: Swift.Int64,
+                movies: Swift.Int64,
+                recordings: Swift.Int64,
+                shows: Swift.Int64,
+                size: Swift.Int64,
+                startedAt: Foundation.Date,
+                state: Components.Schemas.BulkDeleteRun.StatePayload,
+                titles: Swift.Int64
+            ) {
+                self.by = by
+                self.done = done
+                self.episodes = episodes
+                self.failed = failed
+                self.files = files
+                self.finishedAt = finishedAt
+                self.id = id
+                self.items = items
+                self.kept = kept
+                self.movies = movies
+                self.recordings = recordings
+                self.shows = shows
+                self.size = size
+                self.startedAt = startedAt
+                self.state = state
+                self.titles = titles
+            }
+            public enum CodingKeys: String, CodingKey {
+                case by
+                case done
+                case episodes
+                case failed
+                case files
+                case finishedAt
+                case id
+                case items
+                case kept
+                case movies
+                case recordings
+                case shows
+                case size
+                case startedAt
+                case state
+                case titles
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BulkDeleteSelection`.
+        public struct BulkDeleteSelection: Codable, Hashable, Sendable {
+            /// Episode IDs, of any shows: grouped by show, one delete a show.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteSelection/episodes`.
+            public var episodes: [Swift.Int64]?
+            /// Movie IDs.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteSelection/movies`.
+            public var movies: [Swift.Int64]?
+            /// Finished Live TV recordings, as deleteLiveTVRecordingFile deletes them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteSelection/recordings`.
+            public var recordings: [Swift.String]?
+            /// Show IDs: the whole show goes, its episodes listed in episodes with it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteSelection/shows`.
+            public var shows: [Swift.Int64]?
+            /// Creates a new `BulkDeleteSelection`.
+            ///
+            /// - Parameters:
+            ///   - episodes: Episode IDs, of any shows: grouped by show, one delete a show.
+            ///   - movies: Movie IDs.
+            ///   - recordings: Finished Live TV recordings, as deleteLiveTVRecordingFile deletes them.
+            ///   - shows: Show IDs: the whole show goes, its episodes listed in episodes with it.
+            public init(
+                episodes: [Swift.Int64]? = nil,
+                movies: [Swift.Int64]? = nil,
+                recordings: [Swift.String]? = nil,
+                shows: [Swift.Int64]? = nil
+            ) {
+                self.episodes = episodes
+                self.movies = movies
+                self.recordings = recordings
+                self.shows = shows
+            }
+            public enum CodingKeys: String, CodingKey {
+                case episodes
+                case movies
+                case recordings
+                case shows
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BulkDeleteTitle`.
+        public struct BulkDeleteTitle: Codable, Hashable, Sendable {
+            /// The movie or show.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteTitle/id`.
+            public var id: Swift.Int64?
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteTitle/recordingId`.
+            public var recordingId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteTitle/title`.
+            public var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteTitle/type`.
+            @frozen public enum _TypePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case movie
+                case show
+                case episodes
+                case recording
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "movie": self = .movie
+                    case "show": self = .show
+                    case "episodes": self = .episodes
+                    case "recording": self = .recording
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .movie: return "movie"
+                    case .show: return "show"
+                    case .episodes: return "episodes"
+                    case .recording: return "recording"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.movie, .show, .episodes, .recording]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteTitle/type`.
+            public var _type: Components.Schemas.BulkDeleteTitle._TypePayload
+            /// Creates a new `BulkDeleteTitle`.
+            ///
+            /// - Parameters:
+            ///   - id: The movie or show.
+            ///   - recordingId:
+            ///   - title:
+            ///   - _type:
+            public init(
+                id: Swift.Int64? = nil,
+                recordingId: Swift.String? = nil,
+                title: Swift.String,
+                _type: Components.Schemas.BulkDeleteTitle._TypePayload
+            ) {
+                self.id = id
+                self.recordingId = recordingId
+                self.title = title
+                self._type = _type
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case recordingId
+                case title
+                case _type = "type"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BulkOtherEpisode`.
+        public struct BulkOtherEpisode: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BulkOtherEpisode/episode`.
+            public var episode: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkOtherEpisode/season`.
+            public var season: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/BulkOtherEpisode/show`.
+            public var show: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BulkOtherEpisode/showId`.
+            public var showId: Swift.Int64
+            /// Creates a new `BulkOtherEpisode`.
+            ///
+            /// - Parameters:
+            ///   - episode:
+            ///   - season:
+            ///   - show:
+            ///   - showId:
+            public init(
+                episode: Swift.Int64,
+                season: Swift.Int64,
+                show: Swift.String,
+                showId: Swift.Int64
+            ) {
+                self.episode = episode
+                self.season = season
+                self.show = show
+                self.showId = showId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case episode
+                case season
+                case show
+                case showId
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BulkWatchInputBody`.
+        public struct BulkWatchInputBody: Codable, Hashable, Sendable {
+            /// watched and unwatched as markWatched and markUnwatched; hide and unhide as hideFromContinueWatching and showInContinueWatching.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchInputBody/action`.
+            @frozen public enum ActionPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case watched = "watched"
+                case unwatched = "unwatched"
+                case hide = "hide"
+                case unhide = "unhide"
+            }
+            /// watched and unwatched as markWatched and markUnwatched; hide and unhide as hideFromContinueWatching and showInContinueWatching.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchInputBody/action`.
+            public var action: Components.Schemas.BulkWatchInputBody.ActionPayload
+            /// Episode IDs.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchInputBody/episodes`.
+            public var episodes: [Swift.Int64]?
+            /// Movie IDs.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchInputBody/movies`.
+            public var movies: [Swift.Int64]?
+            /// Count what the change would act on and change nothing, for a question asked first (a TV's "Mark 16 episodes watched?"). No undo token.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchInputBody/preview`.
+            public var preview: Swift.Bool?
+            /// Show IDs: a show is its episodes, as markShowWatched marks them. For hide and unhide a show is skipped: Continue watching holds movies and episodes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchInputBody/shows`.
+            public var shows: [Swift.Int64]?
+            /// Mark watched up to here: an episode ID, alone and with action watched. It marks that episode and, in the show's numbered seasons, every one before it that has aired or has a file here, earlier seasons included. Specials are left out, and a special marks only itself. 404 when the person can't see it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchInputBody/through`.
+            public var through: Swift.Int64?
+            /// Creates a new `BulkWatchInputBody`.
+            ///
+            /// - Parameters:
+            ///   - action: watched and unwatched as markWatched and markUnwatched; hide and unhide as hideFromContinueWatching and showInContinueWatching.
+            ///   - episodes: Episode IDs.
+            ///   - movies: Movie IDs.
+            ///   - preview: Count what the change would act on and change nothing, for a question asked first (a TV's "Mark 16 episodes watched?"). No undo token.
+            ///   - shows: Show IDs: a show is its episodes, as markShowWatched marks them. For hide and unhide a show is skipped: Continue watching holds movies and episodes.
+            ///   - through: Mark watched up to here: an episode ID, alone and with action watched. It marks that episode and, in the show's numbered seasons, every one before it that has aired or has a file here, earlier seasons included. Specials are left out, and a special marks only itself. 404 when the person can't see it.
+            public init(
+                action: Components.Schemas.BulkWatchInputBody.ActionPayload,
+                episodes: [Swift.Int64]? = nil,
+                movies: [Swift.Int64]? = nil,
+                preview: Swift.Bool? = nil,
+                shows: [Swift.Int64]? = nil,
+                through: Swift.Int64? = nil
+            ) {
+                self.action = action
+                self.episodes = episodes
+                self.movies = movies
+                self.preview = preview
+                self.shows = shows
+                self.through = through
+            }
+            public enum CodingKeys: String, CodingKey {
+                case action
+                case episodes
+                case movies
+                case preview
+                case shows
+                case through
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BulkWatchResult`.
+        public struct BulkWatchResult: Codable, Hashable, Sendable {
+            /// Of those, the ones that weren't as it leaves them: not watched before a mark, with something to clear before an unmark, on Continue watching before hide, off it before unhide. 0 with preview.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchResult/changed`.
+            public var changed: Swift.Int64
+            /// Episodes it acted on, a show's and through's included.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchResult/episodes`.
+            public var episodes: Swift.Int64
+            /// Movies it acted on.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchResult/movies`.
+            public var movies: Swift.Int64
+            /// Shows it acted on, through their episodes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchResult/shows`.
+            public var shows: Swift.Int64
+            /// IDs it left out, which the server doesn't say more about: not here, not one the person can see, a show for hide or unhide, or named twice.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchResult/skipped`.
+            public var skipped: Swift.Int64
+            /// Send it to undoBulkWatch while undoUntil lasts to put back exactly what was there. Absent when nothing changed, and with preview.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchResult/undo`.
+            public var undo: Swift.String?
+            /// When undo ends: a minute after the change, or sooner at a restart.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkWatchResult/undoUntil`.
+            public var undoUntil: Foundation.Date?
+            /// Creates a new `BulkWatchResult`.
+            ///
+            /// - Parameters:
+            ///   - changed: Of those, the ones that weren't as it leaves them: not watched before a mark, with something to clear before an unmark, on Continue watching before hide, off it before unhide. 0 with preview.
+            ///   - episodes: Episodes it acted on, a show's and through's included.
+            ///   - movies: Movies it acted on.
+            ///   - shows: Shows it acted on, through their episodes.
+            ///   - skipped: IDs it left out, which the server doesn't say more about: not here, not one the person can see, a show for hide or unhide, or named twice.
+            ///   - undo: Send it to undoBulkWatch while undoUntil lasts to put back exactly what was there. Absent when nothing changed, and with preview.
+            ///   - undoUntil: When undo ends: a minute after the change, or sooner at a restart.
+            public init(
+                changed: Swift.Int64,
+                episodes: Swift.Int64,
+                movies: Swift.Int64,
+                shows: Swift.Int64,
+                skipped: Swift.Int64,
+                undo: Swift.String? = nil,
+                undoUntil: Foundation.Date? = nil
+            ) {
+                self.changed = changed
+                self.episodes = episodes
+                self.movies = movies
+                self.shows = shows
+                self.skipped = skipped
+                self.undo = undo
+                self.undoUntil = undoUntil
+            }
+            public enum CodingKeys: String, CodingKey {
+                case changed
+                case episodes
+                case movies
+                case shows
+                case skipped
+                case undo
+                case undoUntil
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/Candidate`.
         public struct Candidate: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/Candidate/country`.
@@ -3266,6 +4278,21 @@ extension Components {
                 case platform
                 case product
                 case version
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ConfirmPasswordInputBody`.
+        public struct ConfirmPasswordInputBody: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ConfirmPasswordInputBody/password`.
+            public var password: Swift.String
+            /// Creates a new `ConfirmPasswordInputBody`.
+            ///
+            /// - Parameters:
+            ///   - password:
+            public init(password: Swift.String) {
+                self.password = password
+            }
+            public enum CodingKeys: String, CodingKey {
+                case password
             }
         }
         /// - Remark: Generated from `#/components/schemas/ContinueItem`.
@@ -18636,6 +19663,50 @@ extension Components {
                 case fileId
             }
         }
+        /// - Remark: Generated from `#/components/schemas/UndoInputBody`.
+        public struct UndoInputBody: Codable, Hashable, Sendable {
+            /// The undo token the change answered with.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UndoInputBody/undo`.
+            public var undo: Swift.String
+            /// Creates a new `UndoInputBody`.
+            ///
+            /// - Parameters:
+            ///   - undo: The undo token the change answered with.
+            public init(undo: Swift.String) {
+                self.undo = undo
+            }
+            public enum CodingKeys: String, CodingKey {
+                case undo
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UndoResult`.
+        public struct UndoResult: Codable, Hashable, Sendable {
+            /// Those changed again since the change (played, marked, saved or taken off elsewhere), or gone, which stay as they are now.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UndoResult/kept`.
+            public var kept: Swift.Int64
+            /// Movies, episodes or watchlist titles put back as they were.
+            ///
+            /// - Remark: Generated from `#/components/schemas/UndoResult/restored`.
+            public var restored: Swift.Int64
+            /// Creates a new `UndoResult`.
+            ///
+            /// - Parameters:
+            ///   - kept: Those changed again since the change (played, marked, saved or taken off elsewhere), or gone, which stay as they are now.
+            ///   - restored: Movies, episodes or watchlist titles put back as they were.
+            public init(
+                kept: Swift.Int64,
+                restored: Swift.Int64
+            ) {
+                self.kept = kept
+                self.restored = restored
+            }
+            public enum CodingKeys: String, CodingKey {
+                case kept
+                case restored
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/UpNext`.
         public struct UpNext: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/UpNext/episodeId`.
@@ -19498,6 +20569,153 @@ extension Components {
             public enum CodingKeys: String, CodingKey {
                 case name
                 case removeWatched
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchlistBulkInputBody`.
+        public struct WatchlistBulkInputBody: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkInputBody/action`.
+            @frozen public enum ActionPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case add = "add"
+                case remove = "remove"
+            }
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkInputBody/action`.
+            public var action: Components.Schemas.WatchlistBulkInputBody.ActionPayload
+            /// In the order the person selected them; added titles go on in that order.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkInputBody/titles`.
+            public var titles: [Components.Schemas.WatchlistBulkTitle]
+            /// Creates a new `WatchlistBulkInputBody`.
+            ///
+            /// - Parameters:
+            ///   - action:
+            ///   - titles: In the order the person selected them; added titles go on in that order.
+            public init(
+                action: Components.Schemas.WatchlistBulkInputBody.ActionPayload,
+                titles: [Components.Schemas.WatchlistBulkTitle]
+            ) {
+                self.action = action
+                self.titles = titles
+            }
+            public enum CodingKeys: String, CodingKey {
+                case action
+                case titles
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchlistBulkResult`.
+        public struct WatchlistBulkResult: Codable, Hashable, Sendable {
+            /// add: titles already there, which keep their place. remove: titles that weren't there.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkResult/already`.
+            public var already: Swift.Int64
+            /// Titles added, or taken off.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkResult/changed`.
+            public var changed: Swift.Int64
+            /// add: titles left off because the watchlist was full, the last sent first.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkResult/didNotFit`.
+            public var didNotFit: Swift.Int64
+            /// add: titles the server has no record of that came without a name, and titles named twice.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkResult/skipped`.
+            public var skipped: Swift.Int64
+            /// Send it to undoWatchlistBulk while undoUntil lasts. Absent when nothing changed.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkResult/undo`.
+            public var undo: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkResult/undoUntil`.
+            public var undoUntil: Foundation.Date?
+            /// The watchlist as it is now.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkResult/watchlist`.
+            public var watchlist: Components.Schemas.Watchlist
+            /// Creates a new `WatchlistBulkResult`.
+            ///
+            /// - Parameters:
+            ///   - already: add: titles already there, which keep their place. remove: titles that weren't there.
+            ///   - changed: Titles added, or taken off.
+            ///   - didNotFit: add: titles left off because the watchlist was full, the last sent first.
+            ///   - skipped: add: titles the server has no record of that came without a name, and titles named twice.
+            ///   - undo: Send it to undoWatchlistBulk while undoUntil lasts. Absent when nothing changed.
+            ///   - undoUntil:
+            ///   - watchlist: The watchlist as it is now.
+            public init(
+                already: Swift.Int64,
+                changed: Swift.Int64,
+                didNotFit: Swift.Int64,
+                skipped: Swift.Int64,
+                undo: Swift.String? = nil,
+                undoUntil: Foundation.Date? = nil,
+                watchlist: Components.Schemas.Watchlist
+            ) {
+                self.already = already
+                self.changed = changed
+                self.didNotFit = didNotFit
+                self.skipped = skipped
+                self.undo = undo
+                self.undoUntil = undoUntil
+                self.watchlist = watchlist
+            }
+            public enum CodingKeys: String, CodingKey {
+                case already
+                case changed
+                case didNotFit
+                case skipped
+                case undo
+                case undoUntil
+                case watchlist
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchlistBulkTitle`.
+        public struct WatchlistBulkTitle: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkTitle/mediaType`.
+            @frozen public enum MediaTypePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case movie = "movie"
+                case tv = "tv"
+            }
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkTitle/mediaType`.
+            public var mediaType: Components.Schemas.WatchlistBulkTitle.MediaTypePayload
+            /// TMDB's poster path, as Requestable.posterPath. Kept only in TMDB's shape: a slash, then letters, digits, _ or -, then .jpg or .png.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkTitle/posterPath`.
+            public var posterPath: Swift.String?
+            /// Needed for a title the server has no record of: without one the save is refused.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkTitle/title`.
+            public var title: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkTitle/tmdbId`.
+            public var tmdbId: Swift.Int64
+            /// Kept when it is between 1870 and 2100.
+            ///
+            /// - Remark: Generated from `#/components/schemas/WatchlistBulkTitle/year`.
+            public var year: Swift.Int64?
+            /// Creates a new `WatchlistBulkTitle`.
+            ///
+            /// - Parameters:
+            ///   - mediaType:
+            ///   - posterPath: TMDB's poster path, as Requestable.posterPath. Kept only in TMDB's shape: a slash, then letters, digits, _ or -, then .jpg or .png.
+            ///   - title: Needed for a title the server has no record of: without one the save is refused.
+            ///   - tmdbId:
+            ///   - year: Kept when it is between 1870 and 2100.
+            public init(
+                mediaType: Components.Schemas.WatchlistBulkTitle.MediaTypePayload,
+                posterPath: Swift.String? = nil,
+                title: Swift.String? = nil,
+                tmdbId: Swift.Int64,
+                year: Swift.Int64? = nil
+            ) {
+                self.mediaType = mediaType
+                self.posterPath = posterPath
+                self.title = title
+                self.tmdbId = tmdbId
+                self.year = year
+            }
+            public enum CodingKeys: String, CodingKey {
+                case mediaType
+                case posterPath
+                case title
+                case tmdbId
+                case year
             }
         }
         /// - Remark: Generated from `#/components/schemas/WatchlistList`.
