@@ -37,7 +37,7 @@ type HouseholdLanguagesUpdate struct {
 // PutAwayUpdate puts basics away and takes them back, so that two admins
 // never overwrite each other's.
 type PutAwayUpdate struct {
-	Add    []string `json:"add,omitempty" required:"false" maxItems:"32" doc:"Ids to put away. Each is lower-case letters, digits, - and :, at most 64 long."`
+	Add    []string `json:"add,omitempty" required:"false" maxItems:"32" doc:"Ids to put away. Each is lower-case letters, digits, - and :, starting with a letter or a digit, at most 64 long."`
 	Remove []string `json:"remove,omitempty" required:"false" maxItems:"32" doc:"Ids to take back; one that isn't put away is no error."`
 }
 
