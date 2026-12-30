@@ -1,19 +1,25 @@
 import type { LiveChannel } from '../api/liveTV'
 
-export type LiveSetupStep = 'sources' | 'tmdb' | 'subtitles' | 'transcode' | 'done'
+/** First-run setup's screens, as `/setup?step=` names them; `done` is the last screen, not a step. */
+export type LiveSetupStep = 'sources' | 'tmdb' | 'subtitles' | 'away' | 'transcode' | 'done'
+export type SetupStepKey = Exclude<LiveSetupStep, 'done'>
 
-/** A saved Live TV setup remains complete even when its tuner is later removed. */
+/**
+ * First-run setup's steps for what this server plays: the five basics with
+ * folders, and three with a tuner and no folders, which has no titles to
+ * match, so neither the key nor the languages are asked for. A saved Live TV
+ * setup remains complete even when its tuner is later removed.
+ */
 export function liveTVSetupPlan(libraryCount: number, setupComplete: boolean) {
   const hasLibraries = libraryCount > 0
-  const steps: [LiveSetupStep, string][] = [['sources', 'What to watch']]
-  if (hasLibraries) steps.push(['tmdb', 'Metadata'], ['subtitles', 'Subtitles'])
-  steps.push(['transcode', 'Transcoding'], ['done', 'Done'])
+  const steps: { key: SetupStepKey; label: string }[] = [{ key: 'sources', label: 'What to watch' }]
+  if (hasLibraries) steps.push({ key: 'tmdb', label: 'Posters, details and trailers' }, { key: 'subtitles', label: 'Languages and subtitles' })
+  steps.push({ key: 'away', label: 'Away from home' }, { key: 'transcode', label: 'Video conversion' })
   return {
     steps,
     hasLibraries,
     canContinue: hasLibraries || setupComplete,
-    nextStep: hasLibraries ? 'tmdb' as const : 'transcode' as const,
-    backFromTranscode: hasLibraries ? 'subtitles' as const : 'sources' as const,
+    nextStep: hasLibraries ? 'tmdb' as const : 'away' as const,
     destination: hasLibraries ? '/' as const : '/live-tv' as const,
   }
 }

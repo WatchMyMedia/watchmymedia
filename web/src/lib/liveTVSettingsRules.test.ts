@@ -8,11 +8,10 @@ describe('Live TV setup choices', () => {
     expect(liveTVSetupPlan(0, true).canContinue).toBe(true)
   })
 
-  it('skips file metadata and subtitles for a tuner-only server', () => {
+  it('leaves the key and the languages out for a tuner-only server', () => {
     const plan = liveTVSetupPlan(0, true)
-    expect(plan.steps.map(([step]) => step)).toEqual(['sources', 'transcode', 'done'])
-    expect(plan.nextStep).toBe('transcode')
-    expect(plan.backFromTranscode).toBe('sources')
+    expect(plan.steps.map((s) => s.key)).toEqual(['sources', 'away', 'transcode'])
+    expect(plan.nextStep).toBe('away')
     expect(plan.destination).toBe('/live-tv')
   })
 
@@ -20,11 +19,11 @@ describe('Live TV setup choices', () => {
     expect(liveTVSetupPlan(0, true)).toMatchObject({ canContinue: true, destination: '/live-tv' })
   })
 
-  it.each([false, true])('keeps the library setup path when Live TV completion is %s', (setupComplete) => {
+  it.each([false, true])('keeps the five basics when there are folders and Live TV completion is %s', (setupComplete) => {
     const plan = liveTVSetupPlan(2, setupComplete)
-    expect(plan.steps.map(([step]) => step)).toEqual(['sources', 'tmdb', 'subtitles', 'transcode', 'done'])
+    expect(plan.steps.map((s) => s.key)).toEqual(['sources', 'tmdb', 'subtitles', 'away', 'transcode'])
+    expect(plan.steps.map((s) => s.label)).toEqual(['What to watch', 'Posters, details and trailers', 'Languages and subtitles', 'Away from home', 'Video conversion'])
     expect(plan.nextStep).toBe('tmdb')
-    expect(plan.backFromTranscode).toBe('subtitles')
     expect(plan.destination).toBe('/')
   })
 })

@@ -97,8 +97,8 @@ function Shell() {
   const notices = <Notices banner={!player && !livePicture} />
   if (player) return seeAs ? <SeeAsNoPlay /> : <><Outlet />{notices}</>
   if (livePicture && seeAs) return <SeeAsNoPlay />
-  // A Settings task is focused: it draws its own bar with Exit.
-  if (isSettingsFlow(path)) return <><><Outlet /><CastBar /></>{notices}<ToastHost /></>
+  // A Settings task is focused: it draws its own bar with Exit. First-run setup is one too.
+  if (isSettingsFlow(path) || path.replace(/\/+$/, '') === '/setup') return <><><Outlet /><CastBar /></>{notices}<ToastHost /></>
 
   const sections: Sections = {
     home: hasLibraries,

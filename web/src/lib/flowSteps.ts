@@ -11,6 +11,8 @@ export type FlowStep = {
   optional?: boolean
   /** A word under the label in the stepper, as "Optional". */
   note?: string
+  /** On a finished screen, a step that was passed over: a dash, not a tick. */
+  skipped?: boolean
 }
 
 /**
@@ -47,11 +49,14 @@ export function nextStep(steps: readonly FlowStep[], current: string): FlowStep 
 export type StepState = 'done' | 'now' | 'todo'
 
 /** How the stepper draws each step: finished steps are ticked, and on the
- * finished screen every step is. */
-export function stepStates(steps: readonly FlowStep[], current: string): StepState[] {
+ * finished screen every step is. The finished screen is the last step,
+ * unless `finished` says whether it is showing, for a flow whose finished
+ * screen comes after its steps. */
+export function stepStates(steps: readonly FlowStep[], current: string, finished?: boolean): StepState[] {
   const at = steps.findIndex((s) => s.key === current)
-  const finished = at === steps.length - 1
-  return steps.map((_, i) => (i < at || (finished && i === at) ? 'done' : i === at ? 'now' : 'todo'))
+  if (finished !== undefined) return steps.map((_, i) => (finished || i < at ? 'done' : i === at ? 'now' : 'todo'))
+  const lastIsDone = at === steps.length - 1
+  return steps.map((_, i) => (i < at || (lastIsDone && i === at) ? 'done' : i === at ? 'now' : 'todo'))
 }
 
 /** "Step 2 of 4 · Libraries · next: Review", the stepper on phones. */

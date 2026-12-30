@@ -82,15 +82,42 @@ function Kept({ tone, label, items }: { tone: 'ok' | 'warn' | 'err'; label: stri
  * The leave check: while `when` is true, leaving this
  * address by Exit, Back, a breadcrumb, the browser's back button or closing
  * the tab asks first. `what` says what isn't saved. Addresses under `within`
- * (the other steps of a flow that keeps its choices) don't ask.
+ * (the other steps of a flow that keeps its choices) don't ask. With `words`
+ * it says what Stays and what is Lost, and Stay on this step is the filled
+ * button, as leaving first-run setup asks.
  */
-export function LeaveCheck({ when, what = 'What you typed on this step isn’t saved. The steps before it are.', within }: { when: boolean; what?: ReactNode; within?: string }) {
+export function LeaveCheck({ when, what = 'What you typed on this step isn’t saved. The steps before it are.', within, words }: {
+  when: boolean
+  what?: ReactNode
+  within?: string
+  words?: { title: ReactNode; lede?: ReactNode; stays?: ReactNode; lost?: ReactNode; after?: ReactNode; leave?: string; stay?: string }
+}) {
   const blocker = useBlocker({
     shouldBlockFn: ({ current, next }) => shouldAskToLeave(when, current.pathname, next.pathname, within),
     enableBeforeUnload: when,
     withResolver: true,
   })
   if (blocker.status !== 'blocked') return null
+  if (words) {
+    return (
+      <Dialog title={words.title} onClose={() => blocker.reset()} width="max-w-xl">
+        <div className="px-6 pt-2 pb-6">
+          {words.lede && <p className="text-sm text-neutral-300">{words.lede}</p>}
+          {(words.stays || words.lost) && (
+            <ul className="mt-3 space-y-1 text-sm text-neutral-300">
+              {words.stays && <li><b className="font-semibold text-neutral-100">Stays:</b> {words.stays}</li>}
+              {words.lost && <li><b className="font-semibold text-neutral-100">Lost:</b> {words.lost}</li>}
+            </ul>
+          )}
+          {words.after && <p className="mt-2.5 text-sm text-neutral-400">{words.after}</p>}
+          <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-line pt-4">
+            <Button onClick={() => blocker.proceed()} className="flex-1 sm:flex-none">{words.leave ?? 'Leave without saving'}</Button>
+            <Button variant="primary" onClick={() => blocker.reset()} className="flex-1 sm:flex-none">{words.stay ?? 'Stay on this step'}</Button>
+          </div>
+        </div>
+      </Dialog>
+    )
+  }
   return (
     <Dialog title="Leave this step?" onClose={() => blocker.reset()} width="max-w-md">
       <div className="px-6 pt-2 pb-6">
