@@ -463,16 +463,32 @@ export function goesAlong(p: BulkDeletePreview, keep: boolean): string[] {
  * however soon the app answers.
  */
 export function leftOutLines(p: BulkDeletePreview): string[] {
-  const shows = (p.leftOut ?? []).filter((t) => t.type === 'show' || t.type === 'episodes')
+  const leftOut = p.leftOut ?? []
+  const shows = leftOut.filter((t) => !t.error && (t.type === 'show' || t.type === 'episodes'))
   const episodesOnly = shows.length > 0 && shows.every((t) => t.type === 'episodes')
-  return p.apps.flatMap((a) => {
+  const stays = (one: boolean) => (one ? 'It’s left out, so it stays.' : 'They’re left out, so they stay.')
+  // An app that failed itself: all it holds is left out.
+  const whole = p.apps.flatMap((a) => {
     const n = a.unreachable ?? 0
     if (n === 0) return []
     const sonarrEpisodes = a.kind === 'sonarr' && episodesOnly
     const what = sonarrEpisodes ? 'the episodes it holds' : `its ${n === 1 ? '' : `${n} `}${a.kind === 'radarr' ? (n === 1 ? 'movie' : 'movies') : n === 1 ? 'show' : 'shows'}`
-    const one = n === 1 && !sonarrEpisodes
-    return [`${a.connection} can’t delete ${what} now: ${a.error || 'it didn’t answer'}. ${one ? 'It’s left out, so it stays.' : 'They’re left out, so they stay.'}`]
+    return [`${a.connection} can’t delete ${what} now: ${a.error || 'it didn’t answer'}. ${stays(n === 1 && !sonarrEpisodes)}`]
   })
+  // A title whose own call failed: that title alone, by app and reason.
+  const alone = new Map<string, typeof leftOut>()
+  for (const t of leftOut) {
+    if (!t.error) continue
+    const key = `${t.connectionId ?? t.connection}\u0000${t.error}`
+    alone.set(key, [...(alone.get(key) ?? []), t])
+  }
+  const one = [...alone.values()].map((ts) => {
+    const [t] = ts
+    if (ts.length > 1) return `${t.connection} can’t delete ${ts.length} of these now: for each, ${t.error}. ${stays(false)}`
+    const what = t.type === 'episodes' ? `the episodes of ${t.title}` : t.title
+    return `${t.connection} can’t delete ${what} now: ${t.error}. ${stays(t.type !== 'episodes')}`
+  })
+  return [...whole, ...one]
 }
 
 /** The server's own part: the recordings, which go for good and not to an app's recycling bin. */

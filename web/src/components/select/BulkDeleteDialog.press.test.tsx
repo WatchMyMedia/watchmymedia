@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import { focusManager } from '@tanstack/react-query'
+import { act } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { components } from '../../api/schema'
 import type { SelectedTitle } from '../../lib/bulk'
 import { BulkDeleteDialog } from '../DeleteDialog'
-import { draw, fakeServer, person, press, type } from '../../testing/press'
+import { draw, fakeServer, person, press, settle, type } from '../../testing/press'
 
 type Preview = components['schemas']['BulkDeletePreview']
 type App = components['schemas']['BulkDeleteApp']
@@ -19,7 +21,7 @@ const radarr: App = { connectionId: 1, connection: 'Radarr', kind: 'radarr', tit
 const preview: Preview = {
   movies: 12, shows: 0, episodes: 0, recordings: 0, skipped: 0, files: 9, size: 47.6 * 1024 ** 3, apps: [radarr], recordedFiles: 0, recordedSize: 0, trailers: 0,
   otherEpisodes: [], keptFiles: 3, kept: twelve.slice(9).map((m) => ({ type: 'movie' as const, id: m.id, title: `${m.title} (${(m as { year: number }).year})` })),
-  choices: { keep: false, exclude: false }, running: false, maxSelection: 500, selectedTitles: 12,
+  choices: { keep: false, exclude: false }, running: false, maxSelection: 500, selectedTitles: 12, check: 'check-1',
 }
 const run = { id: 'r1', state: 'running', by: 'Robin', startedAt: '', titles: 9, done: 0, movies: 9, shows: 0, episodes: 0, recordings: 0, files: 9, size: 0, failed: 0, kept: 3, items: [] }
 
@@ -48,7 +50,7 @@ describe('deleting several', () => {
     expect(exclude.checked).toBe(false)
     await press(exclude)
     await press(d.button('Delete 9 movies'))
-    expect(s.to('POST', '/api/delete/bulk')[0].body).toEqual({ movies: twelve.map((m) => m.id), keep: false, exclude: true })
+    expect(s.to('POST', '/api/delete/bulk')[0].body).toEqual({ movies: twelve.map((m) => m.id), check: 'check-1', keep: false, exclude: true })
     expect(started).toHaveBeenCalledOnce()
   })
 
@@ -73,8 +75,8 @@ describe('deleting several', () => {
     expect(words).toContain('Don’t add it again from import lists')
     expect(words).not.toMatch(/http|127\.0\.0\.1|deadline|Couldn’t reach/)
     await press(d.button('Delete 1 movie'))
-    // The server leaves out what its preview did: the selection goes as ticked.
-    expect(s.to('POST', '/api/delete/bulk')[0].body).toEqual({ movies: three.map((m) => m.id), keep: false, exclude: false })
+    // The server leaves out what its preview did: the selection goes as ticked, with the check of what was shown.
+    expect(s.to('POST', '/api/delete/bulk')[0].body).toEqual({ movies: three.map((m) => m.id), check: 'check-1', keep: false, exclude: false })
     expect(started).toHaveBeenCalledOnce()
   })
 
@@ -113,6 +115,44 @@ describe('deleting several', () => {
     await press(d.button('Delete 9 movies'))
     expect(s.to('POST', '/api/delete/bulk/preview')).toHaveLength(2)
     expect(d.words()).toContain('These were checked again, as the server had no record of the last check. Look it over, then delete.')
+    expect(started).not.toHaveBeenCalled()
+  })
+
+  it('keeps to the check it shows: Delete is off while it checks again, then sends the new one', async () => {
+    const s = server()
+    let answer: (() => void) | undefined
+    let asked = 0
+    s.on('POST', '/api/delete/bulk/preview', async () => {
+      asked++
+      if (asked === 1) return { status: 200, body: preview }
+      await new Promise<void>((r) => (answer = r))
+      return { status: 200, body: { ...preview, check: 'check-2' } }
+    })
+    const d = await draw(() => <BulkDeleteDialog titles={twelve} onClose={() => {}} onStarted={() => {}} />)
+    // The window comes back to the front: the dialog asks again.
+    await act(async () => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await settle()
+    expect(asked).toBe(2)
+    expect((d.button('Delete 9 movies') as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => answer!())
+    await settle()
+    expect((d.button('Delete 9 movies') as HTMLButtonElement).disabled).toBe(false)
+    await press(d.button('Delete 9 movies'))
+    expect(s.to('POST', '/api/delete/bulk')[0].body).toMatchObject({ check: 'check-2' })
+    focusManager.setFocused(undefined)
+  })
+
+  it('checks again when the server says nothing would go', async () => {
+    const s = server()
+    s.on('POST', '/api/delete/bulk', () => ({ status: 422, body: { type: 'https://watchmy.media/problems/delete-nothing', title: 'Unprocessable Entity', status: 422, detail: 'None of these can be deleted now, so nothing was started.' } }))
+    const started = vi.fn()
+    const d = await draw(() => <BulkDeleteDialog titles={twelve} onClose={() => {}} onStarted={started} />)
+    await press(d.button('Delete 9 movies'))
+    expect(s.to('POST', '/api/delete/bulk/preview')).toHaveLength(2)
+    expect(d.words()).toContain('None of these can be deleted now, so nothing was started.')
     expect(started).not.toHaveBeenCalled()
   })
 

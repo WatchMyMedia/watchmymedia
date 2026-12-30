@@ -471,16 +471,23 @@ export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarte
     setBusy(true)
     try {
       if (asks && !(await password.submit())) return
-      await startBulkDelete(qc, { ...selection, ...(whole ? { keep: k, exclude: x } : {}), ...(recorded ? { recordAgain } : {}) }, p.apps)
+      // The check names the preview this dialog shows, which the run keeps to.
+      await startBulkDelete(qc, { ...selection, check: p.check, ...(whole ? { keep: k, exclude: x } : {}), ...(recorded ? { recordAgain } : {}) }, p.apps)
       onStarted(goingNow)
     } catch (e) {
       if (e instanceof ConfirmationCancelled) return
       const problem = problemOf(e)
       if (problem === 'delete-unchecked') {
-        // The server keeps to the check this dialog showed; without one (it
-        // restarted since), check again and show what that says first.
+        // The server keeps to the check this dialog showed; when it has no
+        // record of it (it restarted, or the check is old), check again and
+        // show what that says first.
         void preview.refetch()
         setError('These were checked again, as the server had no record of the last check. Look it over, then delete.')
+        return
+      }
+      if (problem === 'delete-nothing') {
+        void preview.refetch()
+        setError('None of these can be deleted now, so nothing was started.')
         return
       }
       setError(problem === 'delete-running' ? 'A delete of several is running already: wait for it to end, or stop it.' : e instanceof Error ? e.message : 'Couldn’t start the delete. Try again.')
@@ -629,7 +636,7 @@ export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarte
         <button type="button" className={cancelBtn} onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className={dangerBtn} disabled={busy || p.running || goingCount === 0 || (asks && (!password.password || password.wait > 0))} onClick={() => void start()}>
+        <button type="button" className={dangerBtn} disabled={busy || preview.isFetching || p.running || goingCount === 0 || (asks && (!password.password || password.wait > 0))} onClick={() => void start()}>
           {busy ? 'Starting…' : bulkDeleteButton(going)}
         </button>
       </div>

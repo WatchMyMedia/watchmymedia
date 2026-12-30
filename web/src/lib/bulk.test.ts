@@ -350,6 +350,39 @@ describe('the delete dialog', () => {
     expect(leftOutLines(preview({ apps: [app()] }))).toEqual([])
   })
 
+  it('leaves out one title whose own call failed, saying why for it, and lets the app’s others go', () => {
+    const titles = [movie(1), movie(2), movie(3)]
+    const p = preview({
+      movies: 3,
+      files: 2,
+      apps: [app({ connectionId: 1, connection: 'Radarr', kind: 'radarr', titles: 2, files: 2 })],
+      leftOut: [{ type: 'movie', id: 2, title: 'Movie 2', connectionId: 1, connection: 'Radarr', error: 'it no longer has it' }],
+      selectedTitles: 2,
+    })
+    expect(goingCounts(p, titles)).toEqual({ movies: 2, shows: 0, episodes: 0, recordings: 0 })
+    expect(leftOutLines(p)).toEqual(['Radarr can’t delete Movie 2 now: it no longer has it. It’s left out, so it stays.'])
+    const several = preview({
+      leftOut: [
+        { type: 'movie', id: 2, title: 'Movie 2', connectionId: 1, connection: 'Radarr', error: 'it no longer has it' },
+        { type: 'movie', id: 3, title: 'Movie 3', connectionId: 1, connection: 'Radarr', error: 'it no longer has it' },
+        { type: 'episodes', id: 7, title: 'Harbor Lights', connectionId: 2, connection: 'Sonarr', error: 'it had an error' },
+      ],
+    })
+    expect(leftOutLines(several)).toEqual([
+      'Radarr can’t delete 2 of these now: for each, it no longer has it. They’re left out, so they stay.',
+      'Sonarr can’t delete the episodes of Harbor Lights now: it had an error. They’re left out, so they stay.',
+    ])
+    // With an app that failed itself, its line comes first; a title alone after.
+    const both = preview({
+      apps: [app({ connectionId: 2, connection: 'Radarr Two', kind: 'radarr', titles: 0, unreachable: 1, error: 'it didn’t answer' })],
+      leftOut: [{ type: 'movie', id: 3, title: 'Movie 3' }, { type: 'show', id: 8, title: 'Glass Coast', connectionId: 3, connection: 'Sonarr', error: 'it had an error' }],
+    })
+    expect(leftOutLines(both)).toEqual([
+      'Radarr Two can’t delete its movie now: it didn’t answer. It’s left out, so it stays.',
+      'Sonarr can’t delete Glass Coast now: it had an error. It’s left out, so it stays.',
+    ])
+  })
+
   it('leaves out the episodes of a show an app that didn’t answer holds', () => {
     const p = preview({ episodes: 14, leftOut: [{ type: 'episodes', id: 7, title: 'Harbor Lights' }] })
     expect(goingCounts(p, eps)).toEqual({ movies: 0, shows: 0, episodes: 0, recordings: 0 })
