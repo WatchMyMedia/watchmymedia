@@ -24,6 +24,7 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.AIStatus
+import media.watchmy.client.core.api.models.FeaturesSeen
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -41,6 +42,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param sessionId Names this sign-in in the signed-in devices list.
  * @param ai
  * @param expiresAt Device sign-ins only: when the token lapses if unused; every use slides it forward.
+ * @param featuresSeen
  * @param maxQuality The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any.
  * @param token Device sign-ins only: send as Authorization: Bearer on every request. Browsers get an HttpOnly cookie instead.
  */
@@ -67,6 +69,9 @@ data class SignIn (
     /* Device sign-ins only: when the token lapses if unused; every use slides it forward. */
     @SerialName(value = "expiresAt")
     val expiresAt: kotlin.String? = null,
+
+    @SerialName(value = "featuresSeen")
+    val featuresSeen: FeaturesSeen? = null,
 
     /* The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any. */
     @SerialName(value = "maxQuality")

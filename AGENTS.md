@@ -67,7 +67,7 @@ who work on the code.
 
 Not source, never commit: `data/` (databases, the fixture library), `bin/`,
 `build/`, `dist/` (kept release DMGs and signed Android bundles),
-`server/internal/webui/dist/*`, `web/dist/`, `web/dist-receiver/`,
+`server/internal/webui/dist/*`, `server/internal/updates/notes/*.md`, `web/dist/`, `web/dist-receiver/`,
 `web/dist-tizen/`, `web/dist-webos/`, `web/dist-vega/`, `vega/assets/`,
 `vega/build/`, `android/secrets/`,
 `android/local.properties`, `.claude/worktrees/`, `server.log`.

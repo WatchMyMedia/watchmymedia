@@ -2113,6 +2113,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/AudioPreferences/languages`.
             public var languages: [Swift.String]
+            /// languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AudioPreferences/languagesFromHousehold`.
+            public var languagesFromHousehold: Swift.Bool?
             /// Reduce loud sounds: off, medium or high (API level 35).
             ///
             /// - Remark: Generated from `#/components/schemas/AudioPreferences/reduceLoudSounds`.
@@ -2122,19 +2126,23 @@ extension Components {
             /// - Parameters:
             ///   - dialogueBoost: Boost dialogue: off, medium or high. While it or reduceLoudSounds is on, the server converts the sound of every play of this person's except downloads (API level 35).
             ///   - languages: Preferred BCP 47 languages for the audio track, in order. Empty plays the file's default track.
+            ///   - languagesFromHousehold: languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.
             ///   - reduceLoudSounds: Reduce loud sounds: off, medium or high (API level 35).
             public init(
                 dialogueBoost: Swift.String? = nil,
                 languages: [Swift.String],
+                languagesFromHousehold: Swift.Bool? = nil,
                 reduceLoudSounds: Swift.String? = nil
             ) {
                 self.dialogueBoost = dialogueBoost
                 self.languages = languages
+                self.languagesFromHousehold = languagesFromHousehold
                 self.reduceLoudSounds = reduceLoudSounds
             }
             public enum CodingKeys: String, CodingKey {
                 case dialogueBoost
                 case languages
+                case languagesFromHousehold
                 case reduceLoudSounds
             }
         }
@@ -4850,6 +4858,33 @@ extension Components {
                 case status
                 case title
                 case _type = "type"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/FeaturesSeen`.
+        public struct FeaturesSeen: Codable, Hashable, Sendable {
+            /// The server's version when this admin last opened Setup & features; empty for never.
+            ///
+            /// - Remark: Generated from `#/components/schemas/FeaturesSeen/page`.
+            public var page: Swift.String
+            /// The server's version when this admin last put away Home's note of new features; empty for never.
+            ///
+            /// - Remark: Generated from `#/components/schemas/FeaturesSeen/strip`.
+            public var strip: Swift.String
+            /// Creates a new `FeaturesSeen`.
+            ///
+            /// - Parameters:
+            ///   - page: The server's version when this admin last opened Setup & features; empty for never.
+            ///   - strip: The server's version when this admin last put away Home's note of new features; empty for never.
+            public init(
+                page: Swift.String,
+                strip: Swift.String
+            ) {
+                self.page = page
+                self.strip = strip
+            }
+            public enum CodingKeys: String, CodingKey {
+                case page
+                case strip
             }
         }
         /// - Remark: Generated from `#/components/schemas/FilterLibraryInputBody`.
@@ -17299,6 +17334,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/SignIn/expiresAt`.
             public var expiresAt: Foundation.Date?
+            /// What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SignIn/featuresSeen`.
+            public var featuresSeen: Components.Schemas.FeaturesSeen?
             /// - Remark: Generated from `#/components/schemas/SignIn/id`.
             public var id: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/SignIn/isAdmin`.
@@ -17322,6 +17361,7 @@ extension Components {
             /// - Parameters:
             ///   - ai: Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then.
             ///   - expiresAt: Device sign-ins only: when the token lapses if unused; every use slides it forward.
+            ///   - featuresSeen: What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52.
             ///   - id:
             ///   - isAdmin:
             ///   - maxQuality: The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any.
@@ -17331,6 +17371,7 @@ extension Components {
             public init(
                 ai: Components.Schemas.AIStatus? = nil,
                 expiresAt: Foundation.Date? = nil,
+                featuresSeen: Components.Schemas.FeaturesSeen? = nil,
                 id: Swift.Int64,
                 isAdmin: Swift.Bool,
                 maxQuality: Swift.String? = nil,
@@ -17340,6 +17381,7 @@ extension Components {
             ) {
                 self.ai = ai
                 self.expiresAt = expiresAt
+                self.featuresSeen = featuresSeen
                 self.id = id
                 self.isAdmin = isAdmin
                 self.maxQuality = maxQuality
@@ -17350,6 +17392,7 @@ extension Components {
             public enum CodingKeys: String, CodingKey {
                 case ai
                 case expiresAt
+                case featuresSeen
                 case id
                 case isAdmin
                 case maxQuality
@@ -17389,6 +17432,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/SubtitlePreferences/languages`.
             public var languages: [Swift.String]
+            /// languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SubtitlePreferences/languagesFromHousehold`.
+            public var languagesFromHousehold: Swift.Bool?
             /// off, forced (only foreign-language parts in the audio's language), or on.
             ///
             /// - Remark: Generated from `#/components/schemas/SubtitlePreferences/mode`.
@@ -17403,18 +17450,21 @@ extension Components {
             ///   - automaticDownload: When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow one exact-file subtitle download per play. Off by default.
             ///   - foreignAudio: With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21).
             ///   - languages: Preferred BCP 47 languages, in order; empty until the person chooses or accepts their device's language.
+            ///   - languagesFromHousehold: languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.
             ///   - mode: off, forced (only foreign-language parts in the audio's language), or on.
             ///   - size: Subtitle size: smaller, normal, larger or largest, which apps draw at 0.79, 1, 1.21 and 1.5 times their own size. Absent until the person chooses one, and drawn as normal then; a TV that kept its own size before API level 35 moves it up only while this is absent (API level 35).
             public init(
                 automaticDownload: Swift.Bool,
                 foreignAudio: Swift.Bool? = nil,
                 languages: [Swift.String],
+                languagesFromHousehold: Swift.Bool? = nil,
                 mode: Swift.String,
                 size: Swift.String? = nil
             ) {
                 self.automaticDownload = automaticDownload
                 self.foreignAudio = foreignAudio
                 self.languages = languages
+                self.languagesFromHousehold = languagesFromHousehold
                 self.mode = mode
                 self.size = size
             }
@@ -17422,6 +17472,7 @@ extension Components {
                 case automaticDownload
                 case foreignAudio
                 case languages
+                case languagesFromHousehold
                 case mode
                 case size
             }
@@ -18769,6 +18820,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/User/ai`.
             public var ai: Components.Schemas.AIStatus?
+            /// What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52.
+            ///
+            /// - Remark: Generated from `#/components/schemas/User/featuresSeen`.
+            public var featuresSeen: Components.Schemas.FeaturesSeen?
             /// - Remark: Generated from `#/components/schemas/User/id`.
             public var id: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/User/isAdmin`.
@@ -18783,18 +18838,21 @@ extension Components {
             ///
             /// - Parameters:
             ///   - ai: Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then.
+            ///   - featuresSeen: What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52.
             ///   - id:
             ///   - isAdmin:
             ///   - maxQuality: The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any.
             ///   - name:
             public init(
                 ai: Components.Schemas.AIStatus? = nil,
+                featuresSeen: Components.Schemas.FeaturesSeen? = nil,
                 id: Swift.Int64,
                 isAdmin: Swift.Bool,
                 maxQuality: Swift.String? = nil,
                 name: Swift.String
             ) {
                 self.ai = ai
+                self.featuresSeen = featuresSeen
                 self.id = id
                 self.isAdmin = isAdmin
                 self.maxQuality = maxQuality
@@ -18802,6 +18860,7 @@ extension Components {
             }
             public enum CodingKeys: String, CodingKey {
                 case ai
+                case featuresSeen
                 case id
                 case isAdmin
                 case maxQuality

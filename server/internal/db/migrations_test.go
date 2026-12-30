@@ -32,6 +32,18 @@ func migrateTo(t *testing.T, v int64) (*goose.Provider, *Queries) {
 	return p, New(conn)
 }
 
+// insertUser adds an account with raw SQL, for a database at a version
+// before the columns CreateUser names today.
+func insertUser(t *testing.T, q *Queries, name string, admin int64) int64 {
+	t.Helper()
+	var id int64
+	if err := q.db.QueryRowContext(t.Context(), `INSERT INTO users (id, name, password_hash, is_admin)
+		VALUES ((SELECT last_id + 1 FROM account_sequence WHERE singleton = 1), ?, 'x', ?) RETURNING id`, name, admin).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func TestRecordingMigrationKeepsOwnershipWhenAccountsAndRulesGoAway(t *testing.T) {
 	t.Parallel()
 	provider, q := migrateTo(t, 35)
@@ -39,10 +51,8 @@ func TestRecordingMigrationKeepsOwnershipWhenAccountsAndRulesGoAway(t *testing.T
 	if _, err := provider.UpTo(ctx, 36); err != nil {
 		t.Fatal(err)
 	}
-	user, err := q.CreateUser(ctx, CreateUserParams{Name: "Casey", PasswordHash: "unused"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	user := User{ID: insertUser(t, q, "Casey", 0)}
+	var err error
 	ruleID := "rule"
 	if err = q.PutDVRRule(ctx, PutDVRRuleParams{ID: ruleID, UserID: &user.ID, Kind: "series", SeriesKey: "vane", Data: "{}", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
@@ -447,10 +457,7 @@ func TestMigrationPlexDurableImports(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	p, q := migrateTo(t, 34)
-	admin, err := q.CreateUser(ctx, CreateUserParams{Name: "synthetic-admin", PasswordHash: "x", IsAdmin: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	admin := User{ID: insertUser(t, q, "synthetic-admin", 1)}
 	if _, err := q.db.ExecContext(ctx, "INSERT INTO plex_connections(machine_identifier,origin,owner_plex_id,authorized_by) VALUES('synthetic-migration-machine','http://192.0.2.10:32400',701,?)", admin.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -1471,5 +1478,34 @@ func TestMigrationHistoryOfDeletedTitles(t *testing.T) {
 	history("back down", after)
 	if _, err := provider.UpTo(ctx, 75); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An account made before what admins have seen was kept has seen nothing,
+// so its admin is shown every feature once; going back drops the columns.
+func TestMigrationFeaturesSeen(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, q := migrateTo(t, 76)
+	id := insertUser(t, q, "synthetic-admin", 1)
+	if _, err := p.UpTo(ctx, 77); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := q.GetFeaturesSeen(ctx, id)
+	if err != nil || seen.FeaturesSeenPage != "" || seen.FeaturesSeenStrip != "" {
+		t.Fatalf("an account from before has seen %+v (%v)", seen, err)
+	}
+	if err := q.MarkFeaturesSeen(ctx, MarkFeaturesSeenParams{ID: id, Page: 1, Version: "v3.6.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if seen, _ := q.GetFeaturesSeen(ctx, id); seen.FeaturesSeenPage != "v3.6.0" || seen.FeaturesSeenStrip != "" {
+		t.Errorf("after the page: %+v", seen)
+	}
+	if _, err := p.DownTo(ctx, 76); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := q.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('users') WHERE name LIKE 'features_seen%'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("after going back, %d columns (%v)", n, err)
 	}
 }
