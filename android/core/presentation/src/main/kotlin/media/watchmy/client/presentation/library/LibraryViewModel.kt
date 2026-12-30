@@ -303,6 +303,52 @@ class LibraryViewModel(
         }
     }
 
+    /**
+     * Select all's second step ("Select all 236"): loads the grid on from its
+     * end until it lists [count] titles or all of them, then hands [then]
+     * what it lists. A page that fails stops it there, with what loaded.
+     */
+    fun loadUpTo(count: Int, then: (List<BrowseItem>) -> Unit) {
+        viewModelScope.launch {
+            job?.join()
+            merged?.let { pages ->
+                _state.update { it.copy(loadingMore = true) }
+                while (!pages.finished && _state.value.items.size < count) {
+                    if (pages.next() == 0) break
+                    publish(pages)
+                }
+                publish(pages)
+                then(_state.value.items)
+                return@launch
+            }
+            while (true) {
+                val s = _state.value
+                val id = s.libraryId ?: break
+                if (s.items.size >= count || !s.hasMore || s.moreError != null) break
+                _state.update { it.copy(loadingMore = true) }
+                val page = attempt { library.items(s.query(id, offset = s.end)) }
+                    .onFailure { e -> _state.update { it.copy(loadingMore = false, moreError = errorMessage(e)) } }
+                    .getOrNull() ?: break
+                _state.update {
+                    it.copy(
+                        items = it.items + page.items.newTo(it.items),
+                        end = page.offset + page.items.size,
+                        total = page.total,
+                        loadingMore = false,
+                    )
+                }
+                if (page.items.isEmpty()) break
+            }
+            _state.update { it.copy(loadingMore = false) }
+            then(_state.value.items)
+        }
+    }
+
+    /** A mark of several made from the grid's selection: the cards show it at once, until the grid reads again. */
+    fun showWatched(keys: Set<String>, watched: Boolean) {
+        _state.update { s -> s.copy(items = s.items.map { if ("${it.where.serverId}:${it.kind}:${it.id}" in keys) it.withWatched(watched) else it }) }
+    }
+
     /** Loads the page before a jump's window, when there is one and nothing else is loading. */
     fun loadEarlier() {
         if (merged != null) return

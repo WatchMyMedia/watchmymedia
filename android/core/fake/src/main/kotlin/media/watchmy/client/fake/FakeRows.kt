@@ -431,6 +431,9 @@ class FakeRowsData(
         return watchlistOf(id).asWatchlist()
     }
 
+    /** The titles watchlist [id] holds. */
+    fun holdingKeys(id: Long): Set<WatchlistKey> = watchlistOf(id).entries.mapNotNull { it.key }.toSet()
+
     fun removeTitle(id: Long, key: WatchlistKey): Watchlist {
         val l = watchlistOf(id)
         replace(l, l.entries.filter { it.key != key })

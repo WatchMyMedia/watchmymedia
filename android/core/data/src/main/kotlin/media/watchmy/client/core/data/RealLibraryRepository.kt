@@ -8,7 +8,11 @@ import media.watchmy.client.core.api.apis.BrowseApi
 import media.watchmy.client.core.api.apis.FilesApi
 import media.watchmy.client.core.api.apis.LibrariesApi
 import media.watchmy.client.core.api.apis.WatchApi
+import media.watchmy.client.core.api.models.BulkWatchInputBody
+import media.watchmy.client.core.api.models.BulkWatchResult
 import media.watchmy.client.core.api.models.Guess
+import media.watchmy.client.core.api.models.UndoInputBody
+import media.watchmy.client.model.markOneByOne
 import media.watchmy.client.core.api.models.Library as ApiLibrary
 import media.watchmy.client.model.ApiException
 import media.watchmy.client.model.BrowseItem
@@ -276,6 +280,38 @@ internal class RealLibraryRepository(
         }
     }
 
+    override suspend fun markSeveral(mark: media.watchmy.client.model.SeveralMark, picked: media.watchmy.client.model.Picked): media.watchmy.client.model.MarkedSeveral {
+        // An older server, as another server's copies may be: one title a call, as a single mark is.
+        if (!features().severalAtOnce) return markOneByOne(mark, picked)
+        if (picked.isEmpty()) return media.watchmy.client.model.MarkedSeveral(0, 0, 0, 0, 0)
+        val action = when (mark) {
+            media.watchmy.client.model.SeveralMark.Watched -> BulkWatchInputBody.Action.watched
+            media.watchmy.client.model.SeveralMark.Unwatched -> BulkWatchInputBody.Action.unwatched
+            media.watchmy.client.model.SeveralMark.Hide -> BulkWatchInputBody.Action.hide
+            media.watchmy.client.model.SeveralMark.Unhide -> BulkWatchInputBody.Action.unhide
+        }
+        val body = BulkWatchInputBody(
+            action = action,
+            movies = picked.movies.ifEmpty { null },
+            shows = picked.shows.ifEmpty { null },
+            episodes = picked.episodes.ifEmpty { null },
+        )
+        return signed { base, client -> WatchApi(base, client).bulkWatch(body) }.toModel()
+    }
+
+    override suspend fun markThrough(episodeId: Long, preview: Boolean): media.watchmy.client.model.MarkedSeveral {
+        if (!features().severalAtOnce) throw ApiException(404, "This server can't do that.")
+        val body = BulkWatchInputBody(action = BulkWatchInputBody.Action.watched, through = episodeId, preview = preview.takeIf { it })
+        return signed { base, client -> WatchApi(base, client).bulkWatch(body) }.toModel()
+    }
+
+    override suspend fun undoMarks(token: String): Int = try {
+        signed { base, client -> WatchApi(base, client).undoBulkWatch(UndoInputBody(token)) }.restored.toInt()
+    } catch (e: ApiException) {
+        if (e.status == 410) throw ApiException(410, media.watchmy.client.model.UNDO_EXPIRED, e)
+        throw e
+    }
+
     override suspend fun setWatched(kind: ContinueItem.Kind, id: Long, watched: Boolean) {
         signed { base, client ->
             val api = WatchApi(base, client)
@@ -422,3 +458,12 @@ internal class RealLibraryRepository(
         const val MAX_SHOW_GUESSES = 3
     }
 }
+
+internal fun BulkWatchResult.toModel() = media.watchmy.client.model.MarkedSeveral(
+    movies = movies.toInt(),
+    shows = shows.toInt(),
+    episodes = episodes.toInt(),
+    changed = changed.toInt(),
+    skipped = skipped.toInt(),
+    undo = undo?.takeIf { it.isNotBlank() },
+)

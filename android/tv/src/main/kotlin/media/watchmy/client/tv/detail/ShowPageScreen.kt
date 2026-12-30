@@ -1,6 +1,7 @@
 package media.watchmy.client.tv.detail
 
 import media.watchmy.client.presentation.detail.RecapViewModel
+import media.watchmy.client.model.SeveralWords
 import media.watchmy.client.model.at
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -69,7 +70,7 @@ import media.watchmy.client.ui.ReportShown
 import media.watchmy.client.ui.components.WmmIcons
 
 /** Which of the show page's panels is open. */
-private enum class ShowPanel { None, More, Details, Tracks, Report, Replace, About, Copies, Season, Recap }
+private enum class ShowPanel { None, More, Details, Tracks, Report, Replace, About, Copies, Season, Recap, UpToHere }
 
 /**
  * One page for a show, its seasons and its episodes on TV.
@@ -180,6 +181,8 @@ fun ShowPageScreen(
         moreFocus = from
         panel = ShowPanel.More
     }
+    // More counts what Mark watched up to here would mark, once an episode.
+    LaunchedEffect(panel == ShowPanel.More, ep.id) { if (panel == ShowPanel.More) vm.countUpToHere() }
     when (panel) {
         ShowPanel.None -> Unit
         ShowPanel.Recap -> if (recapVm != null && recapState != null) {
@@ -219,6 +222,8 @@ fun ShowPageScreen(
                 if (version != null && (version.audio.isNotEmpty() || version.subtitles.isNotEmpty())) {
                     add(MoreRow("tracks", "Audio & subtitles", { moreFocus = "tracks"; panel = ShowPanel.Tracks }, tracksLine(version, audio, subtitles), opens = true))
                 }
+                // Under Audio & subtitles: the episode's own Mark watched is a button beside More.
+                if (state.canMarkUpTo) add(MoreRow("upto", SeveralWords.UP_TO_HERE, { moreFocus = "upto"; panel = ShowPanel.UpToHere }, state.upToHereCount?.let(SeveralWords::upToHereLine)))
                 if (version != null) add(MoreRow("details", "File details", { moreFocus = "details"; panel = ShowPanel.Details }, "What the file is, and how it will play here", opens = true))
                 if (state.canReport) add(MoreRow("report", "Report a problem", { moreFocus = "report"; panel = ShowPanel.Report }))
                 if (state.canReplace) add(MoreRow("replace", "Replace file", { moreFocus = "replace"; panel = ShowPanel.Replace }, "Asks first"))
@@ -226,6 +231,20 @@ fun ShowPageScreen(
             },
             focusKey = moreFocus,
             onDismiss = { panel = ShowPanel.None },
+        )
+        ShowPanel.UpToHere -> UpToHereDialog(
+            count = state.upToHereCount,
+            season = ep.season,
+            episode = ep.number,
+            onMark = {
+                panel = ShowPanel.None
+                vm.markUpToHere(where = false)
+                memory.focus("action:more")
+            },
+            onDismiss = {
+                panel = ShowPanel.None
+                memory.focus("action:more")
+            },
         )
         ShowPanel.Details -> {
             val plans by produceState(emptyMap<Long, PlaybackPlan>(), ep.id) {

@@ -146,7 +146,7 @@ private fun FileLine(text: String) {
 
 /** The red pill (`.btn.danger`). */
 @Composable
-private fun DangerButton(text: String, onClick: () -> Unit, enabled: Boolean = true, busy: Boolean = false) {
+internal fun DangerButton(text: String, onClick: () -> Unit, enabled: Boolean = true, busy: Boolean = false) {
     Button(
         onClick = onClick,
         enabled = enabled && !busy,

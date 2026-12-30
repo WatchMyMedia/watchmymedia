@@ -80,6 +80,11 @@ import kotlinx.coroutines.flow.first
 import media.watchmy.client.mobile.components.Avatar
 import media.watchmy.client.mobile.components.CastMiniController
 import media.watchmy.client.mobile.components.MobileBottomBar
+import media.watchmy.client.mobile.select.DeleteRunLine
+import media.watchmy.client.mobile.select.LocalSelectFrame
+import media.watchmy.client.mobile.select.SelectActionBar
+import media.watchmy.client.mobile.select.SelectFrame
+import media.watchmy.client.presentation.select.DeleteRunViewModel
 import media.watchmy.client.mobile.components.MobileTab
 import media.watchmy.client.mobile.detail.MovieScreen
 import media.watchmy.client.mobile.detail.ShowPageScreen
@@ -385,6 +390,13 @@ fun MobileNavHost(
     val watchlist by watchlistModel.state.collectAsStateWithLifecycle()
     val held by watchlistModel.held.collectAsStateWithLifecycle()
     val watchlistControls = rememberWatchlistControls(watchlist.supported, watchlist.watchlists, held, watchlistModel::press)
+    // A delete of several on the server: its line above the tabs, wherever the person goes meanwhile.
+    val runModel = viewModel(key = "delete-run") { DeleteRunViewModel(services.deletes) }
+    val run by runModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { runModel.read() }
+    val selectFrame = remember(runModel) { SelectFrame(runModel::started) }
+    val running = run.run?.running == true
+    LaunchedEffect(running) { if (!running && run.run != null) selectFrame.ended() }
     // Servers, the switcher: the account button opens it over whichever screen is up.
     val serversModel = viewModel(key = "servers") { ServersViewModel(services.servers, services.downloads, services.cast) }
     val servers by serversModel.state.collectAsStateWithLifecycle()
@@ -459,6 +471,7 @@ fun MobileNavHost(
         LocalLiveWatching provides liveWatching,
         LocalServersButton provides serversButton,
         LocalWatchlistControls provides watchlistControls,
+        LocalSelectFrame provides selectFrame,
     ) {
         Box(Modifier.fillMaxSize()) {
             NavigationSuiteScaffold(
@@ -677,7 +690,16 @@ fun MobileNavHost(
                     // (Live TV included), or a file's (as before, not on Live TV).
                     if (!inPlayer && castMiniLine(liveCast, liveCast.deviceName.orEmpty()) != null) LiveCastMini(live.channels, onOpen = openLiveRemote)
                     else if (!inPlayer && tab != MobileTab.LiveTV) CastMiniController(onOpen = nav::play)
-                    if (tab != null && !showRail) MobileBottomBar(tab, onSelect = selectTab, settingsCount = badge.inbox ?: 0, tabs = tabs)
+                    val selecting = selectFrame.bar
+                    // With no bar under it (a title's page, the rail), the line keeps clear of the navigation bar itself.
+                    val barBelow = !showRail && (selecting != null || tab != null)
+                    if (!inPlayer) {
+                        run.run?.let { r ->
+                            DeleteRunLine(r, run.stopping, onStop = runModel::stop, onDismiss = runModel::dismiss, modifier = if (barBelow) Modifier else Modifier.navigationBarsPadding())
+                        }
+                    }
+                    if (selecting != null && !showRail) SelectActionBar(selecting.first, selecting.second)
+                    else if (tab != null && !showRail) MobileBottomBar(tab, onSelect = selectTab, settingsCount = badge.inbox ?: 0, tabs = tabs)
                 }
             }
             if (showRail) {

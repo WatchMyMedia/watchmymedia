@@ -28,6 +28,9 @@ interface AppServices {
     /** The person's watchlists; [WatchlistRepository.Unavailable] where there are none. */
     val watchlists: WatchlistRepository get() = WatchlistRepository.Unavailable
 
+    /** Deleting several titles at once, for admins; [BulkDeleteRepository.Unavailable] where it can't. */
+    val deletes: BulkDeleteRepository get() = BulkDeleteRepository.Unavailable
+
     /** Requests and problem reports; [RequestRepository.Unavailable] where there are none. */
     val requests: RequestRepository get() = RequestRepository.Unavailable
 

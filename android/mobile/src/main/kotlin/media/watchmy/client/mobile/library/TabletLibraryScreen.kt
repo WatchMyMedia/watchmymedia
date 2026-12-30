@@ -60,6 +60,10 @@ import media.watchmy.client.mobile.components.MainTopBar
 import media.watchmy.client.mobile.components.LoadContent
 import media.watchmy.client.mobile.components.MessageHost
 import media.watchmy.client.mobile.components.PosterCard
+import media.watchmy.client.mobile.select.GridSelect
+import media.watchmy.client.mobile.select.GridSelectLayer
+import media.watchmy.client.mobile.select.SelectOverflow
+import media.watchmy.client.mobile.select.TabletSelectBar
 import media.watchmy.client.mobile.components.fieldColors
 import media.watchmy.client.mobile.navigation.MobileRoutes
 import media.watchmy.client.mobile.rows.EditRowsButton
@@ -103,6 +107,7 @@ internal fun TabletLibraryScreen(
     onNotMatched: () -> Unit,
     rows: LibraryRowsViewModel.State = LibraryRowsViewModel.State(),
     rowsVm: LibraryRowsViewModel? = null,
+    select: GridSelect? = null,
 ) {
     val library = LocalAppServices.current.library
     // The library's rows above the grid, from servers that arrange them.
@@ -118,8 +123,13 @@ internal fun TabletLibraryScreen(
     // A row's See all, here or on Home, lands on the grid's heading, under the rows.
     grid.GoToGridWhenAsked(state, heading = if (arranged) drawn.size + 1 else 0, onShown = vm::gridShown)
 
+    // Ctrl-A, with a keyboard, selects all while selecting.
     Column(Modifier.fillMaxSize().background(WmmColors.Ground)) {
-        MainTopBar(if (type == LibraryType.Tv) "TV Shows" else "Movies", userName, { onNavigate(MobileRoutes.Search) }, { onNavigate(MobileRoutes.Settings) })
+        if (select?.selecting == true) {
+            TabletSelectBar(select.bar, select.actions)
+        } else {
+            MainTopBar(if (type == LibraryType.Tv) "TV Shows" else "Movies", userName, { onNavigate(MobileRoutes.Search) }, { onNavigate(MobileRoutes.Settings) }) { select?.let { SelectOverflow(it) } }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = TabletLayout.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(state.countLine(type), color = WmmColors.TextMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             TextButton(onClick = { if (twoPane) filtersVisible = !filtersVisible else filtersSheet = true }) {
@@ -168,7 +178,11 @@ internal fun TabletLibraryScreen(
                                 ServersNote(state.notes, if (state.retryServers) vm::retryServers else null)
                             }
                             items(state.items, key = { "${it.where.serverId}:${it.kind}:${it.id}" }) { item ->
-                                PosterCard(item, library.imageFor(item.where, item.posterPath, ImageSize.W342), item.gridSubtitle(), { item.open(onOpenShow, onOpenMovie, onPlay, onNotMatched) }, { vm.setWatched(item, it) })
+                                PosterCard(
+                                    item, library.imageFor(item.where, item.posterPath, ImageSize.W342), item.gridSubtitle(), { item.open(onOpenShow, onOpenMovie, onPlay, onNotMatched) }, { vm.setWatched(item, it) },
+                                    onSelect = select?.onSelect(item),
+                                    pick = select?.pick(item),
+                                )
                             }
                             if (state.loadingMore || state.moreError != null) item(span = { GridItemSpan(maxLineSpan) }) {
                                 if (state.moreError != null) InlineError(state.moreError!!, vm::retryMore)
@@ -179,6 +193,7 @@ internal fun TabletLibraryScreen(
                 }
                 if (state.loading && state.items.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth(), color = WmmColors.Accent)
                 MessageHost(state.message, vm::messageShown, Modifier.align(Alignment.BottomCenter))
+                select?.let { GridSelectLayer(it, phone = false, Modifier.align(Alignment.BottomCenter)) }
             }
             val letters = state.letters
             if (state.choices.sort == ItemSort.Title && !letters.isNullOrEmpty()) {

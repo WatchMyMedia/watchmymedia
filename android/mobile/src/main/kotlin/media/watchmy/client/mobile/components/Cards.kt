@@ -1,6 +1,10 @@
 package media.watchmy.client.mobile.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -83,8 +87,21 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import media.watchmy.client.model.watchToggleLabel
 import media.watchmy.client.ui.WatchlistMenuItem
 
-/** An entry in a card's long-press menu, or a page's More menu: its words and its picture, as every row of a menu has one. */
-data class CardAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+/**
+ * An entry in a card's long-press menu, or a page's More menu: its words and
+ * its picture, as every row of a menu has one. [divides] draws a line after it.
+ */
+data class CardAction(val label: String, val icon: ImageVector, val divides: Boolean = false, val onClick: () -> Unit)
+
+/** Select, first in a grid card's menu, with a line under it: starts selecting with the card ticked. */
+fun selectAction(onSelect: () -> Unit) = CardAction(media.watchmy.client.model.SelectWords.SELECT, WmmIcons.Select, divides = true, onClick = onSelect)
+
+/**
+ * A card while its grid is selecting: whether it is ticked, and what a press
+ * does, with whether Shift was held (a range, on a keyboard).
+ */
+@Immutable
+data class CardPick(val ticked: Boolean, val label: String, val onPress: (shift: Boolean) -> Unit)
 
 /** "Mark watched" or "Mark unwatched", whichever undoes [watched]. */
 fun watchToggle(watched: Boolean, onSet: (Boolean) -> Unit) =
@@ -98,7 +115,7 @@ fun List<CardAction>.withWatchlist(item: BrowseItem): List<CardAction> {
 }
 
 /** A watchlist's menu item as a card's: the bookmark, filled once the title is on one. */
-fun WatchlistMenuItem.toCardAction() = CardAction(label, if (on) WmmIcons.WatchlistSaved else WmmIcons.Watchlist, onClick)
+fun WatchlistMenuItem.toCardAction() = CardAction(label, if (on) WmmIcons.WatchlistSaved else WmmIcons.Watchlist, onClick = onClick)
 
 /**
  * How a card is pointed at, for its artwork and title to show it
@@ -190,6 +207,7 @@ fun PressableCard(
                         action.onClick()
                     },
                 )
+                if (action.divides) androidx.compose.material3.HorizontalDivider(color = WmmColors.Line2)
             }
         }
     }
@@ -238,9 +256,19 @@ fun PosterCard(
     titleSize: TextUnit = 14.sp,
     subtitleSize: TextUnit = 12.sp,
     outlined: Boolean = false,
+    /** Select, first in the menu, where the grid can select. */
+    onSelect: (() -> Unit)? = null,
+    /** The grid is selecting: a press ticks the card, and its circle shows. */
+    pick: CardPick? = null,
 ) {
     val sized = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
-    val actions = remember(item.watched, onSetWatched) { listOfNotNull(onSetWatched?.let { watchToggle(item.watched, it) }) }.withWatchlist(item)
+    if (pick != null) {
+        PickedCard(item, imageUrl, subtitle, pick, titleSize, subtitleSize, modifier = sized)
+        return
+    }
+    val actions = remember(item.watched, onSetWatched, onSelect) {
+        listOfNotNull(onSelect?.let(::selectAction), onSetWatched?.let { watchToggle(item.watched, it) })
+    }.withWatchlist(item)
     PressableCard(onClick, actions, sized) {
         Artwork(
             url = imageUrl,
@@ -252,6 +280,52 @@ fun PosterCard(
             Box(Modifier.fillMaxSize()) { ArtBadges(item) }
         }
         CardCaption(item.title, subtitle, titleSize, subtitleSize)
+    }
+}
+
+/**
+ * A poster while its grid is selecting: a check box named for the title
+ * ("Select Example Movie, 2018"), its circle top left, gold and ringed
+ * once ticked, and the New badge not drawn. Shift held with a press (a
+ * tablet's keyboard) takes the range.
+ */
+@Composable
+private fun PickedCard(item: BrowseItem, imageUrl: String?, subtitle: String?, pick: CardPick, titleSize: TextUnit, subtitleSize: TextUnit, modifier: Modifier = Modifier) {
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        modifier.clip(shape)
+            .toggleable(value = pick.ticked, role = androidx.compose.ui.semantics.Role.Checkbox) { pick.onPress(window.keyboardModifiers.isShiftPressed) }
+            .semantics { contentDescription = pick.label },
+    ) {
+        Artwork(
+            url = imageUrl,
+            seed = item.title,
+            contentDescription = null,
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).then(if (pick.ticked) Modifier.border(3.dp, WmmColors.Accent, shape) else Modifier),
+            shape = shape,
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                if (pick.ticked) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+                if (item.watched) WatchedCheck(Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                item.progress?.takeIf { it > 0f && !item.watched }?.let { ProgressStrip(it, Modifier.align(Alignment.BottomStart)) }
+                PickCircle(pick.ticked, Modifier.align(Alignment.TopStart).padding(8.dp))
+            }
+        }
+        CardCaption(item.title, subtitle, titleSize, subtitleSize)
+    }
+}
+
+/** A selecting card's circle: an empty ring, or gold with a dark tick once ticked. */
+@Composable
+fun PickCircle(ticked: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(26.dp).clip(CircleShape)
+            .background(if (ticked) WmmColors.Accent else Color.Black.copy(alpha = 0.35f))
+            .border(2.dp, if (ticked) WmmColors.Accent else Color.White, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (ticked) Icon(WmmIcons.Chosen, contentDescription = null, tint = WmmColors.Ground, modifier = Modifier.size(18.dp))
     }
 }
 
