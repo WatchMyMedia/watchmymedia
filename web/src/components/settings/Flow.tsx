@@ -121,7 +121,10 @@ export function FlowFrame({
   // Opened from Setup & features or from setup, Exit and a finished task's
   // last buttons go back there; the breadcrumb stays the task's own place.
   const from = useFlowOrigin(tab)
-  const exit = exitFor(from, parentOf(crumbs))
+  const parent = parentOf(crumbs)
+  const exit = exitFor(from, parent)
+  // A footer button that leaves the task (Cancel, back to the tab) goes where Exit goes.
+  const backTo: FooterAction | undefined = back && from && back.href === (parent.href ?? '/settings') ? { ...back, href: exit.href } : back
   const nextBasic = useNextBasic(!!finished && from === 'features', tab)
   const returning = finished ? finishedFor(from, tab, nextBasic) : null
   const server = tabInfo(tab).group === 'server'
@@ -238,7 +241,7 @@ export function FlowFrame({
       {(back || skip || footerNext || extra || returning) && (
         <footer className="sticky bottom-0 z-20 border-t border-line bg-surface/95 backdrop-blur">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3 md:px-7">
-            {back && !member && !closed && <FooterButton action={{ variant: 'secondary', ...back, label: <><Icon name="arrow-left" size={16} />{back.label}</> }} className="flex-1 sm:flex-none" />}
+            {backTo && !member && !closed && <FooterButton action={{ variant: 'secondary', ...backTo, label: <><Icon name="arrow-left" size={16} />{backTo.label}</> }} className="flex-1 sm:flex-none" />}
             <span className="hidden flex-1 sm:block" />
             {footerNext?.guarded && !member && !closed && <GuardedCaption className="order-first basis-full sm:order-none sm:max-w-[16rem] sm:basis-auto sm:text-right" />}
             {footerNext?.reason && footerNext.disabled && <span className="order-first basis-full text-[13px] text-warn sm:order-none sm:max-w-[18rem] sm:basis-auto sm:text-right">{footerNext.reason}</span>}
