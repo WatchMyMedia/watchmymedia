@@ -372,6 +372,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/me/features-seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say what of the server's features an admin has seen (admin)
+         * @description Keeps this server's own version, as getServer gives it, as what the signed-in admin has seen: of Setup & features with page, of Home's note of new features with strip, of Home's steps of setup left to do with setupStrip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.
+         */
+        post: operations["markFeaturesSeen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/media-token": {
         parameters: {
             query?: never;
@@ -4957,6 +4977,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/outside-address/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check that an address reaches this server (admin)
+         * @description Reads the address as updateSettings' outsideAddress does, asks it for the server's identity (getServer) and compares it with this server's. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn't let a machine at home reach the home's own outside address makes a working address unreachable here. It follows no redirect: an address that sends visitors elsewhere isn't ok, and the message names where it sends them. Away from home it needs the password again (confirmPassword), as saving the address does. One check runs at a time; one that waits longer than a check can take is refused with 429.
+         */
+        post: operations["checkOutsideAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/places/fetch": {
         parameters: {
             query?: never;
@@ -6703,6 +6743,8 @@ export interface components {
         Account: {
             /** @description Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then. */
             ai?: components["schemas"]["AIStatus"];
+            /** @description What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53. */
+            featuresSeen?: components["schemas"]["FeaturesSeen"];
             /** Format: int64 */
             id: number;
             isAdmin: boolean;
@@ -8561,6 +8603,8 @@ export interface components {
             dialogueBoost?: string;
             /** @description Preferred BCP 47 languages for the audio track, in order. Empty plays the file's default track. */
             languages: string[];
+            /** @description languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53. */
+            languagesFromHousehold?: boolean;
             /** @description Reduce loud sounds: off, medium or high (API level 35). */
             reduceLoudSounds?: string;
         };
@@ -8655,6 +8699,15 @@ export interface components {
             /** @description Why an optional automatic download failed; playback continues without it. */
             error?: string;
             track?: components["schemas"]["SubtitleTrack"];
+        };
+        AwaySettings: {
+            /**
+             * @description What setup was told: home (only at home for now) or away (away from home too); empty before it was asked.
+             * @enum {string}
+             */
+            answer: "" | "home" | "away";
+            /** @description A sign-in or a play in the last 30 days came from the internet, as Activity names a network: not at home and not on the tailnet. Only an address the server knows counts: a sign-in or a play whose address it couldn't learn, as through a proxy that names no client, isn't from the internet here, though Activity lists such a play as remote. */
+            reachedFromOutside: boolean;
         };
         BrowseEntry: {
             name: string;
@@ -9238,6 +9291,10 @@ export interface components {
         };
         CheckChallengeInputBody: {
             token: string;
+        };
+        CheckOutsideAddressInputBody: {
+            /** @description The address as typed, read as updateSettings' outsideAddress reads it. */
+            address: string;
         };
         CheckTurnstileInputBody: {
             token: string;
@@ -9854,6 +9911,14 @@ export interface components {
             /** @description The suggestion in words. */
             words: string;
         };
+        FeaturesSeen: {
+            /** @description The server's version when this admin last opened Setup & features; empty for never. */
+            page: string;
+            /** @description The server's version when this admin last put away Home's steps of setup left to do; empty for never, as for every new account. */
+            setupStrip?: string;
+            /** @description The server's version when this admin last put away Home's note of new features; empty for never. */
+            strip: string;
+        };
         FileGroupBody: {
             fileIds: number[] | null;
             /**
@@ -10178,6 +10243,28 @@ export interface components {
             shows: number;
             /** Format: int64 */
             totalSize: number;
+        };
+        HouseholdLanguages: {
+            /** @description Audio languages, BCP 47, in order: a person who has saved no audio languages of their own plays with these. Empty while none are kept. */
+            audio: string[];
+            /**
+             * Format: int64
+             * @description How many of those accounts have no language list of their own, audio or subtitles, and so play with these: someone with a list of either kind isn't counted. A list saved empty counts as none. Absent when they couldn't be counted.
+             */
+            following?: number;
+            /**
+             * Format: int64
+             * @description How many accounts the server has. Absent when they couldn't be counted.
+             */
+            people?: number;
+            /** @description Subtitle languages, BCP 47, in order: a person who has saved no subtitle languages of their own plays with these, and the subtitle search's own languages start from them until an admin sets those. Empty while none are kept. */
+            subtitles: string[];
+        };
+        HouseholdLanguagesUpdate: {
+            /** @description Ordered BCP 47 languages, replacing the kept list; an empty list clears it. Omit to keep. */
+            audio?: string[];
+            /** @description Ordered BCP 47 languages, replacing the kept list; an empty list clears it. Omit to keep. */
+            subtitles?: string[];
         };
         IgnoreFilesInputBody: {
             fileIds: number[] | null;
@@ -11917,6 +12004,14 @@ export interface components {
             /** Format: int64 */
             startMs: number;
         };
+        MarkFeaturesSeenInputBody: {
+            /** @description Setup & features was opened: what the server's version has is seen. */
+            page?: boolean;
+            /** @description Home's steps of setup left to do were put away. */
+            setupStrip?: boolean;
+            /** @description Home's note of new features was put away. */
+            strip?: boolean;
+        };
         MarkLogInputBody: {
             note?: string;
         };
@@ -13452,6 +13547,19 @@ export interface components {
             /** @description From a trusted uploader. */
             trusted: boolean;
         };
+        OutsideAddressCheck: {
+            /** @description The address as the server reads it, an origin such as https://tv.example.net, which updateSettings saves as outsideAddress; empty when it doesn't read as one. */
+            address: string;
+            /** @description What happened and what to do, in a sentence or two for the admin. */
+            message: string;
+            /** @description This server answered at the address. */
+            ok: boolean;
+            /**
+             * @description Why it isn't ok: invalid, the address doesn't read as a server's; unreachable, nothing answered there within a few seconds, or what answered couldn't be trusted to be anything; not_this_server, something else answered. Absent when ok.
+             * @enum {string}
+             */
+            reason?: "invalid" | "unreachable" | "not_this_server";
+        };
         PairingApproval: {
             /** @description For a page an app opened on the same device to sign itself in: sign this browser out once the device is signed in, or when the code runs out unclaimed, so it doesn't stay signed in as you. Browsers only: 403 from a device's token. */
             endSession?: boolean;
@@ -14880,6 +14988,12 @@ export interface components {
             resetAt?: string;
             vip: boolean;
         };
+        PutAwayUpdate: {
+            /** @description Ids to put away. Each is lower-case letters, digits, - and :, starting with a letter or a digit, at most 64 long. */
+            add?: string[] | null;
+            /** @description Ids to take back; one that isn't put away is no error. */
+            remove?: string[] | null;
+        };
         PutSegmentsInputBody: {
             /** @description Replaces every manual segment of the file. */
             manual: components["schemas"]["ManualSegment"][];
@@ -16004,6 +16118,8 @@ export interface components {
         };
         Settings: {
             activity: components["schemas"]["ActivitySettings"];
+            /** @description What setup was told about watching away from home, and whether anyone reached the server from outside. Absent on servers before API level 53. */
+            away?: components["schemas"]["AwaySettings"];
             /**
              * Format: int64
              * @description Nightly backups to keep; 0 disables them.
@@ -16021,6 +16137,8 @@ export interface components {
             hardwareAdapters?: components["schemas"]["Inventory"];
             /** @description Bounded results of transcoder probes, including failures. Admin-only; synthetic inputs, never library files. */
             hardwareDiagnostics?: components["schemas"]["HardwareDiagnostic"][] | null;
+            /** @description The household's languages: those of everyone who has saved none of their own. Absent on servers before API level 53. */
+            householdLanguages?: components["schemas"]["HouseholdLanguages"];
             /**
              * Format: int64
              * @description Requested adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent means backend default.
@@ -16054,6 +16172,8 @@ export interface components {
             serverName: string;
             /** @description The name used when none is set: the host name. */
             serverNameDefault: string;
+            /** @description The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 53. */
+            setupPutAway?: string[];
             /** @description Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39. */
             sortSkipArticles?: boolean;
             /** @description Owned temporary playback storage usage and configured limits. Library files and recordings are excluded. */
@@ -16355,6 +16475,8 @@ export interface components {
              * @description Device sign-ins only: when the token lapses if unused; every use slides it forward.
              */
             expiresAt?: string;
+            /** @description What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53. */
+            featuresSeen?: components["schemas"]["FeaturesSeen"];
             /** Format: int64 */
             id: number;
             isAdmin: boolean;
@@ -16458,10 +16580,12 @@ export interface components {
         SubtitlePreferences: {
             /** @description When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow one exact-file subtitle download per play. Off by default. */
             automaticDownload: boolean;
-            /** @description With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21). */
+            /** @description With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21), and read as on while their audio languages are the household's and they have chosen neither this nor a mode (API level 53). */
             foreignAudio?: boolean;
             /** @description Preferred BCP 47 languages, in order; empty until the person chooses or accepts their device's language. */
             languages: string[];
+            /** @description languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53. */
+            languagesFromHousehold?: boolean;
             /** @description off, forced (only foreign-language parts in the audio's language), or on. */
             mode: string;
             /** @description Subtitle size: smaller, normal, larger or largest, which apps draw at 0.79, 1, 1.21 and 1.5 times their own size. Absent until the person chooses one, and drawn as normal then; a TV that kept its own size before API level 35 moves it up only while this is absent (API level 35). */
@@ -17086,10 +17210,17 @@ export interface components {
         };
         UpdateSettingsInputBody: {
             activity?: components["schemas"]["ActivitySettings"];
+            /**
+             * @description What setup was told about watching away from home: home (only at home for now) or away (API level 53).
+             * @enum {string}
+             */
+            awayAnswer?: "home" | "away";
             /** Format: int64 */
             backupKeep?: number;
             /** @description Sign-in protection, whichever check: send this or turnstile, not both. */
             challenge?: components["schemas"]["ChallengeUpdate"];
+            /** @description The household's languages: a list that is sent replaces the kept one, and an empty one clears it. People with no languages of their own play with them (API level 53). */
+            householdLanguages?: components["schemas"]["HouseholdLanguagesUpdate"];
             /**
              * Format: int64
              * @description Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.
@@ -17116,6 +17247,8 @@ export interface components {
             scanIntervalMinutes?: number;
             /** @description Empty string goes back to the host name. */
             serverName?: string;
+            /** @description Basics to put away for now or take back, by the web app's ids; at most 32 are put away at once (API level 53). */
+            setupPutAway?: components["schemas"]["PutAwayUpdate"];
             /** @description Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39). */
             sortSkipArticles?: boolean;
             subtitles?: components["schemas"]["SubtitlesUpdate"];
@@ -17136,6 +17269,8 @@ export interface components {
             checked?: string;
             /** @description This server's version, as built. */
             current: string;
+            /** @description What this version changed, as Markdown: its release's section of the changelog without the heading, the notes its GitHub release has (a pre-release has the release's it leads to). There with checking for updates off too. Absent on a build that is no release, and on servers before API level 53. */
+            currentNotes?: string;
             /** @description Release date of latest (YYYY-MM-DD). */
             date?: string;
             /** @description Not a release build, so it is never offered an update. */
@@ -17214,6 +17349,8 @@ export interface components {
         User: {
             /** @description Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then. */
             ai?: components["schemas"]["AIStatus"];
+            /** @description What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53. */
+            featuresSeen?: components["schemas"]["FeaturesSeen"];
             /** Format: int64 */
             id: number;
             isAdmin: boolean;
@@ -18532,6 +18669,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["User"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    markFeaturesSeen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkFeaturesSeenInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -28563,6 +28731,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OfflineSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    checkOutsideAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckOutsideAddressInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideAddressCheck"];
                 };
             };
             /** @description Error */

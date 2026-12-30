@@ -79,11 +79,20 @@ type Keeper struct {
 	kick     chan struct{}
 	pending  atomic.Int64
 	dropped  atomic.Int64
+
+	// clock times how long a transaction held the write lock: time.Now,
+	// but for a test that stops it. Options.Now is the time of day.
+	clock func() time.Time
+	// wrote, when a test sets it before Start, is told how many lines each
+	// transaction that committed wrote; paused, how long the keeper leaves
+	// the lock after each, in place of waiting.
+	wrote  func(lines int)
+	paused func(time.Duration)
 }
 
 // NewKeeper makes a keeper that drops lines until Start.
 func NewKeeper() *Keeper {
-	return &Keeper{ch: make(chan entry, queueSize), sessions: map[string]string{}, flushed: make(chan struct{}, 1), kick: make(chan struct{}, 1)}
+	return &Keeper{ch: make(chan entry, queueSize), sessions: map[string]string{}, flushed: make(chan struct{}, 1), kick: make(chan struct{}, 1), clock: time.Now}
 }
 
 // Start begins writing lines and following plays' activity, until ctx
@@ -253,59 +262,132 @@ func (k *Keeper) playOf(e entry) string {
 	return p
 }
 
-// store writes a batch of lines in one transaction.
+// linesPerTx is the most lines one transaction writes. The lines are
+// nobody's wait, while a play's own writes (Activity's start, its reports)
+// wait for the write lock for db.BusyTimeout and then fail: a batch of 200
+// in one transaction held it for 0.4 s under the race detector on a busy
+// Mac, and a play's write waited up to 3.6 s for its turn. 25 held it for
+// 16 ms, and none waited over 94 ms. That is the likely cause of a play's
+// start that failed with "database is locked" in CI's race job; the
+// failure itself was never made to happen on the Mac.
+//
+// A connection waiting for the lock looks again only every 100 ms or so
+// (SQLite's busy handler), so a backlog written in transactions back to
+// back would still keep it out: after each, the keeper leaves the lock
+// free for as long as it held it, and for minPause at least.
+const linesPerTx = 25
+
+// minPause is the least the write lock is left free after a transaction.
+// On Windows the clock Go reads moves in steps, of 15.6 ms unless a
+// program asked for shorter ones, so a hold of up to a whole step can
+// measure as nothing, and most are shorter: 25 lines take 0.2 to 3 ms. 16
+// ms is the longest hold the clock can miss, so the lock is still free for
+// as long as it was held, whatever the clock said. It costs nobody a wait:
+// the lines are written in the background, and the whole queue's take 2.7 s
+// longer, at a shutdown that gives them 15.
+const minPause = 16 * time.Millisecond
+
+// store writes a batch of lines, linesPerTx at a time.
 func (k *Keeper) store(ctx context.Context, batch []entry) error {
-	type line struct {
-		play string
-		e    entry
-	}
 	var lines []line
 	for _, e := range batch {
 		if p := k.playOf(e); p != "" {
 			lines = append(lines, line{p, e})
 		}
 	}
-	if len(lines) == 0 {
-		return nil
-	}
-	return db.RetryBusy(ctx, time.Minute, func() error {
-		tx, err := k.o.Conn.BeginTx(ctx, nil)
-		if err != nil {
+	for len(lines) > 0 {
+		chunk := lines[:min(len(lines), linesPerTx)]
+		lines = lines[len(chunk):]
+		// Each is a transaction of its own, safe to try again whole.
+		var held time.Duration
+		if err := db.RetryBusy(ctx, time.Minute, func() (err error) {
+			held, err = k.storeLines(ctx, chunk)
+			return err
+		}); err != nil {
 			return err
 		}
-		defer func() { _ = tx.Rollback() }()
-		q := k.o.Queries.WithTx(tx)
-		for _, l := range lines {
+		k.yield(held)
+	}
+	return nil
+}
+
+// yield leaves the write lock to others for as long as the keeper held it,
+// as far as the clock could tell, and for minPause at least.
+func (k *Keeper) yield(held time.Duration) {
+	pause := max(held, minPause)
+	if k.paused != nil {
+		k.paused(pause)
+		return
+	}
+	time.Sleep(pause)
+}
+
+// line is a log line and the play it is kept for.
+type line struct {
+	play string
+	e    entry
+}
+
+// storeLines writes lines in one transaction, and says how long it held
+// the write lock, which can measure as nothing (minPause): each play's count is read once and written once,
+// whatever number of its lines are there.
+func (k *Keeper) storeLines(ctx context.Context, lines []line) (time.Duration, error) {
+	tx, err := k.o.Conn.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	began := k.clock()
+	defer func() { _ = tx.Rollback() }()
+	q := k.o.Queries.WithTx(tx)
+	type count struct{ next, kept int64 }
+	counts := map[string]*count{}
+	var plays []string
+	for _, l := range lines {
+		c := counts[l.play]
+		if c == nil {
 			row, err := q.StartPlayLog(ctx, db.StartPlayLogParams{Play: l.play, StartedAt: db.FormatTime(l.e.at)})
 			if err != nil {
-				return err
+				return 0, err
 			}
-			var data *string
-			if l.e.data != "" {
-				data = &l.e.data
+			c = &count{next: row.NextN, kept: row.Kept}
+			counts[l.play] = c
+			plays = append(plays, l.play)
+		}
+		var data *string
+		if l.e.data != "" {
+			data = &l.e.data
+		}
+		if err := q.AddPlayLogLine(ctx, db.AddPlayLogLineParams{Play: l.play, N: c.next, At: db.FormatTime(l.e.at), Level: int64(l.e.level), Area: l.e.area, Line: l.e.line, Data: data}); err != nil {
+			return 0, err
+		}
+		c.next++
+		c.kept++
+		if c.kept > MaxLines {
+			n, err := q.FirstPlayLogLineAfter(ctx, db.FirstPlayLogLineAfterParams{Play: l.play, N: keepFirst})
+			if err != nil {
+				return 0, err
 			}
-			if err := q.AddPlayLogLine(ctx, db.AddPlayLogLineParams{Play: l.play, N: row.NextN, At: db.FormatTime(l.e.at), Level: int64(l.e.level), Area: l.e.area, Line: l.e.line, Data: data}); err != nil {
-				return err
-			}
-			kept := row.Kept + 1
-			if kept > MaxLines {
-				n, err := q.FirstPlayLogLineAfter(ctx, db.FirstPlayLogLineAfterParams{Play: l.play, N: keepFirst})
-				if err != nil {
-					return err
+			if n > 0 {
+				if err := q.DeletePlayLogLine(ctx, db.DeletePlayLogLineParams{Play: l.play, N: n}); err != nil {
+					return 0, err
 				}
-				if n > 0 {
-					if err := q.DeletePlayLogLine(ctx, db.DeletePlayLogLineParams{Play: l.play, N: n}); err != nil {
-						return err
-					}
-					kept--
-				}
-			}
-			if err := q.SetPlayLogCount(ctx, db.SetPlayLogCountParams{NextN: row.NextN + 1, Kept: kept, Play: l.play}); err != nil {
-				return err
+				c.kept--
 			}
 		}
-		return tx.Commit()
-	})
+	}
+	for _, p := range plays {
+		c := counts[p]
+		if err := q.SetPlayLogCount(ctx, db.SetPlayLogCountParams{NextN: c.next, Kept: c.kept, Play: p}); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if k.wrote != nil {
+		k.wrote(len(lines))
+	}
+	return k.clock().Sub(began), nil
 }
 
 // activity writes a play's start, waits, seeks and stop from Activity's

@@ -64,7 +64,7 @@ Under `internal/`:
 | `sorting` | How titles sort by name: the Leave out The, A and An switch (`Articles`, `Deps.Articles`), what a title sorts as (`Title`), how two are compared (`Key`) and the A–Z bar's letter (`Letter`). The sort titles admins set on movies and shows (`sort_title`, never written by the upserts, so refreshes keep it; folded by library moves) win over the rule: `internal/api/sorting.go`'s `titleOrder`, loaded per request with `loadTitleOrder`, is what every sort by name calls, so a library's grid, its A–Z offsets, collections, lists and the limits' title lists agree; a library's items carry the result as `sortTitle` |
 | `webpush`, `internal/webpush/webpushtest` | Web Push with the standard library alone: the server's VAPID keys (`Keys`, which never print their private half), the payload encryption (RFC 8291, `Encrypt`), the VAPID token (RFC 8292) and sending (`Client.Send`, through `NewHTTPClient`, whose every connection is checked by the address guard), with what each push service answer means (`Outcome`). `webpushtest` is a browser that decrypts and a push service over TLS that checks each push. Subscriptions, the sender's loop and what a push says are in `internal/api/web_push.go` |
 | `geoip`, `internal/geoip/geoiptest` | Roughly where an address is, and whose network it is on, while an admin has it on (`places.*` in `settings`). The reader of the MaxMind DB format (`mmdb.go`), over the open file: never the whole file in memory, every offset checked, a fixed number of values for one address (`FuzzDatabase`). The files in `<data_dir>/geoip`, each named with its checksum, and `settle`, the one place that decides which stay, which are open and which answer (`store.go`). The daily check and the downloads, DB-IP's from `places.url` and MaxMind's from MaxMind with the admin's sign-in, which a redirect to another host never gets, each failure worded once for Settings with its cause for the log (`fetch.go`); until a whole set of MaxMind's is in place, DB-IP's answer and are kept new. `geoiptest` writes small databases with made-up towns at documentation addresses and stands in for both sources: never put a real file, or a record of one, in the repository |
-| `discovery`, `events`, `backup`, `updates`, `webui` | mDNS, the in-process event bus behind `/api/events`, backups, update checks, the embedded web app |
+| `discovery`, `events`, `backup`, `updates`, `webui` | mDNS, the in-process event bus behind `/api/events`, backups, update checks and this release's notes (`updates.CurrentNotes`, embedded from `internal/updates/notes/`, which `deploy/release/embed-notes.sh` fills before every build and which is empty in a checkout, so a development build has none), the embedded web app |
 | `ai`, `internal/ai/aitest` | The one place a feature asks a model through. `ai.Gateway` takes the person, the feature and the request (text in; text, or a form filled to a JSON Schema, out; a picture optionally in) and decides whose key the call uses: the person's own when they have one, and then never the server's; otherwise the server's when an admin allows it. It honours the server's switch, the feature's, the person's and the monthly limit, counts the use, and fails with an `*ai.Error` whose `Reason` says why (`ai.ErrOff`, `ErrNoKey`, `ErrKeyRefused`, `ErrLimit`, `ErrProvider` and the rest). `ai.Off` is a server with AI off, which is what the API gets when no Gateway is given. `aitest.Gateway` is the stand-in features are tested with: scripted replies and errors, and a record of every call. The package imports nothing of the server's, so anything may import it |
 | `internal/ai/core`, `internal/ai/keystore`, `internal/ai/provider`, `internal/ai/provider/providertest` | The real Gateway and what stands behind it. `core.Service` decides each call (`resolve`, in the order `ai.Gateway` documents), counts it in `ai_calls`, holds the server key's limit (a calendar month in the server's time zone, each person's share of it, runs counted toward the month and not against a share) and is what Settings reads and changes: the switches, each person's access, the keys' records, use. `keystore` keeps each key as a file under `<data_dir>/ai-keys`, named by an opaque reference that `ai_keys.key_ref` holds; a key in memory is a `keystore.Secret`, which never prints. `provider` is the only code that talks to a provider: Anthropic and OpenAI through their official Go SDKs, Google over its REST API, and another address in OpenAI's format (the server's key only); `catalog.go` holds the models offered, their notes and listed prices. `providertest` is one local server that answers as all four do, with made-up keys; tests of the core and of the API's key routes (`newAIServer` in `internal/api/ai_keys_test.go`) run against it |
 | `matching` | The record of every change to what files are matched to, and its undo; the server's own checks of matched files (title, date, length); the evidence a match is judged on; and Find matches, whose model only proposes among the server's own candidates, with the server's checks on each, and changes nothing until an admin applies a proposal. Routes in `internal/api/ai_matching.go` |
@@ -523,9 +523,20 @@ list it in `docs/server-log.md`. When you log:
 
 The handler never waits and never reads the database: the playback manager
 logs while holding its own lock, so a session is told apart from its play
-in the sinks' goroutines. What the kept log writes besides lines goes with
-them (`Options.With`), and its limits are held by counts in memory: an idle
-server must not wake its disk for its log (`TestIdleLogLeavesTheDiskAlone`).
+in the sinks' goroutines. `playlog` writes its lines 25 a transaction
+(`linesPerTx`) and leaves the write lock free after each for as long as it
+held it, and 16 ms at least (`minPause`): a play's own writes wait
+`db.BusyTimeout` for it and then fail. The least is there for Windows, whose
+clock, as Go reads it, moves in steps of up to 15.6 ms: work shorter than a
+step can measure as 0, so neither code nor a test may count on a measured
+time being more than nothing.
+Written 200 at a time, they made a play's writes wait up to 3.6 s under the
+race detector on a busy Mac, and 94 ms as they are (2026-12-29): the likely
+cause of a play's start that failed with "database is locked" in CI's race
+job, which was never made to happen on the Mac. What the kept log writes
+besides lines goes with them (`Options.With`), and its limits are held by
+counts in memory: an idle server must not wake its disk for its log
+(`TestIdleLogLeavesTheDiskAlone`).
 A setting that ends by itself, as detailed
 logging and a worker's hold do, is a `settings.Lasting`.
 
@@ -917,7 +928,12 @@ Tests that wait for a subtitle extraction start it at normal priority
 `TestVideoReadsRunAtLowPriority`'s is: under the background policy,
 `TestSubtitlesCloseStopsExtractions`'s stand-in ffmpeg hadn't started after
 30 s on GitHub's macOS runner, with the other packages' tests beside it
-(2026-12-19).
+(2026-12-19). The ad-break detector's tests run its passes at normal
+priority too (`detectAdBreaks` with `low` false, `AdDetector.normal`), and
+`TestAdPassesRunAtLowPriority` checks the real ones with a stand-in: 45
+seconds of broadcast that took 3.8 s at low priority took 40 s beside
+twelve busy loops on a ten-core Mac, and past the tests' two minutes in a
+full run (2026-12-29).
 Test the timing of such a process on a fake clock (`TestStallWatch`), not by
 waiting on one.
 

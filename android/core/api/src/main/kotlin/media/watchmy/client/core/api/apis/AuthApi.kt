@@ -36,6 +36,7 @@ import media.watchmy.client.core.api.models.ConfirmPasswordInputBody
 import media.watchmy.client.core.api.models.CredentialsInputBody
 import media.watchmy.client.core.api.models.EnrolRestoreKeyInputBody
 import media.watchmy.client.core.api.models.ErrorModel
+import media.watchmy.client.core.api.models.MarkFeaturesSeenInputBody
 import media.watchmy.client.core.api.models.MediaToken
 import media.watchmy.client.core.api.models.PairingApproval
 import media.watchmy.client.core.api.models.PairingClaim
@@ -1318,6 +1319,78 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/api/auth/logout",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/auth/me/features-seen
+     * Say what of the server&#39;s features an admin has seen (admin)
+     * Keeps this server&#39;s own version, as getServer gives it, as what the signed-in admin has seen: of Setup &amp; features with page, of Home&#39;s note of new features with strip, of Home&#39;s steps of setup left to do with setupStrip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.
+     * @param markFeaturesSeenInputBody 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun markFeaturesSeen(markFeaturesSeenInputBody: MarkFeaturesSeenInputBody) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = markFeaturesSeenWithHttpInfo(markFeaturesSeenInputBody = markFeaturesSeenInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/auth/me/features-seen
+     * Say what of the server&#39;s features an admin has seen (admin)
+     * Keeps this server&#39;s own version, as getServer gives it, as what the signed-in admin has seen: of Setup &amp; features with page, of Home&#39;s note of new features with strip, of Home&#39;s steps of setup left to do with setupStrip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.
+     * @param markFeaturesSeenInputBody 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun markFeaturesSeenWithHttpInfo(markFeaturesSeenInputBody: MarkFeaturesSeenInputBody) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = markFeaturesSeenRequestConfig(markFeaturesSeenInputBody = markFeaturesSeenInputBody)
+
+        return@withContext request<MarkFeaturesSeenInputBody, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation markFeaturesSeen
+     *
+     * @param markFeaturesSeenInputBody 
+     * @return RequestConfig
+     */
+    fun markFeaturesSeenRequestConfig(markFeaturesSeenInputBody: MarkFeaturesSeenInputBody) : RequestConfig<MarkFeaturesSeenInputBody> {
+        val localVariableBody = markFeaturesSeenInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/auth/me/features-seen",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

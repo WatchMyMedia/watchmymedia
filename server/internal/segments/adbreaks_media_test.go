@@ -18,8 +18,8 @@ func TestAdDetectorReadsRealBlackAndSilenceMetadata(t *testing.T) {
 	if err != nil {
 		t.Skip("ffmpeg not installed")
 	}
-	// This verifies evidence, not throughput. The detector intentionally
-	// yields CPU and I/O to concurrent foreground builds on shared runners.
+	// This verifies evidence, not throughput, so the pass runs at normal
+	// priority: how a real pass gives way is TestAdPassesRunAtLowPriority's.
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	path := filepath.Join(t.TempDir(), "fictional-ads.ts")
@@ -29,9 +29,7 @@ func TestAdDetectorReadsRealBlackAndSilenceMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	// The pass gets the test's whole two-minute bound: it runs below normal
-	// priority and a loaded runner can take most of that.
-	found, err := DetectAdBreaks(ctx, ffmpeg, path, 2*time.Minute, bgwork.Gate{})
+	found, err := detectAdBreaks(ctx, ffmpeg, path, 2*time.Minute, bgwork.Gate{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

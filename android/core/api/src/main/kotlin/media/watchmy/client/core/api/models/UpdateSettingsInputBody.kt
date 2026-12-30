@@ -25,7 +25,9 @@ package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.ActivitySettings
 import media.watchmy.client.core.api.models.ChallengeUpdate
+import media.watchmy.client.core.api.models.HouseholdLanguagesUpdate
 import media.watchmy.client.core.api.models.PlacesMaxMindUpdate
+import media.watchmy.client.core.api.models.PutAwayUpdate
 import media.watchmy.client.core.api.models.SubtitlesUpdate
 import media.watchmy.client.core.api.models.TurnstileUpdate
 import media.watchmy.client.core.api.models.UploadUpdate
@@ -41,8 +43,10 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param activity
+ * @param awayAnswer What setup was told about watching away from home: home (only at home for now) or away (API level 53).
  * @param backupKeep
  * @param challenge
+ * @param householdLanguages
  * @param hwDevice Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.
  * @param hwaccel
  * @param listsMdblistKey New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22).
@@ -55,6 +59,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param restoreKeys Let the Android app sign in again on a new phone with its restore key (on by default). API level 46.
  * @param scanIntervalMinutes
  * @param serverName Empty string goes back to the host name.
+ * @param setupPutAway
  * @param sortSkipArticles Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39).
  * @param subtitles
  * @param tmdbApiKey New key; empty string clears it; omit to keep.
@@ -70,11 +75,18 @@ data class UpdateSettingsInputBody (
     @SerialName(value = "activity")
     val activity: ActivitySettings? = null,
 
+    /* What setup was told about watching away from home: home (only at home for now) or away (API level 53). */
+    @SerialName(value = "awayAnswer")
+    val awayAnswer: UpdateSettingsInputBody.AwayAnswer? = null,
+
     @SerialName(value = "backupKeep")
     val backupKeep: kotlin.Long? = null,
 
     @SerialName(value = "challenge")
     val challenge: ChallengeUpdate? = null,
+
+    @SerialName(value = "householdLanguages")
+    val householdLanguages: HouseholdLanguagesUpdate? = null,
 
     /* Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index. */
     @SerialName(value = "hwDevice")
@@ -120,6 +132,9 @@ data class UpdateSettingsInputBody (
     @SerialName(value = "serverName")
     val serverName: kotlin.String? = null,
 
+    @SerialName(value = "setupPutAway")
+    val setupPutAway: PutAwayUpdate? = null,
+
     /* Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39). */
     @SerialName(value = "sortSkipArticles")
     val sortSkipArticles: kotlin.Boolean? = null,
@@ -147,6 +162,31 @@ data class UpdateSettingsInputBody (
 
 ) {
 
+    /**
+     * What setup was told about watching away from home: home (only at home for now) or away (API level 53).
+     *
+     * Values: home,away,unknown_default_open_api
+     */
+    @Serializable(with = AwayAnswerSerializer::class)
+    enum class AwayAnswer(val value: kotlin.String) {
+        @SerialName(value = "home") home("home"),
+        @SerialName(value = "away") away("away"),
+        @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
+
+    internal object AwayAnswerSerializer : KSerializer<AwayAnswer> {
+        override val descriptor = kotlin.String.serializer().descriptor
+
+        override fun deserialize(decoder: Decoder): AwayAnswer {
+            val value = decoder.decodeSerializableValue(kotlin.String.serializer())
+            return AwayAnswer.entries.firstOrNull { it.value == value }
+                ?: AwayAnswer.unknown_default_open_api
+        }
+
+        override fun serialize(encoder: Encoder, value: AwayAnswer) {
+            encoder.encodeSerializableValue(kotlin.String.serializer(), value.value)
+        }
+    }
     /**
      * Values: auto,software,videotoolbox,nvenc,qsv,vaapi,amf,rkmpp,unknown_default_open_api
      */

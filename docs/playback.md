@@ -403,6 +403,21 @@ has (never a commentary or audio description), otherwise on the file’s default
 adds audio languages without having chosen how subtitles start gets subtitles for audio they
 don’t follow.
 
+An admin can also set the household’s languages, audio and subtitle (servers from API level 53).
+Someone who has no audio languages of their own plays with the household’s, and the same goes
+for subtitle languages; their Settings shows the household’s list, marked as the household’s,
+until they save one. An empty list counts as none: clearing their own list goes back to the
+household’s. Settings says how many of the server’s accounts play with the household’s
+languages: those with no list of their own of either kind. An app that doesn’t read that mark shows the household’s languages as the
+person’s own, and saving them there makes them so. While their audio languages are the
+household’s and they haven’t chosen how subtitles start, they get subtitles for audio they
+don’t follow, as they would with a list of their own.
+
+A search for subtitles online, for someone with no subtitle languages of their own, asks for
+the languages set in the Server subtitle service section, and for the household’s subtitle
+languages only while none are set there. A video still starts on a subtitle track in the
+household’s languages.
+
 Subtitle size (Smaller, Normal, Larger, Largest), in Settings › Audio & subtitles, is each
 person's too, and each app draws its subtitles at it; subtitles drawn with their own styles
 (ASS) and those burned into the picture keep theirs. The browser and the Cast receiver draw

@@ -172,8 +172,17 @@ func adTimeout(durationMs, size int64) time.Duration {
 // restarted when a play or recording needs resources; interrupted evidence
 // is never committed. The caller stores successful results with Replace.
 // A file the pass could not read gives an errAdUnreadable error; ffmpeg not
-// starting at all, ErrNoDecoder.
+// starting at all, ErrNoDecoder. The pass runs at low priority.
 func DetectAdBreaks(ctx context.Context, ffmpeg, path string, timeout time.Duration, gate bgwork.Gate) ([]playback.Segment, error) {
+	return detectAdBreaks(ctx, ffmpeg, path, timeout, gate, true)
+}
+
+// detectAdBreaks is DetectAdBreaks with its pass at low priority or not.
+// Only tests of what the pass finds run it at normal priority: on macOS a
+// low pass gets almost no CPU while every core is busy, and 45 seconds of
+// broadcast that took 3.8 s took 40 s beside twelve busy loops on a
+// ten-core Mac, and over two minutes in a full run of the server's tests.
+func detectAdBreaks(ctx context.Context, ffmpeg, path string, timeout time.Duration, gate bgwork.Gate, low bool) ([]playback.Segment, error) {
 	if ffmpeg == "" {
 		ffmpeg = "ffmpeg"
 	}
@@ -182,7 +191,7 @@ func DetectAdBreaks(ctx context.Context, ffmpeg, path string, timeout time.Durat
 	}
 	var result []playback.Segment
 	err := gate.Run(ctx, func(ctx context.Context) error {
-		evidence, err := adPass(ctx, ffmpeg, path, timeout, true)
+		evidence, err := adPass(ctx, ffmpeg, path, timeout, low)
 		if err != nil {
 			return err
 		}

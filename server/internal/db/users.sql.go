@@ -9,6 +9,33 @@ import (
 	"context"
 )
 
+const countLanguageFollowers = `-- name: CountLanguageFollowers :one
+SELECT CAST(COUNT(*) AS INTEGER) AS people,
+    CAST(COALESCE(SUM(CASE WHEN EXISTS (
+        SELECT 1 FROM user_preferences p
+        WHERE p.user_id = users.id
+          AND p.key IN ('audio.languages', 'subtitles.languages')
+          AND json_valid(p.value) AND json_type(p.value) = 'array' AND json_array_length(p.value) > 0
+    ) THEN 0 ELSE 1 END), 0) AS INTEGER) AS on_household
+FROM users
+`
+
+type CountLanguageFollowersRow struct {
+	People      int64 `json:"people"`
+	OnHousehold int64 `json:"on_household"`
+}
+
+// The accounts, and those of them with no language list of their own,
+// audio or subtitles, who play with the household's. A list kept empty,
+// or one that can't be read, is none, as the playback preferences read it.
+// One look in user_preferences' key for each account.
+func (q *Queries) CountLanguageFollowers(ctx context.Context) (CountLanguageFollowersRow, error) {
+	row := q.db.QueryRowContext(ctx, countLanguageFollowers)
+	var i CountLanguageFollowersRow
+	err := row.Scan(&i.People, &i.OnHousehold)
+	return i, err
+}
+
 const countUsers = `-- name: CountUsers :one
 SELECT COUNT(*) FROM users
 `
@@ -63,18 +90,29 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, name, password_hash, is_admin)
-VALUES ((SELECT last_id + 1 FROM account_sequence WHERE singleton = 1), ?, ?, ?) RETURNING id, name, password_hash, is_admin, created_at, updated_at, record_history, seerr_user_id
+INSERT INTO users (id, name, password_hash, is_admin, features_seen_page, features_seen_strip)
+VALUES ((SELECT last_id + 1 FROM account_sequence WHERE singleton = 1), ?, ?, ?, ?, ?) RETURNING id, name, password_hash, is_admin, created_at, updated_at, record_history, seerr_user_id, features_seen_page, features_seen_strip, features_seen_setup_strip
 `
 
 type CreateUserParams struct {
-	Name         string `json:"name"`
-	PasswordHash string `json:"password_hash"`
-	IsAdmin      int64  `json:"is_admin"`
+	Name              string `json:"name"`
+	PasswordHash      string `json:"password_hash"`
+	IsAdmin           int64  `json:"is_admin"`
+	FeaturesSeenPage  string `json:"features_seen_page"`
+	FeaturesSeenStrip string `json:"features_seen_strip"`
 }
 
+// features_seen_page and features_seen_strip are the server's version as
+// the account is made: nothing it had then is new to the account. Its
+// features_seen_setup_strip stays ”: it has setup's steps still to see.
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRowContext(ctx, createUser, arg.Name, arg.PasswordHash, arg.IsAdmin)
+	row := q.db.QueryRowContext(ctx, createUser,
+		arg.Name,
+		arg.PasswordHash,
+		arg.IsAdmin,
+		arg.FeaturesSeenPage,
+		arg.FeaturesSeenStrip,
+	)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -85,6 +123,9 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UpdatedAt,
 		&i.RecordHistory,
 		&i.SeerrUserID,
+		&i.FeaturesSeenPage,
+		&i.FeaturesSeenStrip,
+		&i.FeaturesSeenSetupStrip,
 	)
 	return i, err
 }
@@ -246,6 +287,23 @@ func (q *Queries) GetActiveSessionByID(ctx context.Context, arg GetActiveSession
 	return i, err
 }
 
+const getFeaturesSeen = `-- name: GetFeaturesSeen :one
+SELECT features_seen_page, features_seen_strip, features_seen_setup_strip FROM users WHERE id = ?
+`
+
+type GetFeaturesSeenRow struct {
+	FeaturesSeenPage       string `json:"features_seen_page"`
+	FeaturesSeenStrip      string `json:"features_seen_strip"`
+	FeaturesSeenSetupStrip string `json:"features_seen_setup_strip"`
+}
+
+func (q *Queries) GetFeaturesSeen(ctx context.Context, id int64) (GetFeaturesSeenRow, error) {
+	row := q.db.QueryRowContext(ctx, getFeaturesSeen, id)
+	var i GetFeaturesSeenRow
+	err := row.Scan(&i.FeaturesSeenPage, &i.FeaturesSeenStrip, &i.FeaturesSeenSetupStrip)
+	return i, err
+}
+
 const getSession = `-- name: GetSession :one
 SELECT s.token_hash, s.public_id, s.user_id, s.kind, s.last_seen_at, s.last_ip, s.expires_at, u.name, u.is_admin, s.for_approval
 FROM sessions s JOIN users u ON u.id = s.user_id
@@ -300,7 +358,7 @@ func (q *Queries) GetSessionOwner(ctx context.Context, publicID string) (int64, 
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, name, password_hash, is_admin, created_at, updated_at, record_history, seerr_user_id FROM users WHERE id = ?
+SELECT id, name, password_hash, is_admin, created_at, updated_at, record_history, seerr_user_id, features_seen_page, features_seen_strip, features_seen_setup_strip FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -315,12 +373,15 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.UpdatedAt,
 		&i.RecordHistory,
 		&i.SeerrUserID,
+		&i.FeaturesSeenPage,
+		&i.FeaturesSeenStrip,
+		&i.FeaturesSeenSetupStrip,
 	)
 	return i, err
 }
 
 const getUserByName = `-- name: GetUserByName :one
-SELECT id, name, password_hash, is_admin, created_at, updated_at, record_history, seerr_user_id FROM users WHERE name = ?
+SELECT id, name, password_hash, is_admin, created_at, updated_at, record_history, seerr_user_id, features_seen_page, features_seen_strip, features_seen_setup_strip FROM users WHERE name = ?
 `
 
 func (q *Queries) GetUserByName(ctx context.Context, name string) (User, error) {
@@ -335,6 +396,9 @@ func (q *Queries) GetUserByName(ctx context.Context, name string) (User, error) 
 		&i.UpdatedAt,
 		&i.RecordHistory,
 		&i.SeerrUserID,
+		&i.FeaturesSeenPage,
+		&i.FeaturesSeenStrip,
+		&i.FeaturesSeenSetupStrip,
 	)
 	return i, err
 }
@@ -396,6 +460,35 @@ func (q *Queries) ListSessions(ctx context.Context, expiresAt string) ([]ListSes
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSignInAddressesSince = `-- name: ListSignInAddressesSince :many
+SELECT DISTINCT last_ip FROM sessions WHERE last_seen_at >= ? AND last_ip != ''
+`
+
+// The addresses sign-ins used since a time, for whether anyone reached the
+// server from outside: sessions are few, so the table is read whole.
+func (q *Queries) ListSignInAddressesSince(ctx context.Context, lastSeenAt string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSignInAddressesSince, lastSeenAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var last_ip string
+		if err := rows.Scan(&last_ip); err != nil {
+			return nil, err
+		}
+		items = append(items, last_ip)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -479,7 +572,7 @@ func (q *Queries) ListUserSessions(ctx context.Context, arg ListUserSessionsPara
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, name, password_hash, is_admin, created_at, updated_at, record_history, seerr_user_id FROM users ORDER BY name COLLATE NOCASE
+SELECT id, name, password_hash, is_admin, created_at, updated_at, record_history, seerr_user_id, features_seen_page, features_seen_strip, features_seen_setup_strip FROM users ORDER BY name COLLATE NOCASE
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -500,6 +593,9 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.UpdatedAt,
 			&i.RecordHistory,
 			&i.SeerrUserID,
+			&i.FeaturesSeenPage,
+			&i.FeaturesSeenStrip,
+			&i.FeaturesSeenSetupStrip,
 		); err != nil {
 			return nil, err
 		}
@@ -512,6 +608,35 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const markFeaturesSeen = `-- name: MarkFeaturesSeen :exec
+UPDATE users SET
+    features_seen_page = CASE WHEN CAST(?1 AS INTEGER) = 1 THEN CAST(?2 AS TEXT) ELSE features_seen_page END,
+    features_seen_strip = CASE WHEN CAST(?3 AS INTEGER) = 1 THEN CAST(?2 AS TEXT) ELSE features_seen_strip END,
+    features_seen_setup_strip = CASE WHEN CAST(?4 AS INTEGER) = 1 THEN CAST(?2 AS TEXT) ELSE features_seen_setup_strip END
+WHERE id = ?5
+`
+
+type MarkFeaturesSeenParams struct {
+	Page       int64  `json:"page"`
+	Version    string `json:"version"`
+	Strip      int64  `json:"strip"`
+	SetupStrip int64  `json:"setup_strip"`
+	ID         int64  `json:"id"`
+}
+
+// Sets the version of what was seen: the page's, the strip's, the setup
+// strip's, or any of them together.
+func (q *Queries) MarkFeaturesSeen(ctx context.Context, arg MarkFeaturesSeenParams) error {
+	_, err := q.db.ExecContext(ctx, markFeaturesSeen,
+		arg.Page,
+		arg.Version,
+		arg.Strip,
+		arg.SetupStrip,
+		arg.ID,
+	)
+	return err
 }
 
 const setUserRecordHistory = `-- name: SetUserRecordHistory :exec

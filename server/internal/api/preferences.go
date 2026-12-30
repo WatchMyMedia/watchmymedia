@@ -141,12 +141,21 @@ func registerPreferences(h huma.API, deps Deps) {
 	})
 }
 
+// loadPreferences is a person's preferences as everything reads them: the
+// server's choices of track, subtitle and download, and the apps, through
+// getPreferences. A person who has saved no list of languages of their own
+// has the household's in its place, so the apps show and choose what the
+// server plays. A saved list, empty included, is the person's own: someone
+// who cleared theirs plays the file's default.
 func loadPreferences(ctx context.Context, deps Deps, userID int64) (Preferences, error) {
 	p := DefaultPreferences()
 	rows, err := deps.Queries.ListUserPreferences(ctx, userID)
 	if err != nil {
 		return p, err
 	}
+	// A list of the person's own counts only when it names a language: an
+	// empty one saved is no list, and the household's apply.
+	ownAudio, ownSubtitles, choseSubtitles := false, false, false
 	for _, r := range rows {
 		if r.Key == "audio.dialogueBoost" || r.Key == "audio.reduceLoudSounds" {
 			if saved := db.ParseTime(r.UpdatedAt); saved.After(p.Audio.SoundSaved) {
@@ -163,20 +172,22 @@ func loadPreferences(ctx context.Context, deps Deps, userID int64) (Preferences,
 				p.LiveTVReminderMinutes = m
 			}
 		case r.Key == "subtitles.mode":
+			choseSubtitles = true
 			if validSubtitleMode(r.Value) {
 				p.Subtitles.Mode = r.Value
 			}
 		case r.Key == "subtitles.automaticDownload":
 			p.Subtitles.AutomaticDownload = r.Value == "true"
 		case r.Key == "subtitles.foreignAudio":
+			choseSubtitles = true
 			p.Subtitles.ForeignAudio = r.Value == "true"
 		case r.Key == "subtitles.languages":
 			if langs, ok := storedLanguages(r.Value); ok {
-				p.Subtitles.Languages = langs
+				p.Subtitles.Languages, ownSubtitles = langs, len(langs) > 0
 			}
 		case r.Key == "audio.languages":
 			if langs, ok := storedLanguages(r.Value); ok {
-				p.Audio.Languages = langs
+				p.Audio.Languages, ownAudio = langs, len(langs) > 0
 			}
 		case r.Key == "audio.dialogueBoost":
 			if playback.ValidEffect(r.Value) {
@@ -196,7 +207,39 @@ func loadPreferences(ctx context.Context, deps Deps, userID int64) (Preferences,
 			}
 		}
 	}
+	if err := householdLanguages(ctx, deps, &p, ownAudio, ownSubtitles); err != nil {
+		return p, err
+	}
+	// The household's audio languages say what the person follows, as their
+	// own would: someone who never chose how subtitles start gets them for
+	// audio in any other language, as saving a list of their own gives them.
+	if p.Audio.LanguagesFromHousehold && !choseSubtitles {
+		p.Subtitles.ForeignAudio = true
+	}
 	return p, nil
+}
+
+// householdLanguages gives p the household's languages of each kind the
+// person has none of their own of.
+func householdLanguages(ctx context.Context, deps Deps, p *Preferences, ownAudio, ownSubtitles bool) error {
+	if (ownAudio && ownSubtitles) || deps.Settings == nil {
+		return nil
+	}
+	audio, subs, err := deps.Settings.HouseholdLanguages(ctx)
+	if err != nil {
+		return err
+	}
+	if !ownAudio && len(audio) > 0 {
+		if langs, err := canonicalLanguages(audio, "audio"); err == nil {
+			p.Audio.Languages, p.Audio.LanguagesFromHousehold = langs, true
+		}
+	}
+	if !ownSubtitles && len(subs) > 0 {
+		if langs, err := canonicalLanguages(subs, "subtitle"); err == nil {
+			p.Subtitles.Languages, p.Subtitles.LanguagesFromHousehold = langs, true
+		}
+	}
+	return nil
 }
 
 func validSubtitleMode(mode string) bool { return mode == "off" || mode == "forced" || mode == "on" }
@@ -331,6 +374,20 @@ func savePreferencePatch(ctx context.Context, deps Deps, userID int64, in *Updat
 	}
 	if len(changes) == 0 {
 		return nil
+	}
+	// Someone on the household's audio languages reads foreign audio as on
+	// until they choose (loadPreferences). Saving the mode alone, as an
+	// older app does with the one it shows, would choose it off: it is
+	// saved as they read it.
+	_, modeOnly := changes["subtitles.mode"]
+	if _, foreign := changes["subtitles.foreignAudio"]; modeOnly && !foreign && !addsAudioLanguages {
+		p, err := loadPreferences(ctx, deps, userID)
+		if err != nil {
+			return err
+		}
+		if p.Audio.LanguagesFromHousehold && p.Subtitles.ForeignAudio {
+			changes["subtitles.foreignAudio"] = "true"
+		}
 	}
 	tx, err := deps.Conn.BeginTx(ctx, nil)
 	if err != nil {
