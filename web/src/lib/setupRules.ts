@@ -1,4 +1,8 @@
-import { liveTVSetupPlan, type LiveSetupStep } from './liveTVSettingsRules'
+import { liveTVSetupPlan, type LiveSetupStep, type SetupStepKey } from './liveTVSettingsRules'
+import type { components } from '../api/schema'
+import type { FlowStep } from './flowSteps'
+import { languageName } from './format'
+import { encoderLabel, encoderTest, failureAdvice } from './transcodingSettings'
 
 export type LibraryType = 'movie' | 'tv'
 /** A card's typed folders: `path` makes the library, and each of `more` is another folder of it. */
@@ -81,22 +85,11 @@ export function sourcesNext(saved: LibraryType[], drafts: FolderDrafts, tunerSav
   const plan = liveTVSetupPlan(saved.length + made.length, tunerSaved)
   // One folder a card, each making its library, is named for what it makes; anything more is counted.
   const label = toAdd.length === 0
-    ? `Next: ${plan.hasLibraries ? 'metadata' : 'transcoding'}`
+    ? `Continue to ${plan.steps[1].label}`
     : folders === made.length
       ? `Add ${toAdd.length === 1 ? libraryLabel(toAdd[0]) : 'folders'} and continue`
       : `Add ${folders.toLocaleString()} folder${folders === 1 ? '' : 's'} and continue`
   return { toAdd, plan, label, enabled: plan.canContinue }
-}
-
-/**
- * The Done step's first line. Scan progress is Library status, in the
- * account menu, as Home says too: there has been no ⟳ button since 2.2.0.
- */
-export function setupDoneLine(hasLibraries: boolean, tmdbConfigured: boolean | undefined) {
-  if (!hasLibraries) return 'Your server opens on Live TV. Add movie or TV folders any time in Settings › Libraries; setup won’t ask again.'
-  return tmdbConfigured
-    ? 'Your folders are saved. Titles and posters appear as your files are scanned. Library status in your account menu says how the scan is going.'
-    : 'Your folders are saved. You can watch files now and add posters and title details later.'
 }
 
 /** Said under Next when adding a folder failed, so the way on is clear. */
@@ -110,18 +103,394 @@ export function folderFailedHint(type: LibraryType) {
   return `${libraryLabel(type)} was added. Fix its other folder, or remove it to carry on without it.`
 }
 
-const steps: LiveSetupStep[] = ['sources', 'tmdb', 'subtitles', 'transcode', 'done']
+const steps: LiveSetupStep[] = ['sources', 'tmdb', 'subtitles', 'away', 'transcode', 'done']
 
-/** `/setup?step=…`: an unknown step is step one. */
+/** `/setup?step=…`: a step it doesn't know is no step, which opens the first one that isn't done. */
 export function validateSetupSearch(search: Record<string, unknown>): { step?: LiveSetupStep } {
-  const step = steps.find((s) => s === search.step)
-  return { step: step === 'sources' ? undefined : step }
+  return { step: steps.find((s) => s === search.step) }
 }
 
-/** The step to show: one this server's path has, and never past step one before it can carry on. */
-export function setupStep(requested: LiveSetupStep | undefined, plan: ReturnType<typeof liveTVSetupPlan>): LiveSetupStep {
-  if (!requested || !plan.canContinue) return 'sources'
-  return plan.steps.some(([s]) => s === requested) ? requested : 'sources'
+export type SetupPlan = ReturnType<typeof liveTVSetupPlan>
+
+/**
+ * The screen to show. Until there is something to watch, only step one.
+ * A step this server's path has opens as asked, on a server set up long
+ * ago too, so a link can open any step. With no step, or one this path
+ * leaves out, setup opens the first step that isn't done, and the last
+ * screen when every one is.
+ */
+export function setupStep(requested: LiveSetupStep | undefined, plan: SetupPlan, done: (key: SetupStepKey) => boolean = () => false): LiveSetupStep {
+  if (!plan.canContinue) return 'sources'
+  if (requested === 'done' || (requested && plan.steps.some((s) => s.key === requested))) return requested
+  return plan.steps.find((s) => !done(s.key))?.key ?? 'done'
+}
+
+/** The step after this one, and after the last the last screen. */
+export function stepAfter(plan: SetupPlan, step: LiveSetupStep): LiveSetupStep {
+  const at = plan.steps.findIndex((s) => s.key === step)
+  return at >= 0 && at < plan.steps.length - 1 ? plan.steps[at + 1].key : 'done'
+}
+
+/** What Back goes to: the step before, named. None on step one, and none on the last screen. */
+export function backFrom(plan: SetupPlan, step: LiveSetupStep): { key: SetupStepKey; label: string } | null {
+  const at = plan.steps.findIndex((s) => s.key === step)
+  return at > 0 ? plan.steps[at - 1] : null
+}
+
+/** Where setup's Exit goes. */
+export const FEATURES_HREF = '/settings/features'
+
+/**
+ * Exit leaves for Setup & features, where what is left waits. That page
+ * needs something to watch, so step one has no Exit until there is.
+ */
+export function setupExit(plan: SetupPlan): { label: string; href: string } | null {
+  return plan.canContinue ? { label: 'Setup & features', href: FEATURES_HREF } : null
+}
+
+/** A step's own address. */
+export function setupHref(step: LiveSetupStep) {
+  return `/setup?step=${step}`
+}
+
+/**
+ * The stepper's line on a phone: "Step 2 of 5 · Posters, details and
+ * trailers · next: Languages and subtitles", "· the last step" on the last,
+ * and "Done · 5 steps" on the last screen.
+ */
+export function setupPhoneLine(plan: SetupPlan, step: LiveSetupStep): string {
+  const n = plan.steps.length
+  if (step === 'done') return `Done · ${n} steps`
+  const at = plan.steps.findIndex((s) => s.key === step)
+  if (at < 0) return ''
+  const next = plan.steps[at + 1]
+  return `Step ${at + 1} of ${n} · ${plan.steps[at].label} · ${next ? `next: ${next.label}` : 'the last step'}`
+}
+
+// ---------------------------------------------------------------- what is set up
+
+/** What setup reads from the server's replies to say what each step left. */
+export type SetupFacts = {
+  /** Each library's type, how many folders it reads, and whether it is being scanned. */
+  libraries: { type: LibraryType; folders: number; scanning?: boolean }[]
+  /** Saved tuners, and the channels they list where that is known. */
+  tuners: number
+  channels?: number
+  tmdb: { configured: boolean; hint?: string; fromConfig?: boolean }
+  trailers: boolean
+  /** The household's languages, in order. */
+  languages: string[]
+  openSubtitles: 'unavailable' | 'signed-in' | 'failed' | 'signed-out'
+  /** What step four was told; '' when it wasn't answered. */
+  away: '' | 'home' | 'away'
+  /** A name that reaches the server is kept and sign-in protection is on. */
+  awayReady: boolean
+  /** How video is converted: the encoder in use, the one chosen, and its test. */
+  encoder?: { using: string; chosen: string; test: 'testing' | 'passed' | 'failed' }
+  /** Nightly backups kept; 0 is off. */
+  backupKeep: number
+}
+
+type Settings = components['schemas']['Settings']
+
+/** The facts from the replies setup reads: the libraries, the tuners, the settings and what step four was told. */
+export function setupFacts(input: {
+  libraries: readonly { type: string; folders?: readonly unknown[]; scan?: unknown }[]
+  tuners: number
+  channels?: number
+  settings: Settings
+  household: string[]
+  away: '' | 'home' | 'away'
+}): SetupFacts {
+  const s = input.settings
+  const sub = s.subtitles
+  const protection = s.challenge?.enabled ?? s.turnstile?.enabled ?? false
+  const caps = s.capabilities
+  return {
+    libraries: input.libraries.filter((l): l is typeof l & { type: LibraryType } => l.type === 'movie' || l.type === 'tv').map((l) => ({ type: l.type, folders: l.folders?.length ?? 1, scanning: !!l.scan })),
+    tuners: input.tuners,
+    channels: input.channels,
+    tmdb: { configured: s.tmdbConfigured, hint: s.tmdbKeyHint, fromConfig: s.tmdbKeyFromConfig },
+    trailers: s.trailersYouTube !== false,
+    languages: input.household,
+    openSubtitles: !sub.available ? 'unavailable' : !sub.username ? 'signed-out' : sub.account ? 'signed-in' : 'failed',
+    away: input.away,
+    awayReady: !!s.outsideAddress && protection,
+    encoder: caps ? { using: caps.hwaccel === 'software' ? 'Software encoder' : encoderLabel(caps.hwaccel), chosen: s.hwaccel === 'auto' ? 'Auto' : encoderLabel(s.hwaccel), test: encoderTest(s.hwaccel, caps) } : undefined,
+    backupKeep: s.backupKeep,
+  }
+}
+
+/**
+ * Whether a step's work is saved. Video conversion has an answer by itself,
+ * so it is always done; Away from home is done at home, or away once the
+ * name and sign-in protection are in place.
+ */
+export function stepDone(key: SetupStepKey, facts: SetupFacts): boolean {
+  switch (key) {
+    case 'sources': return facts.libraries.length > 0 || facts.tuners > 0
+    case 'tmdb': return facts.tmdb.configured
+    case 'subtitles': return facts.languages.length > 0
+    case 'away': return facts.away === 'home' || (facts.away === 'away' && facts.awayReady)
+    case 'transcode': return true
+  }
+}
+
+/**
+ * The steps as the stepper draws them: a step behind this one, or any on
+ * the last screen, that isn't done is Skipped, or For later when the
+ * answer was away from home too.
+ */
+export function stepperSteps(plan: SetupPlan, step: LiveSetupStep, facts?: SetupFacts): FlowStep[] {
+  const at = step === 'done' ? plan.steps.length : plan.steps.findIndex((s) => s.key === step)
+  return plan.steps.map((s, i) => {
+    if (!facts || i >= at || stepDone(s.key, facts)) return { key: s.key, label: s.label }
+    return { key: s.key, label: s.label, skipped: true, note: s.key === 'away' && facts.away === 'away' ? 'For later' : 'Skipped' }
+  })
+}
+
+/** "English, then Spanish", "English, Spanish, then French". */
+export function languagesLine(tags: readonly string[]): string {
+  const names = tags.map((t) => languageName(t))
+  if (names.length <= 1) return names[0] ?? ''
+  return `${names.slice(0, -1).join(', ')}, then ${names[names.length - 1]}`
+}
+
+/** What skipping a step costs, beside Skip for now. */
+export function skipCost(key: 'tmdb' | 'subtitles', openSubtitles: SetupFacts['openSubtitles']): string {
+  if (key === 'tmdb') return 'If you skip: titles won’t be matched, and there are no posters, until a key is added.'
+  return openSubtitles === 'unavailable' || openSubtitles === 'signed-in'
+    ? 'If you skip: each person chooses their own.'
+    : 'If you skip: each person chooses their own, and downloads stay at 5 a day without an account.'
+}
+
+function foldersWhat(facts: SetupFacts): string {
+  const types = libraryTypes.filter((t) => facts.libraries.some((l) => l.type === t))
+  return types.map(libraryLabel).join(' and ')
+}
+
+function count(n: number, one: string, many = `${one}s`) {
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`
+}
+
+export type DoneLine = { key: string; title: string; detail: string }
+export type ToDoLine = DoneLine & { link: { label: string; href: string } }
+export type NextLine = { key: string; title: string; detail: string; href: string }
+
+/** Away from home opened from setup comes back to setup's last step. */
+export const AWAY_TASK_FROM_SETUP = '/settings/security/away?from=setup'
+
+/**
+ * The last screen: what is set up, what is still to do with what it costs
+ * and a link to it, at most three things to do next, and the filled button.
+ */
+export function doneScreen(plan: SetupPlan, facts: SetupFacts) {
+  const done = (key: SetupStepKey) => plan.steps.some((s) => s.key === key) && stepDone(key, facts)
+  const setUp: DoneLine[] = []
+  const toDo: ToDoLine[] = []
+  if (facts.libraries.length) {
+    const folders = facts.libraries.reduce((n, l) => n + Math.max(1, l.folders), 0)
+    const scanning = facts.libraries.some((l) => l.scanning)
+    setUp.push({ key: 'folders', title: foldersWhat(facts), detail: `${count(folders, 'folder')}${scanning ? ', being scanned' : ''}` })
+  }
+  if (facts.tuners) {
+    setUp.push({ key: 'live-tv', title: 'Live TV', detail: `${count(facts.tuners, 'HDHomeRun tuner')}${facts.channels ? `, ${count(facts.channels, 'channel')}` : ''}` })
+  }
+  for (const { key, label } of plan.steps) {
+    if (key === 'sources') continue
+    if (done(key)) {
+      setUp.push({ key, title: label, detail: setUpDetail(key, facts) })
+    } else {
+      toDo.push({ key, title: label, ...stillToDo(key, facts) })
+    }
+  }
+  if (facts.backupKeep > 0) {
+    setUp.push({ key: 'backups', title: 'Backups run nightly', detail: `${facts.backupKeep.toLocaleString()} ${facts.backupKeep === 1 ? 'is' : 'are'} kept. Change it in Settings › Backups.` })
+  } else {
+    toDo.push({ key: 'backups', title: 'Backups', detail: 'Nightly backups are off, so nothing is kept to restore from.', link: { label: 'Turn them on', href: '/settings/backups' } })
+  }
+  const skipped = toDo.filter((t) => t.key !== 'backups').length
+  const lede = plan.hasLibraries
+    ? ['Your scan has already started. Go to Home does not start it again.', skippedLine(skipped)].filter(Boolean).join(' ')
+    : ['Admins can watch for now. Choose who can watch, which channels show and guide listings in Settings › Live TV.', skippedLine(skipped)].filter(Boolean).join(' ')
+  const next: NextLine[] = plan.hasLibraries
+    ? [
+        { key: 'people', title: 'Add the people who’ll watch', detail: 'An account each, with their own place in every show.', href: '/settings/users/add' },
+        { key: 'apps', title: 'Get the apps', detail: 'For phones, tablets and TVs, and a link that opens them on this server.', href: APPS_HREF },
+        { key: 'features', title: 'See what else this server can do', detail: 'Live TV, requests, review scores, Plex and more, in Setup & features.', href: FEATURES_HREF },
+      ]
+    : [
+        { key: 'live-tv-access', title: 'Choose who can watch Live TV', detail: 'Admins only until you say otherwise.', href: '/settings/live-tv/access' },
+        { key: 'apps', title: 'Get the apps', detail: 'For phones, tablets and TVs, and a link that opens them on this server.', href: APPS_HREF },
+        { key: 'features', title: 'See what else this server can do', detail: 'Movie and TV folders, requests, Plex and more, in Setup & features.', href: FEATURES_HREF },
+      ]
+  return {
+    lede,
+    setUp,
+    toDo,
+    next,
+    /** With a tuner and no folders, why the key and the languages weren't asked for. */
+    note: plan.hasLibraries ? undefined : 'With a tuner and no folders there are no titles to match, so the key and the languages are not asked for. Both are in Setup & features once a folder is added.',
+    finish: plan.hasLibraries ? { label: 'Go to Home', href: '/' } : { label: 'Open Live TV', href: '/live-tv' },
+  }
+}
+
+/** Where Get the apps goes: each app's store, and how to open it on this server. */
+export const APPS_HREF = 'https://watchmy.media/download'
+
+function skippedLine(n: number): string {
+  if (n === 0) return ''
+  if (n === 1) return 'One step was skipped, and it waits in Setup & features.'
+  return `${n === 2 ? 'Two' : n === 3 ? 'Three' : n.toLocaleString()} steps were skipped, and ${n === 2 ? 'both' : 'all of them'} wait in Setup & features.`
+}
+
+function setUpDetail(key: SetupStepKey, facts: SetupFacts): string {
+  switch (key) {
+    case 'tmdb': {
+      const key = facts.tmdb.fromConfig && !facts.tmdb.hint ? 'TMDB key from config.yaml' : facts.tmdb.hint ? `TMDB key ending ${facts.tmdb.hint.replace(/^[…•*.\s]+/, '')}` : 'TMDB key saved'
+      return `${key} · Trailers from YouTube ${facts.trailers ? 'on' : 'off'}`
+    }
+    case 'subtitles': {
+      const account = facts.openSubtitles === 'signed-in' ? ' · OpenSubtitles signed in' : facts.openSubtitles === 'unavailable' ? '' : ' · No OpenSubtitles account'
+      return `${languagesLine(facts.languages)}${account}`
+    }
+    case 'away': return facts.away === 'home' ? 'Only at home for now' : 'Away from home too: the name and sign-in protection are set up'
+    case 'transcode': return encoderDetail(facts.encoder)
+    default: return ''
+  }
+}
+
+function encoderDetail(e: SetupFacts['encoder']): string {
+  if (!e) return 'Chosen automatically'
+  if (e.test === 'testing') return `${e.using}, being tested`
+  if (e.test === 'failed') return `${e.using} for now: ${e.chosen} didn’t pass its test`
+  return `${e.using}, tested`
+}
+
+function stillToDo(key: SetupStepKey, facts: SetupFacts): { detail: string; link: { label: string; href: string } } {
+  switch (key) {
+    case 'tmdb': return { detail: 'Titles aren’t matched, and there are no posters, until a key is added.', link: { label: 'Add a TMDB key', href: setupHref('tmdb') } }
+    case 'subtitles': return {
+      detail: facts.openSubtitles === 'unavailable' || facts.openSubtitles === 'signed-in' ? 'Each person chooses their own.' : 'Each person chooses their own, and downloads stay at 5 a day without an account.',
+      link: { label: 'Choose languages', href: setupHref('subtitles') },
+    }
+    case 'away': return facts.away === 'away'
+      ? { detail: 'People away from home can’t sign in safely until a name reaches this server and sign-in protection is on.', link: { label: 'Set it up now', href: AWAY_TASK_FROM_SETUP } }
+      : { detail: 'Not answered yet: whether anyone will watch away from home.', link: { label: 'Answer it', href: setupHref('away') } }
+    default: return { detail: '', link: { label: 'Open it', href: setupHref(key) } }
+  }
+}
+
+// ---------------------------------------------------------------- the steps' words
+
+/** Why TMDB or the server turned the key down. Nothing was saved either way. */
+export function keyRefusal(status: number, words: string): { title: string; body: string } {
+  if (status === 422) return { title: 'TMDB didn’t accept this key', body: 'The key you pasted isn’t saved. Check that it is the short API Key, 32 characters long, and paste it again.' }
+  if (status === 503) return { title: 'Couldn’t reach TMDB, so the key wasn’t saved', body: 'Check the server’s internet connection and try again, or skip this step for now.' }
+  return { title: 'The key wasn’t saved', body: words }
+}
+
+/** Why OpenSubtitles or the server turned the login down: the languages are never affected. */
+export function accountRefusal(status: number, words: string): { title: string; body: string } {
+  if (status === 422) return { title: 'OpenSubtitles didn’t accept that username and password', body: 'The account isn’t saved, and your languages aren’t affected. Check both at opensubtitles.com, or carry on without an account.' }
+  if (status === 502) return { title: 'Couldn’t reach OpenSubtitles, so the account isn’t saved', body: 'Your languages aren’t affected. Check the server’s internet connection and try again, or carry on without an account.' }
+  return { title: 'The account isn’t saved', body: `${words} Your languages aren’t affected.` }
+}
+
+type Caps = NonNullable<Settings['capabilities']>
+
+/**
+ * Video conversion's step: the encoder in use with its pill and line, and,
+ * when the one chosen failed its test, what that means for setup.
+ */
+export function conversionWords(preference: string, caps: Caps | undefined): {
+  name: string
+  pill: { tone: 'ok' | 'warn' | 'off'; label: string }
+  line: string
+  failed?: { title: string; body: string }
+} {
+  const test = encoderTest(preference, caps)
+  if (!caps || test === 'testing') {
+    return { name: preference === 'auto' ? 'Choosing an encoder' : encoderLabel(preference), pill: { tone: 'off', label: 'Testing' }, line: 'The server is converting a short clip to see what it can do. This takes a minute or so.' }
+  }
+  const software = caps.hwaccel === 'software'
+  const name = software ? 'Software encoder' : encoderLabel(caps.hwaccel)
+  const height = caps.maxHeight >= 2160 ? 'up to 4K' : 'up to 1080p'
+  if (test === 'failed') {
+    return {
+      name,
+      pill: { tone: 'warn', label: 'In use for now' },
+      line: `${software ? 'This server’s processor converts video' : `${name} converts video`}: ${height}.`,
+      failed: {
+        title: `${encoderLabel(preference)} failed its test`,
+        body: `${software ? 'This server’s processor' : name} converts video for now, and setup can finish as it is. ${failureAdvice(preference).replace(/test again\.$/, 'check again here or in Settings › Transcoding.')}`,
+      },
+    }
+  }
+  const how = preference === 'auto' ? 'Chosen automatically.' : 'Chosen in Settings.'
+  return { name, pill: { tone: 'ok', label: 'Working' }, line: `${how} The test converted a short clip with ${software ? 'this server’s processor' : 'this server’s GPU'}: ${height}.` }
+}
+
+// ---------------------------------------------------------------- leaving
+
+export type LeaveWords = { title: string; lede: string; stays: string; lost: string; after: string }
+
+/**
+ * The leave check on a step with something typed: what stays (what the
+ * steps before saved) and what is lost. Moving between steps never asks;
+ * leaving setup does.
+ */
+export function leaveWords(step: 'tmdb' | 'subtitles', facts: SetupFacts, typed: { languages?: boolean; account?: boolean } = {}): LeaveWords {
+  const stays: string[] = []
+  if (facts.libraries.length) stays.push(`your ${foldersWhat(facts)} folders`)
+  if (facts.tuners) stays.push('your tuner')
+  if (step === 'subtitles' && facts.tmdb.configured) stays.push('the TMDB key')
+  if (facts.libraries.length) stays.push('the scan that has started')
+  const staysLine = stays.length > 1 ? `${stays.slice(0, -1).join(', ')}, and ${stays[stays.length - 1]}.` : `${stays[0] ?? 'what the steps before saved'}.`
+  const after = 'The step waits in Setup & features, where you can come back to it.'
+  if (step === 'tmdb') return { title: 'Leave setup without saving the key?', lede: 'The TMDB key you pasted hasn’t been checked or saved.', stays: staysLine, lost: 'the key in the field.', after }
+  const both = typed.languages && typed.account
+  return {
+    title: typed.languages ? 'Leave setup without saving the languages?' : 'Leave setup without signing in?',
+    lede: both ? 'The languages you chose aren’t saved, and the OpenSubtitles login you typed hasn’t been checked.' : typed.languages ? 'The languages you chose aren’t saved.' : 'The OpenSubtitles login you typed hasn’t been checked or saved.',
+    stays: staysLine,
+    lost: both ? 'the languages you chose, and the username and password.' : typed.languages ? 'the languages you chose.' : 'the username and password you typed.',
+    after,
+  }
+}
+
+// ---------------------------------------------------------------- the household's languages
+
+/** The line under each language: which comes first, and when the others are used. */
+export function languageNote(tags: readonly string[], index: number): string {
+  if (index === 0) return 'Used first'
+  if (index === 1) return `When a title has no ${languageName(tags[0])}`
+  if (index === 2) return `When a title has neither ${languageName(tags[0])} nor ${languageName(tags[1])}`
+  return 'When a title has none of those above'
+}
+
+/**
+ * The browser's language, offered in one press while the list is empty:
+ * its language alone (English, not English as spoken in one country),
+ * unless the region is one the list offers by name, as Brazilian Portuguese is.
+ */
+export function browserLanguage(browser: readonly string[], offered: readonly string[]): string | undefined {
+  for (const language of browser) {
+    try {
+      const [tag] = Intl.getCanonicalLocales(language)
+      if (!tag || tag === 'und') continue
+      if (offered.includes(tag)) return tag
+      return tag.split('-')[0]
+    } catch { /* Ignore a malformed browser locale. */ }
+  }
+}
+
+/** The banner Audio & subtitles shows once the household's languages are saved. */
+export function householdSavedNotice(languages: string[], searchedToo: boolean) {
+  const searched = searchedToo ? ', and subtitle searches look for the same languages' : ''
+  return languages.length
+    ? { title: 'Languages for the household saved', body: `People added from now on start with ${languagesLine(languages)}. Anyone who hasn’t chosen their own now plays with them${searched}.` }
+    : { title: 'Languages for the household cleared', body: 'People added from now on start with no languages, and anyone who hasn’t chosen their own plays each file’s own.' }
 }
 
 const KEY = 'wmm.setupDrafts'

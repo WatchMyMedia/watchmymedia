@@ -12,7 +12,9 @@ import { suggestedSubtitleLanguage } from '../../lib/subtitleIntent'
 import { automaticReason, languageLede, languageSaveError, type Notice } from '../../lib/youSettings'
 import { LanguageList } from './you/LanguageList'
 import { FallbackLanguagesFlow, OpenSubtitlesFlow, SubtitleService } from './you/SubtitleService'
+import { HouseholdLanguagesFlow } from './you/HouseholdLanguages'
 import { useFlash } from './you/hooks'
+import { HrefLink } from '../../components/settings/Frame'
 
 /**
  * Settings › You › Audio & subtitles:
@@ -21,13 +23,14 @@ import { useFlash } from './you/hooks'
  * so are one draft with the save bar; on a server at API level 35 the sound
  * (Boost dialogue, Reduce loud sounds) and the subtitle size join the same
  * draft, so the page keeps one way of saving. Then, for admins, the server
- * subtitle service, with its two one-step tasks at their own addresses. The
+ * subtitle service, with its one-step tasks at their own addresses. The
  * route stays /settings/subtitles, so links keep working.
  */
 export function AudioSubtitlesSettings() {
   const page = useSettingsPage()
   if (page?.task === 'opensubtitles') return <OpenSubtitlesFlow />
   if (page?.task === 'fallback-languages') return <FallbackLanguagesFlow />
+  if (page?.task === 'household-languages') return <HouseholdLanguagesFlow />
   return <AudioSubtitlesHub />
 }
 
@@ -73,7 +76,11 @@ function AudioSubtitlesHub() {
         </Message>
       )}
       {saved === 'plain' && <Message tone="ok" title="Saved for your account">Your choices follow your account on every device.</Message>}
-      {flash && <Message tone={flash.tone ?? 'ok'} title={flash.title}>{flash.body}</Message>}
+      {flash && (
+        <Message tone={flash.tone ?? 'ok'} title={flash.title} actions={flash.back && <HrefLink href={flash.back.href} className="inline-flex min-h-[36px] items-center rounded-md border border-line-2 px-3 text-sm text-neutral-100 hover:bg-surface-2">{flash.back.label}</HrefLink>}>
+          {flash.body}
+        </Message>
+      )}
     </>
   )
 

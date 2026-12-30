@@ -5,10 +5,12 @@ import { useGo } from '../../../components/settings/hooks'
 // Hooks the You tabs share.
 
 // A one-step task ends with a banner on its page. The task leaves the
-// banner here and the page shows it once.
-const flashes = new Map<string, Notice & { tone?: 'ok' | 'info' }>()
+// banner here and the page shows it once, with a way back to where the task
+// was opened from when that was somewhere else.
+type Flash = Notice & { tone?: 'ok' | 'info'; back?: { label: string; href: string } }
+const flashes = new Map<string, Flash>()
 
-export function setFlash(page: string, notice: Notice & { tone?: 'ok' | 'info' }) {
+export function setFlash(page: string, notice: Flash) {
   flashes.set(page, notice)
 }
 
