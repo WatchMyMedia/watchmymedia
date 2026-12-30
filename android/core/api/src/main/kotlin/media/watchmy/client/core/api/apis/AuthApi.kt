@@ -1329,7 +1329,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/me/features-seen
      * Say what of the server&#39;s features an admin has seen (admin)
-     * Keeps this server&#39;s own version, as getServer gives it, as what the signed-in admin has seen: of Setup &amp; features with page, of Home&#39;s note of new features with strip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.
+     * Keeps this server&#39;s own version, as getServer gives it, as what the signed-in admin has seen: of Setup &amp; features with page, of Home&#39;s note of new features with strip, of Home&#39;s steps of setup left to do with setupStrip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.
      * @param markFeaturesSeenInputBody 
      * @return void
      * @throws IllegalStateException If the request is not correctly configured
@@ -1360,7 +1360,7 @@ open class AuthApi(basePath: kotlin.String = defaultBasePath, client: Call.Facto
     /**
      * POST /api/auth/me/features-seen
      * Say what of the server&#39;s features an admin has seen (admin)
-     * Keeps this server&#39;s own version, as getServer gives it, as what the signed-in admin has seen: of Setup &amp; features with page, of Home&#39;s note of new features with strip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.
+     * Keeps this server&#39;s own version, as getServer gives it, as what the signed-in admin has seen: of Setup &amp; features with page, of Home&#39;s note of new features with strip, of Home&#39;s steps of setup left to do with setupStrip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.
      * @param markFeaturesSeenInputBody 
      * @return ApiResponse<Unit?>
      * @throws IllegalStateException If the request is not correctly configured

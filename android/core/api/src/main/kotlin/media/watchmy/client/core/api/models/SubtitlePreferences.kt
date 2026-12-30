@@ -37,8 +37,8 @@ import kotlinx.serialization.encoding.Encoder
  * @param automaticDownload When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow one exact-file subtitle download per play. Off by default.
  * @param languages Preferred BCP 47 languages, in order; empty until the person chooses or accepts their device's language.
  * @param mode off, forced (only foreign-language parts in the audio's language), or on.
- * @param foreignAudio With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21).
- * @param languagesFromHousehold languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.
+ * @param foreignAudio With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21), and read as on while their audio languages are the household's and they have chosen neither this nor a mode (API level 53).
+ * @param languagesFromHousehold languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53.
  * @param propertySize Subtitle size: smaller, normal, larger or largest, which apps draw at 0.79, 1, 1.21 and 1.5 times their own size. Absent until the person chooses one, and drawn as normal then; a TV that kept its own size before API level 35 moves it up only while this is absent (API level 35).
  */
 @Serializable
@@ -57,11 +57,11 @@ data class SubtitlePreferences (
     @SerialName(value = "mode")
     val mode: kotlin.String,
 
-    /* With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21). */
+    /* With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21), and read as on while their audio languages are the household's and they have chosen neither this nor a mode (API level 53). */
     @SerialName(value = "foreignAudio")
     val foreignAudio: kotlin.Boolean? = null,
 
-    /* languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52. */
+    /* languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53. */
     @SerialName(value = "languagesFromHousehold")
     val languagesFromHousehold: kotlin.Boolean? = null,
 

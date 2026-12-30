@@ -771,7 +771,7 @@
           },
           "featuresSeen": {
             "$ref": "#/components/schemas/FeaturesSeen",
-            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."
+            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53."
           },
           "id": {
             "format": "int64",
@@ -4697,7 +4697,7 @@
             "type": "array"
           },
           "languagesFromHousehold": {
-            "description": "languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.",
+            "description": "languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53.",
             "type": "boolean"
           },
           "reduceLoudSounds": {
@@ -4947,7 +4947,7 @@
             "type": "string"
           },
           "reachedFromOutside": {
-            "description": "A sign-in or a play in the last 30 days came from the internet, as Activity names a network: not at home and not on the tailnet. A play through a proxy that names no client counts, as Activity keeps it as from the internet.",
+            "description": "A sign-in or a play in the last 30 days came from the internet, as Activity names a network: not at home and not on the tailnet. Only an address the server knows counts: a sign-in or a play whose address it couldn't learn, as through a proxy that names no client, isn't from the internet here, though Activity lists such a play as remote.",
             "type": "boolean"
           }
         },
@@ -7767,6 +7767,10 @@
             "description": "The server's version when this admin last opened Setup \u0026 features; empty for never.",
             "type": "string"
           },
+          "setupStrip": {
+            "description": "The server's version when this admin last put away Home's steps of setup left to do; empty for never, as for every new account.",
+            "type": "string"
+          },
           "strip": {
             "description": "The server's version when this admin last put away Home's note of new features; empty for never.",
             "type": "string"
@@ -8592,6 +8596,16 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "following": {
+            "description": "How many of those accounts have no language list of their own, audio or subtitles, and so play with these: someone with a list of either kind isn't counted. A list saved empty counts as none. Absent when they couldn't be counted.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "people": {
+            "description": "How many accounts the server has. Absent when they couldn't be counted.",
+            "format": "int64",
+            "type": "integer"
           },
           "subtitles": {
             "description": "Subtitle languages, BCP 47, in order: a person who has saved no subtitle languages of their own plays with these, and the subtitle search's own languages start from them until an admin sets those. Empty while none are kept.",
@@ -13090,6 +13104,10 @@
         "properties": {
           "page": {
             "description": "Setup \u0026 features was opened: what the server's version has is seen.",
+            "type": "boolean"
+          },
+          "setupStrip": {
+            "description": "Home's steps of setup left to do were put away.",
             "type": "boolean"
           },
           "strip": {
@@ -20139,7 +20157,7 @@
         "additionalProperties": false,
         "properties": {
           "add": {
-            "description": "Ids to put away. Each is lower-case letters, digits, - and :, at most 64 long.",
+            "description": "Ids to put away. Each is lower-case letters, digits, - and :, starting with a letter or a digit, at most 64 long.",
             "items": {
               "type": "string"
             },
@@ -22929,7 +22947,7 @@
           },
           "away": {
             "$ref": "#/components/schemas/AwaySettings",
-            "description": "What setup was told about watching away from home, and whether anyone reached the server from outside. Absent on servers before API level 52."
+            "description": "What setup was told about watching away from home, and whether anyone reached the server from outside. Absent on servers before API level 53."
           },
           "backupKeep": {
             "description": "Nightly backups to keep; 0 disables them.",
@@ -22975,7 +22993,7 @@
           },
           "householdLanguages": {
             "$ref": "#/components/schemas/HouseholdLanguages",
-            "description": "The household's languages: those of everyone who has saved none of their own. Absent on servers before API level 52."
+            "description": "The household's languages: those of everyone who has saved none of their own. Absent on servers before API level 53."
           },
           "hwDevice": {
             "description": "Requested adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent means backend default.",
@@ -23047,7 +23065,7 @@
             "type": "string"
           },
           "setupPutAway": {
-            "description": "The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 52.",
+            "description": "The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 53.",
             "items": {
               "type": "string"
             },
@@ -23795,7 +23813,7 @@
           },
           "featuresSeen": {
             "$ref": "#/components/schemas/FeaturesSeen",
-            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."
+            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53."
           },
           "id": {
             "format": "int64",
@@ -24065,7 +24083,7 @@
             "type": "boolean"
           },
           "foreignAudio": {
-            "description": "With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21).",
+            "description": "With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21), and read as on while their audio languages are the household's and they have chosen neither this nor a mode (API level 53).",
             "type": "boolean"
           },
           "languages": {
@@ -24076,7 +24094,7 @@
             "type": "array"
           },
           "languagesFromHousehold": {
-            "description": "languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.",
+            "description": "languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53.",
             "type": "boolean"
           },
           "mode": {
@@ -25608,7 +25626,7 @@
             "$ref": "#/components/schemas/ActivitySettings"
           },
           "awayAnswer": {
-            "description": "What setup was told about watching away from home: home (only at home for now) or away (API level 52).",
+            "description": "What setup was told about watching away from home: home (only at home for now) or away (API level 53).",
             "enum": [
               "home",
               "away"
@@ -25627,7 +25645,7 @@
           },
           "householdLanguages": {
             "$ref": "#/components/schemas/HouseholdLanguagesUpdate",
-            "description": "The household's languages: a list that is sent replaces the kept one, and an empty one clears it. People with no languages of their own play with them (API level 52)."
+            "description": "The household's languages: a list that is sent replaces the kept one, and an empty one clears it. People with no languages of their own play with them (API level 53)."
           },
           "hwDevice": {
             "description": "Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.",
@@ -25702,7 +25720,7 @@
           },
           "setupPutAway": {
             "$ref": "#/components/schemas/PutAwayUpdate",
-            "description": "Basics to put away for now or take back, by the web app's ids; at most 32 are put away at once (API level 52)."
+            "description": "Basics to put away for now or take back, by the web app's ids; at most 32 are put away at once (API level 53)."
           },
           "sortSkipArticles": {
             "description": "Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39).",
@@ -25745,7 +25763,7 @@
             "type": "string"
           },
           "currentNotes": {
-            "description": "What this version changed, as Markdown: its release's section of the changelog without the heading, the notes its GitHub release has (a pre-release has the release's it leads to). There with checking for updates off too. Absent on a build that is no release, and on servers before API level 52.",
+            "description": "What this version changed, as Markdown: its release's section of the changelog without the heading, the notes its GitHub release has (a pre-release has the release's it leads to). There with checking for updates off too. Absent on a build that is no release, and on servers before API level 53.",
             "type": "string"
           },
           "date": {
@@ -25924,7 +25942,7 @@
           },
           "featuresSeen": {
             "$ref": "#/components/schemas/FeaturesSeen",
-            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."
+            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53."
           },
           "id": {
             "format": "int64",
@@ -28400,7 +28418,7 @@
     },
     "/api/auth/me/features-seen": {
       "post": {
-        "description": "Keeps this server's own version, as getServer gives it, as what the signed-in admin has seen: of Setup \u0026 features with page, of Home's note of new features with strip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.",
+        "description": "Keeps this server's own version, as getServer gives it, as what the signed-in admin has seen: of Setup \u0026 features with page, of Home's note of new features with strip, of Home's steps of setup left to do with setupStrip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.",
         "operationId": "markFeaturesSeen",
         "requestBody": {
           "content": {
@@ -43667,7 +43685,7 @@
     },
     "/api/settings/outside-address/check": {
       "post": {
-        "description": "Reads the address as updateSettings' outsideAddress does, asks it for the server's identity (getServer) and compares it with this server's. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn't let a machine at home reach the home's own outside address makes a working address unreachable here.",
+        "description": "Reads the address as updateSettings' outsideAddress does, asks it for the server's identity (getServer) and compares it with this server's. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn't let a machine at home reach the home's own outside address makes a working address unreachable here. It follows no redirect: an address that sends visitors elsewhere isn't ok, and the message names where it sends them. Away from home it needs the password again (confirmPassword), as saving the address does. One check runs at a time; one that waits longer than a check can take is refused with 429.",
         "operationId": "checkOutsideAddress",
         "requestBody": {
           "content": {

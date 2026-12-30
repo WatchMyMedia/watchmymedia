@@ -302,7 +302,7 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * POST /api/settings/outside-address/check
      * Check that an address reaches this server (admin)
-     * Reads the address as updateSettings&#39; outsideAddress does, asks it for the server&#39;s identity (getServer) and compares it with this server&#39;s. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn&#39;t let a machine at home reach the home&#39;s own outside address makes a working address unreachable here.
+     * Reads the address as updateSettings&#39; outsideAddress does, asks it for the server&#39;s identity (getServer) and compares it with this server&#39;s. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn&#39;t let a machine at home reach the home&#39;s own outside address makes a working address unreachable here. It follows no redirect: an address that sends visitors elsewhere isn&#39;t ok, and the message names where it sends them. Away from home it needs the password again (confirmPassword), as saving the address does. One check runs at a time; one that waits longer than a check can take is refused with 429.
      * @param checkOutsideAddressInputBody 
      * @return OutsideAddressCheck
      * @throws IllegalStateException If the request is not correctly configured
@@ -334,7 +334,7 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
     /**
      * POST /api/settings/outside-address/check
      * Check that an address reaches this server (admin)
-     * Reads the address as updateSettings&#39; outsideAddress does, asks it for the server&#39;s identity (getServer) and compares it with this server&#39;s. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn&#39;t let a machine at home reach the home&#39;s own outside address makes a working address unreachable here.
+     * Reads the address as updateSettings&#39; outsideAddress does, asks it for the server&#39;s identity (getServer) and compares it with this server&#39;s. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn&#39;t let a machine at home reach the home&#39;s own outside address makes a working address unreachable here. It follows no redirect: an address that sends visitors elsewhere isn&#39;t ok, and the message names where it sends them. Away from home it needs the password again (confirmPassword), as saving the address does. One check runs at a time; one that waits longer than a check can take is refused with 429.
      * @param checkOutsideAddressInputBody 
      * @return ApiResponse<OutsideAddressCheck?>
      * @throws IllegalStateException If the request is not correctly configured
