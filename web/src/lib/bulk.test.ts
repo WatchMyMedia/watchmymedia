@@ -10,6 +10,7 @@ import {
   bulkDeleteButton,
   bulkDeleteTitle,
   bulkFilesLine,
+  bulkNothingTitle,
   bulkSeerrLine,
   bulkWatchWords,
   deleteSelection,
@@ -17,6 +18,8 @@ import {
   episodeRuns,
   goesAlong,
   goingCounts,
+  goingTitles,
+  leftOutLines,
   limitedTitles,
   listedTitles,
   mixWords,
@@ -312,6 +315,59 @@ describe('the delete dialog', () => {
   it('leaves out episodes of a show no app manages', () => {
     const p = preview({ episodes: 14, kept: [{ type: 'episodes', id: 7, title: 'Harbor Lights' }] })
     expect(goingCounts(p, eps)).toEqual({ movies: 0, shows: 0, episodes: 0, recordings: 0 })
+  })
+
+  it('leaves out what an app that didn’t answer holds, and says so in plain words', () => {
+    const titles = [movie(1), movie(2), movie(3), movie(4)]
+    const p = preview({
+      movies: 4,
+      files: 1,
+      apps: [app({ connectionId: 1, connection: 'Radarr', kind: 'radarr', titles: 1, files: 1 }), app({ connectionId: 2, connection: 'Radarr Two', kind: 'radarr', titles: 0, files: 0, size: 0, unreachable: 2, error: 'it didn’t answer' })],
+      kept: [{ type: 'movie', id: 4, title: 'Movie 4' }],
+      leftOut: [
+        { type: 'movie', id: 2, title: 'Movie 2' },
+        { type: 'movie', id: 3, title: 'Movie 3' },
+      ],
+      selectedTitles: 1,
+    })
+    const going = goingCounts(p, titles)
+    expect(going).toEqual({ movies: 1, shows: 0, episodes: 0, recordings: 0 })
+    expect(bulkDeleteTitle(going)).toBe('Delete 1 movie?')
+    expect(bulkDeleteButton(going)).toBe('Delete 1 movie')
+    expect(goingTitles(p, titles)).toEqual([movie(1)])
+    expect(leftOutLines(p)).toEqual(['Radarr Two can’t delete its 2 movies now: it didn’t answer. They’re left out, so they stay.'])
+    // No longer said as what goes along, nor with Go’s error text.
+    expect(goesAlong(p, false)).toEqual([])
+    expect(leftOutLines(preview({ apps: [app({ connection: 'Radarr Two', kind: 'radarr', titles: 0, unreachable: 1, error: 'it refused the API key' })], leftOut: [{ type: 'movie', id: 2, title: 'Movie 2' }] }))).toEqual([
+      'Radarr Two can’t delete its movie now: it refused the API key. It’s left out, so it stays.',
+    ])
+    expect(leftOutLines(preview({ apps: [app({ titles: 0, unreachable: 2, error: 'it didn’t answer' })], leftOut: [{ type: 'show', id: 7, title: 'Harbor Lights' }, { type: 'show', id: 8, title: 'Glass Coast' }] }))).toEqual([
+      'Sonarr can’t delete its 2 shows now: it didn’t answer. They’re left out, so they stay.',
+    ])
+    expect(leftOutLines(preview({ apps: [app({ titles: 0, unreachable: 1, error: 'it didn’t answer' })], leftOut: [{ type: 'episodes', id: 7, title: 'Harbor Lights' }] }))).toEqual([
+      'Sonarr can’t delete the episodes it holds now: it didn’t answer. They’re left out, so they stay.',
+    ])
+    expect(leftOutLines(preview({ apps: [app()] }))).toEqual([])
+  })
+
+  it('leaves out the episodes of a show an app that didn’t answer holds', () => {
+    const p = preview({ episodes: 14, leftOut: [{ type: 'episodes', id: 7, title: 'Harbor Lights' }] })
+    expect(goingCounts(p, eps)).toEqual({ movies: 0, shows: 0, episodes: 0, recordings: 0 })
+    expect(goingTitles(p, eps)).toEqual([])
+  })
+
+  it('says nothing can be deleted, without asking, when nothing goes', () => {
+    expect(bulkNothingTitle({ movies: 2, shows: 0, episodes: 0, recordings: 0 })).toBe('Can’t delete these 2 movies')
+    expect(bulkNothingTitle({ movies: 1, shows: 0, episodes: 0, recordings: 0 })).toBe('Can’t delete this movie')
+    expect(bulkNothingTitle({ movies: 0, shows: 0, episodes: 3, recordings: 0 }, 'Harbor Lights')).toBe('Can’t delete these 3 episodes of Harbor Lights')
+    expect(bulkNothingTitle({ movies: 1, shows: 1, episodes: 0, recordings: 0 })).toBe('Can’t delete these 2 titles')
+  })
+
+  it('tells Seerr of one title as it, and of several as them', () => {
+    expect(bulkSeerrLine('Seerr', 'titles', 0, 1)).toBe('Seerr is told too, so it stops showing it as available and it can be requested again.')
+    expect(bulkSeerrLine('Seerr', 'titles', 0, 3)).toBe('Seerr is told too, so it stops showing them as available and they can be requested again.')
+    expect(bulkSeerrLine('Seerr', 'episodes', 1, 1)).toBe('Seerr is told once for the show: it clears its record of the show and rebuilds it from Sonarr, which loses its request history for the show.')
+    expect(bulkSeerrLine(undefined, 'titles', 0, 1)).toBeNull()
   })
 
   it('warns of what goes along', () => {

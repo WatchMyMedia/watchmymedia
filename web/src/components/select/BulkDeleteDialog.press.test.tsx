@@ -52,6 +52,70 @@ describe('deleting several', () => {
     expect(started).toHaveBeenCalledOnce()
   })
 
+  it('leaves out what an app that didn’t answer holds, says why in plain words, and counts only what goes', async () => {
+    const s = server()
+    const three = twelve.slice(0, 3)
+    const two: App = { connectionId: 2, connection: 'Radarr Two', kind: 'radarr', titles: 0, files: 0, size: 0, extra: 0, unreachable: 2, error: 'it didn’t answer' }
+    s.on('POST', '/api/delete/bulk/preview', () => ({
+      status: 200,
+      body: { ...preview, movies: 3, files: 1, size: 4.5 * 1024 ** 3, keptFiles: 0, kept: [], apps: [{ ...radarr, titles: 1, files: 1, size: 4.5 * 1024 ** 3 }, two], seerr: 'Seerr', selectedTitles: 1,
+        leftOut: three.slice(1).map((m) => ({ type: 'movie' as const, id: m.id, title: m.title })) },
+    }))
+    const started = vi.fn()
+    const d = await draw(() => <BulkDeleteDialog titles={three} onClose={() => {}} onStarted={started} />)
+    const words = d.words()
+    expect(words).toContain('Delete 1 movie?')
+    expect(words).toContain('3 selected · 1 file · 4.5 GB')
+    expect(words).toContain('Radarr Two can’t delete its 2 movies now: it didn’t answer. They’re left out, so they stay.')
+    expect(words).toContain('The 2 left out')
+    expect(words).toContain('Cold Equator')
+    expect(words).toContain('Seerr is told too, so it stops showing it as available and it can be requested again.')
+    expect(words).toContain('Don’t add it again from import lists')
+    expect(words).not.toMatch(/http|127\.0\.0\.1|deadline|Couldn’t reach/)
+    await press(d.button('Delete 1 movie'))
+    // The server leaves out what its preview did: the selection goes as ticked.
+    expect(s.to('POST', '/api/delete/bulk')[0].body).toEqual({ movies: three.map((m) => m.id), keep: false, exclude: false })
+    expect(started).toHaveBeenCalledOnce()
+  })
+
+  it('says nothing can be deleted, and offers only OK, when no app manages any', async () => {
+    const s = server()
+    const two = twelve.slice(10)
+    s.on('POST', '/api/delete/bulk/preview', () => ({ status: 200, body: { ...preview, movies: 2, files: 0, size: 0, apps: [], kept: preview.kept.slice(1), selectedTitles: 0 } }))
+    const d = await draw(() => <BulkDeleteDialog titles={two} onClose={() => {}} onStarted={() => {}} />)
+    expect(d.words()).toContain('Can’t delete these 2 movies')
+    expect(d.words()).not.toContain('Delete 2 movies?')
+    expect(d.words()).toContain('None of them are managed by Radarr or Sonarr, so WatchMyMedia can’t delete them.')
+    expect(() => d.button(/^Delete/)).toThrow()
+    d.button('OK')
+  })
+
+  it('says nothing can be deleted while the only app holding them doesn’t answer', async () => {
+    const s = server()
+    const two = twelve.slice(0, 2)
+    const down: App = { connectionId: 2, connection: 'Radarr Two', kind: 'radarr', titles: 0, files: 0, size: 0, extra: 0, unreachable: 2, error: 'it didn’t answer' }
+    s.on('POST', '/api/delete/bulk/preview', () => ({
+      status: 200,
+      body: { ...preview, movies: 2, files: 0, size: 0, keptFiles: 0, kept: [], apps: [down], selectedTitles: 0, leftOut: two.map((m) => ({ type: 'movie' as const, id: m.id, title: m.title })) },
+    }))
+    const d = await draw(() => <BulkDeleteDialog titles={two} onClose={() => {}} onStarted={() => {}} />)
+    expect(d.words()).toContain('Can’t delete these 2 movies')
+    expect(d.words()).toContain('Radarr Two can’t delete its 2 movies now: it didn’t answer. They’re left out, so they stay.')
+    expect(() => d.button(/^Delete/)).toThrow()
+    expect(s.to('POST', '/api/delete/bulk')).toHaveLength(0)
+  })
+
+  it('checks again when the server has no record of the check it showed', async () => {
+    const s = server()
+    s.on('POST', '/api/delete/bulk', () => ({ status: 428, body: { type: 'https://watchmy.media/problems/delete-unchecked', title: 'Precondition Required', status: 428, detail: 'These need checking again before they’re deleted. Close this and try again.' } }))
+    const started = vi.fn()
+    const d = await draw(() => <BulkDeleteDialog titles={twelve} onClose={() => {}} onStarted={started} />)
+    await press(d.button('Delete 9 movies'))
+    expect(s.to('POST', '/api/delete/bulk/preview')).toHaveLength(2)
+    expect(d.words()).toContain('These were checked again, as the server had no record of the last check. Look it over, then delete.')
+    expect(started).not.toHaveBeenCalled()
+  })
+
   it('away from home, asks for the password in the same dialog before it deletes', async () => {
     const s = server()
     const started = vi.fn()
