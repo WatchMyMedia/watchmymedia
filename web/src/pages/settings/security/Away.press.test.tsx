@@ -98,7 +98,7 @@ describe('Away from home: sign-in protection', () => {
     expect(heading()).toBe('Choose a check')
     expect(d.words()).toContain('Choose a check · 1 of 4')
     expect(d.words()).toContain('If you skip: sign-in protection stays off.')
-    expect(d.maybeButton('Address')).toBeDefined()
+    expect(d.maybeButton('Back: Address')).toBeDefined()
     await press(choice('Cloudflare Turnstile'))
     await press(d.button('Continue to keys'))
     expect(d.path()).toBe('/settings/security/away/protection/turnstile/get')
@@ -107,7 +107,7 @@ describe('Away from home: sign-in protection', () => {
     expect(d.words()).toContain('The same task as in Security')
     expect(d.words()).toContain('At tv.example.net, the name you gave Cloudflare.')
     // Back names the step before by its title, as this task's steps do.
-    expect(d.maybeButton('Choose a check')).toBeDefined()
+    expect(d.maybeButton('Back: Choose a check')).toBeDefined()
     await press(d.button('I have my keys'))
     expect(d.path()).toBe('/settings/security/away/protection/turnstile/keys')
     expect(d.words()).toContain('Enter the keys · 3 of 4')

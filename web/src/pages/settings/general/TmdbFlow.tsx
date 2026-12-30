@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { settingsQuery, testTMDB, useUpdateSettings } from '../../../api/settings'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { FlowFrame } from '../../../components/settings/Flow'
+import { useTaskEnd } from '../../../components/settings/useFlowOrigin'
 import { LeaveCheck } from '../../../components/settings/Dialogs'
 import { Button, Field, Message, fieldInput } from '../../../components/settings/Frame'
 import { errorText, useGo } from '../../../components/settings/hooks'
@@ -17,6 +18,10 @@ export function TmdbFlow() {
   const settings = useQuery(settingsQuery)
   const update = useUpdateSettings()
   const go = useGo()
+  const end = useTaskEnd('general')
+  // Where to go once the key is saved: set first, so Leave this step? sees nothing unsaved by the time the page moves on.
+  const [saved, setSaved] = useState<string | null>(null)
+  useEffect(() => { if (saved) go(saved) }, [saved, go])
   const [key, setKey] = useState('')
   const [tested, setTested] = useState<KeyMessage | null>(null)
   const [testing, setTesting] = useState(false)
@@ -36,7 +41,7 @@ export function TmdbFlow() {
     update.mutate({ tmdbApiKey: trimmed }, {
       onSuccess: () => {
         leaveNotice(tmdbDoneLine('saved'))
-        go(hub)
+        setSaved(end(hub))
       },
     })
   }
@@ -60,7 +65,7 @@ export function TmdbFlow() {
         </>
       }
     >
-      <LeaveCheck when={!!trimmed && !update.isPending} what="The key you pasted isn’t saved." />
+      <LeaveCheck when={!!trimmed && !update.isPending && !saved} what="The key you pasted isn’t saved." />
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-0 flex-1 basis-72">
           <Field label="TMDB API key" hint="The short “API Key”, not the long “Read Access Token”.">

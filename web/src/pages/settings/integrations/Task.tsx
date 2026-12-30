@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { integrationsQuery, type Integration } from '../../../api/integrations'
 import { FlowFrame } from '../../../components/settings/Flow'
+import { useTaskEnd } from '../../../components/settings/useFlowOrigin'
 import { LoadingRows, Message } from '../../../components/settings/Frame'
 import { useGo } from '../../../components/settings/hooks'
 import { APP, TASK_LABEL, shortVersion, taskFits, things, type ConnectionTask } from '../../../lib/integrationsSettings'
@@ -21,6 +22,7 @@ export function ConnectionTaskPage({ task, id }: { task: string; id: number }) {
   const list = useQuery(integrationsQuery)
   const c = list.data?.items.find((x) => x.id === id)
   const page = pageHref(id)
+  const end = useTaskEnd('integrations')
   const fits = c ? taskFits(task, c.kind) : true
   useEffect(() => {
     if (c && !fits) go(page, { replace: true })
@@ -42,7 +44,7 @@ export function ConnectionTaskPage({ task, id }: { task: string; id: number }) {
   const done = (title: string, body: string, saved?: Integration) => {
     if (saved) upsert(saved)
     setFlash({ href: page, title, body })
-    go(page)
+    go(end(page))
   }
   const app = APP[c.kind]
   const word = things(c.kind)

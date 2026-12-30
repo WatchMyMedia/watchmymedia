@@ -229,9 +229,9 @@ describe('a card says what its hub says', () => {
   })
 
   it('Video conversion: an encoder the service can’t reach, as Transcoding warns, in place of a failed test', () => {
-    const unreachable = (hwaccel: string) => (r: Replies) => { r.settings.hwaccel = hwaccel; r.settings.capabilities = { ...r.settings.capabilities!, hwaccel: 'software', hardwareUnreachable: 'h264_nvenc' } }
+    const unreachable = (hwaccel: Replies['settings']['hwaccel']) => (r: Replies) => { r.settings.hwaccel = hwaccel; r.settings.capabilities = { ...r.settings.capabilities!, hwaccel: 'software', hardwareUnreachable: 'h264_nvenc' } }
     const words = hardwareUnreachableWords('h264_nvenc')
-    for (const chosen of ['auto', 'nvenc']) {
+    for (const chosen of ['auto', 'nvenc'] as const) {
       const s = stateOf(entry('conversion'), unreachable(chosen))
       expect(s.state, chosen).toBe('attention')
       expect(problemOf(s), chosen).toEqual({ tone: 'warn', title: words.title, body: `${words.body} ${words.next}` })

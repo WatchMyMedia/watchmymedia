@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import recorded from '../../lib/features.replies.json'
 import { settingsCrumbs } from '../../lib/settingsRoutes'
-import { draw, fakeServer, press } from '../../testing/press'
+import { TmdbFlow } from '../../pages/settings/general/TmdbFlow'
+import { draw, fakeServer, press, type } from '../../testing/press'
 import { FlowFrame } from './Flow'
 
 // Any task opened from Setup & features or from first-run setup goes back
@@ -56,6 +57,71 @@ describe('a task opened from Setup & features', () => {
     const d = await draw(one, { path: '/settings/general/tmdb?from=features' })
     await press(d.button('Cancel'))
     expect(d.path()).toBe('/settings/features')
+  })
+
+  it('goes where a button that names its place says: Back to Transcoding opens Transcoding', async () => {
+    fakeServer()
+    const one = () => <FlowFrame tab="transcoding" crumbs={crumbs} title="Plays at once" back={{ label: 'Back to Transcoding', href: '/settings/transcoding' }} next={{ label: 'Save' }} />
+    const d = await draw(one, { path: '/settings/transcoding/workers/add/start?from=features' })
+    await press(d.button('Back to Transcoding'))
+    expect(d.path()).toBe('/settings/transcoding')
+  })
+
+  it('keeps the own button of a task that ended part-way, with the way back beside it, and its press still runs', async () => {
+    fakeServer()
+    const retry = vi.fn()
+    const partial = () => <FlowFrame tab="plex" crumbs={settingsCrumbs('plex', { label: 'Import' })} title="Some marks didn’t come over" finished="partial" next={{ label: 'Retry import', onClick: retry }} extra={<button type="button">Check again</button>} />
+    const d = await draw(partial, { path: '/settings/plex/import?from=features' })
+    expect(footer()).toEqual(['Check again', 'Back to Setup & features', 'Retry import'])
+    await press(d.button('Retry import'))
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a finished task’s own button that goes somewhere else than its tab', async () => {
+    withReplies()
+    const review = () => <FlowFrame tab="libraries" crumbs={settingsCrumbs('libraries', { label: 'Add a library' })} title="Movies is added" finished="ok" next={{ label: 'Review 3 unmatched', href: '/settings/libraries/3/unmatched' }} />
+    await draw(review, { path: '/settings/libraries/add/done?from=features' })
+    expect(footer()).toEqual(['Back to Setup & features', 'Review 3 unmatched'])
+  })
+
+  it('offers setup’s own step as the next basic without carrying the page into setup', async () => {
+    const s = withReplies()
+    const set = { ...recorded.settings, tmdbConfigured: true, householdLanguages: { audio: ['en'], subtitles: [] } }
+    s.on('GET', '/api/settings', () => ({ status: 200, body: set }))
+    s.on('GET', '/api/libraries', () => ({ status: 200, body: { items: [{ id: 3, name: 'Movies', type: 'movie', folders: [{ id: 1, path: '/media/movies' }] }] } }))
+    const d = await draw(done, { path: '/settings/transcoding/workers/add/ready?from=features' })
+    await press(d.button('Next: Away from home'))
+    expect(d.router.state.location.href).toBe('/setup?step=away')
+  })
+
+  it('saves a TMDB key and lands back on the page, with no Leave this step? left up', async () => {
+    const s = fakeServer()
+    s.on('GET', '/api/settings', () => ({ status: 200, body: recorded.settings }))
+    s.on('PUT', '/api/settings', () => ({ status: 200, body: { ...recorded.settings, tmdbConfigured: true, tmdbKeyHint: '4f2a' } }))
+    const d = await draw(TmdbFlow, { path: '/settings/general/tmdb?from=features' })
+    await type(d.input('TMDB API key'), '0123456789abcdef0123456789ab4f2a')
+    await press(d.button('Save key'))
+    expect(d.path()).toBe('/settings/features')
+    expect(d.words()).not.toContain('Leave this step?')
+  })
+})
+
+describe('first-run setup opened from the page', () => {
+  it('keeps its own last screen', async () => {
+    fakeServer()
+    const last = () => <FlowFrame tab="general" crumbs={[{ label: 'Set up your server' }]} exit={{ label: 'Setup & features', href: '/settings/features' }} title="Your server is set up" finished="ok" next={{ label: 'Go to Home', href: '/' }} />
+    await draw(last, { path: '/setup?step=done&from=features' })
+    expect(footer()).toEqual(['Go to Home'])
+  })
+})
+
+describe('a stepped task’s Back', () => {
+  it('is named for the step it goes back to', async () => {
+    fakeServer()
+    const steps = [{ key: 'choose', label: 'Choose a check' }, { key: 'keys', label: 'Keys' }]
+    const two = () => <FlowFrame tab="security" crumbs={settingsCrumbs('security', { label: 'Sign-in protection' })} steps={steps} current="keys" title="Keys" back={{ label: 'Choose a check', href: '/settings/security/sign-in-protection/choose' }} next={{ label: 'Save' }} />
+    await draw(two, { path: '/settings/security/sign-in-protection/keys' })
+    expect(footer()[0]).toBe('Back: Choose a check')
   })
 })
 

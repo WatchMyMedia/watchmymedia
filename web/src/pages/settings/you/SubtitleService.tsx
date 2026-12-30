@@ -5,6 +5,7 @@ import { useAuth } from '../../../authContext'
 import { Button, Card, Field, ItemRow, LoadingRows, Message, Pill, fieldInput, type PillTone } from '../../../components/settings/Frame'
 import { ConfirmDialog, LeaveCheck } from '../../../components/settings/Dialogs'
 import { FlowFrame } from '../../../components/settings/Flow'
+import { useTaskEnd } from '../../../components/settings/useFlowOrigin'
 import { errorText, useGo } from '../../../components/settings/hooks'
 import { adminAwayWording } from '../../../lib/adminAway'
 import { sameValue } from '../../../lib/drafts'
@@ -215,6 +216,7 @@ export function OpenSubtitlesFlow() {
   const settings = useQuery(settingsQuery)
   const update = useUpdateSettings()
   const { leaving, leave } = useLeaveAfterSave()
+  const end = useTaskEnd('subtitles')
   const gate = useServiceGate()
   const s = settings.data?.subtitles
   const changing = !!s?.username
@@ -231,7 +233,7 @@ export function OpenSubtitlesFlow() {
       onSuccess: (after) => {
         const a = after.subtitles.account
         setFlash('subtitles', { title: `Signed in as ${after.subtitles.username || name.trim()}`, body: a ? `${a.allowedDownloads} downloads a day, for everyone on this server.` : 'Downloads count against this account, for everyone on this server.' })
-        leave(settingsHref('subtitles'))
+        leave(end(settingsHref('subtitles')))
       },
       onError: (e) => setProblem(openSubtitlesError(e, errorText(e))),
     })

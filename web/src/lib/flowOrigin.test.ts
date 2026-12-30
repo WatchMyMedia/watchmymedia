@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { exitFor, finishedFor, originFrom, withOrigin } from './flowOrigin'
+import { exitFor, finishedFor, followsExit, originFrom, returnFor, withOrigin } from './flowOrigin'
 
 describe('where a task goes back to', () => {
   it('reads only the two places a task is opened from', () => {
@@ -7,6 +7,16 @@ describe('where a task goes back to', () => {
     expect(originFrom('step=2&from=setup')).toBe('setup')
     expect(originFrom('?from=home')).toBeNull()
     expect(originFrom('')).toBeNull()
+  })
+
+  it('reads only its own two names, never what every object has', () => {
+    for (const from of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+      expect(originFrom(`?from=${from}`), from).toBeNull()
+    }
+    expect(returnFor(originFrom('?from=constructor'))).toBeNull()
+    expect(returnFor('features')).toBe('/settings/features')
+    expect(returnFor('setup')).toBe('/setup?step=transcode')
+    expect(returnFor(null)).toBeNull()
   })
 
   it('adds the place to an address with or without a query or an anchor', () => {
@@ -25,15 +35,30 @@ describe('where a task goes back to', () => {
 
   it('ends a task opened from the page on the next basic, with its own tab second', () => {
     const next = { label: 'Next: Away from home', href: '/settings/security/away?from=features' }
-    expect(finishedFor('features', 'ratings', next)).toEqual({ primary: next, second: { label: 'Open Ratings', href: '/settings/ratings' } })
-    expect(finishedFor('features', 'history', null)).toEqual({
+    const done = { partial: false, next: { href: '/settings/ratings' }, hub: '/settings/ratings' }
+    expect(finishedFor('features', 'ratings', next, done)).toEqual({ primary: next, second: { label: 'Open Ratings', href: '/settings/ratings' } })
+    expect(finishedFor('features', 'history', null, { partial: false, hub: '/settings/history' })).toEqual({
       primary: { label: 'Back to Setup & features', href: '/settings/features' },
       second: { label: 'Open Watch history', href: '/settings/history' },
     })
   })
 
   it('ends a task opened from setup on setup’s last step, and leaves a task opened from its tab alone', () => {
-    expect(finishedFor('setup', 'security', null)).toEqual({ primary: { label: 'Continue to Video conversion', href: '/setup?step=transcode' } })
-    expect(finishedFor(null, 'security', null)).toBeNull()
+    const done = { partial: false, hub: '/settings/security' }
+    expect(finishedFor('setup', 'security', null, done)).toEqual({ primary: { label: 'Continue to Video conversion', href: '/setup?step=transcode' } })
+    expect(finishedFor(null, 'security', null, done)).toBeNull()
+  })
+
+  it('keeps the task’s own button when it ended part-way, does something, or goes elsewhere, with the way back beside it', () => {
+    const back = { label: 'Back to Setup & features', href: '/settings/features' }
+    expect(finishedFor('features', 'plex', null, { partial: true, next: { href: '/settings/plex' }, hub: '/settings/plex' })).toEqual({ keep: true, second: back })
+    expect(finishedFor('features', 'plex', null, { partial: false, next: { onClick: () => {} }, hub: '/settings/plex' })).toEqual({ keep: true, second: back })
+    expect(finishedFor('features', 'libraries', null, { partial: false, next: { href: '/settings/libraries/3/unmatched' }, hub: '/settings/libraries' })).toEqual({ keep: true, second: back })
+    expect(finishedFor('setup', 'security', null, { partial: true, hub: '/settings/security' })).toEqual({ keep: true, second: { label: 'Continue to Video conversion', href: '/setup?step=transcode' } })
+  })
+
+  it('sends only Cancel where Exit goes: a button that names its place goes there', () => {
+    expect(followsExit('Cancel')).toBe(true)
+    expect(followsExit('Back to Transcoding')).toBe(false)
   })
 })

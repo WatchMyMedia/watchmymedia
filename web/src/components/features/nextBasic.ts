@@ -1,7 +1,7 @@
 import { putAwayOf } from '../../api/features'
 import { useAuth } from '../../authContext'
 import { BASICS, isDone } from '../../lib/features'
-import { withOrigin, type NextBasic } from '../../lib/flowOrigin'
+import { fromFeatures, type NextBasic } from '../../lib/flowOrigin'
 import type { SettingsTab } from '../../lib/settingsRoutes'
 import { useNow } from '../useNow'
 import { entryView, useReplies } from './replies'
@@ -23,7 +23,8 @@ export function useNextBasic(enabled: boolean, tab: SettingsTab): NextBasic | nu
     if (view.kind !== 'state') return null
     if (isDone(view.state) || view.state.state === 'cant') continue
     if (!('task' in view.state)) continue
-    return { label: `Next: ${basic.name}`, href: withOrigin(view.state.task.href, 'features') }
+    // Setup's own step keeps setup's last screen: only a Settings task comes back to the page.
+    return { label: `Next: ${basic.name}`, href: fromFeatures(view.state.task.href) }
   }
   return null
 }

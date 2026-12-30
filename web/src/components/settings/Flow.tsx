@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { useRouterState } from '@tanstack/react-router'
 import { useAuth } from '../../authContext'
 import { useNextBasic } from '../features/nextBasic'
-import { exitFor, finishedFor, originFrom, type FlowOrigin } from '../../lib/flowOrigin'
+import { exitFor, finishedFor, followsExit } from '../../lib/flowOrigin'
+import { useFlowOrigin } from './useFlowOrigin'
 import { adminAwayWording } from '../../lib/adminAway'
 import { phoneStepLine, stepStates, type FlowStep } from '../../lib/flowSteps'
-import { parentOf, parseSettingsPath, tabInfo, type Crumb, type SettingsTab } from '../../lib/settingsRoutes'
+import { parentOf, tabInfo, type Crumb, type SettingsTab } from '../../lib/settingsRoutes'
 import { AwayChips, Breadcrumb, Button, GuardedCaption, HrefLink, Help, Outcome } from './Frame'
 import { useGo, usePrefersReducedMotion } from './hooks'
 import { Icon } from '../Icon'
@@ -34,42 +34,6 @@ export type FooterAction = {
 // the step still slides the way it went and focus still moves to its
 // heading. Leaving the flow clears it, so coming back moves nothing.
 let shown: { flow: string; index: number } | null = null
-
-// Where a task was opened from (`?from=features`, `?from=setup`), held the
-// same way while its steps go on in the tab, so a step's address needn't
-// carry it: a flow that goes on to another flow of its tab keeps it too.
-// Leaving the tab's flows drops it. A reload keeps it for the task it was in.
-let origin: { tab: SettingsTab; origin: FlowOrigin } | null = null
-const ORIGIN_KEY = 'wmm.flowOrigin'
-
-function keptOrigin(tab: SettingsTab, task: string): FlowOrigin | null {
-  if (origin?.tab === tab) return origin.origin
-  try {
-    const kept = JSON.parse(window.sessionStorage.getItem(ORIGIN_KEY) ?? 'null') as { tab?: string; task?: string; origin?: string } | null
-    if (kept?.tab === tab && kept.task === task && (kept.origin === 'features' || kept.origin === 'setup')) return kept.origin
-  } catch { /* no storage: the address alone says */ }
-  return null
-}
-
-function useFlowOrigin(tab: SettingsTab): FlowOrigin | null {
-  const location = useRouterState({ select: (s) => ({ search: s.location.searchStr, path: s.location.pathname }) })
-  const task = parseSettingsPath(location.path)?.task ?? ''
-  const fromAddress = originFrom(location.search)
-  const [held] = useState(() => fromAddress ?? keptOrigin(tab, task))
-  const from = fromAddress ?? held
-  useEffect(() => {
-    if (!from) return
-    const mine = { tab, origin: from }
-    origin = mine
-    try { window.sessionStorage.setItem(ORIGIN_KEY, JSON.stringify({ tab, task, origin: from })) } catch { /* nothing kept */ }
-    return () => {
-      if (origin !== mine) return
-      origin = null
-      try { window.sessionStorage.removeItem(ORIGIN_KEY) } catch { /* nothing kept */ }
-    }
-  }, [tab, task, from])
-  return from
-}
 
 /**
  * A focused task: the bar with Exit, the
@@ -130,10 +94,12 @@ export function FlowFrame({
   const from = useFlowOrigin(tab)
   const parent = parentOf(crumbs)
   const exit: { label: string; href: string } | null = exitTo === undefined ? exitFor(from, parent) : exitTo && { label: exitTo.label, href: exitTo.href ?? '/settings' }
-  // A footer button that leaves the task (Cancel, back to the tab) goes where Exit goes.
-  const backTo: FooterAction | undefined = back && from && exit && back.href === (parent.href ?? '/settings') ? { ...back, href: exit.href } : back
+  // A footer button that names no place (Cancel) leaves the task where Exit goes; one that names its tab goes there.
+  const backTo: FooterAction | undefined = back && from && exit && followsExit(back.label) && back.href === (parent.href ?? '/settings') ? { ...back, href: exit.href } : back
   const nextBasic = useNextBasic(!!finished && from === 'features', tab)
-  const returning = finished ? finishedFor(from, tab, nextBasic) : null
+  const returning = finished ? finishedFor(from, tab, nextBasic, { partial: finished === 'partial', next, hub: parent.href ?? '/settings' }) : null
+  // Back to an earlier step says so to a screen reader, as its words name only the step.
+  const backStep = !!steps && steps.length > 1 && typeof backTo?.label === 'string' && !followsExit(backTo.label) && !/^Back\b/.test(backTo.label)
   const server = tabInfo(tab).group === 'server'
   const isAdmin = auth.user?.isAdmin ?? false
   const closed = server && isAdmin && !auth.adminAllowed
@@ -180,7 +146,7 @@ export function FlowFrame({
 
   // The footer's filled button is the one Enter and a press run: a member's
   // and a shut-out admin's are the frame's own, never the page's step.
-  const footerNext: FooterAction | undefined = member && forMembers ? forMembers.next : member || closed ? (closed && whenClosed) || { label: 'Back to Settings', href: '/settings' } : returning ? { label: returning.primary.label, href: returning.primary.href } : next
+  const footerNext: FooterAction | undefined = member && forMembers ? forMembers.next : member || closed ? (closed && whenClosed) || { label: 'Back to Settings', href: '/settings' } : returning?.primary ? { label: returning.primary.label, href: returning.primary.href } : next
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!footerNext || footerNext.disabled || footerNext.busy) return
@@ -250,11 +216,12 @@ export function FlowFrame({
       {(back || skip || footerNext || extra || returning) && (
         <footer className="sticky bottom-0 z-20 border-t border-line bg-surface/95 backdrop-blur">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3 md:px-7">
-            {backTo && !member && !closed && <FooterButton action={{ variant: 'secondary', ...backTo, label: <><Icon name="arrow-left" size={16} />{backTo.label}</> }} className="flex-1 sm:flex-none" />}
+            {backTo && !member && !closed && <FooterButton action={{ variant: 'secondary', ...backTo, label: <><Icon name="arrow-left" size={16} />{backStep && <span className="sr-only">Back: </span>}{backTo.label}</> }} className="flex-1 sm:flex-none" />}
             <span className="hidden flex-1 sm:block" />
             {footerNext?.guarded && !member && !closed && <GuardedCaption className="order-first basis-full sm:order-none sm:max-w-[16rem] sm:basis-auto sm:text-right" />}
             {footerNext?.reason && footerNext.disabled && <span className="order-first basis-full text-[13px] text-warn sm:order-none sm:max-w-[18rem] sm:basis-auto sm:text-right">{footerNext.reason}</span>}
-            {!member && !closed && (returning ? returning.second && <FooterButton action={{ variant: 'secondary', label: returning.second.label, href: returning.second.href }} className="flex-1 sm:flex-none" /> : extra)}
+            {!member && !closed && (!returning || returning.keep) && extra}
+            {!member && !closed && returning?.second && <FooterButton action={{ variant: 'secondary', label: returning.second.label, href: returning.second.href }} className="flex-1 sm:flex-none" />}
             {skip && !member && !closed && <FooterButton action={{ variant: 'secondary', ...skip }} className="flex-1 sm:flex-none" />}
             {footerNext && <FooterButton action={{ variant: 'primary', ...footerNext }} submitFor={footerNext.href ? undefined : formId} className="basis-full sm:basis-auto" />}
           </div>
