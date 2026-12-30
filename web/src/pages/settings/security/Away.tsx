@@ -143,8 +143,13 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
   const [refusal, setRefusal] = useState<AddressRefusal>()
   const [saved, setSaved] = useState(false)
   // A check the admin left the step during answers no one: nothing is saved after it.
+  // Set again as the effect runs, since React's development checks clean an
+  // effect up and run it again on a step that stays.
   const here = useRef(true)
-  useEffect(() => () => { here.current = false }, [])
+  useEffect(() => {
+    here.current = true
+    return () => { here.current = false }
+  }, [])
   const below = useId()
   const origin = readAddress(typed)
   const note = origin ? addressNote(origin, pageOrigin()) : undefined

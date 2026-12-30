@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url":"https://tv.example.net/"}
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act } from 'react'
+import { act, StrictMode } from 'react'
 import { draw, fakeServer, person, press, settle, type } from '../../../testing/press'
 import { SecuritySettings } from '../Security'
 import { setFlowFlags } from './store'
@@ -36,7 +36,7 @@ afterEach(() => {
 
 const unreachable = 'Nothing answered at https://far.example.org. Check the address, and that your router or proxy sends it on to this server. Some routers don\'t let a machine at home reach the home\'s own address on the internet: if yours doesn\'t, try the address on a phone that isn\'t on the home Wi-Fi.'
 
-async function open(path: string, start: Saved = {}, auth = person(true)) {
+async function open(path: string, start: Saved = {}, auth = person(true), strict = false) {
   const s = fakeServer()
   let state: Saved = { challenge: offChallenge, remoteAdmin: { enabled: false, fromConfig: false }, ...start }
   s.on('GET', '/api/settings', () => ({ status: 200, body: state }))
@@ -55,7 +55,7 @@ async function open(path: string, start: Saved = {}, auth = person(true)) {
     return { status: 200, body: state }
   })
   s.on('POST', '/api/settings/challenge/check', () => ({ status: 200, body: { ok: true, message: 'The check passed.' } }))
-  const d = await draw(<SecuritySettings />, { path, auth })
+  const d = await draw(strict ? <StrictMode><SecuritySettings /></StrictMode> : <SecuritySettings />, { path, auth })
   return { d, s, puts: () => s.to('PUT', '/api/settings').map((r) => r.body), checks: () => s.to('POST', '/api/settings/outside-address/check').map((r) => r.body) }
 }
 const turnstileOn = { ...offChallenge, enabled: true, provider: 'turnstile', siteKey: '0x4AAAAmadeup' }
@@ -199,6 +199,16 @@ describe('Away from home: the address', () => {
     expect(d.path()).toBe('/settings/security/away/done')
     expect(d.words()).toContain('Address saved without being checked: https://far.example.org')
     expect(d.words()).toContain('Open the address on a phone that isn’t on the home Wi-Fi, to see that it reaches this server.')
+  })
+
+  it('answers a check in React’s strict mode, which runs the step’s effects twice as the app does in development', async () => {
+    const { d, puts } = await open('/settings/security/away/address', {}, person(true), true)
+    await type(field(), 'far.example.org')
+    await press(d.button('Check and save the address'))
+    expect(d.words()).toContain(`${unreachable} Nothing was saved.`)
+    await press(d.button('Save it without the check'))
+    expect(puts()).toEqual([{ outsideAddress: 'https://far.example.org', awayAnswer: 'away' }])
+    expect(d.path()).toBe('/settings/security/away/protection')
   })
 
   it('offers no unchecked save for an address the server can’t read', async () => {
