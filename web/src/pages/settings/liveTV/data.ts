@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { putAwayOf, usePutAway } from '../../../api/features'
 import { settingsQuery } from '../../../api/settings'
 import { liveTVActivityQuery, liveTVGuideSettingsQuery, liveTVRecordingSettingsQuery, liveTVSettingsQuery, librariesQuery, serverQuery } from '../../../api/queries'
 import type { LiveGuideSettings } from '../../../api/liveTV'
 import { liveGuideStatus } from '../../../lib/liveTVSettingsRules'
-import { LIVE_TV_PUT_AWAY, liveTVPutAway, readDismissed, writeDismissed, type LiveGuideKey } from '../../../lib/liveTVSettings'
+import { clearDismissed, LIVE_TV_PUT_AWAY, liveTVPutAway, readDismissed, writeDismissed, type LiveGuideKey } from '../../../lib/liveTVSettings'
 import { GUIDE_API_LEVEL } from '../../../lib/liveGuide'
 import { RECORDING_API_LEVEL } from '../../../lib/liveRecordings'
 import { settingsHref } from '../../../lib/settingsRoutes'
@@ -72,17 +72,32 @@ export function clearFlash(page: string) { flashes.delete(page) }
 /**
  * The guide's tasks put away with Not now: on the server, beside Setup &
  * features' basics, so every admin and browser agrees; in this browser on a
- * server that keeps no such record.
+ * server that keeps no such record. What this browser put away before its
+ * server kept a record goes to the server once, and is then forgotten
+ * here. `failed` is a Not now the server didn't keep.
  */
-export function useNotNow(): { dismissed: string[]; notNow: (key: LiveGuideKey) => void } {
+export function useNotNow(): { dismissed: string[]; notNow: (key: LiveGuideKey) => void; failed: unknown } {
   const settings = useQuery(settingsQuery)
   const kept = putAwayOf(settings.data)
   const putAway = usePutAway()
+  const carry = usePutAway()
   const [local, setLocal] = useState(readDismissed)
+  const carried = useRef(false)
+  const { mutate: carryOver } = carry
+  useEffect(() => {
+    if (!kept || carried.current || !local.length) return
+    carried.current = true
+    const forget = () => { clearDismissed(); setLocal([]) }
+    const onServer = liveTVPutAway(kept)
+    const missing = local.filter((k) => !onServer.includes(k))
+    if (!missing.length) forget()
+    else carryOver({ add: missing.map((k) => `${LIVE_TV_PUT_AWAY}${k}`) }, { onSuccess: forget })
+  }, [kept, local, carryOver])
   if (kept) {
-    // Shown at once; the server's answer follows.
+    // Shown at once; the server's answer follows. This browser's own list stays until the server has it.
     const pending = putAway.isPending ? liveTVPutAway(putAway.variables?.add ?? []) : []
-    return { dismissed: [...liveTVPutAway(kept), ...pending], notNow: (key) => putAway.mutate({ add: [`${LIVE_TV_PUT_AWAY}${key}`] }) }
+    const dismissed = [...new Set([...liveTVPutAway(kept), ...pending, ...local])]
+    return { dismissed, notNow: (key) => putAway.mutate({ add: [`${LIVE_TV_PUT_AWAY}${key}`] }), failed: putAway.isError ? putAway.error : null }
   }
-  return { dismissed: local, notNow: (key) => { const next = [...local, key]; setLocal(next); writeDismissed(next) } }
+  return { dismissed: local, notNow: (key) => { const next = [...local, key]; setLocal(next); writeDismissed(next) }, failed: null }
 }

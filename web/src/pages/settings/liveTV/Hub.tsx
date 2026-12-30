@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Button, Card, HrefLink, HubPage, ItemRow, Message, NextStep, Pill, Section, SetupGuide, type GuideItem } from '../../../components/settings/Frame'
-import { useGo } from '../../../components/settings/hooks'
+import { errorText, useGo } from '../../../components/settings/hooks'
 import { relativeTime } from '../../../lib/format'
 import { settingsCrumbs } from '../../../lib/settingsRoutes'
 import {
@@ -27,7 +27,7 @@ export function LiveTVHub() {
   const guide = useGuideSettings(levels.guide)
   const recordings = useRecordingSettings(levels.recordings)
   const { sessions, recordings: running } = useLiveActivity()
-  const { dismissed, notNow } = useNotNow()
+  const { dismissed, notNow, failed } = useNotNow()
   const crumbs = settingsCrumbs('live-tv')
 
   if (!settings.data) {
@@ -89,6 +89,7 @@ export function LiveTVHub() {
   const banners = (
     <>
       <FlashBanner page="hub" />
+      {!!failed && <Message tone="err" title="Couldn’t save that">{errorText(failed)} The step is still on the list.</Message>}
       {sources.filter((s) => s.enabled && s.lastError).map((s) => (
         <Message key={s.id} tone="err" title={`${s.name} isn’t answering`}
           actions={<HrefLink href={tvHref('tuners', s.id)} className="inline-flex min-h-[36px] items-center rounded-md border border-line-2 px-3 text-sm text-neutral-100 no-underline hover:bg-surface-2">Open {s.name}</HrefLink>}>

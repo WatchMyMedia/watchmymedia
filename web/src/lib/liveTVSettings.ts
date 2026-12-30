@@ -458,6 +458,11 @@ export function writeDismissed(keys: readonly string[]) {
   try { localStorage.setItem(DISMISSED, JSON.stringify(keys)) } catch { /* Blocked storage: Not now lasts until reload. */ }
 }
 
+/** Forgets this browser's list, once the server keeps what it held. */
+export function clearDismissed() {
+  try { localStorage.removeItem(DISMISSED) } catch { /* Blocked storage: nothing was kept. */ }
+}
+
 // ---- Words -----------------------------------------------------------------
 
 function fallback(error: unknown, otherwise: string) {
