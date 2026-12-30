@@ -81,12 +81,19 @@ export function moveLanguage(list: readonly string[], index: number, by: -1 | 1)
   return next
 }
 
-/** The line in an empty Subtitle languages list. */
+/**
+ * The line in an empty Subtitle languages list. A list of one's own left
+ * empty plays with the household's, as one never saved does; past those,
+ * subtitles for foreign audio use the audio languages.
+ */
 export function emptySubtitleText(d: LanguageDraft): string {
   return d.choice === 'foreign' && d.audio.length
-    ? 'No subtitle language yet. Until you add one, subtitles use your audio languages.'
-    : 'No subtitle language yet. Add one below.'
+    ? 'None of your own, so the household’s are used, or your audio languages where it has none.'
+    : 'None of your own, so the household’s are used.'
 }
+
+/** The line in an empty Audio languages list: the household's are used, as for a list never saved. */
+export const EMPTY_AUDIO_TEXT = 'None of your own, so the household’s are used, or each file’s own audio where it has none.'
 
 /** The languages offered by name when one is added (the TV's Add language). */
 export const commonLanguages: readonly string[] = ['en', 'es', 'fr', 'de', 'it', 'pt', 'pt-BR', 'nl', 'ar', 'ur', 'hi', 'ja', 'ko', 'zh', 'zh-Hant', 'pl', 'ru', 'tr', 'sv', 'da', 'no', 'fi', 'el', 'he', 'id', 'th', 'vi']
