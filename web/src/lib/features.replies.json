@@ -162,6 +162,15 @@
    "state": "off",
    "available": true,
    "maxmindKeySet": false
+  },
+  "householdLanguages": {
+   "audio": [],
+   "subtitles": []
+  },
+  "setupPutAway": [],
+  "away": {
+   "answer": "",
+   "reachedFromOutside": false
   }
  },
  "libraries": {

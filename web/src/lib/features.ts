@@ -32,16 +32,9 @@ type Schemas = components['schemas']
 
 // ─── What the server says, as the page reads it ───────────────────────────
 
-/** The household's languages, the away-from-home answer and the basics put away: on a server that has them. */
-export type SetupSettings = Schemas['Settings'] & {
-  householdLanguages?: { audio: string[]; subtitles: string[] }
-  setupPutAway?: string[]
-  away?: { answer: '' | 'home' | 'away'; reachedFromOutside: boolean }
-}
-
 /** Each reply an entry can read; the page asks for those its entries name, side by side. */
 export type Replies = {
-  settings: SetupSettings
+  settings: Schemas['Settings']
   libraries: Schemas['LibraryList']
   liveTV: Schemas['LiveTVSettings']
   liveTVGuide: Schemas['LiveTVGuideSettings']
