@@ -6,16 +6,22 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/opensubtitles"
+	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/probe"
 	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/subtitles"
 )
 
 // setupReply is what Settings says for setup and Setup & features.
@@ -107,17 +113,54 @@ func TestHouseholdLanguages(t *testing.T) {
 		t.Errorf("the server plays with %+v, %+v (%v)", loaded.Audio, loaded.Subtitles, err)
 	}
 
-	// Saving their own replaces them for that person alone, and an empty
-	// list saved is their own too: the file's default.
-	if r := doJSON(t, e.client, http.MethodPut, e.URL+"/api/me/preferences", `{"audio":{"languages":["ja"]},"subtitles":{"languages":[]}}`, nil); r.StatusCode != http.StatusOK {
+	// An empty list kept, as an earlier save left it, is no list: the
+	// household's apply, marked so.
+	for _, key := range []string{"audio.languages", "subtitles.languages"} {
+		if err := e.q.UpsertUserPreference(t.Context(), db.UpsertUserPreferenceParams{UserID: 1, Key: key, Value: "[]"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := prefs(e.client); !slices.Equal(p.Audio.Languages, []string{"fr", "en-GB"}) || !p.Audio.LanguagesFromHousehold ||
+		!slices.Equal(p.Subtitles.Languages, []string{"pt-BR", "de"}) || !p.Subtitles.LanguagesFromHousehold {
+		t.Errorf("with empty lists kept: %+v and %+v", p.Audio, p.Subtitles)
+	}
+	// Saving their own replaces them for that person alone; saving an empty
+	// one goes back to the household's.
+	if r := doJSON(t, e.client, http.MethodPut, e.URL+"/api/me/preferences", `{"audio":{"languages":["ja"]},"subtitles":{"languages":["ko"]}}`, nil); r.StatusCode != http.StatusOK {
 		t.Fatalf("own languages -> %d %s", r.StatusCode, r.Body)
 	}
 	p = prefs(e.client)
-	if !slices.Equal(p.Audio.Languages, []string{"ja"}) || p.Audio.LanguagesFromHousehold || len(p.Subtitles.Languages) != 0 || p.Subtitles.LanguagesFromHousehold {
+	if !slices.Equal(p.Audio.Languages, []string{"ja"}) || p.Audio.LanguagesFromHousehold || !slices.Equal(p.Subtitles.Languages, []string{"ko"}) || p.Subtitles.LanguagesFromHousehold {
 		t.Errorf("after saving their own: %+v and %+v", p.Audio, p.Subtitles)
 	}
 	if p := prefs(nil, "Authorization", "Bearer "+robin.Token); !slices.Equal(p.Audio.Languages, []string{"fr", "en-GB"}) {
 		t.Errorf("someone else's save changed the member's to %v", p.Audio.Languages)
+	}
+	if r := doJSON(t, e.client, http.MethodPut, e.URL+"/api/me/preferences", `{"subtitles":{"languages":[]}}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("clearing own subtitle languages -> %d %s", r.StatusCode, r.Body)
+	}
+	if p := prefs(e.client); !slices.Equal(p.Audio.Languages, []string{"ja"}) || !slices.Equal(p.Subtitles.Languages, []string{"pt-BR", "de"}) || !p.Subtitles.LanguagesFromHousehold {
+		t.Errorf("after clearing their own subtitle languages: %+v and %+v", p.Audio, p.Subtitles)
+	}
+
+	// Someone on the household's audio languages who never chose how
+	// subtitles start gets them for audio they don't follow, and saving the
+	// mode alone, as an older app does, keeps that.
+	if p := prefs(nil, "Authorization", "Bearer "+robin.Token); !p.Subtitles.ForeignAudio || p.Subtitles.Mode != "forced" {
+		t.Errorf("a member on the household's audio has subtitles %+v", p.Subtitles)
+	}
+	if r := doJSON(t, nil, http.MethodPut, e.URL+"/api/me/preferences", `{"subtitles":{"mode":"forced"}}`, nil, "Authorization", "Bearer "+robin.Token); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving the mode -> %d %s", r.StatusCode, r.Body)
+	}
+	if v, err := e.q.ListUserPreferences(t.Context(), 2); err != nil || !slices.ContainsFunc(v, func(r db.ListUserPreferencesRow) bool { return r.Key == "subtitles.foreignAudio" && r.Value == "true" }) {
+		t.Errorf("saving the mode alone kept %+v (%v)", v, err)
+	}
+	// One who chose turns it off for themselves.
+	if r := doJSON(t, nil, http.MethodPut, e.URL+"/api/me/preferences", `{"subtitles":{"foreignAudio":false}}`, nil, "Authorization", "Bearer "+robin.Token); r.StatusCode != http.StatusOK {
+		t.Fatalf("turning foreign audio off -> %d %s", r.StatusCode, r.Body)
+	}
+	if p := prefs(nil, "Authorization", "Bearer "+robin.Token); p.Subtitles.ForeignAudio || !p.Audio.LanguagesFromHousehold {
+		t.Errorf("after turning foreign audio off: %+v, %+v", p.Audio, p.Subtitles)
 	}
 
 	// A language that isn't one is refused, with nothing in the request saved.
@@ -145,12 +188,90 @@ func TestHouseholdLanguages(t *testing.T) {
 	if p := prefs(nil, "Authorization", "Bearer "+robin.Token); len(p.Audio.Languages) != 0 || p.Audio.LanguagesFromHousehold {
 		t.Errorf("with the household's audio cleared the member has %+v", p.Audio)
 	}
+	createUser(t, e, "sasha", "password3")
+	sasha := deviceLogin(t, e.URL, "sasha", "password3", "sashas-phone", "Sasha's phone")
+	if p := prefs(nil, "Authorization", "Bearer "+sasha.Token); p.Subtitles.ForeignAudio {
+		t.Errorf("with no audio languages anywhere, foreign audio is %+v", p.Subtitles)
+	}
 	// Languages an admin set for the search win over the household's.
 	if err := e.q.SetSetting(t.Context(), db.SetSettingParams{Key: "subtitles.languages", Value: "es"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := readSetup(t, e).Subtitles.Languages; !slices.Equal(got, []string{"es"}) {
 		t.Errorf("with the search's own languages set: %v", got)
+	}
+}
+
+// The household's audio languages turn subtitles on for audio nobody in it
+// follows, for someone who has saved nothing at all, as their own would.
+func TestHouseholdAudioTurnsSubtitlesOn(t *testing.T) {
+	t.Parallel()
+	e := newTestServer(t)
+	if r := putSetup(t, e, `{"householdLanguages":{"audio":["en"],"subtitles":["en"]}}`); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving -> %d %s", r.StatusCode, r.Body)
+	}
+	if rows, err := e.q.ListUserPreferences(t.Context(), 1); err != nil || len(rows) != 0 {
+		t.Fatalf("the admin has preferences %+v (%v)", rows, err)
+	}
+	subs := []probe.SubtitleStream{
+		{Index: 2, Codec: "subrip", Language: "eng", Forced: true},
+		{Index: 3, Codec: "subrip", Language: "eng"},
+	}
+	korean := languageFile(t, e, []probe.AudioStream{{Index: 1, Codec: "aac", Channels: 2, Language: "kor", Default: true}}, subs)
+	english := languageFile(t, e, []probe.AudioStream{{Index: 1, Codec: "aac", Channels: 2, Language: "eng", Default: true}}, subs)
+	for _, tc := range []struct {
+		name string
+		file db.MediaFile
+		want string
+	}{
+		{"foreign audio", korean, "s3"},
+		{"followed audio", english, "s2"},
+	} {
+		var d playback.Decision
+		url := fmt.Sprintf("%s/api/files/%d/playback", e.URL, tc.file.ID)
+		if code := doJSON(t, e.client, http.MethodPost, url, subtitleProfileBody(`,"subtitleMode":"auto"`), &d).StatusCode; code != 200 || d.SubtitleID != tc.want {
+			t.Errorf("%s -> %d, subtitle %q, want %q", tc.name, code, d.SubtitleID, tc.want)
+		}
+	}
+}
+
+// A subtitle search for someone with no list of their own asks for the
+// admin's Fallback languages, and the household's only when there are none.
+func TestSubtitleSearchLanguagesWithTheHousehold(t *testing.T) {
+	t.Parallel()
+	var downloads atomic.Int32
+	provider := fakeOpenSubtitles(t, &downloads)
+	e := newTestServerWith(t, func(d *Deps) {
+		client := opensubtitles.New("key", "WatchMyMedia vtest", provider.URL+"/api/v1")
+		d.OnlineSubtitles = subtitles.New(d.Queries, d.Settings, client, filepath.Join(d.DataDir, "subtitles-downloaded"), slog.New(slog.DiscardHandler))
+	})
+	file := languageFile(t, e, []probe.AudioStream{{Index: 1, Codec: "aac", Channels: 2, Language: "eng", Default: true}}, nil)
+	searched := func() []string {
+		t.Helper()
+		var found subtitles.SubtitleSearch
+		if r := doJSON(t, e.client, http.MethodGet, fmt.Sprintf("%s/api/files/%d/subtitles/search", e.URL, file.ID), "", &found); r.StatusCode != http.StatusOK {
+			t.Fatalf("search -> %d %s", r.StatusCode, r.Body)
+		}
+		return found.Languages
+	}
+	if r := putSetup(t, e, `{"householdLanguages":{"subtitles":["pt-BR","de"]}}`); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving -> %d %s", r.StatusCode, r.Body)
+	}
+	if got := searched(); !slices.Equal(got, []string{"pt-br", "de"}) {
+		t.Errorf("with the household's alone, searched %v", got)
+	}
+	if err := e.q.SetSetting(t.Context(), db.SetSettingParams{Key: "subtitles.languages", Value: "es,it"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := searched(); !slices.Equal(got, []string{"es", "it"}) {
+		t.Errorf("with the admin's and the household's, searched %v", got)
+	}
+	// A person's own list is theirs to search.
+	if r := doJSON(t, e.client, http.MethodPut, e.URL+"/api/me/preferences", `{"subtitles":{"languages":["fr"]}}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("own languages -> %d %s", r.StatusCode, r.Body)
+	}
+	if got := searched(); !slices.Equal(got, []string{"fr"}) {
+		t.Errorf("with their own, searched %v", got)
 	}
 }
 
