@@ -258,7 +258,8 @@ export function awayDone(
   const address = now.address || undefined
   const check = now.protection
   const unchecked = !!address && visit.unchecked === address
-  const complete = !!address && !!check
+  // An address nobody has seen reach this server isn't set up yet, whatever else is.
+  const complete = !!address && !unchecked && !!check
   const changed: Line[] = []
   const kept: Line[] = []
   if (address && address !== found.address) changed.push({ text: unchecked ? `Address saved without being checked: ${address}` : `Address saved: ${address}`, done: true })

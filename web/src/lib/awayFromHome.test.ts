@@ -224,6 +224,15 @@ describe('the last step', () => {
     expect(awayDone(bare, false, { found }).lede).toBe('What is left can be done later, here or on its own tab.')
   })
 
+  it('is partly set up while the address is one saved unchecked, though sign-in protection is on', () => {
+    const found = { address: 'https://old.example.net', protection: 'turnstile' as const, admin: false }
+    const d = awayDone(set, false, { found, unchecked: 'https://tv.example.net' })
+    expect(d.complete).toBe(false)
+    expect(d.title).toBe('Away from home is partly set up')
+    // The server found itself at this one: another was saved unchecked before it.
+    expect(awayDone(set, false, { found, unchecked: 'https://old.example.net' })).toMatchObject({ complete: true, title: 'Away from home is set up' })
+  })
+
   it('says protection turned off again, and lists everything as left when it can’t tell what the visit found', () => {
     const off = awayDone({ outsideAddress: 'https://tv.example.net', challenge: { enabled: false }, remoteAdmin: { enabled: false } } as never, false, { found: { address: 'https://tv.example.net', protection: 'turnstile', admin: false } })
     expect(off.changed).toEqual([{ text: 'Sign-in protection turned off', done: false }])

@@ -204,6 +204,18 @@ describe('Away from home: the address', () => {
     expect(d.words()).toContain('Open the address on a phone that isn’t on the home Wi-Fi, to see that it reaches this server.')
   })
 
+  it('ends partly set up, without the tick, with sign-in protection on and an address saved without the check', async () => {
+    sessionStorage.setItem('wmm.awayFromHome.visit', JSON.stringify({ found: { address: 'https://tv.example.net', protection: 'turnstile', admin: false }, unchecked: 'https://far.example.org' }))
+    const end = '/settings/security/away/done'
+    const { d } = await open(end, { outsideAddress: 'https://far.example.org', challenge: turnstileOn })
+    expect(heading()).toBe('Away from home is partly set up')
+    expect(document.querySelector('h2[tabindex]')!.closest('div.flex')!.textContent).toMatch(/^!/)
+    expect(d.words()).toContain('https://far.example.org is saved, but not yet known to reach this server.')
+    await open(end, { outsideAddress: 'https://tv.example.net', challenge: turnstileOn })
+    expect(heading()).toBe('Away from home is set up')
+    expect(document.querySelector('h2[tabindex]')!.closest('div.flex')!.textContent).not.toMatch(/^!/)
+  })
+
   it('asks an admin away from home for the password before the check, and checks again once it is given', async () => {
     let confirmed = false
     const asked: string[] = []
