@@ -204,6 +204,9 @@ type Deps struct {
 	undo *undoStore
 	// deletes is the delete of several that is running, or the last one.
 	deletes *bulkDeletes
+	// outsideChecker asks addresses for checkOutsideAddress; nil makes the
+	// server's own (tests give one with shorter waits).
+	outsideChecker *outsideChecker
 }
 
 // clientGone reports whether a request failed because its client went away:

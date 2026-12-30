@@ -396,17 +396,29 @@ func TestCheckOutsideAddress(t *testing.T) {
 	large := serve(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"id":"` + strings.Repeat("x", 70<<10) + `"}`))
 	})
-	// A redirect to another host isn't followed; one on the same host is.
+	// Headers past 64 KB are no server's, even with this server's identity
+	// after them.
+	var id string
+	if err := e.conn.QueryRowContext(t.Context(), "SELECT value FROM settings WHERE key = 'server.id'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	headers := serve(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Padding", strings.Repeat("x", 70<<10))
+		_, _ = fmt.Fprintf(w, `{"id":%q,"apiLevel":53}`, id)
+	})
+	// No redirect is followed, wherever it leads, and each says where.
+	thisServer := strings.Replace(e.URL, "127.0.0.1", "localhost", 1)
 	elsewhere := serve(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, strings.Replace(e.URL, "127.0.0.1", "localhost", 1)+"/api/server", http.StatusFound)
+		http.Redirect(w, r, thisServer+"/api/server", http.StatusFound)
 	})
 	var sameHost string
 	sameHost = serve(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/server" {
-			http.Redirect(w, r, sameHost+"/moved/api/server", http.StatusFound)
-			return
-		}
-		http.Redirect(w, r, e.URL+"/api/server", http.StatusFound)
+		http.Redirect(w, r, "/moved/api/server", http.StatusMovedPermanently)
+	})
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	t.Cleanup(tlsServer.Close)
+	toHTTPS := serve(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, tlsServer.URL+r.URL.Path, http.StatusPermanentRedirect)
 	})
 	for _, c := range []struct {
 		address, reason, words string
@@ -415,8 +427,10 @@ func TestCheckOutsideAddress(t *testing.T) {
 		{missing, "not_this_server", "isn't this server"},
 		{proxy, "not_this_server", "proxy"},
 		{large, "not_this_server", "isn't this server"},
-		{elsewhere, "not_this_server", "another address"},
-		{sameHost, "not_this_server", "another address"},
+		{headers, "not_this_server", "isn't this server"},
+		{elsewhere, "not_this_server", "sends visitors on to " + thisServer + " rather than answering itself. Type " + thisServer + " and check"},
+		{sameHost, "not_this_server", "sends visitors on to " + sameHost + "/moved/api/server rather than answering itself, so it isn't this server"},
+		{toHTTPS, "not_this_server", "sends visitors on to " + tlsServer.URL + " rather than answering itself. Type " + tlsServer.URL},
 	} {
 		got := check(c.address)
 		if got.OK || got.Reason != c.reason || !strings.Contains(got.Message, c.words) {
@@ -425,6 +439,18 @@ func TestCheckOutsideAddress(t *testing.T) {
 		if strings.Contains(got.Message, marker) {
 			t.Errorf("%s: the reply's words were said back: %q", c.address, got.Message)
 		}
+	}
+	// From https to http, with the test's certificate trusted, is no
+	// different.
+	trusting := newOutsideChecker(5*time.Second, time.Second)
+	trusting.client.Transport.(*http.Transport).TLSClientConfig = tlsServer.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	toHTTP := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, e.URL+r.URL.Path, http.StatusFound)
+	}))
+	t.Cleanup(toHTTP.Close)
+	trusting.client.Transport.(*http.Transport).TLSClientConfig.RootCAs.AddCert(toHTTP.Certificate())
+	if got := checkOutsideAddress(t.Context(), trusting.client, "test", id, toHTTP.URL); got.OK || got.Reason != "not_this_server" || !strings.Contains(got.Message, "sends visitors on to "+e.URL+" rather than answering itself") {
+		t.Errorf("https to http: %+v", got)
 	}
 
 	// Nothing listening, a certificate that isn't valid, and nothing in time.
@@ -437,8 +463,6 @@ func TestCheckOutsideAddress(t *testing.T) {
 	if got := check(closed); got.Reason != "unreachable" || !strings.Contains(got.Message, "Nothing answered") {
 		t.Errorf("nothing listening: %+v", got)
 	}
-	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	t.Cleanup(tlsServer.Close)
 	if got := check(tlsServer.URL); got.Reason != "unreachable" || !strings.Contains(got.Message, "certificate") {
 		t.Errorf("a certificate of nobody's: %+v", got)
 	}
@@ -451,7 +475,44 @@ func TestCheckOutsideAddress(t *testing.T) {
 	}))
 	t.Cleanup(slow.Close)
 	t.Cleanup(func() { close(release) })
-	if got := checkOutsideAddress(t.Context(), outsideCheckClient(100*time.Millisecond), "test", "an-id", slow.URL); got.Reason != "unreachable" || !strings.Contains(got.Message, "within a few seconds") {
+	if got := checkOutsideAddress(t.Context(), newOutsideChecker(100*time.Millisecond, time.Second).client, "test", "an-id", slow.URL); got.Reason != "unreachable" || !strings.Contains(got.Message, "within a few seconds") {
 		t.Errorf("nothing in time: %+v", got)
+	}
+}
+
+// TestOutsideAddressChecksOneAtATime: a check that comes while another runs
+// waits for it, and is refused in words once it has waited longer than a
+// check can take.
+func TestOutsideAddressChecksOneAtATime(t *testing.T) {
+	t.Parallel()
+	checker := newOutsideChecker(5*time.Second, 50*time.Millisecond)
+	e := newTestServerWith(t, func(d *Deps) { d.outsideChecker = checker })
+	arrived, release := make(chan struct{}, 1), make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+		http.Error(w, "not here", http.StatusNotFound)
+	}))
+	t.Cleanup(slow.Close)
+	first := make(chan int, 1)
+	go func() {
+		r := doJSON(t, e.client, http.MethodPost, e.URL+"/api/settings/outside-address/check", `{"address":"`+slow.URL+`"}`, nil)
+		first <- r.StatusCode
+	}()
+	<-arrived
+	r := doJSON(t, e.client, http.MethodPost, e.URL+"/api/settings/outside-address/check", `{"address":"`+e.URL+`"}`, nil)
+	if r.StatusCode != http.StatusTooManyRequests || !strings.Contains(string(r.Body), "another address is being checked") {
+		t.Errorf("a second check while one runs: %d %s", r.StatusCode, r.Body)
+	}
+	close(release)
+	if code := <-first; code != http.StatusOK {
+		t.Errorf("the first check: %d", code)
+	}
+	var out OutsideAddressCheck
+	if r := doJSON(t, e.client, http.MethodPost, e.URL+"/api/settings/outside-address/check", `{"address":"`+e.URL+`"}`, &out); r.StatusCode != http.StatusOK || !out.OK {
+		t.Errorf("a check once the first is done: %d %s", r.StatusCode, r.Body)
 	}
 }
