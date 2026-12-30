@@ -239,6 +239,47 @@ func TestPlayLogWritesInShortTransactions(t *testing.T) {
 	}
 }
 
+// The lock is left free after a transaction for as long as it was held, and
+// after one the clock measured as nothing too: on Windows the clock moves in
+// steps of up to 15.6 ms, and a transaction is shorter.
+func TestPlayLogPausesWhateverTheClockSays(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ held, want time.Duration }{
+		"measured as nothing": {0, 16 * time.Millisecond},
+		"shorter than a step": {time.Millisecond, 16 * time.Millisecond},
+		"longer than a step":  {40 * time.Millisecond, 40 * time.Millisecond},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var pauses []time.Duration
+			tk := newTestKeeper(t, func(k *Keeper) {
+				// Read once as the transaction begins and once after it.
+				now := time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC)
+				k.clock = func() time.Time {
+					now = now.Add(c.held)
+					return now
+				}
+				k.paused = func(d time.Duration) {
+					mu.Lock()
+					defer mu.Unlock()
+					pauses = append(pauses, d)
+				}
+			})
+			testPlay(t, tk.conn, "play-5")
+			for i := range 60 {
+				tk.log.Info(fmt.Sprintf("line %d", i), "play", "play-5")
+			}
+			tk.Flush(t.Context())
+			mu.Lock()
+			defer mu.Unlock()
+			if len(pauses) < 3 || slices.ContainsFunc(pauses, func(d time.Duration) bool { return d != c.want }) {
+				t.Errorf("after transactions measured as %v the keeper paused for %v, want %v after each", c.held, pauses, c.want)
+			}
+		})
+	}
+}
+
 // Activity's events give the play's start, a jump, the wait after it and
 // the stop.
 func TestPlayLogFromActivity(t *testing.T) {

@@ -525,7 +525,11 @@ The handler never waits and never reads the database: the playback manager
 logs while holding its own lock, so a session is told apart from its play
 in the sinks' goroutines. `playlog` writes its lines 25 a transaction
 (`linesPerTx`) and leaves the write lock free after each for as long as it
-held it: a play's own writes wait `db.BusyTimeout` for it and then fail.
+held it, and 16 ms at least (`minPause`): a play's own writes wait
+`db.BusyTimeout` for it and then fail. The least is there for Windows, whose
+clock, as Go reads it, moves in steps of up to 15.6 ms: work shorter than a
+step can measure as 0, so neither code nor a test may count on a measured
+time being more than nothing.
 Written 200 at a time, they made a play's writes wait up to 3.6 s under the
 race detector on a busy Mac, and 94 ms as they are (2026-12-29): the likely
 cause of a play's start that failed with "database is locked" in CI's race

@@ -80,6 +80,9 @@ type Keeper struct {
 	pending  atomic.Int64
 	dropped  atomic.Int64
 
+	// clock times how long a transaction held the write lock: time.Now,
+	// but for a test that stops it. Options.Now is the time of day.
+	clock func() time.Time
 	// wrote, when a test sets it before Start, is told how many lines each
 	// transaction that committed wrote; paused, how long the keeper leaves
 	// the lock after each, in place of waiting.
@@ -89,7 +92,7 @@ type Keeper struct {
 
 // NewKeeper makes a keeper that drops lines until Start.
 func NewKeeper() *Keeper {
-	return &Keeper{ch: make(chan entry, queueSize), sessions: map[string]string{}, flushed: make(chan struct{}, 1), kick: make(chan struct{}, 1)}
+	return &Keeper{ch: make(chan entry, queueSize), sessions: map[string]string{}, flushed: make(chan struct{}, 1), kick: make(chan struct{}, 1), clock: time.Now}
 }
 
 // Start begins writing lines and following plays' activity, until ctx
@@ -271,8 +274,18 @@ func (k *Keeper) playOf(e entry) string {
 // A connection waiting for the lock looks again only every 100 ms or so
 // (SQLite's busy handler), so a backlog written in transactions back to
 // back would still keep it out: after each, the keeper leaves the lock
-// free for as long as it held it.
+// free for as long as it held it, and for minPause at least.
 const linesPerTx = 25
+
+// minPause is the least the write lock is left free after a transaction.
+// On Windows the clock Go reads moves in steps, of 15.6 ms unless a
+// program asked for shorter ones, so a hold of up to a whole step can
+// measure as nothing, and most are shorter: 25 lines take 0.2 to 3 ms. 16
+// ms is the longest hold the clock can miss, so the lock is still free for
+// as long as it was held, whatever the clock said. It costs nobody a wait:
+// the lines are written in the background, and the whole queue's take 2.7 s
+// longer, at a shutdown that gives them 15.
+const minPause = 16 * time.Millisecond
 
 // store writes a batch of lines, linesPerTx at a time.
 func (k *Keeper) store(ctx context.Context, batch []entry) error {
@@ -298,13 +311,15 @@ func (k *Keeper) store(ctx context.Context, batch []entry) error {
 	return nil
 }
 
-// yield leaves the write lock to others for as long as the keeper held it.
+// yield leaves the write lock to others for as long as the keeper held it,
+// as far as the clock could tell, and for minPause at least.
 func (k *Keeper) yield(held time.Duration) {
+	pause := max(held, minPause)
 	if k.paused != nil {
-		k.paused(held)
+		k.paused(pause)
 		return
 	}
-	time.Sleep(held)
+	time.Sleep(pause)
 }
 
 // line is a log line and the play it is kept for.
@@ -314,14 +329,14 @@ type line struct {
 }
 
 // storeLines writes lines in one transaction, and says how long it held
-// the write lock: each play's count is read once and written once,
+// the write lock, which can measure as nothing (minPause): each play's count is read once and written once,
 // whatever number of its lines are there.
 func (k *Keeper) storeLines(ctx context.Context, lines []line) (time.Duration, error) {
 	tx, err := k.o.Conn.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	began := time.Now()
+	began := k.clock()
 	defer func() { _ = tx.Rollback() }()
 	q := k.o.Queries.WithTx(tx)
 	type count struct{ next, kept int64 }
@@ -372,7 +387,7 @@ func (k *Keeper) storeLines(ctx context.Context, lines []line) (time.Duration, e
 	if k.wrote != nil {
 		k.wrote(len(lines))
 	}
-	return time.Since(began), nil
+	return k.clock().Sub(began), nil
 }
 
 // activity writes a play's start, waits, seeks and stop from Activity's
