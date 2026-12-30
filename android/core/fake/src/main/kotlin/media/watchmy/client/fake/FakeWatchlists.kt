@@ -115,6 +115,46 @@ class FakeWatchlistRepository(
         call(write = true) { data.saveTitle(id, title); read(); holdingIds(title.key) }
     }
 
+    /** What each Undo of a save of several takes back: the watchlist and the titles it added. */
+    private val undos = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<WatchlistKey>>>()
+
+    override suspend fun saveSeveral(id: Long, titles: List<WatchlistTitle>): media.watchmy.client.model.SavedSeveral = call(write = true) {
+        if (level() < media.watchmy.client.model.SEVERAL_API_LEVEL && !severalAnyway) throw ApiException(404, WatchlistWords.UPDATE_SERVER)
+        val before = data.holdingKeys(id)
+        val added = mutableListOf<WatchlistKey>()
+        var didNotFit = 0
+        for (t in titles.distinctBy { it.key }) {
+            if (t.key in before) continue
+            if (before.size + added.size >= media.watchmy.client.model.MAX_WATCHLIST_TITLES) {
+                didNotFit++
+                continue
+            }
+            data.saveTitle(id, t)
+            added += t.key
+        }
+        read()
+        val token = "watchlist-undo-${undos.size + 1}".takeIf { added.isNotEmpty() }
+        if (token != null) undos[token] = id to added
+        media.watchmy.client.model.SavedSeveral(
+            changed = added.size,
+            already = titles.distinctBy { it.key }.count { it.key in before },
+            didNotFit = didNotFit,
+            skipped = titles.size - titles.distinctBy { it.key }.size,
+            watchlist = data.watchlists().first { it.id == id },
+            undo = token,
+        )
+    }
+
+    override suspend fun undoSaved(token: String) = call(write = true) {
+        val (id, keys) = undos.remove(token) ?: throw ApiException(410, media.watchmy.client.model.UNDO_EXPIRED)
+        keys.forEach { data.removeTitle(id, it) }
+        read()
+        Unit
+    }
+
+    /** Saves of several work below their level too: the fakes stand for an older server, and selecting should still show. */
+    var severalAnyway: Boolean = true
+
     override suspend fun remove(id: Long, key: WatchlistKey): List<Long> = ledger.change(key, { it - id }, { it }) {
         call(write = true) { data.removeTitle(id, key); read(); holdingIds(key) }
     }

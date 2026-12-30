@@ -28,9 +28,13 @@ import okhttp3.Call
 import okhttp3.HttpUrl
 
 import media.watchmy.client.core.api.models.ErrorModel
+import media.watchmy.client.core.api.models.UndoInputBody
+import media.watchmy.client.core.api.models.UndoResult
 import media.watchmy.client.core.api.models.UpdateWatchlistInputBody
 import media.watchmy.client.core.api.models.Watchlist
 import media.watchmy.client.core.api.models.WatchlistBody
+import media.watchmy.client.core.api.models.WatchlistBulkInputBody
+import media.watchmy.client.core.api.models.WatchlistBulkResult
 import media.watchmy.client.core.api.models.WatchlistList
 import media.watchmy.client.core.api.models.WatchlistTitleChange
 import media.watchmy.client.core.api.models.WatchlistTitleDetails
@@ -62,6 +66,83 @@ open class WatchlistsApi(basePath: kotlin.String = defaultBasePath, client: Call
         val defaultBasePath: String by lazy {
             System.getProperties().getProperty(ApiClient.BASE_URL_KEY, "http://localhost")
         }
+    }
+
+    /**
+     * POST /api/me/watchlists/{id}/titles/bulk
+     * Save several movies and shows to a watchlist, or take them off
+     * One change for all of them. add puts them on in the order sent, each as saveToWatchlist would, and stops when the watchlist holds 500 (didNotFit). Up to 500 titles (selection-too-large). Sends lists.changed to the person. The reply carries an undo token good for a minute. From API level 52.
+     * @param id The watchlist&#39;s ID.
+     * @param watchlistBulkInputBody 
+     * @return WatchlistBulkResult
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun bulkWatchlist(id: kotlin.Long, watchlistBulkInputBody: WatchlistBulkInputBody) : WatchlistBulkResult = withContext(Dispatchers.IO) {
+        val localVarResponse = bulkWatchlistWithHttpInfo(id = id, watchlistBulkInputBody = watchlistBulkInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as WatchlistBulkResult
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/me/watchlists/{id}/titles/bulk
+     * Save several movies and shows to a watchlist, or take them off
+     * One change for all of them. add puts them on in the order sent, each as saveToWatchlist would, and stops when the watchlist holds 500 (didNotFit). Up to 500 titles (selection-too-large). Sends lists.changed to the person. The reply carries an undo token good for a minute. From API level 52.
+     * @param id The watchlist&#39;s ID.
+     * @param watchlistBulkInputBody 
+     * @return ApiResponse<WatchlistBulkResult?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun bulkWatchlistWithHttpInfo(id: kotlin.Long, watchlistBulkInputBody: WatchlistBulkInputBody) : ApiResponse<WatchlistBulkResult?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = bulkWatchlistRequestConfig(id = id, watchlistBulkInputBody = watchlistBulkInputBody)
+
+        return@withContext request<WatchlistBulkInputBody, WatchlistBulkResult>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation bulkWatchlist
+     *
+     * @param id The watchlist&#39;s ID.
+     * @param watchlistBulkInputBody 
+     * @return RequestConfig
+     */
+    fun bulkWatchlistRequestConfig(id: kotlin.Long, watchlistBulkInputBody: WatchlistBulkInputBody) : RequestConfig<WatchlistBulkInputBody> {
+        val localVariableBody = watchlistBulkInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/me/watchlists/{id}/titles/bulk".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
     }
 
     /**
@@ -694,6 +775,80 @@ open class WatchlistsApi(basePath: kotlin.String = defaultBasePath, client: Call
         return RequestConfig(
             method = RequestMethod.PUT,
             path = "/api/me/watchlists/{id}/titles/{mediaType}/{tmdbId}".replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"mediaType"+"}", encodeURIComponent(mediaType.value.toString())).replace("{"+"tmdbId"+"}", encodeURIComponent(tmdbId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/me/watchlists/titles/undo
+     * Put back what a bulk watchlist change replaced
+     * add: takes off the titles it put on, unless they were taken off or saved again since. remove: puts the titles back at their places, unless they were saved there again since. 410 (undo-expired) as undoBulkWatch. From API level 52.
+     * @param undoInputBody 
+     * @return UndoResult
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun undoWatchlistBulk(undoInputBody: UndoInputBody) : UndoResult = withContext(Dispatchers.IO) {
+        val localVarResponse = undoWatchlistBulkWithHttpInfo(undoInputBody = undoInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as UndoResult
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/me/watchlists/titles/undo
+     * Put back what a bulk watchlist change replaced
+     * add: takes off the titles it put on, unless they were taken off or saved again since. remove: puts the titles back at their places, unless they were saved there again since. 410 (undo-expired) as undoBulkWatch. From API level 52.
+     * @param undoInputBody 
+     * @return ApiResponse<UndoResult?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun undoWatchlistBulkWithHttpInfo(undoInputBody: UndoInputBody) : ApiResponse<UndoResult?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = undoWatchlistBulkRequestConfig(undoInputBody = undoInputBody)
+
+        return@withContext request<UndoInputBody, UndoResult>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation undoWatchlistBulk
+     *
+     * @param undoInputBody 
+     * @return RequestConfig
+     */
+    fun undoWatchlistBulkRequestConfig(undoInputBody: UndoInputBody) : RequestConfig<UndoInputBody> {
+        val localVariableBody = undoInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/me/watchlists/titles/undo",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

@@ -23,6 +23,7 @@
 
 package media.watchmy.client.core.api.models
 
+import media.watchmy.client.core.api.models.ActivityReasonSource
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -36,6 +37,7 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param plays
  * @param reason video-format (a codec, profile, bit depth or HDR the device can't play), resolution, bitrate, smaller (a quality below the original, chosen or Automatic's, such as away from home), audio-format, audio-channels, audio-track (the chosen track needed a remux), container, subtitles (burned in), sound-settings (only for the person's Boost dialogue or Reduce loud sounds) or other. Apps show kinds they don't know as other.
+ * @param mostly
  */
 @Serializable
 
@@ -46,7 +48,10 @@ data class ActivityConversionReason (
 
     /* video-format (a codec, profile, bit depth or HDR the device can't play), resolution, bitrate, smaller (a quality below the original, chosen or Automatic's, such as away from home), audio-format, audio-channels, audio-track (the chosen track needed a remux), container, subtitles (burned in), sound-settings (only for the person's Boost dialogue or Reduce loud sounds) or other. Apps show kinds they don't know as other. */
     @SerialName(value = "reason")
-    val reason: kotlin.String
+    val reason: kotlin.String,
+
+    @SerialName(value = "mostly")
+    val mostly: ActivityReasonSource? = null
 
 ) {
 

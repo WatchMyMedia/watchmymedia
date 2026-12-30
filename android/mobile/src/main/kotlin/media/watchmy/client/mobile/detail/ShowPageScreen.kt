@@ -66,6 +66,10 @@ import media.watchmy.client.model.watched
 import media.watchmy.client.presentation.Load
 import media.watchmy.client.presentation.detail.ShowPageActions
 import media.watchmy.client.presentation.detail.ShowPageViewModel
+import media.watchmy.client.presentation.select.EpisodePickViewModel
+import media.watchmy.client.mobile.select.EpisodePickDelete
+import media.watchmy.client.mobile.select.EpisodePickSheet
+import media.watchmy.client.model.SeasonDetail
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.WmmColors
@@ -148,6 +152,9 @@ private fun ShowPageBody(
     val recap = recapVm?.state?.collectAsStateWithLifecycle()?.value
     val downloadsVm = viewModel { DownloadsViewModel(services.downloads) }
     val downloads by downloadsVm.state.collectAsStateWithLifecycle()
+    // Select episodes…: on the server in use, where it acts on several at once.
+    val pickVm = if (serverId == null && services.library.severalAtOnce) viewModel(key = "episodes-$showId") { EpisodePickViewModel(services.library, services.downloads, services.deletes) } else null
+    val pick = pickVm?.state?.collectAsStateWithLifecycle()?.value
     // The request sheet: for one season, or every missing one (ALL_SEASONS); null when closed.
     var asking by rememberSaveable { mutableStateOf<Int?>(null) }
     var reporting by rememberSaveable { mutableStateOf(false) }
@@ -181,6 +188,7 @@ private fun ShowPageBody(
                         if (turningOn) followAsk.after(context, show.title)
                     },
                     recap = if (recapVm != null && recap != null) RecapPart(recap, recapVm) else null,
+                    onSelectEpisodes = pickVm?.let { p -> { season: SeasonDetail -> p.open(show, season.season.number, season.episodes) } },
                 )
                 // The row at the page's end, More like this.
                 val related: @Composable (Modifier) -> Unit = { placed ->
@@ -190,8 +198,15 @@ private fun ShowPageBody(
             }
         }
         PageBar(title = ep?.title?.takeIf { solid }, solid = solid, onBack = onBack)
-        MessageHost(state.message, vm::messageShown, Modifier.align(Alignment.BottomCenter).padding(WindowInsets.navigationBars.asPaddingValues()))
+        MessageHost(state.message, vm::messageShown, Modifier.align(Alignment.BottomCenter).padding(WindowInsets.navigationBars.asPaddingValues()), undo = if (state.undo != null) vm::undoMarks else null)
         ViewSnackbar(downloads.message, onView = onOpenDownloads, onShown = downloadsVm::messageShown, Modifier.align(Alignment.BottomCenter).padding(WindowInsets.navigationBars.asPaddingValues()))
+        if (pickVm != null && pick != null) {
+            MessageHost(pick.message, pickVm::messageShown, Modifier.align(Alignment.BottomCenter).padding(WindowInsets.navigationBars.asPaddingValues()), undo = if (pick.undo != null) ({ pickVm.undo(vm::reload) }) else null)
+        }
+    }
+    if (pickVm != null && pick != null) {
+        EpisodePickSheet(pick, pickVm, tablet = layout.isTablet, reload = vm::reload)
+        show?.let { EpisodePickDelete(pick, pickVm, it.title) }
     }
 
     FollowAskDialog(followAsk, rememberLiveDevice())
@@ -253,6 +268,8 @@ internal class PageActions(
     val onFollow: () -> Unit = {},
     /** The show's Recap, where the person has it on the server in use. */
     val recap: RecapPart? = null,
+    /** Select episodes… on a season's menu, where the server can act on several at once. */
+    val onSelectEpisodes: ((SeasonDetail) -> Unit)? = null,
 )
 
 /** How far the page scrolls before the bar turns solid: about where the still meets it. */

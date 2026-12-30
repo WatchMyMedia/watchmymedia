@@ -30,6 +30,7 @@ import media.watchmy.client.core.api.models.ChallengeSettings
 import media.watchmy.client.core.api.models.HardwareDiagnostic
 import media.watchmy.client.core.api.models.Info
 import media.watchmy.client.core.api.models.Inventory
+import media.watchmy.client.core.api.models.PlacesSettings
 import media.watchmy.client.core.api.models.PlaybackCacheLoad
 import media.watchmy.client.core.api.models.RemoteAdminSettings
 import media.watchmy.client.core.api.models.Snapshot
@@ -69,6 +70,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param listsMdblistKeyHint Last four characters of the stored MDBList key.
  * @param listsMdblistKeyRefused MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers.
  * @param outsideAddress The address that reaches this server from anywhere, as an admin typed it and the server reads it: an origin such as https://tv.example.net. The links people are sent to sign in with use it. The server doesn't check that it works. Absent when none is kept, and on servers before API level 49.
+ * @param places
  * @param ratingsEnabled Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43.
  * @param ratingsSources The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43.
  * @param remoteAdmin
@@ -161,6 +163,9 @@ data class Settings (
     /* The address that reaches this server from anywhere, as an admin typed it and the server reads it: an origin such as https://tv.example.net. The links people are sent to sign in with use it. The server doesn't check that it works. Absent when none is kept, and on servers before API level 49. */
     @SerialName(value = "outsideAddress")
     val outsideAddress: kotlin.String? = null,
+
+    @SerialName(value = "places")
+    val places: PlacesSettings? = null,
 
     /* Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43. */
     @SerialName(value = "ratingsEnabled")

@@ -19,6 +19,7 @@ import media.watchmy.client.model.DeepLink
 import media.watchmy.client.ui.LocalAppServices
 import androidx.navigation.NavDestination.Companion.hasRoute
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -74,6 +75,21 @@ class ShortcutLinksTest {
         assertFalse(KeyboardShortcuts.isSearch(KeyEvent.KEYCODE_F, ctrl = false, otherModifier = false))
         assertFalse(KeyboardShortcuts.isSearch(KeyEvent.KEYCODE_SLASH, ctrl = true, otherModifier = false))
         assertFalse(KeyboardShortcuts.isSearch(KeyEvent.KEYCODE_F, ctrl = true, otherModifier = true))
+    }
+
+    @Test fun `Ctrl+A or Cmd+A selects all on a selecting grid, and goes past when none is`() {
+        assertTrue(KeyboardShortcuts.isSelectAll(KeyEvent.KEYCODE_A, ctrlOrCmd = true, alt = false))
+        assertFalse(KeyboardShortcuts.isSelectAll(KeyEvent.KEYCODE_A, ctrlOrCmd = false, alt = false))
+        assertFalse(KeyboardShortcuts.isSelectAll(KeyEvent.KEYCODE_A, ctrlOrCmd = true, alt = true))
+        val keys = KeyboardShortcuts()
+        val ctrlA = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
+        assertFalse("no grid", keys.onKeyDown(KeyEvent.KEYCODE_A, ctrlA))
+        var selected = 0
+        keys.onSelectAll = { selected++; true }
+        assertTrue(keys.onKeyDown(KeyEvent.KEYCODE_A, ctrlA))
+        assertEquals(1, selected)
+        keys.onSelectAll = { false }
+        assertFalse("a grid not selecting", keys.onKeyDown(KeyEvent.KEYCODE_A, ctrlA))
     }
 
     @Test fun `Ctrl+F no screen took opens Search`() {
