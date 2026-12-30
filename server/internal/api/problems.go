@@ -134,6 +134,16 @@ const (
 	// making the log's key, marking a moment, adding an hour. It ends by
 	// itself, so a page may still show it as on.
 	detailedLoggingOffType = problemBase + "detailed-logging-off"
+
+	// selectionTooLargeType: 422, a bulk call names more titles than a
+	// selection holds (maxSelection).
+	selectionTooLargeType = problemBase + "selection-too-large"
+	// undoExpiredType: 410, a bulk change's Undo is too late: its minute
+	// passed, the server restarted since, or it was used.
+	undoExpiredType = problemBase + "undo-expired"
+	// deleteRunningType: 409, a delete of several is already running on
+	// the server: wait for it, or stop it.
+	deleteRunningType = problemBase + "delete-running"
 )
 
 // problem is a refusal with status, problem type typ and detail, as huma's

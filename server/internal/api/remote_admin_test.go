@@ -131,6 +131,8 @@ func TestEveryRemoteGuardAndConditionalChanges(t *testing.T) {
 		{"POST", "/settings/worker-keys", `{"name":"Den","how":"docker","gpu":"intel","server":"http://192.168.1.10:27587"}`},
 		{"DELETE", "/settings/worker-keys/1", ""},
 		{"POST", "/log/key", `{"name":"Fictional assistant"}`},
+		{"POST", "/delete/bulk", `{"movies":[1]}`},
+		{"PUT", "/users/2/limits/titles/bulk", `{"titles":[]}`},
 	}
 	for _, tc := range cases {
 		r := doJSON(t, srv.client, tc.method, srv.URL+"/api"+tc.path, tc.body, nil, remoteHTTPS...)

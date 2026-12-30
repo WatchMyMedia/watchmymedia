@@ -311,6 +311,42 @@ func (s *Service) SetTitle(ctx context.Context, userID, savedBy int64, kind stri
 	return s.Save(ctx, userID, savedBy, l, version)
 }
 
+// SetTitles is SetTitle for several titles at once, saved together: one
+// read and one save, so it applies whole or, when someone else saved the
+// person's limits in between, not at all (ErrStale).
+func (s *Service) SetTitles(ctx context.Context, userID, savedBy int64, rules []TitleChange) (*Limits, error) {
+	for _, r := range rules {
+		if r.Rule != "allow" && r.Rule != "hide" && r.Rule != "" {
+			return nil, errors.New("a title is allowed, hidden or cleared")
+		}
+	}
+	l, err := s.Get(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	version := int64(0)
+	if l == nil {
+		l = Unlimited()
+	} else {
+		version = l.Version
+	}
+	for _, r := range rules {
+		l.Titles = slices.DeleteFunc(l.Titles, func(t TitleRule) bool { return t.Kind == r.Kind && t.TMDBID == r.TMDBID })
+		if r.Rule != "" {
+			l.Titles = append(l.Titles, TitleRule{Kind: r.Kind, TMDBID: r.TMDBID, Allow: r.Rule == "allow"})
+		}
+	}
+	return s.Save(ctx, userID, savedBy, l, version)
+}
+
+// TitleChange is one title's rule in SetTitles: "allow", "hide", or ""
+// to clear it.
+type TitleChange struct {
+	Kind   string
+	TMDBID int64
+	Rule   string
+}
+
 // LoadLibrary reads what limits are decided against.
 func LoadLibrary(ctx context.Context, q *db.Queries) (*Library, error) {
 	folders, err := q.ListFolders(ctx)

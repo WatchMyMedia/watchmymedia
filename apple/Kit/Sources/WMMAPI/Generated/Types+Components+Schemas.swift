@@ -4312,6 +4312,103 @@ extension Components {
                 case size
             }
         }
+        /// - Remark: Generated from `#/components/schemas/DeleteFinished`.
+        public struct DeleteFinished: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/done`.
+            public var done: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/failed`.
+            public var failed: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/files`.
+            public var files: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/kept`.
+            public var kept: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/size`.
+            public var size: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/state`.
+            @frozen public enum StatePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case finished
+                case stopped
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "finished": self = .finished
+                    case "stopped": self = .stopped
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .finished: return "finished"
+                    case .stopped: return "stopped"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.finished, .stopped]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/state`.
+            public var state: Components.Schemas.DeleteFinished.StatePayload
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/titles`.
+            public var titles: Swift.Int64
+            /// Creates a new `DeleteFinished`.
+            ///
+            /// - Parameters:
+            ///   - done:
+            ///   - failed:
+            ///   - files:
+            ///   - id:
+            ///   - kept:
+            ///   - size:
+            ///   - state:
+            ///   - titles:
+            public init(
+                done: Swift.Int64,
+                failed: Swift.Int64,
+                files: Swift.Int64,
+                id: Swift.String,
+                kept: Swift.Int64,
+                size: Swift.Int64,
+                state: Components.Schemas.DeleteFinished.StatePayload,
+                titles: Swift.Int64
+            ) {
+                self.done = done
+                self.failed = failed
+                self.files = files
+                self.id = id
+                self.kept = kept
+                self.size = size
+                self.state = state
+                self.titles = titles
+            }
+            public enum CodingKeys: String, CodingKey {
+                case done
+                case failed
+                case files
+                case id
+                case kept
+                case size
+                case state
+                case titles
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/DeleteOptions`.
         public struct DeleteOptions: Codable, Hashable, Sendable {
             /// The connections to delete from; every one that holds the item when empty.
@@ -4442,6 +4539,99 @@ extension Components {
                 case seerr
                 case size
                 case trailers
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/DeleteProgress`.
+        public struct DeleteProgress: Codable, Hashable, Sendable {
+            /// The title in hand.
+            ///
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/current`.
+            public var current: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/done`.
+            public var done: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/files`.
+            public var files: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/size`.
+            public var size: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/state`.
+            @frozen public enum StatePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case running
+                case stopping
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "running": self = .running
+                    case "stopping": self = .stopping
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .running: return "running"
+                    case .stopping: return "stopping"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.running, .stopping]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/state`.
+            public var state: Components.Schemas.DeleteProgress.StatePayload
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/titles`.
+            public var titles: Swift.Int64
+            /// Creates a new `DeleteProgress`.
+            ///
+            /// - Parameters:
+            ///   - current: The title in hand.
+            ///   - done:
+            ///   - files:
+            ///   - id:
+            ///   - size:
+            ///   - state:
+            ///   - titles:
+            public init(
+                current: Swift.String? = nil,
+                done: Swift.Int64,
+                files: Swift.Int64,
+                id: Swift.String,
+                size: Swift.Int64,
+                state: Components.Schemas.DeleteProgress.StatePayload,
+                titles: Swift.Int64
+            ) {
+                self.current = current
+                self.done = done
+                self.files = files
+                self.id = id
+                self.size = size
+                self.state = state
+                self.titles = titles
+            }
+            public enum CodingKeys: String, CodingKey {
+                case current
+                case done
+                case files
+                case id
+                case size
+                case state
+                case titles
             }
         }
         /// - Remark: Generated from `#/components/schemas/DeleteResult`.

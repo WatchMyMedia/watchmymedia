@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"watchmymedia/server/internal/ai/provider/providertest"
@@ -233,7 +234,24 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 			http.StatusForbidden, approvalNeedsAdminType)
 	})
 
-	for _, typ := range []string{workerAddressType, workerJoinedType, wrongCodeType, approvalEndedType, approvalNeedsAdminType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
+	t.Run("several at once", func(t *testing.T) {
+		e := newTestServerWith(t, func(d *Deps) {
+			d.deletes = &bulkDeletes{run: &BulkDeleteRun{ID: "fixture", State: "running"}}
+		})
+		ids := make([]string, maxSelection+1)
+		for i := range ids {
+			ids[i] = strconv.Itoa(i + 1)
+		}
+		many := `{"action":"watched","movies":[` + strings.Join(ids, ",") + `]}`
+		check(t, "marking too many at once", doJSON(t, e.client, http.MethodPost, e.URL+"/api/watch/bulk", many, nil),
+			http.StatusUnprocessableEntity, selectionTooLargeType)
+		check(t, "an Undo that has run out", doJSON(t, e.client, http.MethodPost, e.URL+"/api/watch/bulk/undo", `{"undo":"no-such-undo"}`, nil),
+			http.StatusGone, undoExpiredType)
+		check(t, "a second delete of several", doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk", `{"movies":[1]}`, nil),
+			http.StatusConflict, deleteRunningType)
+	})
+
+	for _, typ := range []string{selectionTooLargeType, undoExpiredType, deleteRunningType, workerAddressType, workerJoinedType, wrongCodeType, approvalEndedType, approvalNeedsAdminType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
 		aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
 		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType,
 		pushEndpointType, pushLimitType, crossOriginRefusedType} {

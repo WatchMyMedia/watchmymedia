@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -227,6 +228,22 @@ type UserLimitTitleInput struct {
 		TmdbID int64  `json:"tmdbId" minimum:"1"`
 		Rule   string `json:"rule" enum:"allow,hide,clear" doc:"allow shows the title whatever its rating; hide hides it; clear goes back to the rating."`
 	}
+}
+
+// UserLimitTitlesInput allows, hides or clears several titles for a
+// person at once.
+type UserLimitTitlesInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Titles []UserLimitTitle `json:"titles" nullable:"false" doc:"Each title once; a title named again takes the last rule given."`
+	}
+}
+
+// UserLimitTitle is one title's rule, as setUserLimitTitle takes it.
+type UserLimitTitle struct {
+	Type   string `json:"type" enum:"movie,show"`
+	TmdbID int64  `json:"tmdbId" minimum:"1"`
+	Rule   string `json:"rule" enum:"allow,hide,clear" doc:"allow shows the title whatever its rating; hide hides it; clear goes back to the rating."`
 }
 
 // LimitSummary is a person's limits in a line, for the Users list.
@@ -625,6 +642,47 @@ func registerLimits(h huma.API, deps Deps) {
 			rule = ""
 		}
 		if _, err := deps.Access.SetTitle(ctx, in.ID, me.ID, in.Body.Type, in.Body.TmdbID, rule); err != nil {
+			return nil, limitsSaveError(err)
+		}
+		limitsChanged(ctx, deps, in.ID)
+		st, err := limitsState(ctx, deps, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &UserLimitsStateOutput{Body: *st}, nil
+	})
+
+	huma.Register(h, adminOp(h, huma.Operation{
+		OperationID: "setUserLimitTitles",
+		Method:      http.MethodPut,
+		Path:        Prefix + "/users/{id}/limits/titles/bulk",
+		Summary:     "Allow or hide several titles for a person (admin)",
+		Description: fmt.Sprintf("setUserLimitTitle for up to %d titles at once (selection-too-large), saved together: all of them or, when someone else saved the person's limits in between, none (limits-changed). "+
+			"Away from trusted networks requires HTTPS and password confirmation. From API level 52.", maxSelection),
+		Tags: []string{"users"},
+	}), func(ctx context.Context, in *UserLimitTitlesInput) (*UserLimitsStateOutput, error) {
+		if err := requireConfirmed(ctx, deps, "setUserLimitTitles", in.ID); err != nil {
+			return nil, err
+		}
+		if len(in.Body.Titles) > maxSelection {
+			return nil, tooMany()
+		}
+		if _, err := limitedPerson(ctx, deps, in.ID); err != nil {
+			return nil, err
+		}
+		me, err := currentUser(ctx)
+		if err != nil {
+			return nil, err
+		}
+		rules := make([]access.TitleChange, 0, len(in.Body.Titles))
+		for _, t := range in.Body.Titles {
+			rule := t.Rule
+			if rule == "clear" {
+				rule = ""
+			}
+			rules = append(rules, access.TitleChange{Kind: t.Type, TMDBID: t.TmdbID, Rule: rule})
+		}
+		if _, err := deps.Access.SetTitles(ctx, in.ID, me.ID, rules); err != nil {
 			return nil, limitsSaveError(err)
 		}
 		limitsChanged(ctx, deps, in.ID)
