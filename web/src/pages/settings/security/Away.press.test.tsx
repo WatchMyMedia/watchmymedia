@@ -253,6 +253,21 @@ describe('Away from home: the address', () => {
     expect(puts()).toEqual([])
   })
 
+  it('says another address is being checked when the server is busy with one, and saves nothing', async () => {
+    const { d, s, puts, checks } = await open('/settings/security/away/address')
+    s.on('POST', '/api/settings/outside-address/check', () => ({ status: 429, body: { title: 'Too Many Requests', status: 429, detail: 'another address is being checked: try again in a few seconds' } }))
+    await type(field(), 'tv.example.net')
+    await press(d.button('Check and save the address'))
+    expect(checks()).toHaveLength(1)
+    expect(said(document.querySelector('[role="alert"]'))).toContain('The address wasn’t checked')
+    expect(d.words()).toContain('Another address is being checked: try again in a few seconds. Nothing was saved.')
+    expect(d.words()).not.toContain('Too many tries')
+    expect(d.maybeButton('Save it without the check')).toBeUndefined()
+    expect(puts()).toEqual([])
+    expect(field().value).toBe('tv.example.net')
+    expect(d.path()).toBe('/settings/security/away/address')
+  })
+
   it('answers a check in React’s strict mode, which runs the step’s effects twice as the app does in development', async () => {
     const { d, puts } = await open('/settings/security/away/address', {}, person(true), true)
     await type(field(), 'far.example.org')

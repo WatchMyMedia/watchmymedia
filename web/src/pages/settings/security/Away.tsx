@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { ApiError } from '../../../api/client'
 import { checkOutsideAddress, settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { useAuth } from '../../../authContext'
@@ -108,6 +109,16 @@ export function AwayFlow({ step, rest }: { step?: string; rest?: string }) {
 }
 
 /** A refusal's words, with the address and its host drawn as addresses. */
+/**
+ * Why a check got no answer. The server checks one address at a time and
+ * refuses a check that waited too long for another in words of its own, with
+ * no Retry-After, so those are said rather than the usual wait of seconds.
+ */
+function checkFailedWords(error: unknown) {
+  if (error instanceof ApiError && error.status === 429 && error.message && !error.message.startsWith('Request failed with status')) return sentence(error.message)
+  return sentence(errorText(error))
+}
+
 function RefusalBody({ refusal }: { refusal: AddressRefusal }) {
   return <>{addressParts(refusal.body ?? '', [refusal.address, refusal.host]).map((p, i) => (p.address ? <Mono key={i}>{p.text}</Mono> : p.text))}</>
 }
@@ -175,7 +186,7 @@ function AddressStep({ frame, s }: { frame: Frame; s: Settings }) {
       answer = await check.mutateAsync(origin!)
     } catch (error) {
       // Cancelling the password step leaves the step as it was, with nothing to say.
-      if (here.current && visibleConfirmationError(error)) setRefusal({ title: 'The address wasn’t checked', body: `${sentence(errorText(error))} Nothing was saved.` })
+      if (here.current && visibleConfirmationError(error)) setRefusal({ title: 'The address wasn’t checked', body: `${checkFailedWords(error)} Nothing was saved.` })
       return
     }
     if (!here.current) return
