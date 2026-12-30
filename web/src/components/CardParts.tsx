@@ -22,7 +22,7 @@ export function CardPicture({ to, label, children }: { to: CardTarget; label: st
 /** The first line, linked. */
 export function CardTitle({ text, to, label }: CardSegment) {
   return (
-    <div className="mt-2 truncate text-sm font-medium">
+    <div className="mt-2 truncate text-sm font-medium card-title">
       {to ? <CardLink to={to} label={label} text={text} /> : text}
     </div>
   )

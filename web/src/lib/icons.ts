@@ -113,6 +113,10 @@ export const ICONS = {
   check: [{ d: 'M5 12.5l4.5 4.5L19 7.5' }],
   /** Mark unwatched. */
   undo: [{ d: turnBack }],
+  /** Select: several titles, to act on them at once. */
+  select: [{ d: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.5 12l2.5 2.5 4.5-5' }],
+  /** Takes a title off a row it was put on by itself: Remove from Continue watching. */
+  'row-off': [{ d: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8 12h8' }],
   downloaded: [{ d: 'M5 19.5h14M6.5 10l4 4.5 7-8.5' }],
   /** Recording, always red. */
   record: [{ d: 'M12 5.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z', fill: true, line: false }],
