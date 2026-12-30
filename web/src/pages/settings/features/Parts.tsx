@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Icon } from '../../../components/Icon'
 import { NewMark } from '../../../components/Marks'
 import { Button, HrefLink, Pill } from '../../../components/settings/Frame'
@@ -52,6 +52,13 @@ export function FeatureCard({ card, view, fresh, onRetry, open, onOpen, children
   const pill = s ? STATE_PILL[s.state] : view.kind === 'failed' ? FAILED_PILL : null
   const button = s ? buttonFor(s) : null
   const panel = card.id === 'notifications' && s?.state === 'ready'
+  // The panel takes the button's place: focus goes into it as it opens, and back to the button as it closes.
+  const opener = useRef<HTMLDivElement>(null)
+  const wasOpen = useRef(open)
+  useEffect(() => {
+    if (wasOpen.current && !open) opener.current?.querySelector('button')?.focus()
+    wasOpen.current = open
+  }, [open])
   return (
     <article
       id={card.id}
@@ -76,9 +83,9 @@ export function FeatureCard({ card, view, fresh, onRetry, open, onOpen, children
       )}
       {s && 'line' in s && s.line && <p className={`mt-2 text-[13.5px] ${s.state === 'attention' ? 'text-warn' : 'text-neutral-400'}`}>{s.line}</p>}
       {button && !open && (
-        <div className="mt-3">
+        <div className="mt-3" ref={opener}>
           {panel
-            ? <Button small className="w-full sm:w-auto" aria-expanded={false} onClick={onOpen}>{button.label}</Button>
+            ? <Button small className="w-full sm:w-auto" onClick={onOpen}>{button.label}</Button>
             : <TaskButton task={button} small full primary={s?.state === 'attention'} />}
         </div>
       )}

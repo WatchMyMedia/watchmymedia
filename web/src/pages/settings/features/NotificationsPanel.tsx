@@ -1,8 +1,8 @@
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Icon } from '../../../components/Icon'
 import { Button } from '../../../components/settings/Frame'
 import { useGo } from '../../../components/settings/hooks'
-import { closedBrowserWords } from '../../../lib/featuresPage'
+import { closedBrowserWords, NOTIFICATIONS_GUIDE } from '../../../lib/featuresPage'
 import { fromFeatures } from '../../../lib/flowOrigin'
 
 function Check({ ok, title, children, action }: { ok: boolean; title: string; children: ReactNode; action?: ReactNode }) {
@@ -28,13 +28,16 @@ function Check({ ok, title, children, action }: { ok: boolean; title: string; ch
 export function NotificationsPanel({ outside, onClose }: { outside?: string; onClose: () => void }) {
   const go = useGo()
   const id = useId()
+  // It opens in place of the button pressed: focus starts on it, so a screen reader reads it.
+  const self = useRef<HTMLElement>(null)
+  useEffect(() => { self.current?.focus() }, [])
   const closed = closedBrowserWords({
     origin: typeof window === 'undefined' ? '' : window.location.origin,
     secure: typeof window !== 'undefined' && window.isSecureContext,
     outside,
   })
   return (
-    <section aria-labelledby={id} className="mt-3 rounded-lg border border-line-2 bg-ground/40 p-4">
+    <section ref={self} tabIndex={-1} aria-labelledby={id} className="mt-3 rounded-lg border border-line-2 bg-ground/40 p-4 focus:outline-none">
       <h5 id={id} className="sr-only">How notifications work on this server</h5>
       <ul className="space-y-3">
         <Check ok title="Nothing to turn on for the server">Each person turns notifications on in their own Settings, in each browser and app.</Check>
@@ -51,7 +54,8 @@ export function NotificationsPanel({ outside, onClose }: { outside?: string; onC
       <p className="mt-4 text-[13.5px] text-neutral-300">What to tell the others: open a show and choose <b className="font-semibold text-neutral-100">Notify me</b>.</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button small variant="primary" className="w-full sm:w-auto" onClick={() => go('/settings/notifications')}>Turn on for me</Button>
-        <Button small variant="quiet" aria-expanded onClick={onClose}>Close</Button>
+        <a href={NOTIFICATIONS_GUIDE} target="_blank" rel="noreferrer" className="inline-flex min-h-[36px] items-center px-2 text-sm text-neutral-200 underline hover:text-neutral-100">How notifications work<span className="sr-only"> (opens in a new tab)</span></a>
+        <Button small variant="quiet" onClick={onClose}>Close</Button>
       </div>
     </section>
   )

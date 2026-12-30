@@ -38,7 +38,8 @@ describe('the setup guide', () => {
   it('waits, and says nothing of counts, while a reply is out', () => {
     const g = guideOf({ conversion: { kind: 'waiting' } })
     expect(g.waiting).toBe(true)
-    expect(headWords({ name: 'den', guide: g, cards: [], attention: 0, newCount: 0 })).toEqual({ lede: 'Checking how this server stands…' })
+    expect(headWords({ name: 'den', guide: g, cards: [], attention: 0, newCount: 0 })).toEqual({ lede: 'den · Checking how this server stands…' })
+    expect(headWords({ name: '', guide: g, cards: [], attention: 0, newCount: 0 })).toEqual({ lede: 'Checking how this server stands…' })
   })
 
   it('walks through the rest from the first basic left, once two or more are', () => {
@@ -68,9 +69,20 @@ describe('the head', () => {
   const g = guideOf({})
   it('says the update and what needs attention first', () => {
     expect(headWords({ name: 'den', guide: g, cards: [on], attention: 2, newCount: 1, version: '3.6.0' })).toEqual({
-      lede: 'den · Updated to 3.6.0, with 1 new feature. 2 things need attention.',
+      lede: 'den · Updated to 3.6.0. 1 new feature. 2 things need attention.',
       pill: { tone: 'warn', label: 'Needs attention' },
     })
+  })
+
+  it('says what the update itself needs apart from the rest', () => {
+    expect(headWords({ name: 'den', guide: g, cards: [on], attention: 1, updateAsks: 1, newCount: 1, version: '3.7.0' })).toEqual({
+      lede: 'den · Updated to 3.7.0. 1 new feature, and 1 thing the update needs from you.',
+      pill: { tone: 'warn', label: 'Needs attention' },
+    })
+    expect(headWords({ name: 'den', guide: g, cards: [on], attention: 3, updateAsks: 2, newCount: 0, version: '3.7.0' }).lede)
+      .toBe('den · Updated to 3.7.0. 2 things the update needs from you. 1 more thing needs attention.')
+    // A build that isn't a release says no update.
+    expect(headWords({ name: 'den', guide: g, cards: [on], attention: 1, updateAsks: 1, newCount: 0 }).lede).toBe('den · 1 thing needs attention.')
   })
 
   it('says how far setup is while basics are left', () => {
@@ -80,18 +92,54 @@ describe('the head', () => {
     })
   })
 
-  it('says what is on once set up', () => {
+  it('says what is on once set up, counting every card that isn’t On as one to add', () => {
     expect(headWords({ name: '', guide: g, cards: [on, on, notSetUp, { kind: 'failed' }], attention: 0, newCount: 0 })).toEqual({
-      lede: 'Set up. 2 features on, 1 more you can add.',
+      lede: 'Set up. 2 features on, 2 more you can add.',
       pill: { tone: 'ok', label: 'Set up' },
     })
+  })
+
+  it('counts ten cards in every state so on and to add make ten', () => {
+    const line = 'A line.'
+    const ten: View[] = [
+      notSetUp,
+      state({ state: 'part', line, task }),
+      on,
+      broken('warn', 'Refused'),
+      state({ state: 'ready', line, task }),
+      state({ state: 'cant', line }),
+      state({ state: 'config', on: true, line, task }),
+      state({ state: 'config', on: false, line, task }),
+      { kind: 'failed' },
+      { kind: 'waiting' },
+    ]
+    expect(headWords({ name: '', guide: g, cards: ten, attention: 0, newCount: 0 }).lede).toBe('Set up. 2 features on, 8 more you can add.')
+    const six = [on, on, on, on, on, on, notSetUp, notSetUp, { kind: 'failed' as const }, state({ state: 'ready', line, task })]
+    expect(headWords({ name: '', guide: g, cards: six, attention: 0, newCount: 0 }).lede).toBe('Set up. 6 features on, 4 more you can add.')
+    const fresh = guideOf(Object.fromEntries(BASICS.map((b) => [b.id, notSetUp])))
+    expect(headWords({ name: 'den', guide: fresh, cards: Array.from({ length: 10 }, () => notSetUp), attention: 0, newCount: 0 }).lede)
+      .toBe('den · 0 of 5 setup steps done. 10 features you can add.')
+  })
+
+  it('doesn’t say Set up while a basic couldn’t be checked', () => {
+    const one = guideOf({ away: { kind: 'failed' } })
+    expect(headWords({ name: 'den', guide: one, cards: [on], attention: 0, newCount: 0 })).toEqual({
+      lede: 'den · 4 of 5 setup steps done. 1 couldn’t be checked. 0 features you can add.',
+      pill: { tone: 'off', label: 'Couldn’t check' },
+    })
+    expect(headWords({ name: 'den', guide: guideOf({ away: { kind: 'failed' }, posters: notSetUp }), cards: [on], attention: 0, newCount: 0 }).pill).toEqual({ tone: 'now', label: '1 step left' })
   })
 })
 
 describe('the foot and the notifications panel', () => {
   const now = Date.parse('2026-12-29T15:00:00Z')
-  it('says how backups stand', () => {
-    expect(backupsLine(7, [{ modTime: '2026-12-29T12:00:00Z' }, { modTime: '2026-12-28T12:00:00Z' }], now)).toBe('Backups run nightly, 7 kept, the last one 3 h ago.')
+  it('says how backups stand, the last by its day', () => {
+    // Local times, so the day is the same in every time zone.
+    const at = (d: number, h: number) => new Date(2026, 11, d, h).toISOString()
+    const later = new Date(2026, 11, 29, 15).getTime()
+    expect(backupsLine(7, [{ modTime: at(29, 3) }, { modTime: at(28, 3) }], later)).toBe('Backups run nightly, 7 kept, the last one today.')
+    expect(backupsLine(7, [{ modTime: at(28, 3) }], later)).toBe('Backups run nightly, 7 kept, the last one yesterday.')
+    expect(backupsLine(7, [{ modTime: at(20, 3) }], later)).toBe('Backups run nightly, 7 kept, the last one on December 20.')
     expect(backupsLine(7, [], now)).toBe('Backups run nightly, 7 kept, and none made yet.')
     expect(backupsLine(0, [], now)).toBe('Nightly backups are off.')
   })

@@ -2,8 +2,7 @@
 // the setup guide's rows, Needs attention, and the foot. Each entry's own
 // words are its rule's (features.ts); these only count and order them.
 
-import { relativeTime } from './format'
-import { isDone, type Basic, type Feature, type FeatureState, type Problem, type StateName, type Task } from './features'
+import { dayOrDate, isDone, type Basic, type Feature, type FeatureState, type Problem, type StateName, type Task } from './features'
 
 /** The settings pills' tones. */
 export type PillTone = 'ok' | 'warn' | 'err' | 'now' | 'off'
@@ -112,45 +111,67 @@ export const SHOWN_TROUBLES = 3
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
-/** The head's line and pill: what needs attention, else how far setup is, else what is on. */
+const things = (n: number) => (n === 1 ? '1 thing' : `${n.toLocaleString('en-US')} things`)
+
+/**
+ * The head's line and pill: the update and what it asks for, what needs
+ * attention, else how far setup is, else what is on. Only a card that is
+ * On counts as on, and every other card as one you can add, so the two add
+ * up to the cards. A basic whose reply failed isn't counted as set up.
+ */
 export function headWords(o: {
   name: string
   guide: Guide
   cards: readonly View[]
   attention: number
+  /** Of what needs attention, what the update itself asks for (a worker still on the old version). */
+  updateAsks?: number
   newCount: number
   version?: string
 }): { lede: string; pill?: { tone: PillTone; label: string } } {
-  if (o.guide.waiting) return { lede: 'Checking how this server stands…' }
-  const states = o.cards.flatMap((v) => (v.kind === 'state' ? [v.state] : []))
-  const addable = states.filter((s) => s.state === 'not-set-up').length
-  const on = states.filter((s) => s.state === 'on' || s.state === 'part' || s.state === 'attention' || (s.state === 'config' && s.on)).length
+  const withName = (said: string) => [o.name, said].filter(Boolean).join(' · ')
+  if (o.guide.waiting) return { lede: withName('Checking how this server stands…') }
+  const on = o.cards.filter((v) => v.kind === 'state' && (v.state.state === 'on' || (v.state.state === 'config' && v.state.on))).length
+  const addable = o.cards.length - on
+  const unchecked = o.guide.rows.filter((r) => r.kind === 'failed').length
   const said: string[] = []
-  if (o.newCount && o.version) said.push(`Updated to ${o.version}, with ${count(o.newCount, 'new feature')}.`)
+  const asks = o.version ? Math.min(o.updateAsks ?? 0, o.attention) : 0
+  if (o.version && (o.newCount || asks)) {
+    const what = [o.newCount ? count(o.newCount, 'new feature') : '', asks ? `${things(asks)} the update needs from you` : ''].filter(Boolean)
+    said.push(`Updated to ${o.version}. ${what.join(', and ')}.`)
+  }
   let pill: { tone: PillTone; label: string }
+  const rest = o.attention - asks
   if (o.attention) {
-    said.push(`${o.attention === 1 ? '1 thing needs' : `${o.attention.toLocaleString('en-US')} things need`} attention.`)
+    if (rest) said.push(asks ? `${rest === 1 ? '1 more thing needs' : `${rest.toLocaleString('en-US')} more things need`} attention.` : `${rest === 1 ? '1 thing needs' : `${things(rest)} need`} attention.`)
     pill = { tone: 'warn', label: 'Needs attention' }
-  } else if (o.guide.left.length) {
-    said.push(`${o.guide.done} of ${o.guide.total} setup steps done. ${count(addable, 'feature')} you can add.`)
-    pill = { tone: 'now', label: `${count(o.guide.left.length, 'step')} left` }
+  } else if (o.guide.left.length || unchecked) {
+    said.push([
+      `${o.guide.done} of ${o.guide.total} setup steps done.`,
+      unchecked ? `${unchecked === 1 ? '1 couldn’t' : `${unchecked.toLocaleString('en-US')} couldn’t`} be checked.` : '',
+      `${count(addable, 'feature')} you can add.`,
+    ].filter(Boolean).join(' '))
+    pill = o.guide.left.length ? { tone: 'now', label: `${count(o.guide.left.length, 'step')} left` } : FAILED_PILL
   } else {
     said.push(`Set up. ${count(on, 'feature')} on, ${addable.toLocaleString('en-US')} more you can add.`)
     pill = { tone: 'ok', label: 'Set up' }
   }
-  return { lede: [o.name, said.join(' ')].filter(Boolean).join(' · '), pill }
+  return { lede: withName(said.join(' ')), pill }
 }
 
 // ─── The foot ─────────────────────────────────────────────────────────────
 
-/** "Backups run nightly, 7 kept, the last one 3 hours ago." */
+/** "Backups run nightly, 7 kept, the last one today." */
 export function backupsLine(keep: number, backups: readonly { modTime: string }[], now = Date.now()): string {
   if (keep <= 0) return 'Nightly backups are off.'
   const newest = backups.reduce<string | undefined>((n, b) => (!n || new Date(b.modTime) > new Date(n) ? b.modTime : n), undefined)
-  return `Backups run nightly, ${keep.toLocaleString('en-US')} kept, ${newest ? `the last one ${relativeTime(newest, now)}` : 'and none made yet'}.`
+  return `Backups run nightly, ${keep.toLocaleString('en-US')} kept, ${newest ? `the last one ${dayOrDate(newest, now)}` : 'and none made yet'}.`
 }
 
 // ─── New episode notifications, for the owner ────────────────────────────
+
+/** The guide's page on new episode notifications, linked from the panel. */
+export const NOTIFICATIONS_GUIDE = 'https://watchmy.media/guide/notifications'
 
 /**
  * Whether people can be told of new episodes with the browser closed, and

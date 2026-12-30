@@ -145,7 +145,8 @@ const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString(
 /** "January 11", in this browser's time zone. */
 const monthDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
 /** "today", "yesterday" or "on January 11". */
-function dayOrDate(iso: string, now: number): string {
+/** "today", "yesterday", else "on January 11". */
+export function dayOrDate(iso: string, now: number): string {
   const day = (t: number) => new Date(t).toDateString()
   const at = Date.parse(iso)
   if (day(at) === day(now)) return 'today'

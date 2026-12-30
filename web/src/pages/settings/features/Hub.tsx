@@ -44,7 +44,7 @@ export function FeaturesHub() {
   const guide = setupGuide(BASICS.map((basic) => ({ basic, view: view(basic) })), putAway)
   const found = troubles(FEATURES.map((entry) => ({ entry, view: view(entry) })))
   const fresh = newEntries(CARDS, seen ?? undefined, running)
-  const head = headWords({ name: server.data?.name ?? '', guide, cards: CARDS.map(view), attention: found.length, newCount: fresh.length, version })
+  const head = headWords({ name: server.data?.name ?? '', guide, cards: CARDS.map(view), attention: found.length, updateAsks: found.filter((t) => t.problem.update).length, newCount: fresh.length, version })
 
   usePageShown(fresh.length > 0)
   const [panel, setPanel] = useState(false)
@@ -55,7 +55,7 @@ export function FeaturesHub() {
       {away && <p className="-mt-3 text-[13.5px] text-amber-300">Buttons with a lock ask for your password again, because you’re away from home. One entry lasts 10 minutes on this browser.</p>}
       {found.length > 0 && <Attention found={found} />}
       {fresh.length > 0 && version && <NewBox entries={fresh.slice(0, 3)} views={view} version={version} notes={!!currentNotesOf(updates.data)} />}
-      <SetupList rows={guide.rows} done={guide.done} total={guide.total} left={guide.left.length} walk={walkHref(guide.left)} waiting={guide.waiting} />
+      <SetupList rows={guide.rows} done={guide.done} total={guide.total} left={guide.left.length} walk={walkHref(guide.left)} waiting={guide.waiting} onRetry={(b) => replies.retry(b.reads)} />
       <section aria-labelledby="features-more">
         <h3 id="features-more" className="mb-3 text-lg font-semibold tracking-tight">More this server can do</h3>
         <div className="space-y-6">
@@ -98,8 +98,8 @@ function Attention({ found }: { found: ReturnType<typeof troubles> }) {
   return (
     <section aria-labelledby={id} className="space-y-3">
       <h3 id={id} className="text-lg font-semibold tracking-tight">Needs attention</h3>
-      {shown.map((t) => (
-        <Message key={t.entry.id} tone={t.problem.tone} title={t.problem.title} actions={<TaskButton task={t.task} primary small />}>
+      {shown.map((t, i) => (
+        <Message key={t.entry.id} tone={t.problem.tone} title={t.problem.title} actions={<TaskButton task={t.task} primary={i === 0} small />}>
           {t.problem.body}
         </Message>
       ))}
@@ -146,7 +146,7 @@ function NewBox({ entries, views, version, notes }: { entries: Feature[]; views:
   )
 }
 
-function SetupList({ rows, done, total, left, walk, waiting }: { rows: GuideRow[]; done: number; total: number; left: number; walk: string | null; waiting: boolean }) {
+function SetupList({ rows, done, total, left, walk, waiting, onRetry }: { rows: GuideRow[]; done: number; total: number; left: number; walk: string | null; waiting: boolean; onRetry: (basic: GuideRow['basic']) => void }) {
   const id = useId()
   const go = useGo()
   const putAway = usePutAway()
@@ -167,7 +167,8 @@ function SetupList({ rows, done, total, left, walk, waiting }: { rows: GuideRow[
         {rows.map((row, i) => (
           <GuideStep key={row.basic.id} row={row} n={i + 1} busy={putAway.isPending && putAway.variables?.add?.includes(row.basic.id) ? 'put' : putAway.isPending && putAway.variables?.remove?.includes(row.basic.id) ? 'back' : undefined}
             onNotNow={() => putAway.mutate({ add: [row.basic.id] })}
-            onBringBack={() => putAway.mutate({ remove: [row.basic.id] })} />
+            onBringBack={() => putAway.mutate({ remove: [row.basic.id] })}
+            onRetry={() => onRetry(row.basic)} />
         ))}
       </ol>
       {putAway.isError && <Message tone="err" className="mt-3" title="Couldn’t save that">{errorText(putAway.error)}</Message>}
@@ -181,7 +182,7 @@ function SetupList({ rows, done, total, left, walk, waiting }: { rows: GuideRow[
   )
 }
 
-function GuideStep({ row, n, busy, onNotNow, onBringBack }: { row: GuideRow; n: number; busy?: 'put' | 'back'; onNotNow: () => void; onBringBack: () => void }) {
+function GuideStep({ row, n, busy, onNotNow, onBringBack, onRetry }: { row: GuideRow; n: number; busy?: 'put' | 'back'; onNotNow: () => void; onBringBack: () => void; onRetry: () => void }) {
   const { basic } = row
   const state = 'state' in row ? row.state : null
   const line = state && 'line' in state ? state.line : undefined
@@ -192,24 +193,29 @@ function GuideStep({ row, n, busy, onNotNow, onBringBack }: { row: GuideRow; n: 
       <StepMark n={n} done={done} tone={row.kind === 'now' ? 'now' : row.kind === 'bad' ? 'bad' : undefined} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h4 className="font-semibold">{basic.name}</h4>
+          <h4 className="font-semibold">{basic.name}{row.kind === 'done' && <span className="sr-only">, done</span>}</h4>
           {row.kind === 'now' && <Pill tone="now">Now</Pill>}
           {row.kind === 'bad' && <Pill tone="warn">{STATE_PILL.attention.label}</Pill>}
           {row.kind === 'config' && <Pill tone="ok">{STATE_PILL.config.label}</Pill>}
           {row.kind === 'failed' && <Pill tone="off">Couldn’t check</Pill>}
         </div>
         {row.kind === 'waiting' && <div className="mt-1.5"><Bar w="w-64" /></div>}
-        {row.kind === 'failed' && <p className="mt-0.5 text-[13.5px] text-neutral-400">The server didn’t answer about this step. The rest of the page is as it stands.</p>}
+        {row.kind === 'failed' && (
+          <>
+            <p className="mt-0.5 text-[13.5px] text-neutral-400">The server didn’t answer about this step. The rest of the page is as it stands.</p>
+            <div className="mt-2.5"><Button small onClick={onRetry}>Try again</Button></div>
+          </>
+        )}
         {row.kind === 'put-away' && <p className="mt-0.5 text-[13.5px] text-neutral-400">{putAwayLine(basic)}</p>}
         {line && <p className={`mt-0.5 text-[13.5px] [overflow-wrap:anywhere] ${row.kind === 'bad' ? 'text-warn' : 'text-neutral-400'}`}>{line}</p>}
         {state && (row.kind === 'now' || row.kind === 'todo' || row.kind === 'bad') && 'task' in state && (
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            <TaskButton task={row.kind === 'bad' ? { ...state.task, label: `Fix: ${state.task.label}` } : state.task} primary={row.kind !== 'todo'} small full />
+            <TaskButton task={row.kind === 'bad' ? { ...state.task, label: `Fix: ${state.task.label}` } : state.task} primary={row.kind === 'now'} small full />
             {basic.optional && row.kind !== 'bad' && <Button small variant="quiet" busy={busy === 'put'} onClick={onNotNow}>Not now</Button>}
           </div>
         )}
       </div>
-      {done && state && 'task' in state && <div className="shrink-0"><RowLink href={state.task.href}>{row.kind === 'config' ? state.task.label : 'Change'}</RowLink></div>}
+      {done && state && 'task' in state && <div className="shrink-0"><RowLink href={state.task.href}>{row.kind === 'config' ? state.task.label : <>Change<span className="sr-only"> {basic.name}</span></>}</RowLink></div>}
       {row.kind === 'put-away' && <div className="shrink-0"><Button small variant="quiet" busy={busy === 'back'} onClick={onBringBack}>Bring back</Button></div>}
     </li>
   )

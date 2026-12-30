@@ -305,6 +305,27 @@ describe('a card says what its hub says', () => {
     expect(signedIn).toMatchObject({ state: 'not-set-up', line: 'Each person chooses their own.' })
   })
 
+  it('Live TV: says its tuners, its channels and how far listings reach', () => {
+    // Midday local, so the date is the same in every time zone.
+    const through = new Date(2027, 0, 11, 12).toISOString()
+    const channel = (n: number, reason?: string) => ({ id: `hdhr-1:${n}`, sourceId: 'hdhr-1', number: String(n), name: `Channel ${n}`, available: !reason, enabled: true, reason })
+    const s = stateOf(entry('live-tv'), (r) => {
+      r.liveTV.sources = [tuner()]
+      r.liveTV.channels = [...Array.from({ length: 38 }, (_, i) => channel(i + 2)), channel(90, 'protected_channel')] as unknown as Replies['liveTV']['channels']
+      r.liveTVGuide.enabled = true
+      r.liveTVGuide.status = { ...r.liveTVGuide.status!, state: 'ok', listedThrough: through } as Replies['liveTVGuide']['status']
+    })
+    expect(s).toMatchObject({ state: 'on', line: '1 tuner, 38 channels. Listings reach January 11.' })
+  })
+
+  it('Plex: says the day marks last came over, and when keeping up is paused', () => {
+    const done = (finishedAt: string) => ({ id: 3, connectionId: 1, generation: 1, status: 'complete', phase: 'done', history: 'full', startedAt: finishedAt, finishedAt, counts: {} })
+    const runs = (...items: unknown[]) => ({ items }) as unknown as Replies['plexRuns']
+    const today = new Date(NOW).toISOString()
+    expect(stateOf(entry('plex'), (r) => { r.plex.items = [plexConnection()]; r.plexRuns = runs(done(today)) })).toMatchObject({ state: 'on', line: 'Connected to Den Plex. Marks came over today.' })
+    expect(stateOf(entry('plex'), (r) => { r.plex.items = [plexConnection({ syncEnabled: false })]; r.plexRuns = runs() })).toMatchObject({ state: 'on', line: 'Connected to Den Plex. Keeping up to date is paused.' })
+  })
+
   it('Plex: says an import is running, as Plex does', () => {
     const run = { id: 4, connectionId: 1, generation: 1, status: 'running', phase: 'marks', history: 'full', startedAt: '2026-12-29T14:50:00Z', counts: {} }
     const s = stateOf(entry('plex'), (r) => { r.plex.items = [plexConnection()]; r.plexRuns = { items: [run] } as unknown as Replies['plexRuns'] })
