@@ -15,8 +15,8 @@ export function TickedOutcome({ changed, next, titles = ['What changed', 'What h
         <h3 className="text-xs font-semibold tracking-[.06em] text-neutral-400 uppercase">{titles[0]}</h3>
         <ul className="mt-2">
           {changed.map((line, i) => (
-            <li key={i} className="flex items-start gap-2.5 py-1.5 text-[14.5px]">
-              <span aria-hidden="true" className={`mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full ${line.done ? 'border border-emerald-800 bg-emerald-950/60 text-emerald-300' : 'border-[1.5px] border-dashed border-neutral-500'}`}>
+            <li key={i} className="flex items-start gap-2.5 py-[7px] text-[14.5px]">
+              <span aria-hidden="true" className={`mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full ${line.done ? 'border border-emerald-800 bg-emerald-950 text-emerald-300' : 'border-[1.5px] border-dashed border-dim'}`}>
                 {line.done && <Icon name="check" size={12} strokeWidth={2.6} />}
               </span>
               <span className="min-w-0 [overflow-wrap:anywhere]">
