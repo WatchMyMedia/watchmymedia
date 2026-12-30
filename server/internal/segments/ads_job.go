@@ -27,6 +27,9 @@ type AdDetector struct {
 	bus  *events.Bus
 	log  *slog.Logger
 	opts AdOptions
+	// normal runs the passes at normal priority, for a test of what the
+	// detector records rather than of how its passes give way.
+	normal bool
 }
 
 func NewAdDetector(q *db.Queries, conn *sql.DB, bus *events.Bus, log *slog.Logger, opts AdOptions) *AdDetector {
@@ -160,5 +163,5 @@ func (d *AdDetector) detect(ctx context.Context, row db.MediaFile) ([]playback.S
 	} else if info != nil {
 		duration = info.DurationMs
 	}
-	return DetectAdBreaks(ctx, d.opts.FFmpeg, row.Path, adTimeout(duration, row.Size), d.opts.Gate)
+	return detectAdBreaks(ctx, d.opts.FFmpeg, row.Path, adTimeout(duration, row.Size), d.opts.Gate, !d.normal)
 }

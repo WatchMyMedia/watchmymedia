@@ -8,6 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +19,7 @@ import (
 	"watchmymedia/server/internal/db/dbtest"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/ffexec"
+	"watchmymedia/server/internal/ffexec/ffexectest"
 )
 
 // One recording ffmpeg can't read is recorded as looked at, with nothing
@@ -73,9 +77,13 @@ func TestAdDetectorRecordsWhatItCouldNotReadAndGoesOn(t *testing.T) {
 			return out, nil
 		}
 	}
+	// At normal priority: this is what the detector records, and a low
+	// pass on a busy Mac takes minutes (TestAdPassesRunAtLowPriority).
 	detector := func(ffmpeg string, rows []db.MediaFile) *AdDetector {
-		return NewAdDetector(q, conn, events.NewBus(), slog.New(slog.NewTextHandler(io.Discard, nil)), AdOptions{FFmpeg: ffmpeg,
+		d := NewAdDetector(q, conn, events.NewBus(), slog.New(slog.NewTextHandler(io.Discard, nil)), AdOptions{FFmpeg: ffmpeg,
 			Candidates: candidates(rows), Enabled: func(context.Context) bool { return true }, Gate: bgwork.Gate{}})
+		d.normal = true
+		return d
 	}
 
 	if err := detector(ffmpeg, files).RunOnce(ctx); err != nil {
@@ -103,6 +111,87 @@ func TestAdDetectorRecordsWhatItCouldNotReadAndGoesOn(t *testing.T) {
 	radio := add(filepath.Join(dir, "radio-2.ts"), &radioProbe)
 	if err := detector(filepath.Join(dir, "no-ffmpeg-here"), []db.MediaFile{radio}).RunOnce(ctx); err != nil || !analysed(radio) {
 		t.Fatalf("radio without ffmpeg = %v, analysed %v", err, analysed(radio))
+	}
+}
+
+// The detector's passes run at low priority, so a recording's scan gives
+// way to plays of the same disk; the tests of what they find run them at
+// normal priority, and this one checks the real ones with a stand-in
+// ffmpeg that says its niceness.
+func TestAdPassesRunAtLowPriority(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	if _, err := exec.LookPath("nice"); err != nil {
+		t.Skip("no nice")
+	}
+	ctx := t.Context()
+	dir := t.TempDir()
+	niceness := filepath.Join(dir, "niceness")
+	bin := filepath.Join(dir, "ffmpeg")
+	if err := ffexectest.WriteScript(bin, "#!/bin/sh\nps -o nice= -p $$ | tr -d ' ' >> \""+niceness+"\"\n"); err != nil {
+		t.Fatal(err)
+	}
+	// The niceness this test runs at: 0 at a terminal, -10 on GitHub's
+	// macOS runners. Low priority adds 15, up to 19 on Linux and 20 on macOS.
+	own, err := exec.Command("ps", "-o", "nice=", "-p", strconv.Itoa(os.Getpid())).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := strconv.Atoi(strings.TrimSpace(string(own)))
+	if err != nil {
+		t.Fatalf("niceness %q: %v", own, err)
+	}
+	video := filepath.Join(dir, "recording.ts")
+	// An hour: at low priority the stand-in waits for every busy core, and
+	// how long it takes is no part of this test.
+	if _, err := DetectAdBreaks(ctx, bin, video, time.Hour, bgwork.Gate{}); err != nil {
+		t.Fatal(err)
+	}
+	conn := dbtest.OpenPath(t, filepath.Join(t.TempDir(), "t.db"))
+	q := db.New(conn)
+	lib, err := q.UpsertLibrary(ctx, db.UpsertLibraryParams{Type: "tv", Name: "Recordings", Path: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := db.FormatTime(time.Now())
+	row, err := q.UpsertMediaFile(ctx, db.UpsertMediaFileParams{LibraryID: lib.ID, Path: video, Size: 1, Mtime: now, AddedAt: now, LastSeenAt: now, Parsed: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := false
+	d := NewAdDetector(q, conn, events.NewBus(), slog.New(slog.DiscardHandler), AdOptions{FFmpeg: bin,
+		Candidates: func(context.Context) ([]db.MediaFile, error) {
+			if done {
+				return nil, nil
+			}
+			done = true
+			return []db.MediaFile{row}, nil
+		},
+		Enabled: func(context.Context) bool { return true }, Gate: bgwork.Gate{}})
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := detectAdBreaks(ctx, bin, video, time.Hour, bgwork.Gate{}, false); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(niceness)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Fields(string(b))
+	var n []int
+	for _, g := range got {
+		v, err := strconv.Atoi(g)
+		if err != nil {
+			t.Fatalf("niceness %q", got)
+		}
+		n = append(n, v)
+	}
+	low := min(base+15, 19)
+	if len(n) != 3 || n[0] < low || n[1] < low || n[2] != base {
+		t.Errorf("niceness of DetectAdBreaks' pass, the detector's and a test's = %q, want at least %d, %d, then %d", got, low, low, base)
 	}
 }
 
