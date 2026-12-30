@@ -61,10 +61,17 @@ func registerSubtitles(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			for _, lang := range p.Subtitles.Languages {
-				langs = append(langs, providerSubtitleLanguage(lang))
+			// Someone with no list of their own searches what the server
+			// searches for anyone: the admin's Fallback languages, the
+			// household's only when the admin set none (Search, with no
+			// languages). Playback's choice of a track still takes the
+			// household's.
+			if !p.Subtitles.LanguagesFromHousehold {
+				for _, lang := range p.Subtitles.Languages {
+					langs = append(langs, providerSubtitleLanguage(lang))
+				}
+				langs = subtitles.ParseLanguages(strings.Join(langs, ","))
 			}
-			langs = subtitles.ParseLanguages(strings.Join(langs, ","))
 		}
 		out := deps.OnlineSubtitles.Search(ctx, in.ID, langs)
 		out.CanDownload = out.Available && (effectiveAdmin(ctx, user) || deps.OnlineSubtitles.Downloads(ctx) == subtitles.DownloadsEveryone)

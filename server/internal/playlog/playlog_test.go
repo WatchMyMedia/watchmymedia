@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,10 +57,13 @@ type testKeeper struct {
 	now  time.Time
 }
 
-func newTestKeeper(t *testing.T) *testKeeper {
+func newTestKeeper(t *testing.T, adjust ...func(*Keeper)) *testKeeper {
 	t.Helper()
 	conn, q := dbtest.Open(t)
 	tk := &testKeeper{Keeper: NewKeeper(), out: &bytes.Buffer{}, conn: conn, q: q, ai: aitest.New(), now: time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC)}
+	for _, a := range adjust {
+		a(tk.Keeper)
+	}
 	tk.log = slog.New(logline.Wrap(slog.NewTextHandler(tk.out, &slog.HandlerOptions{Level: slog.LevelWarn}), tk.Keeper))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := tk.Start(ctx, Options{Conn: conn, Queries: q, Gateway: tk.ai, Now: func() time.Time { return tk.now },
@@ -157,6 +162,80 @@ func TestPlayLogCapAndLeavesWithThePlay(t *testing.T) {
 	}
 	if _, err := tk.Lines(ctx, id, false); !errors.Is(err, ErrNotFound) {
 		t.Errorf("lines of a play that's gone: %v", err)
+	}
+}
+
+// A batch is written a few lines a transaction, so a play's own writes,
+// which wait db.BusyTimeout for the write lock, never wait for a whole
+// batch; the lines of plays mixed in it, and their counts, come out as one
+// transaction would write them, the cap among them.
+func TestPlayLogWritesInShortTransactions(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var sizes []int
+	var pauses []time.Duration
+	tk := newTestKeeper(t, func(k *Keeper) {
+		k.wrote = func(n int) {
+			mu.Lock()
+			defer mu.Unlock()
+			sizes = append(sizes, n)
+		}
+		k.paused = func(d time.Duration) {
+			mu.Lock()
+			defer mu.Unlock()
+			pauses = append(pauses, d)
+		}
+	})
+	ctx := t.Context()
+	long, short := testPlay(t, tk.conn, "play-3"), testPlay(t, tk.conn, "play-4")
+	for i := 1; i <= MaxLines+40; i++ {
+		tk.log.Info(fmt.Sprintf("line %d", i), "play", "play-3")
+		if i%8 == 0 {
+			tk.log.Info(fmt.Sprintf("line %d", i/8), "play", "play-4")
+		}
+	}
+	tk.Flush(ctx)
+	mu.Lock()
+	total := 0
+	for _, n := range sizes {
+		total += n
+		// 25 held the lock for under 0.1 s under the race detector on a
+		// busy Mac, where 200 held it for a second: more needs measuring.
+		if n > 25 {
+			t.Errorf("a transaction wrote %d lines", n)
+		}
+	}
+	// After each, the lock is left free for as long as it was held.
+	if len(pauses) != len(sizes) || slices.ContainsFunc(pauses, func(d time.Duration) bool { return d <= 0 }) {
+		t.Errorf("%d transactions, and the keeper paused after them for %v", len(sizes), pauses)
+	}
+	mu.Unlock()
+	if total != MaxLines+40+(MaxLines+40)/8 {
+		t.Errorf("%d lines written in %d transactions", total, len(sizes))
+	}
+	l, err := tk.Lines(ctx, long, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Total != MaxLines || l.Lines[keepFirst-1].N != keepFirst || l.Lines[keepFirst].N != keepFirst+41 || l.Lines[MaxLines-1].N != MaxLines+40 {
+		t.Errorf("the long play kept %d lines: %d, %d, %d", l.Total, l.Lines[keepFirst-1].N, l.Lines[keepFirst].N, l.Lines[len(l.Lines)-1].N)
+	}
+	for i, line := range l.Lines {
+		if want := int64(i + 1); i >= keepFirst {
+			want += 40
+			if line.N != want {
+				t.Fatalf("line %d of the long play is %d", i, line.N)
+			}
+		} else if line.N != want {
+			t.Fatalf("line %d of the long play is %d", i, line.N)
+		}
+	}
+	s, err := tk.Lines(ctx, short, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Total != (MaxLines+40)/8 || s.Lines[0].N != 1 || s.Lines[len(s.Lines)-1].N != int64((MaxLines+40)/8) {
+		t.Errorf("the short play kept %d lines", s.Total)
 	}
 }
 

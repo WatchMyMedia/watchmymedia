@@ -138,22 +138,6 @@ func (f *fixture) legacy(t *testing.T, user int64, target Target, positionMs, co
 	}
 }
 
-func sameGuard(a, b *db.WatchGuard) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return a.Owner == b.Owner && a.Revision == b.Revision && a.UpdatedAt == b.UpdatedAt && (a.ImportRun == nil) == (b.ImportRun == nil) &&
-		(a.ImportRun == nil || *a.ImportRun == *b.ImportRun)
-}
-
-func sameState(a, b *db.WatchState) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return a.PositionMs == b.PositionMs && a.DurationMs == b.DurationMs && a.Completed == b.Completed && a.UpdatedAt == b.UpdatedAt &&
-		(a.MediaFileID == nil) == (b.MediaFileID == nil)
-}
-
 // Every local situation in the merge rules, against an
 // import of the same item: only an item nothing here has decided is marked,
 // and nothing else changes, not even a time.

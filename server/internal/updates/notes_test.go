@@ -29,12 +29,12 @@ func TestCurrentNotes(t *testing.T) {
 		{"v3.6.1", "", false},
 		{"", "", false},
 	} {
-		if got, ok := currentNotes(fsys, c.version); got != c.want || ok != c.ok {
-			t.Errorf("currentNotes(%q) = %q, %v; want %q, %v", c.version, got, ok, c.want, c.ok)
+		if got, ok := NotesIn(fsys, c.version); got != c.want || ok != c.ok {
+			t.Errorf("NotesIn(%q) = %q, %v; want %q, %v", c.version, got, ok, c.want, c.ok)
 		}
 	}
 	// A build without notes has the folder's placeholder alone.
-	if got, ok := currentNotes(fstest.MapFS{"notes/.gitkeep": {}}, "v3.6.0"); ok || got != "" {
+	if got, ok := NotesIn(fstest.MapFS{"notes/.gitkeep": {}}, "v3.6.0"); ok || got != "" {
 		t.Errorf("a build without notes has %q", got)
 	}
 }

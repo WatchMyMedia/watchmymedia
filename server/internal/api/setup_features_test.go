@@ -6,16 +6,24 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"watchmymedia/server/internal/activity"
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
+	"watchmymedia/server/internal/opensubtitles"
+	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/probe"
 	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/subtitles"
 )
 
 // setupReply is what Settings says for setup and Setup & features.
@@ -59,6 +67,45 @@ func TestSetupSettingsOnANewServer(t *testing.T) {
 	}
 	if !slices.Equal(s.Subtitles.Languages, []string{"en"}) {
 		t.Errorf("the subtitle search's languages are %v, not English", s.Subtitles.Languages)
+	}
+}
+
+// Settings counts the accounts, and those who play with the household's
+// languages: no list of their own of either kind, a list saved empty
+// counting as none.
+func TestHouseholdLanguagesCountWhoFollows(t *testing.T) {
+	t.Parallel()
+	e := newTestServer(t)
+	counts := func() (int64, int64) {
+		t.Helper()
+		h := readSetup(t, e).HouseholdLanguages
+		if h == nil || h.People == nil || h.Following == nil {
+			t.Fatalf("no counts in %+v", h)
+		}
+		return *h.People, *h.Following
+	}
+	if people, following := counts(); people != 1 || following != 1 {
+		t.Errorf("the admin alone: %d people, %d following", people, following)
+	}
+	save := func(token, body string) {
+		t.Helper()
+		if r := doJSON(t, nil, http.MethodPut, e.URL+"/api/me/preferences", body, nil, "Authorization", "Bearer "+token); r.StatusCode != http.StatusOK {
+			t.Fatalf("saving %s -> %d %s", body, r.StatusCode, r.Body)
+		}
+	}
+	createUser(t, e, "robin", "password2")
+	robin := deviceLogin(t, e.URL, "robin", "password2", "robins-phone", "Robin's phone")
+	createUser(t, e, "sasha", "password3")
+	sasha := deviceLogin(t, e.URL, "sasha", "password3", "sashas-phone", "Sasha's phone")
+	save(robin.Token, `{"subtitles":{"languages":["fr"]}}`)
+	save(sasha.Token, `{"audio":{"languages":[]},"subtitles":{"languages":[]}}`)
+	if people, following := counts(); people != 3 || following != 2 {
+		t.Errorf("with a member's own subtitles: %d people, %d following", people, following)
+	}
+	save(sasha.Token, `{"audio":{"languages":["de"]}}`)
+	save(robin.Token, `{"subtitles":{"languages":[]}}`)
+	if people, following := counts(); people != 3 || following != 2 {
+		t.Errorf("after the members changed theirs: %d people, %d following", people, following)
 	}
 }
 
@@ -107,17 +154,54 @@ func TestHouseholdLanguages(t *testing.T) {
 		t.Errorf("the server plays with %+v, %+v (%v)", loaded.Audio, loaded.Subtitles, err)
 	}
 
-	// Saving their own replaces them for that person alone, and an empty
-	// list saved is their own too: the file's default.
-	if r := doJSON(t, e.client, http.MethodPut, e.URL+"/api/me/preferences", `{"audio":{"languages":["ja"]},"subtitles":{"languages":[]}}`, nil); r.StatusCode != http.StatusOK {
+	// An empty list kept, as an earlier save left it, is no list: the
+	// household's apply, marked so.
+	for _, key := range []string{"audio.languages", "subtitles.languages"} {
+		if err := e.q.UpsertUserPreference(t.Context(), db.UpsertUserPreferenceParams{UserID: 1, Key: key, Value: "[]"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := prefs(e.client); !slices.Equal(p.Audio.Languages, []string{"fr", "en-GB"}) || !p.Audio.LanguagesFromHousehold ||
+		!slices.Equal(p.Subtitles.Languages, []string{"pt-BR", "de"}) || !p.Subtitles.LanguagesFromHousehold {
+		t.Errorf("with empty lists kept: %+v and %+v", p.Audio, p.Subtitles)
+	}
+	// Saving their own replaces them for that person alone; saving an empty
+	// one goes back to the household's.
+	if r := doJSON(t, e.client, http.MethodPut, e.URL+"/api/me/preferences", `{"audio":{"languages":["ja"]},"subtitles":{"languages":["ko"]}}`, nil); r.StatusCode != http.StatusOK {
 		t.Fatalf("own languages -> %d %s", r.StatusCode, r.Body)
 	}
 	p = prefs(e.client)
-	if !slices.Equal(p.Audio.Languages, []string{"ja"}) || p.Audio.LanguagesFromHousehold || len(p.Subtitles.Languages) != 0 || p.Subtitles.LanguagesFromHousehold {
+	if !slices.Equal(p.Audio.Languages, []string{"ja"}) || p.Audio.LanguagesFromHousehold || !slices.Equal(p.Subtitles.Languages, []string{"ko"}) || p.Subtitles.LanguagesFromHousehold {
 		t.Errorf("after saving their own: %+v and %+v", p.Audio, p.Subtitles)
 	}
 	if p := prefs(nil, "Authorization", "Bearer "+robin.Token); !slices.Equal(p.Audio.Languages, []string{"fr", "en-GB"}) {
 		t.Errorf("someone else's save changed the member's to %v", p.Audio.Languages)
+	}
+	if r := doJSON(t, e.client, http.MethodPut, e.URL+"/api/me/preferences", `{"subtitles":{"languages":[]}}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("clearing own subtitle languages -> %d %s", r.StatusCode, r.Body)
+	}
+	if p := prefs(e.client); !slices.Equal(p.Audio.Languages, []string{"ja"}) || !slices.Equal(p.Subtitles.Languages, []string{"pt-BR", "de"}) || !p.Subtitles.LanguagesFromHousehold {
+		t.Errorf("after clearing their own subtitle languages: %+v and %+v", p.Audio, p.Subtitles)
+	}
+
+	// Someone on the household's audio languages who never chose how
+	// subtitles start gets them for audio they don't follow, and saving the
+	// mode alone, as an older app does, keeps that.
+	if p := prefs(nil, "Authorization", "Bearer "+robin.Token); !p.Subtitles.ForeignAudio || p.Subtitles.Mode != "forced" {
+		t.Errorf("a member on the household's audio has subtitles %+v", p.Subtitles)
+	}
+	if r := doJSON(t, nil, http.MethodPut, e.URL+"/api/me/preferences", `{"subtitles":{"mode":"forced"}}`, nil, "Authorization", "Bearer "+robin.Token); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving the mode -> %d %s", r.StatusCode, r.Body)
+	}
+	if v, err := e.q.ListUserPreferences(t.Context(), 2); err != nil || !slices.ContainsFunc(v, func(r db.ListUserPreferencesRow) bool { return r.Key == "subtitles.foreignAudio" && r.Value == "true" }) {
+		t.Errorf("saving the mode alone kept %+v (%v)", v, err)
+	}
+	// One who chose turns it off for themselves.
+	if r := doJSON(t, nil, http.MethodPut, e.URL+"/api/me/preferences", `{"subtitles":{"foreignAudio":false}}`, nil, "Authorization", "Bearer "+robin.Token); r.StatusCode != http.StatusOK {
+		t.Fatalf("turning foreign audio off -> %d %s", r.StatusCode, r.Body)
+	}
+	if p := prefs(nil, "Authorization", "Bearer "+robin.Token); p.Subtitles.ForeignAudio || !p.Audio.LanguagesFromHousehold {
+		t.Errorf("after turning foreign audio off: %+v, %+v", p.Audio, p.Subtitles)
 	}
 
 	// A language that isn't one is refused, with nothing in the request saved.
@@ -145,12 +229,90 @@ func TestHouseholdLanguages(t *testing.T) {
 	if p := prefs(nil, "Authorization", "Bearer "+robin.Token); len(p.Audio.Languages) != 0 || p.Audio.LanguagesFromHousehold {
 		t.Errorf("with the household's audio cleared the member has %+v", p.Audio)
 	}
+	createUser(t, e, "sasha", "password3")
+	sasha := deviceLogin(t, e.URL, "sasha", "password3", "sashas-phone", "Sasha's phone")
+	if p := prefs(nil, "Authorization", "Bearer "+sasha.Token); p.Subtitles.ForeignAudio {
+		t.Errorf("with no audio languages anywhere, foreign audio is %+v", p.Subtitles)
+	}
 	// Languages an admin set for the search win over the household's.
 	if err := e.q.SetSetting(t.Context(), db.SetSettingParams{Key: "subtitles.languages", Value: "es"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := readSetup(t, e).Subtitles.Languages; !slices.Equal(got, []string{"es"}) {
 		t.Errorf("with the search's own languages set: %v", got)
+	}
+}
+
+// The household's audio languages turn subtitles on for audio nobody in it
+// follows, for someone who has saved nothing at all, as their own would.
+func TestHouseholdAudioTurnsSubtitlesOn(t *testing.T) {
+	t.Parallel()
+	e := newTestServer(t)
+	if r := putSetup(t, e, `{"householdLanguages":{"audio":["en"],"subtitles":["en"]}}`); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving -> %d %s", r.StatusCode, r.Body)
+	}
+	if rows, err := e.q.ListUserPreferences(t.Context(), 1); err != nil || len(rows) != 0 {
+		t.Fatalf("the admin has preferences %+v (%v)", rows, err)
+	}
+	subs := []probe.SubtitleStream{
+		{Index: 2, Codec: "subrip", Language: "eng", Forced: true},
+		{Index: 3, Codec: "subrip", Language: "eng"},
+	}
+	korean := languageFile(t, e, []probe.AudioStream{{Index: 1, Codec: "aac", Channels: 2, Language: "kor", Default: true}}, subs)
+	english := languageFile(t, e, []probe.AudioStream{{Index: 1, Codec: "aac", Channels: 2, Language: "eng", Default: true}}, subs)
+	for _, tc := range []struct {
+		name string
+		file db.MediaFile
+		want string
+	}{
+		{"foreign audio", korean, "s3"},
+		{"followed audio", english, "s2"},
+	} {
+		var d playback.Decision
+		url := fmt.Sprintf("%s/api/files/%d/playback", e.URL, tc.file.ID)
+		if code := doJSON(t, e.client, http.MethodPost, url, subtitleProfileBody(`,"subtitleMode":"auto"`), &d).StatusCode; code != 200 || d.SubtitleID != tc.want {
+			t.Errorf("%s -> %d, subtitle %q, want %q", tc.name, code, d.SubtitleID, tc.want)
+		}
+	}
+}
+
+// A subtitle search for someone with no list of their own asks for the
+// admin's Fallback languages, and the household's only when there are none.
+func TestSubtitleSearchLanguagesWithTheHousehold(t *testing.T) {
+	t.Parallel()
+	var downloads atomic.Int32
+	provider := fakeOpenSubtitles(t, &downloads)
+	e := newTestServerWith(t, func(d *Deps) {
+		client := opensubtitles.New("key", "WatchMyMedia vtest", provider.URL+"/api/v1")
+		d.OnlineSubtitles = subtitles.New(d.Queries, d.Settings, client, filepath.Join(d.DataDir, "subtitles-downloaded"), slog.New(slog.DiscardHandler))
+	})
+	file := languageFile(t, e, []probe.AudioStream{{Index: 1, Codec: "aac", Channels: 2, Language: "eng", Default: true}}, nil)
+	searched := func() []string {
+		t.Helper()
+		var found subtitles.SubtitleSearch
+		if r := doJSON(t, e.client, http.MethodGet, fmt.Sprintf("%s/api/files/%d/subtitles/search", e.URL, file.ID), "", &found); r.StatusCode != http.StatusOK {
+			t.Fatalf("search -> %d %s", r.StatusCode, r.Body)
+		}
+		return found.Languages
+	}
+	if r := putSetup(t, e, `{"householdLanguages":{"subtitles":["pt-BR","de"]}}`); r.StatusCode != http.StatusOK {
+		t.Fatalf("saving -> %d %s", r.StatusCode, r.Body)
+	}
+	if got := searched(); !slices.Equal(got, []string{"pt-br", "de"}) {
+		t.Errorf("with the household's alone, searched %v", got)
+	}
+	if err := e.q.SetSetting(t.Context(), db.SetSettingParams{Key: "subtitles.languages", Value: "es,it"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := searched(); !slices.Equal(got, []string{"es", "it"}) {
+		t.Errorf("with the admin's and the household's, searched %v", got)
+	}
+	// A person's own list is theirs to search.
+	if r := doJSON(t, e.client, http.MethodPut, e.URL+"/api/me/preferences", `{"subtitles":{"languages":["fr"]}}`, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("own languages -> %d %s", r.StatusCode, r.Body)
+	}
+	if got := searched(); !slices.Equal(got, []string{"fr"}) {
+		t.Errorf("with their own, searched %v", got)
 	}
 }
 
@@ -241,7 +403,8 @@ func TestAwayFromHome(t *testing.T) {
 		{"100.101.102.103", 0, false}, // the tailnet
 		{"203.0.113.7", time.Hour, true},
 		{"203.0.113.7", 31 * 24 * time.Hour, false},
-		{"", 0, false}, // through a proxy that names nobody
+		{"", 0, false},               // through a proxy that names nobody
+		{"not an address", 0, false}, // nothing the server could read
 	} {
 		signedInFrom(c.ip, c.ago)
 		// Reading Settings is a request of this sign-in's, which may touch
@@ -250,12 +413,23 @@ func TestAwayFromHome(t *testing.T) {
 			t.Errorf("a sign-in from %q %v ago: reached from outside %v", c.ip, c.ago, got)
 		}
 	}
-	// A play from the internet, as Activity keeps it in the day's totals.
-	if _, err := e.conn.ExecContext(t.Context(), `INSERT INTO activity_daily (local_day, user_id, item_type, mode, network, plays, played_ms) VALUES (?, 1, 'movie', 'direct', 'remote', 1, 60000)`, tracker.Today()); err != nil {
-		t.Fatal(err)
+	// A play with no address, which Activity keeps as remote, isn't from
+	// outside; one from the internet is.
+	played := func(ip netip.Addr, id int64) {
+		t.Helper()
+		item := activity.Item{Type: "movie", ItemID: id, MovieID: &id, Title: fmt.Sprintf("Fictional film %d", id)}
+		if _, err := tracker.Begin(t.Context(), activity.Start{UserID: 1, UserName: "admin", RecordHistory: true, Device: activity.DeviceFrom(fmt.Sprintf("dev-%d", id), "", "", "", "", "test"),
+			IP: ip, Item: item, DurationMs: time.Hour.Milliseconds(), Stream: activity.Stream{Mode: "direct"}}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	played(netip.Addr{}, 1)
+	if readSetup(t, e).Away.ReachedFromOutside {
+		t.Error("a play with no address counted as from outside")
+	}
+	played(netip.MustParseAddr("203.0.113.9"), 2)
 	if !readSetup(t, e).Away.ReachedFromOutside {
-		t.Error("a play from the internet today didn't count")
+		t.Error("a play from the internet didn't count")
 	}
 }
 
@@ -309,19 +483,32 @@ func TestFeaturesSeen(t *testing.T) {
 	if seen := status(); *seen != (auth.FeaturesSeen{Page: "v3.6.0", Strip: "v3.6.0"}) {
 		t.Errorf("after both %+v", seen)
 	}
+	if code := mark(e.client, `{"setupStrip":true}`); code != http.StatusNoContent {
+		t.Fatalf("setup strip -> %d", code)
+	}
+	if seen := me(e.client).FeaturesSeen; *seen != (auth.FeaturesSeen{Page: "v3.6.0", Strip: "v3.6.0", SetupStrip: "v3.6.0"}) {
+		t.Errorf("after setup's steps %+v", seen)
+	}
 	// A version is the server's own: a client can't send one.
 	if code := mark(e.client, `{"page":true,"version":"v9.9.9"}`); code != http.StatusUnprocessableEntity {
 		t.Errorf("sending a version -> %d", code)
 	}
 
-	// An account made now starts at the server's version; a member has
-	// nothing to see and can't say so.
+	// An account made now starts at the server's version, but for setup's
+	// steps, which a new admin still has to do; a member has nothing to see
+	// and can't say so.
 	if r := doJSON(t, e.client, http.MethodPost, e.URL+"/api/users", `{"name":"sam","password":"password3","isAdmin":true}`, nil); r.StatusCode != http.StatusCreated {
 		t.Fatalf("new admin -> %d", r.StatusCode)
 	}
 	sam := deviceLogin(t, e.URL, "sam", "password3", "sams-tablet", "Sam's tablet")
 	if seen := me(nil, "Authorization", "Bearer "+sam.Token).FeaturesSeen; seen == nil || *seen != (auth.FeaturesSeen{Page: "v3.6.0", Strip: "v3.6.0"}) {
 		t.Errorf("a new admin has seen %+v", seen)
+	}
+	if code := mark(nil, `{"setupStrip":true}`, "Authorization", "Bearer "+sam.Token); code != http.StatusNoContent {
+		t.Fatalf("a new admin's setup strip -> %d", code)
+	}
+	if seen := me(nil, "Authorization", "Bearer "+sam.Token).FeaturesSeen; *seen != (auth.FeaturesSeen{Page: "v3.6.0", Strip: "v3.6.0", SetupStrip: "v3.6.0"}) {
+		t.Errorf("a new admin after setup's steps %+v", seen)
 	}
 	createUser(t, e, "robin", "password2")
 	robin := deviceLogin(t, e.URL, "robin", "password2", "robins-phone", "Robin's phone")
@@ -344,6 +531,26 @@ func TestCurrentNotesOnADevelopmentBuild(t *testing.T) {
 	r := doJSON(t, e.client, http.MethodGet, e.URL+"/api/settings/updates", "", nil)
 	if r.StatusCode != http.StatusOK || strings.Contains(string(r.Body), "currentNotes") {
 		t.Errorf("a development build's update status -> %d %s", r.StatusCode, r.Body)
+	}
+}
+
+// A release's build has its notes in the update status, with checking for
+// updates off.
+func TestCurrentNotesOnARelease(t *testing.T) {
+	t.Parallel()
+	e := newTestServerWith(t, func(d *Deps) {
+		d.Version = "v3.6.0-rc.1"
+		d.releaseNotes = fstest.MapFS{
+			"notes/.gitkeep": {},
+			"notes/3.6.0.md": {Data: []byte("What 3.6.0 changes.\n\n- One fictional thing\n")},
+		}
+	})
+	var status UpdateStatus
+	if r := doJSON(t, e.client, http.MethodGet, e.URL+"/api/settings/updates", "", &status); r.StatusCode != http.StatusOK {
+		t.Fatalf("update status -> %d %s", r.StatusCode, r.Body)
+	}
+	if status.Enabled || status.CurrentNotes != "What 3.6.0 changes.\n\n- One fictional thing" {
+		t.Errorf("a release's update status: enabled %v, notes %q", status.Enabled, status.CurrentNotes)
 	}
 }
 
@@ -389,24 +596,35 @@ func TestCheckOutsideAddress(t *testing.T) {
 		return s.URL
 	}
 	other := serve(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"id":"another-server","name":"%s","apiLevel":52}`, marker)
+		_, _ = fmt.Fprintf(w, `{"id":"another-server","name":"%s","apiLevel":53}`, marker)
 	})
 	missing := serve(func(w http.ResponseWriter, r *http.Request) { http.Error(w, marker, http.StatusNotFound) })
 	proxy := serve(func(w http.ResponseWriter, r *http.Request) { http.Error(w, marker, http.StatusBadGateway) })
 	large := serve(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"id":"` + strings.Repeat("x", 70<<10) + `"}`))
 	})
-	// A redirect to another host isn't followed; one on the same host is.
-	elsewhere := serve(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, strings.Replace(e.URL, "127.0.0.1", "localhost", 1)+"/api/server", http.StatusFound)
+	// Headers past 64 KB are no server's, even with this server's identity
+	// after them.
+	var id string
+	if err := e.conn.QueryRowContext(t.Context(), "SELECT value FROM settings WHERE key = 'server.id'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	headers := serve(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Padding", strings.Repeat("x", 70<<10))
+		_, _ = fmt.Fprintf(w, `{"id":%q,"apiLevel":53}`, id)
 	})
-	var sameHost string
-	sameHost = serve(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/server" {
-			http.Redirect(w, r, sameHost+"/moved/api/server", http.StatusFound)
-			return
-		}
-		http.Redirect(w, r, e.URL+"/api/server", http.StatusFound)
+	// No redirect is followed, wherever it leads, and each says where.
+	thisServer := strings.Replace(e.URL, "127.0.0.1", "localhost", 1)
+	elsewhere := serve(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, thisServer+"/api/server", http.StatusFound)
+	})
+	sameHost := serve(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/moved/api/server", http.StatusMovedPermanently)
+	})
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	t.Cleanup(tlsServer.Close)
+	toHTTPS := serve(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, tlsServer.URL+r.URL.Path, http.StatusPermanentRedirect)
 	})
 	for _, c := range []struct {
 		address, reason, words string
@@ -415,8 +633,10 @@ func TestCheckOutsideAddress(t *testing.T) {
 		{missing, "not_this_server", "isn't this server"},
 		{proxy, "not_this_server", "proxy"},
 		{large, "not_this_server", "isn't this server"},
-		{elsewhere, "not_this_server", "another address"},
-		{sameHost, "not_this_server", "another address"},
+		{headers, "not_this_server", "isn't this server"},
+		{elsewhere, "not_this_server", "sends visitors on to " + thisServer + " rather than answering itself. Type " + thisServer + " and check"},
+		{sameHost, "not_this_server", "sends visitors on to " + sameHost + "/moved/api/server rather than answering itself, so it isn't this server"},
+		{toHTTPS, "not_this_server", "sends visitors on to " + tlsServer.URL + " rather than answering itself. Type " + tlsServer.URL},
 	} {
 		got := check(c.address)
 		if got.OK || got.Reason != c.reason || !strings.Contains(got.Message, c.words) {
@@ -425,6 +645,18 @@ func TestCheckOutsideAddress(t *testing.T) {
 		if strings.Contains(got.Message, marker) {
 			t.Errorf("%s: the reply's words were said back: %q", c.address, got.Message)
 		}
+	}
+	// From https to http, with the test's certificate trusted, is no
+	// different.
+	trusting := newOutsideChecker(5*time.Second, time.Second)
+	trusting.client.Transport.(*http.Transport).TLSClientConfig = tlsServer.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	toHTTP := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, e.URL+r.URL.Path, http.StatusFound)
+	}))
+	t.Cleanup(toHTTP.Close)
+	trusting.client.Transport.(*http.Transport).TLSClientConfig.RootCAs.AddCert(toHTTP.Certificate())
+	if got := checkOutsideAddress(t.Context(), trusting.client, "test", id, toHTTP.URL); got.OK || got.Reason != "not_this_server" || !strings.Contains(got.Message, "sends visitors on to "+e.URL+" rather than answering itself") {
+		t.Errorf("https to http: %+v", got)
 	}
 
 	// Nothing listening, a certificate that isn't valid, and nothing in time.
@@ -437,8 +669,6 @@ func TestCheckOutsideAddress(t *testing.T) {
 	if got := check(closed); got.Reason != "unreachable" || !strings.Contains(got.Message, "Nothing answered") {
 		t.Errorf("nothing listening: %+v", got)
 	}
-	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	t.Cleanup(tlsServer.Close)
 	if got := check(tlsServer.URL); got.Reason != "unreachable" || !strings.Contains(got.Message, "certificate") {
 		t.Errorf("a certificate of nobody's: %+v", got)
 	}
@@ -451,7 +681,44 @@ func TestCheckOutsideAddress(t *testing.T) {
 	}))
 	t.Cleanup(slow.Close)
 	t.Cleanup(func() { close(release) })
-	if got := checkOutsideAddress(t.Context(), outsideCheckClient(100*time.Millisecond), "test", "an-id", slow.URL); got.Reason != "unreachable" || !strings.Contains(got.Message, "within a few seconds") {
+	if got := checkOutsideAddress(t.Context(), newOutsideChecker(100*time.Millisecond, time.Second).client, "test", "an-id", slow.URL); got.Reason != "unreachable" || !strings.Contains(got.Message, "within a few seconds") {
 		t.Errorf("nothing in time: %+v", got)
+	}
+}
+
+// TestOutsideAddressChecksOneAtATime: a check that comes while another runs
+// waits for it, and is refused in words once it has waited longer than a
+// check can take.
+func TestOutsideAddressChecksOneAtATime(t *testing.T) {
+	t.Parallel()
+	checker := newOutsideChecker(5*time.Second, 50*time.Millisecond)
+	e := newTestServerWith(t, func(d *Deps) { d.outsideChecker = checker })
+	arrived, release := make(chan struct{}, 1), make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+		http.Error(w, "not here", http.StatusNotFound)
+	}))
+	t.Cleanup(slow.Close)
+	first := make(chan int, 1)
+	go func() {
+		r := doJSON(t, e.client, http.MethodPost, e.URL+"/api/settings/outside-address/check", `{"address":"`+slow.URL+`"}`, nil)
+		first <- r.StatusCode
+	}()
+	<-arrived
+	r := doJSON(t, e.client, http.MethodPost, e.URL+"/api/settings/outside-address/check", `{"address":"`+e.URL+`"}`, nil)
+	if r.StatusCode != http.StatusTooManyRequests || !strings.Contains(string(r.Body), "another address is being checked") {
+		t.Errorf("a second check while one runs: %d %s", r.StatusCode, r.Body)
+	}
+	close(release)
+	if code := <-first; code != http.StatusOK {
+		t.Errorf("the first check: %d", code)
+	}
+	var out OutsideAddressCheck
+	if r := doJSON(t, e.client, http.MethodPost, e.URL+"/api/settings/outside-address/check", `{"address":"`+e.URL+`"}`, &out); r.StatusCode != http.StatusOK || !out.OK {
+		t.Errorf("a check once the first is done: %d %s", r.StatusCode, r.Body)
 	}
 }

@@ -19,9 +19,11 @@ var notes embed.FS
 // is no release (a development build, a commit between tags, a dirty
 // tree), and none for one built without them. A pre-release has the notes
 // of the release it leads to.
-func CurrentNotes(version string) (string, bool) { return currentNotes(notes, version) }
+func CurrentNotes(version string) (string, bool) { return NotesIn(notes, version) }
 
-func currentNotes(fsys fs.FS, version string) (string, bool) {
+// NotesIn are a release's notes as CurrentNotes reads them, from fsys laid
+// out as the embedded folder is (notes/X.Y.Z.md): tests give their own.
+func NotesIn(fsys fs.FS, version string) (string, bool) {
 	if !isRelease(version) {
 		return "", false
 	}

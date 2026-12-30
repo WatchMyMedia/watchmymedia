@@ -35,6 +35,7 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param page Setup & features was opened: what the server's version has is seen.
+ * @param setupStrip Home's steps of setup left to do were put away.
  * @param strip Home's note of new features was put away.
  */
 @Serializable
@@ -44,6 +45,10 @@ data class MarkFeaturesSeenInputBody (
     /* Setup & features was opened: what the server's version has is seen. */
     @SerialName(value = "page")
     val page: kotlin.Boolean? = null,
+
+    /* Home's steps of setup left to do were put away. */
+    @SerialName(value = "setupStrip")
+    val setupStrip: kotlin.Boolean? = null,
 
     /* Home's note of new features was put away. */
     @SerialName(value = "strip")

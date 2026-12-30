@@ -26,6 +26,8 @@ import (
 type HouseholdLanguages struct {
 	Audio     []string `json:"audio" nullable:"false" doc:"Audio languages, BCP 47, in order: a person who has saved no audio languages of their own plays with these. Empty while none are kept."`
 	Subtitles []string `json:"subtitles" nullable:"false" doc:"Subtitle languages, BCP 47, in order: a person who has saved no subtitle languages of their own plays with these, and the subtitle search's own languages start from them until an admin sets those. Empty while none are kept."`
+	People    *int64   `json:"people,omitempty" required:"false" doc:"How many accounts the server has. Absent when they couldn't be counted."`
+	Following *int64   `json:"following,omitempty" required:"false" doc:"How many of those accounts have no language list of their own, audio or subtitles, and so play with these: someone with a list of either kind isn't counted. A list saved empty counts as none. Absent when they couldn't be counted."`
 }
 
 // HouseholdLanguagesUpdate replaces the lists that are sent.
@@ -37,7 +39,7 @@ type HouseholdLanguagesUpdate struct {
 // PutAwayUpdate puts basics away and takes them back, so that two admins
 // never overwrite each other's.
 type PutAwayUpdate struct {
-	Add    []string `json:"add,omitempty" required:"false" maxItems:"32" doc:"Ids to put away. Each is lower-case letters, digits, - and :, at most 64 long."`
+	Add    []string `json:"add,omitempty" required:"false" maxItems:"32" doc:"Ids to put away. Each is lower-case letters, digits, - and :, starting with a letter or a digit, at most 64 long."`
 	Remove []string `json:"remove,omitempty" required:"false" maxItems:"32" doc:"Ids to take back; one that isn't put away is no error."`
 }
 
@@ -45,7 +47,7 @@ type PutAwayUpdate struct {
 // whether that still holds.
 type AwaySettings struct {
 	Answer             string `json:"answer" enum:",home,away" doc:"What setup was told: home (only at home for now) or away (away from home too); empty before it was asked."`
-	ReachedFromOutside bool   `json:"reachedFromOutside" doc:"A sign-in or a play in the last 30 days came from the internet, as Activity names a network: not at home and not on the tailnet. A play through a proxy that names no client counts, as Activity keeps it as from the internet."`
+	ReachedFromOutside bool   `json:"reachedFromOutside" doc:"A sign-in or a play in the last 30 days came from the internet, as Activity names a network: not at home and not on the tailnet. Only an address the server knows counts: a sign-in or a play whose address it couldn't learn, as through a proxy that names no client, isn't from the internet here, though Activity lists such a play as remote."`
 }
 
 // outsideDays is how far back reachedFromOutside looks.
@@ -119,6 +121,13 @@ func setupSettings(ctx context.Context, deps Deps, s *Settings) {
 		deps.Log.WarnContext(ctx, "could not read the household's languages", "err", err)
 	} else {
 		s.HouseholdLanguages = &HouseholdLanguages{Audio: audio, Subtitles: subs}
+		if deps.Queries != nil {
+			if n, err := deps.Queries.CountLanguageFollowers(ctx); err != nil {
+				deps.Log.WarnContext(ctx, "could not count who plays with the household's languages", "err", err)
+			} else {
+				s.HouseholdLanguages.People, s.HouseholdLanguages.Following = &n.People, &n.OnHousehold
+			}
+		}
 	}
 	if s.SetupPutAway, err = deps.Settings.PutAway(ctx); err != nil {
 		deps.Log.WarnContext(ctx, "could not read the basics put away", "err", err)
@@ -157,8 +166,9 @@ func reachedFromOutside(ctx context.Context, deps Deps) bool {
 // MarkFeaturesSeenInput says what an admin has now seen.
 type MarkFeaturesSeenInput struct {
 	Body struct {
-		Page  bool `json:"page,omitempty" required:"false" doc:"Setup & features was opened: what the server's version has is seen."`
-		Strip bool `json:"strip,omitempty" required:"false" doc:"Home's note of new features was put away."`
+		Page       bool `json:"page,omitempty" required:"false" doc:"Setup & features was opened: what the server's version has is seen."`
+		Strip      bool `json:"strip,omitempty" required:"false" doc:"Home's note of new features was put away."`
+		SetupStrip bool `json:"setupStrip,omitempty" required:"false" doc:"Home's steps of setup left to do were put away."`
 	}
 }
 
@@ -173,7 +183,7 @@ func featuresSeenFor(ctx context.Context, deps Deps, u auth.User) *auth.Features
 		deps.Log.WarnContext(ctx, "could not read what an admin has seen of the features", "err", err)
 		return nil
 	}
-	return &auth.FeaturesSeen{Page: row.FeaturesSeenPage, Strip: row.FeaturesSeenStrip}
+	return &auth.FeaturesSeen{Page: row.FeaturesSeenPage, Strip: row.FeaturesSeenStrip, SetupStrip: row.FeaturesSeenSetupStrip}
 }
 
 func registerFeaturesSeen(h huma.API, deps Deps) {
@@ -185,7 +195,7 @@ func registerFeaturesSeen(h huma.API, deps Deps) {
 		Method:        http.MethodPost,
 		Path:          Prefix + "/auth/me/features-seen",
 		Summary:       "Say what of the server's features an admin has seen (admin)",
-		Description:   "Keeps this server's own version, as getServer gives it, as what the signed-in admin has seen: of Setup & features with page, of Home's note of new features with strip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.",
+		Description:   "Keeps this server's own version, as getServer gives it, as what the signed-in admin has seen: of Setup & features with page, of Home's note of new features with strip, of Home's steps of setup left to do with setupStrip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.",
 		Tags:          []string{"auth"},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *MarkFeaturesSeenInput) (*struct{}, error) {
@@ -196,10 +206,10 @@ func registerFeaturesSeen(h huma.API, deps Deps) {
 		if !u.IsAdmin {
 			return nil, huma.Error403Forbidden("only admins have the server's features to see")
 		}
-		if !in.Body.Page && !in.Body.Strip {
+		if !in.Body.Page && !in.Body.Strip && !in.Body.SetupStrip {
 			return nil, nil
 		}
 		return nil, deps.Queries.MarkFeaturesSeen(ctx, db.MarkFeaturesSeenParams{
-			Page: db.BoolInt(in.Body.Page), Strip: db.BoolInt(in.Body.Strip), Version: deps.Version, ID: u.ID})
+			Page: db.BoolInt(in.Body.Page), Strip: db.BoolInt(in.Body.Strip), SetupStrip: db.BoolInt(in.Body.SetupStrip), Version: deps.Version, ID: u.ID})
 	})
 }

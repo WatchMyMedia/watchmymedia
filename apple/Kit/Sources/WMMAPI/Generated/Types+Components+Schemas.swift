@@ -2113,7 +2113,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/AudioPreferences/languages`.
             public var languages: [Swift.String]
-            /// languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.
+            /// languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53.
             ///
             /// - Remark: Generated from `#/components/schemas/AudioPreferences/languagesFromHousehold`.
             public var languagesFromHousehold: Swift.Bool?
@@ -2126,7 +2126,7 @@ extension Components {
             /// - Parameters:
             ///   - dialogueBoost: Boost dialogue: off, medium or high. While it or reduceLoudSounds is on, the server converts the sound of every play of this person's except downloads (API level 35).
             ///   - languages: Preferred BCP 47 languages for the audio track, in order. Empty plays the file's default track.
-            ///   - languagesFromHousehold: languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.
+            ///   - languagesFromHousehold: languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53.
             ///   - reduceLoudSounds: Reduce loud sounds: off, medium or high (API level 35).
             public init(
                 dialogueBoost: Swift.String? = nil,
@@ -4320,6 +4320,103 @@ extension Components {
                 case size
             }
         }
+        /// - Remark: Generated from `#/components/schemas/DeleteFinished`.
+        public struct DeleteFinished: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/done`.
+            public var done: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/failed`.
+            public var failed: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/files`.
+            public var files: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/kept`.
+            public var kept: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/size`.
+            public var size: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/state`.
+            @frozen public enum StatePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case finished
+                case stopped
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "finished": self = .finished
+                    case "stopped": self = .stopped
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .finished: return "finished"
+                    case .stopped: return "stopped"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.finished, .stopped]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/state`.
+            public var state: Components.Schemas.DeleteFinished.StatePayload
+            /// - Remark: Generated from `#/components/schemas/DeleteFinished/titles`.
+            public var titles: Swift.Int64
+            /// Creates a new `DeleteFinished`.
+            ///
+            /// - Parameters:
+            ///   - done:
+            ///   - failed:
+            ///   - files:
+            ///   - id:
+            ///   - kept:
+            ///   - size:
+            ///   - state:
+            ///   - titles:
+            public init(
+                done: Swift.Int64,
+                failed: Swift.Int64,
+                files: Swift.Int64,
+                id: Swift.String,
+                kept: Swift.Int64,
+                size: Swift.Int64,
+                state: Components.Schemas.DeleteFinished.StatePayload,
+                titles: Swift.Int64
+            ) {
+                self.done = done
+                self.failed = failed
+                self.files = files
+                self.id = id
+                self.kept = kept
+                self.size = size
+                self.state = state
+                self.titles = titles
+            }
+            public enum CodingKeys: String, CodingKey {
+                case done
+                case failed
+                case files
+                case id
+                case kept
+                case size
+                case state
+                case titles
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/DeleteOptions`.
         public struct DeleteOptions: Codable, Hashable, Sendable {
             /// The connections to delete from; every one that holds the item when empty.
@@ -4450,6 +4547,99 @@ extension Components {
                 case seerr
                 case size
                 case trailers
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/DeleteProgress`.
+        public struct DeleteProgress: Codable, Hashable, Sendable {
+            /// The title in hand.
+            ///
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/current`.
+            public var current: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/done`.
+            public var done: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/files`.
+            public var files: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/size`.
+            public var size: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/state`.
+            @frozen public enum StatePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case running
+                case stopping
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "running": self = .running
+                    case "stopping": self = .stopping
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .running: return "running"
+                    case .stopping: return "stopping"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.running, .stopping]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/state`.
+            public var state: Components.Schemas.DeleteProgress.StatePayload
+            /// - Remark: Generated from `#/components/schemas/DeleteProgress/titles`.
+            public var titles: Swift.Int64
+            /// Creates a new `DeleteProgress`.
+            ///
+            /// - Parameters:
+            ///   - current: The title in hand.
+            ///   - done:
+            ///   - files:
+            ///   - id:
+            ///   - size:
+            ///   - state:
+            ///   - titles:
+            public init(
+                current: Swift.String? = nil,
+                done: Swift.Int64,
+                files: Swift.Int64,
+                id: Swift.String,
+                size: Swift.Int64,
+                state: Components.Schemas.DeleteProgress.StatePayload,
+                titles: Swift.Int64
+            ) {
+                self.current = current
+                self.done = done
+                self.files = files
+                self.id = id
+                self.size = size
+                self.state = state
+                self.titles = titles
+            }
+            public enum CodingKeys: String, CodingKey {
+                case current
+                case done
+                case files
+                case id
+                case size
+                case state
+                case titles
             }
         }
         /// - Remark: Generated from `#/components/schemas/DeleteResult`.
@@ -4866,6 +5056,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/FeaturesSeen/page`.
             public var page: Swift.String
+            /// The server's version when this admin last put away Home's steps of setup left to do; empty for never, as for every new account.
+            ///
+            /// - Remark: Generated from `#/components/schemas/FeaturesSeen/setupStrip`.
+            public var setupStrip: Swift.String?
             /// The server's version when this admin last put away Home's note of new features; empty for never.
             ///
             /// - Remark: Generated from `#/components/schemas/FeaturesSeen/strip`.
@@ -4874,16 +5068,20 @@ extension Components {
             ///
             /// - Parameters:
             ///   - page: The server's version when this admin last opened Setup & features; empty for never.
+            ///   - setupStrip: The server's version when this admin last put away Home's steps of setup left to do; empty for never, as for every new account.
             ///   - strip: The server's version when this admin last put away Home's note of new features; empty for never.
             public init(
                 page: Swift.String,
+                setupStrip: Swift.String? = nil,
                 strip: Swift.String
             ) {
                 self.page = page
+                self.setupStrip = setupStrip
                 self.strip = strip
             }
             public enum CodingKeys: String, CodingKey {
                 case page
+                case setupStrip
                 case strip
             }
         }
@@ -17334,7 +17532,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/SignIn/expiresAt`.
             public var expiresAt: Foundation.Date?
-            /// What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52.
+            /// What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53.
             ///
             /// - Remark: Generated from `#/components/schemas/SignIn/featuresSeen`.
             public var featuresSeen: Components.Schemas.FeaturesSeen?
@@ -17361,7 +17559,7 @@ extension Components {
             /// - Parameters:
             ///   - ai: Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then.
             ///   - expiresAt: Device sign-ins only: when the token lapses if unused; every use slides it forward.
-            ///   - featuresSeen: What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52.
+            ///   - featuresSeen: What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53.
             ///   - id:
             ///   - isAdmin:
             ///   - maxQuality: The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any.
@@ -17424,7 +17622,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/SubtitlePreferences/automaticDownload`.
             public var automaticDownload: Swift.Bool
-            /// With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21).
+            /// With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21), and read as on while their audio languages are the household's and they have chosen neither this nor a mode (API level 53).
             ///
             /// - Remark: Generated from `#/components/schemas/SubtitlePreferences/foreignAudio`.
             public var foreignAudio: Swift.Bool?
@@ -17432,7 +17630,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/SubtitlePreferences/languages`.
             public var languages: [Swift.String]
-            /// languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.
+            /// languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53.
             ///
             /// - Remark: Generated from `#/components/schemas/SubtitlePreferences/languagesFromHousehold`.
             public var languagesFromHousehold: Swift.Bool?
@@ -17448,9 +17646,9 @@ extension Components {
             ///
             /// - Parameters:
             ///   - automaticDownload: When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow one exact-file subtitle download per play. Off by default.
-            ///   - foreignAudio: With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21).
+            ///   - foreignAudio: With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21), and read as on while their audio languages are the household's and they have chosen neither this nor a mode (API level 53).
             ///   - languages: Preferred BCP 47 languages, in order; empty until the person chooses or accepts their device's language.
-            ///   - languagesFromHousehold: languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.
+            ///   - languagesFromHousehold: languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53.
             ///   - mode: off, forced (only foreign-language parts in the audio's language), or on.
             ///   - size: Subtitle size: smaller, normal, larger or largest, which apps draw at 0.79, 1, 1.21 and 1.5 times their own size. Absent until the person chooses one, and drawn as normal then; a TV that kept its own size before API level 35 moves it up only while this is absent (API level 35).
             public init(
@@ -18820,7 +19018,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/User/ai`.
             public var ai: Components.Schemas.AIStatus?
-            /// What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52.
+            /// What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53.
             ///
             /// - Remark: Generated from `#/components/schemas/User/featuresSeen`.
             public var featuresSeen: Components.Schemas.FeaturesSeen?
@@ -18838,7 +19036,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - ai: Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then.
-            ///   - featuresSeen: What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52.
+            ///   - featuresSeen: What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, when they last put away Home's note of new features, and when they last put away Home's steps of setup left to do. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53.
             ///   - id:
             ///   - isAdmin:
             ///   - maxQuality: The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any.

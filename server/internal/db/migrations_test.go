@@ -1492,14 +1492,33 @@ func TestMigrationFeaturesSeen(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen, err := q.GetFeaturesSeen(ctx, id)
-	if err != nil || seen.FeaturesSeenPage != "" || seen.FeaturesSeenStrip != "" {
+	if err != nil || seen != (GetFeaturesSeenRow{}) {
 		t.Fatalf("an account from before has seen %+v (%v)", seen, err)
 	}
 	if err := q.MarkFeaturesSeen(ctx, MarkFeaturesSeenParams{ID: id, Page: 1, Version: "v3.6.0"}); err != nil {
 		t.Fatal(err)
 	}
-	if seen, _ := q.GetFeaturesSeen(ctx, id); seen.FeaturesSeenPage != "v3.6.0" || seen.FeaturesSeenStrip != "" {
+	if seen, _ := q.GetFeaturesSeen(ctx, id); seen != (GetFeaturesSeenRow{FeaturesSeenPage: "v3.6.0"}) {
 		t.Errorf("after the page: %+v", seen)
+	}
+	if err := q.MarkFeaturesSeen(ctx, MarkFeaturesSeenParams{ID: id, SetupStrip: 1, Version: "v3.6.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if seen, _ := q.GetFeaturesSeen(ctx, id); seen != (GetFeaturesSeenRow{FeaturesSeenPage: "v3.6.0", FeaturesSeenSetupStrip: "v3.6.1"}) {
+		t.Errorf("after setup's steps: %+v", seen)
+	}
+	// An account made now has seen the version that made it, but for
+	// setup's steps, which it still has to do. CreateUser reads every
+	// column of today's users, so the database goes to the latest first.
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	made, err := q.CreateUser(ctx, CreateUserParams{Name: "synthetic-new-admin", PasswordHash: "x", IsAdmin: 1, FeaturesSeenPage: "v3.6.1", FeaturesSeenStrip: "v3.6.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen, _ := q.GetFeaturesSeen(ctx, made.ID); seen != (GetFeaturesSeenRow{FeaturesSeenPage: "v3.6.1", FeaturesSeenStrip: "v3.6.1"}) {
+		t.Errorf("an account made now: %+v", seen)
 	}
 	if _, err := p.DownTo(ctx, 76); err != nil {
 		t.Fatal(err)
