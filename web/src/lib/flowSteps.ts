@@ -11,6 +11,8 @@ export type FlowStep = {
   optional?: boolean
   /** A word under the label in the stepper, as "Optional". */
   note?: string
+  /** On a finished screen, a step that was passed over: a dash, not a tick. */
+  skipped?: boolean
 }
 
 /**
