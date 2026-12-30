@@ -1,5 +1,4 @@
 import { useEffect, type ReactNode } from 'react'
-import { markFeaturesSeen } from '../../api/setup'
 import { HrefLink, SectionLabel } from '../../components/settings/Frame'
 import { Icon } from '../../components/Icon'
 import { doneScreen, writeDrafts, type SetupFacts } from '../../lib/setupRules'
@@ -9,16 +8,13 @@ import { type SetupContext } from './move'
 /**
  * The last screen: what is set up, what is still to do with what each
  * skipped step costs and a link to it, three things to do next, and Go to
- * Home (Open Live TV with a tuner and no folders). Arriving here marks this
- * version's features seen, so nothing is New to someone who has just
- * arrived, and drops the folders typed on step one.
+ * Home (Open Live TV with a tuner and no folders). Arriving here drops the
+ * folders typed on step one; leaving setup marks this version's features
+ * seen (`Setup`).
  */
 export function DoneScreen({ ctx, facts }: { ctx: SetupContext; facts: SetupFacts }) {
   const screen = doneScreen(ctx.plan, facts)
-  useEffect(() => {
-    void markFeaturesSeen()
-    writeDrafts(null)
-  }, [])
+  useEffect(() => writeDrafts(null), [])
   const whatNext = (
     <div>
       <SectionLabel>What next</SectionLabel>

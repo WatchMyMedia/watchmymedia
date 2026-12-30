@@ -78,41 +78,54 @@ function Kept({ tone, label, items }: { tone: 'ok' | 'warn' | 'err'; label: stri
   )
 }
 
+/** What the leave check says when it asks, with what Stays and what is Lost. */
+export type LeaveCheckWords = { title: ReactNode; lede?: ReactNode; stays?: ReactNode; lost?: ReactNode; after?: ReactNode; leave?: string; stay?: string }
+
+/** Where a move would go: its path, and the address's search as the router reads it. */
+export type LeaveTo = { pathname: string; search: unknown }
+
 /**
  * The leave check: while `when` is true, leaving this
  * address by Exit, Back, a breadcrumb, the browser's back button or closing
  * the tab asks first. `what` says what isn't saved. Addresses under `within`
- * (the other steps of a flow that keeps its choices) don't ask. With `words`
- * it says what Stays and what is Lost, and Stay on this step is the filled
- * button, as leaving first-run setup asks.
+ * (the other steps of a flow that keeps its choices) don't ask. With
+ * `bySearch` the steps of one flow share a path and are told apart by the
+ * address's search (`/setup?step=…`), so a move to another of them asks too.
+ * With `words` it says what Stays and what is Lost, worded for where the move
+ * goes when it is a function, and Stay on this step is the filled button, as
+ * leaving first-run setup asks.
  */
-export function LeaveCheck({ when, what = 'What you typed on this step isn’t saved. The steps before it are.', within, words }: {
+export function LeaveCheck({ when, what = 'What you typed on this step isn’t saved. The steps before it are.', within, bySearch, words }: {
   when: boolean
   what?: ReactNode
   within?: string
-  words?: { title: ReactNode; lede?: ReactNode; stays?: ReactNode; lost?: ReactNode; after?: ReactNode; leave?: string; stay?: string }
+  bySearch?: boolean
+  words?: LeaveCheckWords | ((to: LeaveTo) => LeaveCheckWords)
 }) {
   const blocker = useBlocker({
-    shouldBlockFn: ({ current, next }) => shouldAskToLeave(when, current.pathname, next.pathname, within),
+    shouldBlockFn: ({ current, next }) => bySearch && when && current.pathname === next.pathname
+      ? JSON.stringify(current.search ?? {}) !== JSON.stringify(next.search ?? {})
+      : shouldAskToLeave(when, current.pathname, next.pathname, within),
     enableBeforeUnload: when,
     withResolver: true,
   })
   if (blocker.status !== 'blocked') return null
   if (words) {
+    const said = typeof words === 'function' ? words({ pathname: blocker.next.pathname, search: blocker.next.search }) : words
     return (
-      <Dialog title={words.title} onClose={() => blocker.reset()} width="max-w-xl">
+      <Dialog title={said.title} onClose={() => blocker.reset()} width="max-w-xl">
         <div className="px-6 pt-2 pb-6">
-          {words.lede && <p className="text-sm text-neutral-300">{words.lede}</p>}
-          {(words.stays || words.lost) && (
+          {said.lede && <p className="text-sm text-neutral-300">{said.lede}</p>}
+          {(said.stays || said.lost) && (
             <ul className="mt-3 space-y-1 text-sm text-neutral-300">
-              {words.stays && <li><b className="font-semibold text-neutral-100">Stays:</b> {words.stays}</li>}
-              {words.lost && <li><b className="font-semibold text-neutral-100">Lost:</b> {words.lost}</li>}
+              {said.stays && <li><b className="font-semibold text-neutral-100">Stays:</b> {said.stays}</li>}
+              {said.lost && <li><b className="font-semibold text-neutral-100">Lost:</b> {said.lost}</li>}
             </ul>
           )}
-          {words.after && <p className="mt-2.5 text-sm text-neutral-400">{words.after}</p>}
+          {said.after && <p className="mt-2.5 text-sm text-neutral-400">{said.after}</p>}
           <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-line pt-4">
-            <Button onClick={() => blocker.proceed()} className="flex-1 sm:flex-none">{words.leave ?? 'Leave without saving'}</Button>
-            <Button variant="primary" onClick={() => blocker.reset()} className="flex-1 sm:flex-none">{words.stay ?? 'Stay on this step'}</Button>
+            <Button onClick={() => blocker.proceed()} className="flex-1 sm:flex-none">{said.leave ?? 'Leave without saving'}</Button>
+            <Button variant="primary" onClick={() => blocker.reset()} className="flex-1 sm:flex-none">{said.stay ?? 'Stay on this step'}</Button>
           </div>
         </div>
       </Dialog>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { librariesQuery, liveTVCapabilitiesQuery, liveTVSettingsQuery, serverQuery } from '../api/queries'
@@ -6,7 +6,9 @@ import { settingsQuery, useAddLibraryFolder, useCreateLibrary } from '../api/set
 import { awayAnswerOf, householdList, markFeaturesSeen } from '../api/setup'
 import { FolderCheckNote, LibraryForm } from '../components/LibraryForm'
 import { Panel, secondaryButton } from '../components/SettingsPanel'
-import { LoadingRows } from '../components/settings/Frame'
+import { Button, LoadingRows, Message } from '../components/settings/Frame'
+import { errorText } from '../components/settings/hooks'
+import { useAuth } from '../authContext'
 import { FlowFrame } from '../components/settings/Flow'
 import { libraryRefusal } from '../lib/librariesSettings'
 import { foldersOf } from '../lib/libraryFolders'
@@ -16,7 +18,7 @@ import { SetupTuner } from './settings/liveTV/AddTuner'
 import { FolderField } from './settings/libraries/FolderField'
 import { useFolderCheck } from './settings/libraries/useFolderCheck'
 import { DoneTick, Icon } from '../components/Icon'
-import { SetupFrame } from './setup/SetupFrame'
+import { ForMembers, SetupFrame, SetupLeaveCheck } from './setup/SetupFrame'
 import { useSetupMove, type SetupContext } from './setup/move'
 import { PostersStep } from './setup/PostersStep'
 import { LanguagesStep } from './setup/LanguagesStep'
@@ -26,6 +28,9 @@ import { DoneScreen } from './setup/DoneScreen'
 
 /** A card's other folder that the server refused, and why. */
 type FolderFailure = { path: string; message: string }
+
+/** Whether setup is open in this tab: from a setup drawn at /setup until it is left. */
+const visit = { open: false }
 
 /**
  * First-run setup: five steps over the basics in the frame every Settings
@@ -42,11 +47,29 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
   const settings = useQuery(settingsQuery)
   const navigate = useNavigate({ from: '/setup' })
   const router = useRouter()
-  // Leaving setup, by Exit or any other way once the leave check has let
-  // it go, marks this version's features seen; moving between steps keeps
-  // setup open. (A check that keeps someone on the step leaves it open.)
-  useEffect(() => () => {
-    if (router.state.location.pathname !== '/setup') void markFeaturesSeen()
+  const auth = useAuth()
+  // Leaving setup, by Go to Home, Exit or any other way once the leave
+  // check has let it go, marks this version's features seen, once a visit
+  // and only for an admin let in; moving between steps keeps setup open,
+  // and so does a reload. The signed-in account is read again after, so
+  // Setup & features and Home's strip know.
+  const letIn = !!auth.user?.isAdmin && auth.adminAllowed
+  const who = useRef({ letIn, refresh: auth.refresh })
+  useEffect(() => {
+    who.current = { letIn, refresh: auth.refresh }
+  }, [letIn, auth.refresh])
+  useEffect(() => {
+    // Leaving a page that takes the whole window draws setup once more,
+    // already at the new address, as the frame changes around it; only a
+    // setup drawn at its own address opens the visit, so that copy sends
+    // nothing.
+    if (router.state.location.pathname === '/setup') visit.open = true
+    return () => {
+      if (router.state.location.pathname === '/setup' || !visit.open) return
+      visit.open = false
+      const { letIn: admin, refresh } = who.current
+      if (admin) void markFeaturesSeen().then(() => refresh())
+    }
   }, [router])
   const libs = libraries.data?.items ?? []
   const sources = liveSettings.data?.sources ?? []
@@ -60,13 +83,14 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
   const step = known ? setupStep(requested, plan, (key) => (facts ? stepDone(key, facts) : key === 'sources')) : undefined
   const waiting = !requested && plan.canContinue && settings.isPending
   useEffect(() => {
-    if (step && !waiting && requested !== step) void navigate({ search: { step }, replace: true })
+    // Naming the step in the address isn't leaving it, so a folder typed before a reload doesn't ask.
+    if (step && !waiting && requested !== step) void navigate({ search: { step }, replace: true, ignoreBlocker: true })
   }, [step, waiting, requested, navigate])
 
   if (!step || waiting || (step !== 'sources' && step !== requested)) {
     // The first replies, or the moment before the address names its step.
     return (
-      <FlowFrame tab="general" crumbs={[{ label: 'Set up your server' }]} exit={null} title="Set up your server">
+      <FlowFrame tab="general" crumbs={[{ label: 'Set up your server' }]} exit={null} title="Set up your server" forMembers={{ body: <ForMembers />, next: { label: 'Go to Home', href: '/' } }}>
         {libraries.isError ? <SourcesError retry={() => void libraries.refetch()} message={libraries.error.message} /> : <LoadingRows rows={3} />}
       </FlowFrame>
     )
@@ -78,7 +102,20 @@ export function Setup({ step: requested }: { step?: LiveSetupStep }) {
     case 'subtitles': return <LanguagesStep ctx={ctx} />
     case 'away': return <AwayStep ctx={ctx} />
     case 'transcode': return <ConversionStep ctx={ctx} />
-    case 'done': return facts ? <DoneScreen ctx={ctx} facts={facts} /> : <SetupFrame ctx={ctx} finished title="Your server is ready"><LoadingRows rows={4} /></SetupFrame>
+    case 'done': {
+      if (facts) return <DoneScreen ctx={ctx} facts={facts} />
+      // Until what is set up is known the screen can't say the server is ready.
+      const failed = settings.isError ? settings : libraries.isError ? libraries : null
+      return (
+        <SetupFrame ctx={ctx} title={failed ? 'Couldn’t check what is set up' : 'Checking what is set up'}>
+          {failed ? (
+            <Message tone="err" title="Couldn’t load the server’s settings" actions={<Button small onClick={() => void failed.refetch()}>Try again</Button>}>
+              {errorText(failed.error)} Everything the steps saved is kept.
+            </Message>
+          ) : <LoadingRows rows={4} />}
+        </SetupFrame>
+      )
+    }
   }
 }
 
@@ -105,6 +142,7 @@ function SourcesStep({ ctx }: { ctx: SetupContext }) {
   const [adding, setAdding] = useState<LibraryType | null>(null)
   const [failedHint, setFailedHint] = useState<string | null>(null)
   const [failedFolder, setFailedFolder] = useState<Partial<Record<LibraryType, FolderFailure>>>({})
+  const [tunerTyped, setTunerTyped] = useState(false)
   useEffect(() => writeDrafts(drafts), [drafts])
   const libs = libraries.data?.items ?? []
   const sources = liveSettings.data?.sources ?? []
@@ -177,13 +215,23 @@ function SourcesStep({ ctx }: { ctx: SetupContext }) {
     }
     await libraries.refetch()
     setAdding(null)
-    move(next.plan.nextStep)
+    // Everything typed is in a library now; only a tuner's address left typed would ask.
+    move(next.plan.nextStep, { saved: !tunerTyped })
   }
 
   const go = () => (next.toAdd.length ? void addAndContinue() : move(next.plan.nextStep))
+  // What leaving would lose: a folder typed and not yet added, and a tuner's address not yet saved.
+  const typed = {
+    folders: next.toAdd.reduce((n, type) => {
+      const work = setupWork(type, drafts[type], has(type))
+      return n + (work.create ? 1 : 0) + work.folders.length
+    }, 0),
+    tuner: tunerTyped && sources.length === 0,
+  }
   return (
     <SetupFrame
       ctx={shown}
+      ownForms
       title="What will this server play?"
       lede={<>Add movie or TV folders, an HDHomeRun antenna tuner, or both. A tuner alone is enough. In Docker, library folders are the ones you mounted, usually <code>/movies</code> and <code>/tv</code>.</>}
       skipCaption={failedHint ? <span role="alert" className="text-neutral-300">{failedHint}</span> : undefined}
@@ -195,6 +243,7 @@ function SourcesStep({ ctx }: { ctx: SetupContext }) {
         reason: libraries.isSuccess && !next.enabled ? 'Add a folder or save a tuner to carry on.' : undefined,
       }}
     >
+      <SetupLeaveCheck when={typed.folders > 0 || typed.tuner} step="sources" facts={ctx.facts} typed={typed} />
       <div className="space-y-6">
       {libraries.isPending && <p role="status" className="text-sm text-neutral-400">Loading libraries…</p>}
       {libraries.isError && <div role="alert" className="space-y-2 text-sm text-warn"><p>{libraries.error.message}</p><button type="button" onClick={() => void libraries.refetch()} className={secondaryButton}>Retry libraries</button></div>}
@@ -248,7 +297,7 @@ function SourcesStep({ ctx }: { ctx: SetupContext }) {
               : sources.length > 0 ? <>
                 {sources.map((source) => <p key={source.id} className="break-words text-sm text-emerald-400"><DoneTick />{source.name} — {source.device.model}{source.enabled ? '' : ' (disabled)'}</p>)}
                 <p className="text-sm text-neutral-400">Tuner saved. Admins can watch for now. Choose who can watch, which channels show and guide listings in Settings › Live TV.</p>
-              </> : <SetupTuner />}
+              </> : <SetupTuner onTyped={setTunerTyped} />}
         </div>
       </Panel>
       </div>

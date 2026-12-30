@@ -2,12 +2,11 @@ import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { settingsQuery, useUpdateSettings } from '../../api/settings'
 import { visibleConfirmationError } from '../../api/withConfirm'
-import { LeaveCheck } from '../../components/settings/Dialogs'
-import { Card, Field, Message, SaveNote, SectionLabel, Switch, fieldInput } from '../../components/settings/Frame'
+import { Button, Card, Field, LoadingRows, Message, SaveNote, SectionLabel, Switch, fieldInput } from '../../components/settings/Frame'
 import { errorText, useInstantSave } from '../../components/settings/hooks'
 import { DoneTick } from '../../components/Icon'
-import { keyRefusal, leaveWords, setupHref, skipCost } from '../../lib/setupRules'
-import { SetupFrame } from './SetupFrame'
+import { keyRefusal, setupHref, skipCost } from '../../lib/setupRules'
+import { SetupFrame, SetupLeaveCheck } from './SetupFrame'
 import { backTo, nextLabel, useSetupMove, type SetupContext } from './move'
 
 const help = (
@@ -53,7 +52,17 @@ export function PostersStep({ ctx }: { ctx: SetupContext }) {
     update.mutate({ tmdbApiKey: trimmed }, { onSuccess: () => { setKey(''); setJustSaved(true) } })
   }
   const frame = { ctx, title: 'Posters, details and trailers', back: backTo(ctx), help }
-  if (!s) return <SetupFrame {...frame}>{settings.isError ? <Message tone="err" title="Couldn’t load the server’s settings">{errorText(settings.error)}</Message> : null}</SetupFrame>
+  if (!s) {
+    return (
+      <SetupFrame {...frame} skip={settings.isError ? { label: 'Skip for now', onClick: () => move(next.key) } : undefined}>
+        {settings.isError ? (
+          <Message tone="err" title="Couldn’t load the server’s settings" actions={<Button small onClick={() => void settings.refetch()}>Try again</Button>}>
+            {errorText(settings.error)} Whether a key is saved isn’t known until they load.
+          </Message>
+        ) : <LoadingRows rows={2} />}
+      </SetupFrame>
+    )
+  }
   if (saved) {
     return (
       <SetupFrame {...frame} next={{ label: `Continue to ${next.label ?? 'the last screen'}`, href: setupHref(next.key) }}>
@@ -73,7 +82,7 @@ export function PostersStep({ ctx }: { ctx: SetupContext }) {
       skip={{ label: 'Skip for now', onClick: () => move(next.key) }}
       next={{ label: 'Check and save the key', onClick: save, busy: update.isPending, busyLabel: 'Checking with TMDB…' }}
     >
-      {ctx.facts && <LeaveCheck when={!!trimmed && !update.isPending} words={leaveWords('tmdb', ctx.facts)} />}
+      <SetupLeaveCheck when={!!trimmed} step="tmdb" facts={ctx.facts} typed={{}} />
       {refused && <Message tone="err" focus title={refused.title} className="mb-4">{refused.body}</Message>}
       <Field label="TMDB API key" hint="The short “API Key”, not the long “Read Access Token”." error={empty && !trimmed ? 'Paste the key first, or skip this step for now.' : undefined}>
         {(p) => (

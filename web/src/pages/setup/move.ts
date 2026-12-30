@@ -12,10 +12,14 @@ export type SetupContext = {
   saved?: SetupPlan
 }
 
-/** Moves between setup's steps, each at its own address, so Back and a reload stay put. */
+/**
+ * Moves between setup's steps, each at its own address, so Back and a reload
+ * stay put. A move made once what was typed is saved passes the leave check;
+ * any other (Skip for now) asks while something typed isn't saved.
+ */
 export function useSetupMove() {
   const navigate = useNavigate()
-  return (step: LiveSetupStep) => void navigate({ to: '/setup', search: { step } })
+  return (step: LiveSetupStep, { saved = false }: { saved?: boolean } = {}) => void navigate({ to: '/setup', search: { step }, ignoreBlocker: saved })
 }
 
 /** Back to the step before, named; none on step one or the last screen. */
