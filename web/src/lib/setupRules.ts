@@ -187,6 +187,8 @@ export type SetupFacts = {
   away: '' | 'home' | 'away'
   /** A name that reaches the server is kept and sign-in protection is on. */
   awayReady: boolean
+  /** Which of those two is in place, for what is still to do. */
+  awayParts?: { address: boolean; protection: boolean }
   /** How video is converted: the encoder in use, the one chosen, and its test. */
   encoder?: { using: string; chosen: string; test: 'testing' | 'passed' | 'failed' }
   /** Nightly backups kept; 0 is off. */
@@ -218,6 +220,7 @@ export function setupFacts(input: {
     openSubtitles: !sub.available ? 'unavailable' : !sub.username ? 'signed-out' : sub.account ? 'signed-in' : 'failed',
     away: input.away,
     awayReady: !!s.outsideAddress && protection,
+    awayParts: { address: !!s.outsideAddress, protection },
     encoder: caps ? { using: caps.hwaccel === 'software' ? 'Software encoder' : encoderName(caps.hwaccel), chosen: s.hwaccel === 'auto' ? 'Auto' : encoderName(s.hwaccel), test: encoderTest(s.hwaccel, caps) } : undefined,
     backupKeep: s.backupKeep,
   }
@@ -239,15 +242,25 @@ export function stepDone(key: SetupStepKey, facts: SetupFacts): boolean {
 }
 
 /**
+ * Away from home answered away and not finished: Started once the name or
+ * sign-in protection is in place, For later before either.
+ */
+export function awayBegun(facts: SetupFacts): 'started' | 'later' | null {
+  if (facts.away !== 'away' || facts.awayReady) return null
+  return facts.awayParts?.address || facts.awayParts?.protection ? 'started' : 'later'
+}
+
+/**
  * The steps as the stepper draws them: a step behind this one, or any on
- * the last screen, that isn't done is Skipped, or For later when the
- * answer was away from home too.
+ * the last screen, that isn't done is Skipped; Away from home answered away
+ * too is For later, or Started once part of it is in place.
  */
 export function stepperSteps(plan: SetupPlan, step: LiveSetupStep, facts?: SetupFacts): FlowStep[] {
   const at = step === 'done' ? plan.steps.length : plan.steps.findIndex((s) => s.key === step)
   return plan.steps.map((s, i) => {
     if (!facts || i >= at || stepDone(s.key, facts)) return { key: s.key, label: s.label }
-    return { key: s.key, label: s.label, skipped: true, note: s.key === 'away' && facts.away === 'away' ? 'For later' : 'Skipped' }
+    const begun = s.key === 'away' ? awayBegun(facts) : null
+    return { key: s.key, label: s.label, skipped: true, note: begun === 'started' ? 'Started' : begun === 'later' ? 'For later' : 'Skipped' }
   })
 }
 
@@ -311,7 +324,8 @@ export function doneScreen(plan: SetupPlan, facts: SetupFacts) {
   } else {
     toDo.push({ key: 'backups', title: 'Backups', detail: 'Nightly backups are off, so nothing is kept to restore from.', link: { label: 'Turn them on', href: '/settings/backups' } })
   }
-  const skipped = toDo.filter((t) => t.key !== 'backups').length
+  // Away from home begun, with the name or sign-in protection in place, is started, not skipped.
+  const skipped = toDo.filter((t) => t.key !== 'backups' && !(t.key === 'away' && awayBegun(facts) === 'started')).length
   const lede = plan.hasLibraries
     ? ['Your scan has already started. Go to Home does not start it again.', skippedLine(skipped)].filter(Boolean).join(' ')
     : ['Admins can watch for now. Choose who can watch, which channels show and guide listings in Settings › Live TV.', skippedLine(skipped)].filter(Boolean).join(' ')
@@ -376,9 +390,13 @@ function stillToDo(key: SetupStepKey, facts: SetupFacts): { detail: string; link
       detail: facts.openSubtitles === 'unavailable' || facts.openSubtitles === 'signed-in' ? 'Each person chooses their own.' : 'Each person chooses their own, and downloads stay at 5 a day without an account.',
       link: { label: 'Choose languages', href: setupHref('subtitles') },
     }
-    case 'away': return facts.away === 'away'
-      ? { detail: 'People away from home can’t sign in safely until a name reaches this server and sign-in protection is on.', link: { label: 'Set it up now', href: AWAY_TASK_FROM_SETUP } }
-      : { detail: 'Not answered yet: whether anyone will watch away from home.', link: { label: 'Answer it', href: setupHref('away') } }
+    case 'away': {
+      if (facts.away !== 'away') return { detail: 'Not answered yet: whether anyone will watch away from home.', link: { label: 'Answer it', href: setupHref('away') } }
+      // Said as Setup & features' own row says it: what is still to do.
+      const parts = facts.awayParts ?? { address: false, protection: false }
+      const left = [!parts.address && 'the address for people away', !parts.protection && 'sign-in protection'].filter(Boolean).join(' and ')
+      return { detail: `Away from home too. Still to do: ${left}.`, link: { label: awayBegun(facts) === 'started' ? 'Carry on setting it up' : 'Set it up now', href: AWAY_TASK_FROM_SETUP } }
+    }
     default: return { detail: '', link: { label: 'Open it', href: setupHref(key) } }
   }
 }
@@ -409,9 +427,10 @@ type Caps = NonNullable<Settings['capabilities']>
 
 /**
  * Video conversion's step: the encoder in use with its pill and line, and,
- * when the one chosen failed its test, what that means for setup.
+ * when the one chosen failed its test, what that means for setup. `plays`
+ * is how many conversions the server runs at once, where its activity says.
  */
-export function conversionWords(preference: string, caps: Caps | undefined): {
+export function conversionWords(preference: string, caps: Caps | undefined, plays?: number): {
   name: string
   pill: { tone: 'ok' | 'warn' | 'off'; label: string }
   line: string
@@ -423,7 +442,7 @@ export function conversionWords(preference: string, caps: Caps | undefined): {
   }
   const software = caps.hwaccel === 'software'
   const name = software ? 'Software encoder' : encoderName(caps.hwaccel)
-  const height = caps.maxHeight >= 2160 ? 'up to 4K' : 'up to 1080p'
+  const height = `${caps.maxHeight >= 2160 ? 'up to 4K' : 'up to 1080p'}${plays && plays > 0 ? `, ${plays === 1 ? '1 play' : `${plays.toLocaleString()} plays`} at once` : ''}`
   if (test === 'failed') {
     return {
       name,
@@ -451,27 +470,43 @@ function failedBody(preference: string, who: string): string {
 
 // ---------------------------------------------------------------- leaving
 
-export type LeaveWords = { title: string; lede: string; stays: string; lost: string; after: string }
+export type LeaveWords = { title: string; lede: string; stays?: string; lost: string; after?: string }
+
+/** What a step has typed and not saved: folders not yet added, a tuner's address, a key, languages, a login. */
+export type Typed = { folders?: number; tuner?: boolean; languages?: boolean; account?: boolean }
 
 /**
- * The leave check on a step with something typed: what stays (what the
- * steps before saved) and what is lost. Moving between steps never asks;
- * leaving setup does.
+ * The leave check on a step with something typed and not saved, for every
+ * way off it: to another step (Skip for now, Back, the steps above, the
+ * browser's Back) when `toStep`, or out of setup (Exit, a link, a reload,
+ * closing the tab). It says what stays, which is what is saved already, and
+ * what is lost.
  */
-export function leaveWords(step: 'tmdb' | 'subtitles', facts: SetupFacts, typed: { languages?: boolean; account?: boolean } = {}): LeaveWords {
+export function leaveWords(step: 'sources' | 'tmdb' | 'subtitles', facts: SetupFacts | undefined, typed: Typed, toStep: boolean): LeaveWords {
   const stays: string[] = []
-  if (facts.libraries.length) stays.push(`your ${foldersWhat(facts)} folders`)
-  if (facts.tuners) stays.push('your tuner')
-  if (step === 'subtitles' && facts.tmdb.configured) stays.push('the TMDB key')
-  if (facts.libraries.length) stays.push('the scan that has started')
-  const staysLine = stays.length > 1 ? `${stays.slice(0, -1).join(', ')}, and ${stays[stays.length - 1]}.` : `${stays[0] ?? 'what the steps before saved'}.`
-  const after = 'The step waits in Setup & features, where you can come back to it.'
-  if (step === 'tmdb') return { title: 'Leave setup without saving the key?', lede: 'The TMDB key you pasted hasn’t been checked or saved.', stays: staysLine, lost: 'the key in the field.', after }
+  if (facts?.libraries.length) stays.push(`your ${foldersWhat(facts)} folders`)
+  if (facts?.tuners) stays.push('your tuner')
+  if (step === 'subtitles' && facts?.tmdb.configured) stays.push('the TMDB key')
+  if (facts?.libraries.length) stays.push('the scan that has started')
+  const staysLine = stays.length > 1 ? `${stays.slice(0, -1).join(', ')}, and ${stays[stays.length - 1]}.` : stays.length ? `${stays[0]}.` : undefined
+  const leaving = toStep ? 'Leave this step' : 'Leave setup'
+  const after = step === 'sources' ? undefined : 'The step waits in Setup & features, where you can come back to it.'
+  if (step === 'sources') {
+    const folders = typed.folders ?? 0
+    const what = folders === 1 ? 'folder' : 'folders'
+    if (folders && typed.tuner) {
+      return { title: `${leaving} without adding what you typed?`, lede: `The ${what} you typed ${folders === 1 ? 'hasn’t' : 'haven’t'} been added, and the tuner’s address hasn’t been saved.`, stays: staysLine, lost: `the ${what} you typed, and the tuner’s address.` }
+    }
+    if (typed.tuner) return { title: `${leaving} without saving the tuner?`, lede: 'The tuner’s address you typed hasn’t been saved.', stays: staysLine, lost: 'the tuner’s address.' }
+    return { title: `${leaving} without adding the ${what}?`, lede: `The ${what} you typed ${folders === 1 ? 'hasn’t' : 'haven’t'} been added.`, stays: staysLine, lost: `the ${what} you typed.` }
+  }
+  const saved = staysLine ?? 'what the steps before saved.'
+  if (step === 'tmdb') return { title: `${leaving} without saving the key?`, lede: 'The TMDB key you pasted hasn’t been checked or saved.', stays: saved, lost: 'the key in the field.', after }
   const both = typed.languages && typed.account
   return {
-    title: typed.languages ? 'Leave setup without saving the languages?' : 'Leave setup without signing in?',
+    title: typed.languages ? `${leaving} without saving the languages?` : `${leaving} without signing in?`,
     lede: both ? 'The languages you chose aren’t saved, and the OpenSubtitles login you typed hasn’t been checked.' : typed.languages ? 'The languages you chose aren’t saved.' : 'The OpenSubtitles login you typed hasn’t been checked or saved.',
-    stays: staysLine,
+    stays: saved,
     lost: both ? 'the languages you chose, and the username and password.' : typed.languages ? 'the languages you chose.' : 'the username and password you typed.',
     after,
   }
@@ -489,8 +524,11 @@ export function languageNote(tags: readonly string[], index: number): string {
 
 /**
  * The browser's language, offered in one press while the list is empty:
- * its language alone (English, not English as spoken in one country),
- * unless the region is one the list offers by name, as Brazilian Portuguese is.
+ * the one the list offers for it. That is its region where the list names
+ * the region (Brazilian Portuguese), its script where the list names the
+ * script (Traditional Chinese, for zh-TW, zh-HK or zh-Hant-TW), Norwegian
+ * for Bokmål (nb), and otherwise its language alone (English, not English
+ * as spoken in one country).
  */
 export function browserLanguage(browser: readonly string[], offered: readonly string[]): string | undefined {
   for (const language of browser) {
@@ -498,17 +536,85 @@ export function browserLanguage(browser: readonly string[], offered: readonly st
       const [tag] = Intl.getCanonicalLocales(language)
       if (!tag || tag === 'und') continue
       if (offered.includes(tag)) return tag
-      return tag.split('-')[0]
+      const locale = new Intl.Locale(tag)
+      const base = locale.language
+      const script = locale.maximize().script
+      if (script && offered.includes(`${base}-${script}`)) return `${base}-${script}`
+      if (base === 'nb' && offered.includes('no')) return 'no'
+      return base
     } catch { /* Ignore a malformed browser locale. */ }
   }
 }
 
-/** The banner Audio & subtitles shows once the household's languages are saved. */
-export function householdSavedNotice(languages: string[], searchedToo: boolean) {
+/** The most languages a subtitle search looks for, as the server keeps them. */
+const SEARCH_MOST = 10
+
+/**
+ * The household's languages as subtitle searches name them, which is how the
+ * server keeps them (its `ProviderLanguage`): a few regions by name (pt-br,
+ * pt-pt, zh-cn, zh-tw), every other language by its base (zh for zh-Hant),
+ * without repeats and at most ten.
+ */
+export function searchCodes(tags: readonly string[]): string[] {
+  const out: string[] = []
+  for (const tag of tags) {
+    const lower = tag.toLowerCase()
+    const code = ['pt-br', 'pt-pt', 'zh-cn', 'zh-tw'].includes(lower) ? lower : lower.split('-')[0]
+    if (!out.includes(code)) out.push(code)
+  }
+  return out.slice(0, SEARCH_MOST)
+}
+
+/** Whether subtitle searches look for the household's languages: the codes the server saved are those the list makes. */
+export function searchesFollow(languages: readonly string[], searched: readonly string[]): boolean {
+  const want = searchCodes(languages)
+  return want.length > 0 && want.length === searched.length && want.every((c, i) => c === searched[i].toLowerCase())
+}
+
+/** How many people there are and how many of them play with the household's languages, where the server says. */
+export type Following = { people?: number; following?: number }
+
+function peopleCount(n: number) {
+  return n === 1 ? '1 person' : `${n.toLocaleString()} people`
+}
+
+/** Under the list: how many people play with it, where the server counts them. */
+export function followingLine(h: Following | undefined): string | undefined {
+  if (h?.people === undefined || h.following === undefined) return
+  if (h.following === 0) return h.people === 1 ? 'The one person here has chosen their own, so these are for people added from now on.' : `All ${peopleCount(h.people)} have chosen their own, so these are for people added from now on.`
+  return `${h.following.toLocaleString()} of ${peopleCount(h.people)} ${h.following === 1 ? 'hasn’t' : 'haven’t'} chosen their own, and will play with these.`
+}
+
+/** The banner Audio & subtitles shows once the household's languages are saved, counted where the server counts. */
+export function householdSavedNotice(languages: string[], searchedToo: boolean, counted?: Following) {
   const searched = searchedToo ? ', and subtitle searches look for the same languages' : ''
-  return languages.length
-    ? { title: 'Languages for the household saved', body: `People added from now on start with ${languagesLine(languages)}. Anyone who hasn’t chosen their own now plays with them${searched}.` }
-    : { title: 'Languages for the household cleared', body: 'People added from now on start with no languages, and anyone who hasn’t chosen their own plays each file’s own.' }
+  const following = counted?.people !== undefined ? counted.following : undefined
+  if (!languages.length) {
+    return { title: 'Languages for the household cleared', body: 'People added from now on start with no languages, and anyone who hasn’t chosen their own plays each file’s own.' }
+  }
+  const start = `People added from now on start with ${languagesLine(languages)}.`
+  const who = following === undefined
+    ? `Anyone who hasn’t chosen their own now plays with them${searched}.`
+    : following === 0
+      ? `Everyone here has chosen their own, so nobody plays with them yet${searched}.`
+      : `The ${peopleCount(following)} who ${following === 1 ? 'hasn’t' : 'haven’t'} chosen their own now ${following === 1 ? 'plays' : 'play'} with them${searched}.`
+  return { title: 'Languages for the household saved', body: `${start} ${who}` }
+}
+
+/**
+ * Your languages, for someone who plays with the household's because they
+ * have saved none of a kind: whose each list is, as Audio & subtitles says
+ * it before Choose my own.
+ */
+export function yourLanguagesLine(audio: { languages: readonly string[]; fromHousehold?: boolean }, subtitles: { languages: readonly string[]; fromHousehold?: boolean }): string {
+  const whose = (l: { languages: readonly string[]; fromHousehold?: boolean }) => (l.fromHousehold ? 'the household’s' : 'your own')
+  const list = (l: { languages: readonly string[] }) => (l.languages.length ? languagesLine(l.languages) : 'none')
+  if (audio.fromHousehold && subtitles.fromHousehold && sameList(audio.languages, subtitles.languages)) return `The household’s: ${list(audio)}.`
+  return `Audio: ${whose(audio)}, ${list(audio)}. Subtitles: ${whose(subtitles)}, ${list(subtitles)}.`
+}
+
+function sameList(a: readonly string[], b: readonly string[]) {
+  return a.length === b.length && a.every((v, i) => v === b[i])
 }
 
 const KEY = 'wmm.setupDrafts'

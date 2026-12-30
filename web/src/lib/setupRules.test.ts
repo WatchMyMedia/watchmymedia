@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { liveTVSetupPlan } from './liveTVSettingsRules'
-import { accountRefusal, addFailedHint, AWAY_TASK_FROM_SETUP, backFrom, browserLanguage, conversionWords, doneScreen, draftBody, draftsToAdd, emptyDrafts, folderCheckCount, folderFailedHint, folderLayoutWarning, keyRefusal, languageNote, languagesLine, leaveWords, moreFolders, readDrafts, samePath, savedScanError, setupExit, setupFacts, setupHref, setupPhoneLine, setupStep, setupWork, skipCost, sourcesNext, stepAfter, stepDone, stepperSteps, validateSetupSearch, writeDrafts, type FolderDrafts, type SetupFacts } from './setupRules'
+import { accountRefusal, addFailedHint, AWAY_TASK_FROM_SETUP, backFrom, browserLanguage, conversionWords, followingLine, householdSavedNotice, searchCodes, searchesFollow, yourLanguagesLine, doneScreen, draftBody, draftsToAdd, emptyDrafts, folderCheckCount, folderFailedHint, folderLayoutWarning, keyRefusal, languageNote, languagesLine, leaveWords, moreFolders, readDrafts, samePath, savedScanError, setupExit, setupFacts, setupHref, setupPhoneLine, setupStep, setupWork, skipCost, sourcesNext, stepAfter, stepDone, stepperSteps, validateSetupSearch, writeDrafts, type FolderDrafts, type SetupFacts } from './setupRules'
 
 function drafts(movie = '', tv = ''): FolderDrafts {
   const d = emptyDrafts()
@@ -282,6 +282,7 @@ describe('what each step leaves done', () => {
     const done = stepperSteps(plan, 'done', f)
     expect(done.find((s) => s.key === 'tmdb')).toMatchObject({ skipped: true, note: 'Skipped' })
     expect(done.find((s) => s.key === 'away')).toMatchObject({ skipped: true, note: 'For later' })
+    expect(stepperSteps(plan, 'done', facts({ away: 'away', awayParts: { address: true, protection: false } })).find((s) => s.key === 'away')).toMatchObject({ note: 'Started' })
     expect(done.find((s) => s.key === 'subtitles')?.skipped).toBeUndefined()
     expect(stepperSteps(plan, 'done').some((s) => s.skipped)).toBe(false)
   })
@@ -294,7 +295,7 @@ describe('what each step leaves done', () => {
     } as unknown as Parameters<typeof setupFacts>[0]['settings']
     const f = setupFacts({ libraries: [{ type: 'tv', folders: [{}, {}], scan: {} }, { type: 'music' }], tuners: 1, channels: 12, settings, household: ['en'], away: 'away' })
     expect(f.libraries).toEqual([{ type: 'tv', folders: 2, scanning: true }])
-    expect(f).toMatchObject({ tuners: 1, channels: 12, trailers: false, openSubtitles: 'failed', away: 'away', awayReady: true, backupKeep: 0, encoder: undefined })
+    expect(f).toMatchObject({ tuners: 1, channels: 12, trailers: false, openSubtitles: 'failed', away: 'away', awayReady: true, awayParts: { address: true, protection: true }, backupKeep: 0, encoder: undefined })
   })
 })
 
@@ -316,6 +317,15 @@ describe('skipping a step', () => {
     const screen = doneScreen(liveTVSetupPlan(1, false), facts({ away: 'away' }))
     expect(screen.toDo).toEqual([expect.objectContaining({ key: 'away', link: { label: 'Set it up now', href: AWAY_TASK_FROM_SETUP } })])
     expect(screen.lede).toBe('Your scan has already started. Go to Home does not start it again. One step was skipped, and it waits in Setup & features.')
+  })
+
+  it('says what Away from home still needs once it is begun, and counts it started, not skipped', () => {
+    const begun = doneScreen(liveTVSetupPlan(1, false), facts({ tmdb: { configured: false }, languages: [], away: 'away', awayParts: { address: true, protection: false } }))
+    expect(begun.toDo.find((t) => t.key === 'away')).toMatchObject({ detail: 'Away from home too. Still to do: sign-in protection.', link: { label: 'Carry on setting it up', href: AWAY_TASK_FROM_SETUP } })
+    expect(begun.lede).toContain('Two steps were skipped')
+    expect(begun.toDo.map((t) => t.detail).join(' ')).not.toContain('can’t sign in safely')
+    const later = doneScreen(liveTVSetupPlan(1, false), facts({ away: 'away' }))
+    expect(later.toDo[0].detail).toBe('Away from home too. Still to do: the address for people away and sign-in protection.')
   })
 
   it('counts two skipped steps as both', () => {
@@ -397,6 +407,42 @@ describe('the steps’ words', () => {
     expect(browserLanguage([], ['en'])).toBeUndefined()
   })
 
+  it('offers Traditional Chinese for Taiwan and Hong Kong, and Norwegian for Bokmål, as the menu names them', () => {
+    const offered = ['en', 'pt', 'pt-BR', 'zh', 'zh-Hant', 'no']
+    expect(browserLanguage(['zh-TW'], offered)).toBe('zh-Hant')
+    expect(browserLanguage(['zh-Hant-TW'], offered)).toBe('zh-Hant')
+    expect(browserLanguage(['zh-HK'], offered)).toBe('zh-Hant')
+    expect(browserLanguage(['zh-CN'], offered)).toBe('zh')
+    expect(browserLanguage(['nb'], offered)).toBe('no')
+    expect(browserLanguage(['nb-NO'], offered)).toBe('no')
+    expect(browserLanguage(['pt-PT'], offered)).toBe('pt')
+  })
+
+  it('names the household’s languages as subtitle searches do, to tell whether searches follow them', () => {
+    expect(searchCodes(['pt-BR', 'zh-Hant', 'zh-TW', 'en-GB', 'en', 'no'])).toEqual(['pt-br', 'zh', 'zh-tw', 'en', 'no'])
+    expect(searchCodes(Array.from({ length: 16 }, (_, i) => `x${String.fromCharCode(97 + i)}`))).toHaveLength(10)
+    expect(searchesFollow(['pt-BR', 'zh-Hant'], ['pt-br', 'zh'])).toBe(true)
+    expect(searchesFollow(['pt-BR'], ['pt'])).toBe(false)
+    expect(searchesFollow([], [])).toBe(false)
+    expect(householdSavedNotice(['pt-BR', 'zh-Hant'], searchesFollow(['pt-BR', 'zh-Hant'], ['pt-br', 'zh'])).body).toContain('and subtitle searches look for the same languages')
+  })
+
+  it('counts who plays with the household’s languages where the server says, and words it without where it doesn’t', () => {
+    expect(followingLine(undefined)).toBeUndefined()
+    expect(followingLine({ people: 4 })).toBeUndefined()
+    expect(followingLine({ people: 4, following: 2 })).toBe('2 of 4 people haven’t chosen their own, and will play with these.')
+    expect(followingLine({ people: 4, following: 1 })).toBe('1 of 4 people hasn’t chosen their own, and will play with these.')
+    expect(followingLine({ people: 3, following: 0 })).toBe('All 3 people have chosen their own, so these are for people added from now on.')
+    expect(householdSavedNotice(['en', 'es'], true, { people: 4, following: 2 }).body).toBe('People added from now on start with English, then Spanish. The 2 people who haven’t chosen their own now play with them, and subtitle searches look for the same languages.')
+    expect(householdSavedNotice(['en'], false, { people: 4, following: 1 }).body).toBe('People added from now on start with English. The 1 person who hasn’t chosen their own now plays with them.')
+    expect(householdSavedNotice(['en'], false).body).toBe('People added from now on start with English. Anyone who hasn’t chosen their own now plays with them.')
+  })
+
+  it('says whose languages someone plays with before they choose their own', () => {
+    expect(yourLanguagesLine({ languages: ['en', 'es'], fromHousehold: true }, { languages: ['en', 'es'], fromHousehold: true })).toBe('The household’s: English, then Spanish.')
+    expect(yourLanguagesLine({ languages: ['en'], fromHousehold: true }, { languages: ['fr'] })).toBe('Audio: the household’s, English. Subtitles: your own, French.')
+  })
+
   it('words a refused key and a refused account, saying nothing was saved', () => {
     expect(keyRefusal(422, '').title).toBe('TMDB didn’t accept this key')
     expect(keyRefusal(503, '').title).toBe('Couldn’t reach TMDB, so the key wasn’t saved')
@@ -412,6 +458,8 @@ describe('the steps’ words', () => {
     const passed = conversionWords('auto', caps)
     expect(passed).toMatchObject({ name: 'Software encoder', pill: { tone: 'ok', label: 'Working' } })
     expect(passed.line).toBe('Chosen automatically. The test converted a short clip with this server’s processor: up to 4K.')
+    expect(conversionWords('auto', caps, 4).line).toBe('Chosen automatically. The test converted a short clip with this server’s processor: up to 4K, 4 plays at once.')
+    expect(conversionWords('auto', caps, 1).line).toBe('Chosen automatically. The test converted a short clip with this server’s processor: up to 4K, 1 play at once.')
     expect(passed.failed).toBeUndefined()
     const failed = conversionWords('nvenc', caps)
     expect(failed.pill).toEqual({ tone: 'warn', label: 'In use for now' })
@@ -423,24 +471,33 @@ describe('the steps’ words', () => {
   })
 })
 
-describe('leaving setup with something typed', () => {
-  it('says what stays and what is lost on the key step', () => {
-    const words = leaveWords('tmdb', facts({ tmdb: { configured: false } }))
+describe('leaving a step with something typed', () => {
+  it('says what stays and what is lost on the key step, leaving setup or going to another step', () => {
+    const words = leaveWords('tmdb', facts({ tmdb: { configured: false } }), {}, false)
     expect(words.title).toBe('Leave setup without saving the key?')
     expect(words.stays).toBe('your Movies and TV Shows folders, and the scan that has started.')
     expect(words.lost).toBe('the key in the field.')
+    expect(leaveWords('tmdb', facts(), {}, true).title).toBe('Leave this step without saving the key?')
   })
 
   it('keeps the key among what stays on the languages step', () => {
-    const words = leaveWords('subtitles', facts(), { languages: true, account: true })
+    const words = leaveWords('subtitles', facts(), { languages: true, account: true }, false)
     expect(words.title).toBe('Leave setup without saving the languages?')
     expect(words.stays).toBe('your Movies and TV Shows folders, the TMDB key, and the scan that has started.')
     expect(words.lost).toBe('the languages you chose, and the username and password.')
-    expect(leaveWords('subtitles', facts(), { account: true }).title).toBe('Leave setup without signing in?')
+    expect(leaveWords('subtitles', facts(), { account: true }, true).title).toBe('Leave this step without signing in?')
   })
 
   it('names the tuner on a server with no folders', () => {
-    expect(leaveWords('tmdb', facts({ libraries: [], tuners: 1 })).stays).toBe('your tuner.')
+    expect(leaveWords('tmdb', facts({ libraries: [], tuners: 1 }), {}, false).stays).toBe('your tuner.')
+  })
+
+  it('says what step one loses: folders not yet added, and a tuner’s address', () => {
+    const none = facts({ libraries: [], tuners: 0 })
+    expect(leaveWords('sources', none, { folders: 1 }, false)).toEqual({ title: 'Leave setup without adding the folder?', lede: 'The folder you typed hasn’t been added.', stays: undefined, lost: 'the folder you typed.' })
+    expect(leaveWords('sources', facts(), { folders: 2 }, true)).toMatchObject({ title: 'Leave this step without adding the folders?', stays: 'your Movies and TV Shows folders, and the scan that has started.' })
+    expect(leaveWords('sources', none, { tuner: true }, false).title).toBe('Leave setup without saving the tuner?')
+    expect(leaveWords('sources', undefined, { folders: 1, tuner: true }, false).lost).toBe('the folder you typed, and the tuner’s address.')
   })
 })
 

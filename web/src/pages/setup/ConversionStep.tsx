@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { liveActivityQuery } from '../../api/activity'
 import { serverQuery } from '../../api/queries'
 import { settingsQuery, useUpdateSettings } from '../../api/settings'
 import { Button, Card, Message, Pill, SaveNote } from '../../components/settings/Frame'
@@ -21,12 +22,14 @@ import { backTo, useSetupMove, type SetupContext } from './move'
 export function ConversionStep({ ctx }: { ctx: SetupContext }) {
   const settings = useQuery({ ...settingsQuery, refetchInterval: hardwarePoll })
   const server = useQuery(serverQuery)
+  // How many it converts at once, as Activity says; this step needs no more of the reply than that.
+  const activity = useQuery({ ...liveActivityQuery, select: (a) => (a.transcoder.serverTakesPlays === false ? undefined : a.transcoder.max) })
   const update = useUpdateSettings()
   const save = useInstantSave()
   const move = useSetupMove()
   const id = useId()
   const s = settings.data
-  const words = conversionWords(s?.hwaccel ?? 'auto', s?.capabilities)
+  const words = conversionWords(s?.hwaccel ?? 'auto', s?.capabilities, activity.data)
   const testing = words.pill.label === 'Testing'
   const { choices } = encoderChoices(server.data?.platform, s?.hwaccel, s?.capabilities?.encoders)
   const checkAgain = () => s && update.mutate({ hwaccel: s.hwaccel, hwDevice: s.hwDevice ?? -1 })
