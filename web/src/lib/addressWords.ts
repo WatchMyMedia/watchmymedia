@@ -291,3 +291,76 @@ export const maxMindRemoved = (on: boolean) => (on ? 'Removed. The server uses D
 
 /** What saving an account and key did: with the lookup off nothing is fetched yet. */
 export const maxMindSaved = (on: boolean) => (on ? 'Saved. The server fetches MaxMind’s databases from now on.' : 'Saved. MaxMind’s databases are fetched once looking addresses up is on.')
+
+// ---------------------------------------------------------------- Turn on Where addresses are
+
+// The task a feature's card opens: what is fetched and what isn't sent,
+// before anything is turned on; the databases on their way; and the end,
+// once they are in place or couldn't be fetched. `**…**` is said with
+// weight and `` `…` `` is an address, as the page draws them.
+
+/** Which of the task's screens the setting stands at. */
+export type PlacesScreen = 'turn-on' | 'unavailable' | 'fetching' | 'failed' | 'on'
+
+export function placesScreen(p: Pick<PlacesSetting, 'enabled' | 'available' | 'state'>): PlacesScreen {
+  if (!p.enabled) return p.available ? 'turn-on' : 'unavailable'
+  if (p.state === 'ready') return 'on'
+  if (p.state === 'failed') return 'failed'
+  return 'fetching'
+}
+
+export const PLACES_TASK_TITLE = 'Say roughly where addresses are'
+export const PLACES_TASK_LEDE = 'In Activity, an address from outside your home opens a panel that says roughly where it is: a town and a provider.'
+
+/** What turning it on does, in four lines, for the source it would fetch from. */
+export function placesTaskFacts(source: PlacesSource = 'dbip'): { term: string; text: string }[] {
+  return [
+    {
+      term: 'What is fetched',
+      text: source === 'maxmind'
+        ? 'MaxMind’s GeoLite town and network databases, from MaxMind with your key: now, and about twice a week as they change.'
+        : 'DB-IP’s free town and network databases: **65 MB**, from `downloads.watchmy.media`, now and once a month. They take **135 MB** on disk.',
+    },
+    { term: 'What leaves the server', text: '**Nothing.** Addresses are looked up here, and none is sent anywhere.' },
+    { term: 'Who sees the place', text: 'Admins, in Activity.' },
+    { term: 'How exact it is', text: 'A town is a guess from the network. It is often the provider’s nearest city.' },
+  ]
+}
+
+/** While the databases come: how much, from where, and that the page can be left. */
+export function placesFetchingWords(source: PlacesSource = 'dbip') {
+  return {
+    title: 'Fetching the databases',
+    lede: 'Where addresses are is on. Activity says where an address is once the databases are in place.',
+    size: source === 'maxmind' ? 'MaxMind’s two databases' : 'About 65 MB',
+    from: source === 'maxmind' ? 'From MaxMind, with your key. It takes a minute or a few.' : 'From `downloads.watchmy.media`. It takes a minute or a few.',
+    leave: 'You can leave this page. The fetch carries on, and Setup & features says when it is done.',
+  }
+}
+
+/** The fetch failed: why, in the server's words, and what that leaves. */
+export function placesFailedWords(error?: string) {
+  return {
+    title: 'The databases couldn’t be fetched',
+    body: `${error ? `${sentence(error)} ` : ''}Where addresses are is on with nothing to look in yet, so Activity shows addresses without a place.`,
+    offline: 'If this server can’t reach the internet at all, turn it off: it has no effect until the databases arrive.',
+  }
+}
+
+/** Turned off again from the task, before any database was in place. */
+export const PLACES_OFF_AGAIN = { title: 'Where addresses are is off again', body: 'Nothing was fetched or kept on this server.' }
+
+/** The end: which databases are in place and what that gives. */
+export function placesOnWords(p: Pick<PlacesSetting, 'source' | 'databaseDate' | 'sizeBytes'>, locale?: string) {
+  const month = p.databaseDate ? `${dateFormat({ month: 'long', timeZone: 'UTC' }, locale).format(new Date(p.databaseDate))}’s databases` : 'The databases'
+  return {
+    title: 'Where addresses are is on',
+    lede: 'The databases are in place.',
+    changed: [`${month} fetched${p.sizeBytes ? `, ${megabytes(p.sizeBytes)} on disk` : ''}`, 'Activity says roughly where an outside address is'],
+    next: [
+      'Open an address in Activity to see its town and provider.',
+      'Earlier plays and sign-ins are looked up the same way, when you open them.',
+      p.source === 'maxmind' ? 'Newer databases are fetched about twice a week.' : 'Newer databases are fetched each month.',
+    ],
+  }
+}

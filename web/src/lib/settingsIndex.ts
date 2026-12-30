@@ -108,7 +108,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'lists', id: 'default-rows', name: 'Default rows', words: ['home rows', 'row format', 'posters', 'wide cards'] },
 
   { tab: 'ratings', id: 'mdblist-key', name: 'MDBList key', heading: 'MDBList', words: ['API key'] },
-  { tab: 'ratings', id: 'ratings-fetch', name: 'Fetch review scores', heading: 'Review scores', words: ['Rotten Tomatoes', 'RT', 'IMDb', 'Metacritic', 'ratings'] },
+  { tab: 'ratings', id: 'ratings-fetch', name: 'Fetch review scores', heading: 'Review scores', words: ['Rotten Tomatoes', 'RT', 'IMDb', 'Metacritic', 'ratings', 'Turn on review scores'] },
   { tab: 'ratings', id: 'ratings-sources', name: 'Scores to show, in this order', words: ['Rotten Tomatoes', 'IMDb', 'Metacritic', 'Letterboxd', 'Trakt', 'ratings'] },
 
   { tab: 'live-tv', id: 'tuners', name: 'Tuners', words: ['HDHomeRun', 'antenna', 'add a tuner'] },
@@ -131,7 +131,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'history', id: 'group-plays', name: 'Count a resumed play as one' },
   { tab: 'history', id: 'trim-stats', name: 'Trim statistics along with history' },
   { tab: 'history', id: 'household', name: 'Let everyone see what’s playing', words: ['now playing'] },
-  { tab: 'history', id: 'places', name: 'Where addresses are', words: ['location', 'IP address', 'where', 'town', 'geo', 'provider', 'DB-IP', 'MaxMind'] },
+  { tab: 'history', id: 'places', name: 'Where addresses are', words: ['location', 'IP address', 'where', 'town', 'geo', 'provider', 'DB-IP', 'MaxMind', 'Turn on Where addresses are'] },
   { tab: 'history', id: 'places-maxmind', name: 'Use MaxMind’s database', heading: 'Where addresses are', words: ['location', 'IP address', 'geo', 'GeoLite', 'license key', 'Account ID'] },
 
   { tab: 'transcoding', id: 'encoder', name: 'Encoder', words: ['GPU', 'hardware', 'NVENC', 'Quick Sync', 'VAAPI', 'VideoToolbox', 'AMF', 'Rockchip', 'MPP', 'RK3588'] },
@@ -149,6 +149,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
 
   { tab: 'security', id: 'sign-in-protection', name: 'Sign-in protection', words: ['captcha', 'Turnstile', 'reCAPTCHA'] },
   { tab: 'security', id: 'remote-admin', name: 'Let admins change server settings from anywhere, over HTTPS', heading: 'Admin settings away from home', words: ['remote'] },
+  { tab: 'security', id: 'away-from-home', name: 'Away from home', words: ['outside address', 'remote access', 'reverse proxy', 'tunnel', 'domain'] },
 
   { tab: 'backups', id: 'nightly', name: 'Nightly backups to keep', heading: 'Nightly' },
   { tab: 'backups', id: 'back-up-now', name: 'Back up now', heading: 'By hand' },

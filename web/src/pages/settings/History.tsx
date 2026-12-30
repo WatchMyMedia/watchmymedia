@@ -3,22 +3,25 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { settingsQuery, useUpdateSettings, type ActivitySettings } from '../../api/settings'
 import { playsOlderThanQuery } from '../../api/serverSettings'
 import { Button, Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, SaveNote, Switch, fieldInput } from '../../components/settings/Frame'
-import { errorText, useInstantSave } from '../../components/settings/hooks'
+import { errorText, useInstantSave, useSettingsPage } from '../../components/settings/hooks'
 import { isShortening, keepLabel, minPlayOptions, retentionLine, retentionOptions, retentionSaved, shorteningWarning } from '../../lib/historySettings'
 import { settingsCrumbs, settingsHref } from '../../lib/settingsRoutes'
 import { PlacesSection } from './history/Places'
+import { PlacesTurnOnFlow } from './history/TurnOn'
 import { ServerOnly } from './SettingsLayout'
 
 /**
  * Settings › Server › Watch history: five
  * choices that save at once and confirm in their row; shortening Keep
  * history for warns first with how many plays it removes. Under them, whether
- * the server looks up where the plays' addresses are.
+ * the server looks up where the plays' addresses are, which Turn on Where
+ * addresses are turns on.
  */
 export function HistorySettings() {
+  const page = useSettingsPage()
   return (
     <ServerOnly tab="history">
-      <HistoryHub />
+      {page?.task === 'places' ? <PlacesTurnOnFlow /> : <HistoryHub />}
     </ServerOnly>
   )
 }

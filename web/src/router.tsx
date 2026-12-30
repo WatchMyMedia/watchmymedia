@@ -149,6 +149,7 @@ const settingsLibrariesSubRoute = createRoute({ getParentRoute: () => settingsRo
 const settingsUsersRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/users', component: UsersSettings })
 const settingsUsersSubRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/users/$', beforeLoad: settingsSubpageGuard, component: UsersSettings })
 const settingsHistoryRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/history', component: HistorySettings })
+const settingsHistorySubRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/history/$', beforeLoad: settingsSubpageGuard, component: HistorySettings })
 const settingsTranscodingRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/transcoding', component: TranscodingSettings })
 const settingsTranscodingSubRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/transcoding/$', beforeLoad: settingsSubpageGuard, component: TranscodingSettings })
 const settingsSubtitlesRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/subtitles', component: AudioSubtitlesSettings })
@@ -167,6 +168,7 @@ const settingsRequestsRoute = createRoute({ getParentRoute: () => settingsRoute,
 const settingsInboxRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/inbox', component: InboxSettings })
 const settingsListsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/lists', component: ListsSettings })
 const settingsRatingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/ratings', component: RatingsSettings })
+const settingsRatingsSubRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/ratings/$', beforeLoad: settingsSubpageGuard, component: RatingsSettings })
 const settingsAboutRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/about', component: AboutSettings })
 const settingsMyPlexRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/plex-sending', component: MyPlexSettings })
 const settingsAiRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/ai', component: AiSettings })
@@ -503,6 +505,7 @@ const routeTree = rootRoute.addChildren([
     settingsInboxRoute,
     settingsListsRoute,
     settingsRatingsRoute,
+    settingsRatingsSubRoute,
     settingsAboutRoute,
     settingsMyPlexRoute,
     settingsAiRoute,
@@ -510,6 +513,7 @@ const routeTree = rootRoute.addChildren([
     settingsServerAiRoute,
     settingsServerAiSubRoute,
     settingsHistoryRoute,
+    settingsHistorySubRoute,
     settingsTranscodingRoute,
     settingsSubtitlesRoute,
     settingsSignInRoute,

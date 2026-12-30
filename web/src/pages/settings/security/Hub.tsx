@@ -5,7 +5,7 @@ import { visibleConfirmationError } from '../../../api/withConfirm'
 import { Button, Card, HubPage, ItemRow, LoadingRows, Message, Pill, SaveNote, Section, Switch } from '../../../components/settings/Frame'
 import { errorText, useAway, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { ASKS_PASSWORD_AWAY, checksUsed, protectionHref, remoteAdminRefusal, whereYouAre } from '../../../lib/securitySettings'
-import { settingsCrumbs } from '../../../lib/settingsRoutes'
+import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { CHECKS, checkProvider, otherCheck, type CheckProvider } from '../../../lib/checkProviders'
 import { noteTurnedOff, setLeavingFlow, useTurnedOffNotice } from './store'
 import { TurnOffProtectionDialog, TurnOffRemoteAdminDialog } from './TurnOffDialogs'
@@ -31,6 +31,7 @@ export function SecurityHub() {
       )}
     >
       <WhereYouAre />
+      <Section setting="away-from-home"><AwayFromHome /></Section>
       {settings.isPending ? (
         <LoadingRows rows={2} />
       ) : settings.isError ? (
@@ -57,6 +58,20 @@ function WhereYouAre() {
       <p className="mt-1.5 text-sm text-neutral-400">
         This browser is <b className={away ? 'text-amber-300' : 'text-neutral-100'}>{words.where}</b>, {words.text}
       </p>
+    </Card>
+  )
+}
+
+/** The task that sets up the address, sign-in protection and admin settings from anywhere, in that order. */
+function AwayFromHome() {
+  const go = useGo()
+  return (
+    <Card>
+      <ItemRow
+        title="Away from home"
+        detail="The address people use away from home, sign-in protection and admin settings from anywhere, one after the other. Each step can be skipped."
+        control={<Button small onClick={() => go(settingsHref('security', 'away'))}>Set up…</Button>}
+      />
     </Card>
   )
 }

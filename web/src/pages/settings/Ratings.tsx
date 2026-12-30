@@ -9,7 +9,7 @@ import { ScoresLine } from '../../components/Marks'
 import { ConfirmDialog, LeaveCheck } from '../../components/settings/Dialogs'
 import { MdblistKeyPill } from '../../components/settings/MdblistKeyPill'
 import { Button, Card, Field, HubPage, ItemRow, LoadingRows, Message, NextStep, SaveBar, SaveNote, Section, Switch, fieldInput } from '../../components/settings/Frame'
-import { errorText, useInstantSave } from '../../components/settings/hooks'
+import { errorText, useGo, useInstantSave, useSettingsPage } from '../../components/settings/hooks'
 import { useNow } from '../../components/useNow'
 import { mdblistKeyState, mdblistSaveError } from '../../lib/listsSettings'
 import { movedWords } from '../../lib/rowLayout'
@@ -30,32 +30,38 @@ import {
   type RatingsState,
 } from '../../lib/ratingsSettings'
 import { fetchingSave, orderSave } from '../../lib/ratingsActions'
-import { settingsCrumbs } from '../../lib/settingsRoutes'
+import { settingsCrumbs, settingsHref } from '../../lib/settingsRoutes'
 import type { components } from '../../api/schema'
 import { ServerOnly } from './SettingsLayout'
+import { ScoresTurnOnFlow } from './ratings/TurnOn'
 
 type Settings = components['schemas']['Settings']
 type Overview = components['schemas']['RatingsOverview']
 
 /**
  * Settings › Server › Ratings: the MDBList key, shared with Lists; Fetch
- * review scores, off until an admin turns it on and only with a key; how
- * fetching is going; and the scores movie and show pages show, in order, a
- * draft kept with the save bar.
+ * review scores, off until an admin turns it on with Turn on review scores,
+ * which gets the key first where there is none; how fetching is going; and
+ * the scores movie and show pages show, in order, a draft kept with the save
+ * bar.
  */
 export function RatingsSettings() {
+  const page = useSettingsPage()
   return (
     <ServerOnly tab="ratings">
-      <RatingsHub />
+      {page?.task === 'turn-on' ? <ScoresTurnOnFlow step={page.params.step} /> : <RatingsHub />}
     </ServerOnly>
   )
 }
+
+const turnOnHref = settingsHref('ratings', 'turn-on')
 
 const LEDE = 'Review scores from Rotten Tomatoes, IMDb, Metacritic and others on movie and show pages, fetched from MDBList with your key.'
 
 function RatingsHub() {
   const settings = useQuery(settingsQuery)
   const now = useNow()
+  const go = useGo()
   const [adding, setAdding] = useState(false)
   const s = settings.data
   // Asked again every half minute while titles are being fetched, so the counts move.
@@ -82,9 +88,11 @@ function RatingsHub() {
       )}
       help={<RatingsHelp />}
     >
-      {state === 'nokey' && (
-        <NextStep title="Add an MDBList key" action={<Button variant="primary" onClick={() => setAdding(true)}>Add a key</Button>}>
-          Scores come from MDBList, with your own free account’s key. Make one at mdblist.com, then copy the API key from your preferences there.
+      {(state === 'nokey' || state === 'off') && (
+        <NextStep title="Turn on review scores" action={<Button variant="primary" onClick={() => go(turnOnHref)}>Turn on review scores</Button>}>
+          {state === 'nokey'
+            ? 'Scores come from MDBList, with your own free account’s key. The steps say where to get one, check it with MDBList and let you choose the scores.'
+            : 'The MDBList key is saved, so the steps start at choosing the scores to show.'}
         </NextStep>
       )}
       <KeySection s={s} adding={adding} setAdding={setAdding} />
@@ -111,6 +119,7 @@ function RatingsHelp() {
 
 /** The MDBList key: shared with Lists, added, replaced or removed here. */
 function KeySection({ s, adding, setAdding }: { s: Settings; adding: boolean; setAdding: (on: boolean) => void }) {
+  const go = useGo()
   const lists = useQuery(mediaListsQuery)
   const update = useUpdateSettings()
   const [removing, setRemoving] = useState(false)
@@ -131,7 +140,7 @@ function KeySection({ s, adding, setAdding }: { s: Settings; adding: boolean; se
           pill={<MdblistKeyPill s={s} />}
           detail={keyDetail(key, using)}
           control={key === 'none' ? (
-            <Button small onClick={open}><Icon name="plus" size={16} />Add a key</Button>
+            <Button small onClick={() => go(turnOnHref)}><Icon name="plus" size={16} />Add a key</Button>
           ) : (
             <>
               <Button small onClick={open}>Replace key</Button>
@@ -192,8 +201,12 @@ function MdblistKeyDialog({ replacing, onClose, onSaved }: { replacing: boolean;
   )
 }
 
-/** Fetch review scores: the switch, which saves at once, its privacy sentence, and how fetching is going. */
+/**
+ * Fetch review scores: its privacy sentence, and how fetching is going. Off,
+ * it opens Turn on review scores; on, it is a switch that saves at once.
+ */
 function FetchSection({ s, state, overview, now }: { s: Settings; state: RatingsState; overview?: Overview; now: number }) {
+  const go = useGo()
   const update = useUpdateSettings()
   const note = useInstantSave()
   const on = !!s.ratingsEnabled
@@ -203,9 +216,11 @@ function FetchSection({ s, state, overview, now }: { s: Settings; state: Ratings
         <ItemRow
           title="Fetch review scores"
           detail="When this is on, the server sends MDBList the TMDB id of every movie and show in your libraries, and again as scores go stale, so MDBList can see what your libraries hold. Nothing about who watches what is sent."
-          control={<Switch label="Fetch review scores" checked={on} disabled={state === 'nokey' || note.state.status === 'saving'} onChange={(next) => { const save = fetchingSave(next); void note.run(() => update.mutateAsync(save.body), save.saved) }} />}
+          control={on
+            ? <Switch label="Fetch review scores" checked={on} disabled={note.state.status === 'saving'} onChange={(next) => { const save = fetchingSave(next); void note.run(() => update.mutateAsync(save.body), save.saved) }} />
+            // Just turned off here, the button takes the switch's focus.
+            : <Button small autoFocus={note.state.status === 'saved'} onClick={() => go(turnOnHref)}>Turn on…</Button>}
         >
-          {state === 'nokey' && <p className="mt-1.5 text-[13px] text-warn">Add an MDBList key first.</p>}
           {note.state.status !== 'idle' && <p className="mt-2"><SaveNote state={note.state} /></p>}
         </ItemRow>
         {on && overview && (
