@@ -16,7 +16,7 @@ const sources = [
 
 type Saved = { listsMdblistConfigured?: boolean; listsMdblistKeyHint?: string; ratingsEnabled?: boolean; ratingsSources?: string[] }
 
-async function open(path: string, start: Saved = {}) {
+async function open(path: string, start: Saved = {}, reload = false) {
   const s = fakeServer()
   let state: Saved = { ratingsSources: ['tomatoes', 'imdb'], ...start }
   s.on('GET', '/api/settings', () => ({ status: 200, body: state }))
@@ -31,8 +31,8 @@ async function open(path: string, start: Saved = {}) {
     if (b.ratingsSources) state = { ...state, ratingsSources: b.ratingsSources }
     return { status: 200, body: state }
   })
-  const d = await draw(<RatingsSettings />, { path })
-  return { d, puts: () => s.to('PUT', '/api/settings').map((r) => r.body) }
+  const d = await draw(<RatingsSettings />, { path, reload })
+  return { d, s, puts: () => s.to('PUT', '/api/settings').map((r) => r.body) }
 }
 const said = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const heading = () => said(document.querySelector('h2[tabindex]'))
@@ -101,14 +101,95 @@ describe('Turn on review scores', () => {
     expect(puts()).toEqual([])
   })
 
-  it('starts at choosing the scores with the key Lists has, and offers no key steps', async () => {
+  it('starts at choosing the scores with the key the server has, and offers no key steps', async () => {
     const { d } = await open('/settings/ratings/turn-on/get', { listsMdblistConfigured: true, listsMdblistKeyHint: '…3f9a' })
     expect(d.path()).toBe('/settings/ratings/turn-on/choose')
-    expect(d.words()).toContain('Lists already has an MDBList key, ending 3f9a, so there is no key to enter.')
-    expect(d.words()).toContain('From Lists')
+    expect(d.words()).toContain('The server already has an MDBList key, ending 3f9a, which Lists uses too, so there is no key to enter.')
+    expect(d.words()).toContain('Saved already')
+    expect(d.words()).not.toContain('From Lists')
     expect(d.maybeButton(/^Enter the key$/)).toBeUndefined()
     await press(d.button('Turn on review scores'))
-    expect(d.words()).toContain('Uses the MDBList key Lists has, ending 3f9a')
+    expect(d.words()).toContain('Uses the MDBList key the server already had, ending 3f9a')
+  })
+
+  it('says nothing of Lists for a key these steps saved, once the task is opened again', async () => {
+    const first = await open('/settings/ratings/turn-on')
+    await press(first.d.button('I have my key'))
+    await type(field(), GOOD)
+    await press(first.d.button('Check and save the key'))
+    expect(first.d.path()).toBe('/settings/ratings/turn-on/choose')
+    // Opened again in a new page (a reload), the key is the server's.
+    const { d } = await open('/settings/ratings/turn-on', { listsMdblistConfigured: true, listsMdblistKeyHint: '…3f9a' }, true)
+    expect(d.path()).toBe('/settings/ratings/turn-on/choose')
+    expect(d.words()).not.toMatch(/Lists (has|already)|From Lists/)
+    expect(d.words()).toContain('The server already has an MDBList key, ending 3f9a')
+  })
+
+  it('goes on from Enter the key without typing when the key was saved on this visit, and can still replace it', async () => {
+    const { d, puts } = await open('/settings/ratings/turn-on')
+    await press(d.button('I have my key'))
+    await type(field(), GOOD)
+    await press(d.button('Check and save the key'))
+    expect(d.path()).toBe('/settings/ratings/turn-on/choose')
+    await press(d.button('Enter the key'))
+    expect(d.path()).toBe('/settings/ratings/turn-on/key')
+    expect(d.words()).toContain('An MDBList key ending 3f9a is saved. Continue with it, or paste another to replace it.')
+    expect(field().value).toBe('')
+    await press(d.button('Continue with this key'))
+    expect(d.path()).toBe('/settings/ratings/turn-on/choose')
+    expect(puts()).toEqual([{ listsMdblistKey: GOOD }])
+    // Typing another checks and saves that one instead.
+    await press(d.button('Enter the key'))
+    await type(field(), 'not-a-key')
+    expect(d.maybeButton('Continue with this key')).toBeUndefined()
+    await press(d.button('Check and save the key'))
+    expect(d.words()).toContain('MDBList didn’t accept this key')
+    expect(puts().at(-1)).toEqual({ listsMdblistKey: 'not-a-key' })
+  })
+
+  it('says the key wasn’t saved when MDBList can’t be reached', async () => {
+    const { d, s } = await open('/settings/ratings/turn-on')
+    await press(d.button('I have my key'))
+    s.on('PUT', '/api/settings', () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'MDBList could not be reached' } }))
+    await type(field(), GOOD)
+    await press(d.button('Check and save the key'))
+    expect(d.path()).toBe('/settings/ratings/turn-on/key')
+    expect(d.words()).toContain('Couldn’t reach MDBList, so the key wasn’t saved')
+    expect(d.words()).toContain('Nothing was saved, and review scores are still off. Check the server’s internet connection and try again.')
+  })
+
+  it('says the key is still saved and scores are still off when turning them on fails', async () => {
+    const { d, s } = await open('/settings/ratings/turn-on/choose', { listsMdblistConfigured: true, listsMdblistKeyHint: '…3f9a' })
+    s.on('PUT', '/api/settings', () => ({ status: 500, body: { title: 'Internal Server Error', status: 500, detail: 'the database is busy' } }))
+    await press(d.button('Turn on review scores'))
+    expect(d.path()).toBe('/settings/ratings/turn-on/choose')
+    expect(d.words()).toContain('Review scores weren’t turned on')
+    expect(d.words()).toContain('The database is busy. The MDBList key is still saved, and review scores are still off. Try again.')
+    expect(d.button('Turn on review scores').hasAttribute('disabled')).toBe(false)
+  })
+
+  it('asks before leaving Choose the scores with the list changed, and lets it go as it was', async () => {
+    const { d, puts } = await open('/settings/ratings/turn-on/choose', { listsMdblistConfigured: true, listsMdblistKeyHint: '…3f9a' })
+    // Unchanged, Exit leaves at once.
+    await press(d.button(/^Exit/))
+    expect(d.path()).toBe('/settings/ratings')
+    await press(d.button('Turn on review scores'))
+    await press(box('Letterboxd'))
+    await press(d.button(/^Exit/))
+    expect(d.words()).toContain('Leave this step?')
+    expect(d.words()).toContain('The scores you chose and their order aren’t saved, and review scores are still off.')
+    await press(d.button('Keep editing'))
+    expect(d.path()).toBe('/settings/ratings/turn-on/choose')
+    // Ticked back, with only the order moved, it still asks.
+    await press(box('Letterboxd'))
+    await press(d.button('Move IMDb up'))
+    await press(d.button(/^Exit/))
+    expect(d.words()).toContain('Leave this step?')
+    await press(d.button('Keep editing'))
+    await press(d.button('Turn on review scores'))
+    expect(d.path()).toBe('/settings/ratings/turn-on/on')
+    expect(d.words()).not.toContain('Leave this step?')
+    expect(puts()).toEqual([{ ratingsEnabled: true, ratingsSources: ['imdb', 'tomatoes'] }])
   })
 
   it('goes back to Ratings when scores are on already', async () => {
