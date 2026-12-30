@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest'
 import changelog from '../../../CHANGELOG.md?raw'
 import routes from '../router.tsx?raw'
 import recorded from './features.replies.json'
-import { BASICS, CARDS, FEATURES, NO_FEATURE_TABS, NO_FEATURE_TASKS, isDone, type Feature, type Replies, type StateName } from './features'
+import { serverAIState } from './ai/settings'
+import { BASICS, CARDS, FEATURES, NO_FEATURE_TABS, NO_FEATURE_TASKS, isDone, type Feature, type FeatureState, type Replies, type StateName } from './features'
+import { troubles } from './featuresPage'
 import { compareVersions, versionNumbers } from './featuresSeen'
 import { parseSettingsPath, SETTINGS_TABS, settingsPatterns } from './settingsRoutes'
+import { hubStatus } from './workers'
+import { hardwareUnreachableWords } from './windowsService'
 
 // Each entry's state is read from the replies its Settings page already asks
 // for. The replies here are a new server's, recorded from a throwaway server
@@ -64,7 +68,7 @@ const CASES: Record<string, Partial<Record<StateName, Change[]>>> = {
   },
   posters: {
     'not-set-up': [],
-    on: [(r) => { r.settings.tmdbConfigured = true; r.settings.tmdbKeyHint = '…4f2a' }],
+    on: [(r) => { r.settings.tmdbConfigured = true; r.settings.tmdbKeyHint = '4f2a' }],
     config: [(r) => { r.settings.tmdbConfigured = true; r.settings.tmdbKeyFromConfig = true }],
   },
   languages: {
@@ -100,10 +104,6 @@ const CASES: Record<string, Partial<Record<StateName, Change[]>>> = {
     cant: [],
     'not-set-up': [(r) => { r.settings.tmdbConfigured = true }],
     on: [(r) => { r.settings.tmdbConfigured = true; r.lists.items = [{ id: 1, name: 'Oscar winners', owner: 'everyone', source: { kind: 'tmdb' } } as unknown as Replies['lists']['items'][number]] }],
-    attention: [(r) => {
-      r.settings.tmdbConfigured = true; r.settings.listsMdblistConfigured = true; r.settings.listsMdblistKeyRefused = true
-      r.lists.items = [{ id: 2, name: 'Top rated', owner: 'everyone', source: { kind: 'mdblist' } } as unknown as Replies['lists']['items'][number]]
-    }],
   },
   'review-scores': {
     'not-set-up': [],
@@ -177,7 +177,7 @@ describe('the words a state says', () => {
   })
 
   it('says a TMDB key by its ending, with trailers', () => {
-    expect(stateOf(entry('posters'), ...CASES.posters.on!)).toMatchObject({ line: 'TMDB key saved · …4f2a · Trailers from YouTube on' })
+    expect(stateOf(entry('posters'), ...CASES.posters.on!)).toMatchObject({ line: 'TMDB key ending 4f2a · Trailers from YouTube on' })
   })
 
   it('puts the household’s languages in order', () => {
@@ -197,7 +197,12 @@ describe('the words a state says', () => {
   })
 
   it('names a worker on an older version and the version it needs', () => {
-    expect(stateOf(entry('workers'), ...CASES.workers.attention!)).toMatchObject({ line: 'Garage PC is on v3.5.1 and takes no plays until it is updated to v3.5.2.', task: { label: 'Update the worker' } })
+    const s = stateOf(entry('workers'), ...CASES.workers.attention!)
+    expect(s).toMatchObject({ line: 'Garage PC is on 3.5.1 and takes no plays until it is updated to 3.5.2.', task: { label: 'Update the worker' } })
+    expect(s.state === 'attention' && s.problem).toEqual({
+      tone: 'warn', update: true, title: 'Garage PC needs the update too',
+      body: 'It runs 3.5.1 and this server runs 3.5.2. A worker follows its server’s version, so it takes no plays until it is on 3.5.2.',
+    })
   })
 
   it('says why a server told never to reach the internet can’t look addresses up', () => {
@@ -207,6 +212,103 @@ describe('the words a state says', () => {
   it('counts a basic set in config.yaml as done', () => {
     expect(isDone(stateOf(entry('posters'), ...CASES.posters.config!))).toBe(true)
     expect(isDone(stateOf(entry('posters')))).toBe(false)
+  })
+})
+
+// ─── A card and its hub agree ─────────────────────────────────────────────
+// Each card's state and warning come from its own Settings page's rule; for
+// each reply where they once disagreed, the hub's own function says what the
+// card must.
+
+const problemOf = (s: FeatureState) => (s.state === 'attention' ? s.problem : null)
+
+describe('a card says what its hub says', () => {
+  it('Posters: a saved key wins over one in config.yaml, as General says', () => {
+    const s = stateOf(entry('posters'), (r) => { r.settings.tmdbConfigured = true; r.settings.tmdbKeyHint = '4f2a'; r.settings.tmdbKeyFromConfig = true })
+    expect(s).toMatchObject({ state: 'on', line: 'TMDB key ending 4f2a · Trailers from YouTube on' })
+  })
+
+  it('Video conversion: an encoder the service can’t reach, as Transcoding warns, in place of a failed test', () => {
+    const unreachable = (hwaccel: string) => (r: Replies) => { r.settings.hwaccel = hwaccel; r.settings.capabilities = { ...r.settings.capabilities!, hwaccel: 'software', hardwareUnreachable: 'h264_nvenc' } }
+    const words = hardwareUnreachableWords('h264_nvenc')
+    for (const chosen of ['auto', 'nvenc']) {
+      const s = stateOf(entry('conversion'), unreachable(chosen))
+      expect(s.state, chosen).toBe('attention')
+      expect(problemOf(s), chosen).toEqual({ tone: 'warn', title: words.title, body: `${words.body} ${words.next}` })
+    }
+  })
+
+  for (const state of ['not_answering', 'no_gpu'] as const) {
+    it(`Workers: a worker that is ${state} is the hub’s warning`, () => {
+      const change = (r: Replies) => { r.workers.workers = [worker(), worker({ name: 'Attic Mac', state, capabilities: { hwaccel: 'software', maxHeight: 1080 } })] }
+      const hub = hubStatus(replies(change).workers)
+      expect(hub.tone).toBe('warn')
+      expect(problemOf(stateOf(entry('workers'), change))).toEqual({ tone: 'warn', title: hub.title, body: hub.body })
+    })
+  }
+
+  it('Requests: folders a connection’s reply shows unmapped, as Integrations’ checklist does', () => {
+    const s = stateOf(entry('requests'), (r) => {
+      r.integrations.items = [integration({ pathMap: [] })]
+      r.integrationDetails = { 7: { details: { rootFolders: [{ path: '/downloads/movies', localPath: '/downloads/movies', items: 12 }], qualityProfiles: [], suggestions: [] } } as unknown as Replies['integrationDetails'][number] }
+    })
+    expect(s).toMatchObject({ state: 'part', line: 'Radarr is connected. Its folders are still to map.', task: { label: 'Continue: Map the folders', href: '/settings/integrations/7/folders' } })
+  })
+
+  it('Requests: Seerr’s people not linked, as Integrations’ checklist does', () => {
+    const s = stateOf(entry('requests'), (r) => {
+      r.integrations.items = [integration({ id: 9, kind: 'seerr', name: 'Seerr', pathMap: [], targets: [] })]
+      r.users.items = [account(1, { isAdmin: true, seerrUserId: 4 }), account(2)]
+    })
+    expect(s).toMatchObject({ state: 'part', line: 'Seerr is connected. 1 person isn’t linked to Seerr users yet.', task: { label: 'Continue: Link people', href: '/settings/integrations/9/people' } })
+  })
+
+  it('Requests: a part-done line says what is still to do', () => {
+    expect(stateOf(entry('requests'), ...CASES.requests.part!)).toMatchObject({ line: 'Radarr is connected. Its webhook is still to add.', task: { label: 'Continue: Add the webhook' } })
+  })
+
+  it('AI features: a refused server key leaves AI on, as the AI page’s pill does, and says so on the card', () => {
+    const change = (r: Replies) => { r.serverAI = { ...r.serverAI, on: true, key: { provider: 'openai', last4: '1234', addedAt: '2026-12-01T09:00:00Z', state: 'refused', refusedAt: '2026-12-29T09:00:00Z' } as unknown as Replies['serverAI']['key'] } }
+    expect(serverAIState(replies(change).serverAI)).toBe('on')
+    expect(stateOf(entry('ai'), change)).toMatchObject({ state: 'on', line: 'On, with a key from OpenAI. OpenAI refused it, so people who use the server’s key have no AI features until it is replaced.' })
+  })
+
+  it('Away from home: protection turned off in config.yaml is Security’s warning', () => {
+    const s = stateOf(entry('away'), (r) => { r.settings.outsideAddress = 'https://watch.example.com'; r.settings.challenge = { enabled: false, disabled: true, fromConfig: false } })
+    expect(s.state).toBe('attention')
+    expect(problemOf(s)).toMatchObject({ tone: 'warn', title: 'Sign-in protection is turned off in config.yaml' })
+  })
+
+  it('Away from home: a check over its quota is a warning, as on Security', () => {
+    const s = stateOf(entry('away'), (r) => { r.settings.outsideAddress = 'https://watch.example.com'; r.settings.challenge = { enabled: true, disabled: false, fromConfig: false, provider: 'recaptcha', overQuota: true } })
+    expect(problemOf(s)).toMatchObject({ tone: 'warn', title: 'Google’s free checks for this month are used up' })
+  })
+
+  it('Lists and Review scores: a refused MDBList key is one banner, opening where the key is replaced', () => {
+    const r = replies((x) => {
+      x.settings.tmdbConfigured = true; x.settings.listsMdblistConfigured = true; x.settings.listsMdblistKeyRefused = true; x.settings.ratingsEnabled = true
+      x.lists.items = [{ id: 2, name: 'Top rated', owner: 'everyone', screen: 'home', source: { kind: 'mdblist' } } as unknown as Replies['lists']['items'][number]]
+    })
+    const found = troubles(FEATURES.map((e) => ({ entry: e, view: { kind: 'state' as const, state: e.state(r, ctx) } })))
+    expect(found.map((t) => [t.problem.title, t.task.href])).toEqual([['MDBList refused the key', '/settings/ratings#mdblist-key']])
+    expect(entry('lists').state(r, ctx)).toMatchObject({ state: 'on', line: '1 row from lists on Home. Lists from MDBList wait for a new key, under Review scores.' })
+  })
+
+  it('People: adding someone asks for no password, as only adding an admin does', () => {
+    expect(stateOf(entry('people'))).toMatchObject({ task: { label: 'Add a person', href: '/settings/users/add' } })
+    expect((stateOf(entry('people')) as { task: { guarded?: boolean } }).task.guarded).toBeUndefined()
+  })
+
+  it('Languages: says downloads stay at 5 a day only without an OpenSubtitles sign-in', () => {
+    expect(stateOf(entry('languages'), ...CASES.languages['not-set-up']!)).toMatchObject({ line: 'Each person chooses their own, and subtitle downloads stay at 5 a day without an OpenSubtitles account.' })
+    const signedIn = stateOf(entry('languages'), ...CASES.languages['not-set-up']!, (r) => { r.settings.subtitles = { ...r.settings.subtitles, available: true, username: 'robin', account: { level: 'Sub leecher', allowedDownloads: 20 } } as unknown as Replies['settings']['subtitles'] })
+    expect(signedIn).toMatchObject({ state: 'not-set-up', line: 'Each person chooses their own.' })
+  })
+
+  it('Plex: says an import is running, as Plex does', () => {
+    const run = { id: 4, connectionId: 1, generation: 1, status: 'running', phase: 'marks', history: 'full', startedAt: '2026-12-29T14:50:00Z', counts: {} }
+    const s = stateOf(entry('plex'), (r) => { r.plex.items = [plexConnection()]; r.plexRuns = { items: [run] } as unknown as Replies['plexRuns'] })
+    expect(s).toMatchObject({ state: 'on', line: 'Connected to Den Plex. An import is running.' })
   })
 })
 

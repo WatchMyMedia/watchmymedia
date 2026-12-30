@@ -12,20 +12,21 @@ import type { components } from '../api/schema'
 import type { SettingsTab } from './settingsRoutes'
 import { languageName, relativeTime } from './format'
 import { libraryState } from './librariesSettings'
-import { channelCounts, accessPhrase, guideNotice } from './liveTVSettings'
-import { connectionChecklist, hubBanners, hubLede, todoCard, todoKeys } from './integrationsSettings'
+import { channelCounts, guideNotice } from './liveTVSettings'
+import { connectionChecklist, hubBanners, hubLede, things, todoKeys } from './integrationsSettings'
 import { mdblistKeyState } from './listsSettings'
 import { ratingsBanner, ratingsState } from './ratingsSettings'
 import { serverAIState, limitBanner } from './ai/settings'
 import { providerName } from './ai/words'
-import { plexHasApprovedImport } from './plex'
+import { plexHasApprovedImport, plexRunActive } from './plex'
 import { plexHubState, plexNextStep, problemBanner, reconnectBanner } from './plexSettings'
-import { hubStatus, noWorkersYet } from './workers'
+import { hubStatus, noWorkersYet, versionWords } from './workers'
 import { encoderLabel } from './workerWords'
 import { encoderTest, fallbackBanner, gpuName } from './transcodingSettings'
 import { serviceState } from './youSettings'
 import { databasesWords, UNAVAILABLE } from './addressWords'
-import { CHECKS, checkProvider } from './checkProviders'
+import { CHECKS, checkProvider, otherCheck } from './checkProviders'
+import { hardwareUnreachableWords } from './windowsService'
 import { AWAY_GUIDE } from './webPush'
 
 type Schemas = components['schemas']
@@ -46,6 +47,10 @@ export type Replies = {
   users: Schemas['UserList']
   workers: Schemas['WorkersHub']
   server: Schemas['ServerInfo']
+  /** Each Radarr and Sonarr connection's own reply, by its id, as Integrations asks for it; one that couldn't be read is absent. */
+  integrationDetails: Record<number, Schemas['IntegrationDetail'] | undefined>
+  /** The first Plex connection's imports, as Plex asks for them; null with no connection. */
+  plexRuns: Schemas['PlexRunPage'] | null
 }
 export type ReplyName = keyof Replies
 
@@ -57,8 +62,12 @@ export type Context = { now: number; me?: number; platform?: string }
 /** A button: what it says and where it goes. `guarded` asks for the password again away from home. */
 export type Task = { label: string; href: string; guarded?: boolean }
 
-/** A problem the entry's own page reports, as Needs attention draws it. */
-export type Problem = { tone: 'warn' | 'err'; title: string; body: string }
+/**
+ * A problem the entry's own page reports, as Needs attention draws it.
+ * `update` marks what the server's update asks of the admin, such as a
+ * worker still on the version before.
+ */
+export type Problem = { tone: 'warn' | 'err'; title: string; body: string; update?: true }
 
 export type FeatureState =
   /** Nothing of it is set up. A basic's line says what leaving it means; a card's says nothing more than its line on what it gives. */
@@ -133,6 +142,16 @@ export type Card = Base & { kind: 'more'; group: FeatureGroup }
 export type Feature = Basic | Card
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+/** "January 11", in this browser's time zone. */
+const monthDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
+/** "today", "yesterday" or "on January 11". */
+function dayOrDate(iso: string, now: number): string {
+  const day = (t: number) => new Date(t).toDateString()
+  const at = Date.parse(iso)
+  if (day(at) === day(now)) return 'today'
+  if (day(at) === day(now - 86_400_000)) return 'yesterday'
+  return `on ${monthDay(iso)}`
+}
 const host = (address: string) => address.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
 /** "English, then Spanish". */
 export function languageOrder(codes: readonly string[]): string {
@@ -194,8 +213,9 @@ const posters: Basic = {
     if (!s.tmdbConfigured) {
       return { state: 'not-set-up', line: 'Without one, files play but have no posters, details or trailers, and nothing can be matched or requested. The key is free.', task: { label: 'Add a TMDB key', href: '/settings/general/tmdb' } }
     }
-    if (s.tmdbKeyFromConfig) return { state: 'config', on: true, line: `TMDB key from config.yaml · ${trailers}`, task: { label: 'Open General', href: '/settings/general' } }
-    return { state: 'on', line: [s.tmdbKeyHint ? `TMDB key saved · ${s.tmdbKeyHint}` : 'TMDB key saved', trailers].join(' · '), task: { label: 'Change', href: '/settings/general' } }
+    // General's rule: a saved key overrides one in config.yaml, which is then only in waiting.
+    if (!s.tmdbKeyHint && s.tmdbKeyFromConfig) return { state: 'config', on: true, line: `TMDB key from config.yaml · ${trailers}`, task: { label: 'Open General', href: '/settings/general' } }
+    return { state: 'on', line: [s.tmdbKeyHint ? `TMDB key ending ${s.tmdbKeyHint}` : 'TMDB key saved', trailers].join(' · '), task: { label: 'Change', href: '/settings/general' } }
   },
 }
 
@@ -223,7 +243,8 @@ const languages: Basic = {
     const chosen = s.householdLanguages ? (s.householdLanguages.audio.length ? s.householdLanguages.audio : s.householdLanguages.subtitles) : service.languages
     const account = signIn === 'signed-in' ? 'OpenSubtitles signed in' : signIn === 'signed-out' ? 'OpenSubtitles not signed in' : ''
     if (!chosen.length) {
-      return { state: 'not-set-up', line: 'Each person chooses their own, and subtitle downloads stay at 5 a day without an OpenSubtitles account.', task: { label: 'Choose languages', href: '/settings/subtitles/household-languages' } }
+      const line = signIn === 'signed-in' ? 'Each person chooses their own.' : 'Each person chooses their own, and subtitle downloads stay at 5 a day without an OpenSubtitles account.'
+      return { state: 'not-set-up', line, task: { label: 'Choose languages', href: '/settings/subtitles/household-languages' } }
     }
     return { state: 'on', line: [languageOrder(chosen), account].filter(Boolean).join(' · '), task: { label: 'Change', href: '/settings/subtitles/household-languages' } }
   },
@@ -256,11 +277,19 @@ const away: Basic = {
       }
     }
     const check = checkProvider(c?.provider)
-    if (on && c?.overQuota && check) {
-      const company = CHECKS[check].company
+    const security: Task = { label: 'Open Security', href: '/settings/security' }
+    if (c?.disabled) {
+      const title = 'Sign-in protection is turned off in config.yaml'
       return {
-        state: 'attention', line: `${company}’s free checks for this month are used up.`, task: { label: 'Open Security', href: '/settings/security' },
-        problem: { tone: 'err', title: `${company}’s free checks for this month are used up`, body: 'Password sign-in is refused until a check passes. People already signed in, and signed-in TVs and phones, aren’t affected.' },
+        state: 'attention', line: `${title}.`, task: security,
+        problem: { tone: 'warn', title, body: 'auth.turnstile.disabled or auth.recaptcha.disabled is set in config.yaml or the environment, so sign-in protection stays off whatever keys are saved.' },
+      }
+    }
+    if (on && c?.overQuota && check) {
+      const title = `${CHECKS[check].company}’s free checks for this month are used up`
+      return {
+        state: 'attention', line: `${title}.`, task: security,
+        problem: { tone: 'warn', title, body: `Password sign-in is refused until a check passes. Link billing in Google Cloud, wait for the month to turn, or switch to ${CHECKS[otherCheck(check)].title}. People already signed in, and signed-in TVs and phones, aren’t affected.` },
       }
     }
     const address = s.outsideAddress ? host(s.outsideAddress) : ''
@@ -295,6 +324,11 @@ const conversion: Basic = {
     const caps = s.capabilities
     const open: Task = { label: 'Open Transcoding', href: '/settings/transcoding' }
     if (!caps) return { state: 'part', line: 'The server hasn’t said which encoder it uses yet.', task: open }
+    // As Transcoding: the encoder out of reach says why, in place of the failed test.
+    if (caps.hardwareUnreachable) {
+      const w = hardwareUnreachableWords(caps.hardwareUnreachable)
+      return { state: 'attention', line: `${w.title}.`, task: open, problem: { tone: 'warn', title: w.title, body: `${w.body} ${w.next}` } }
+    }
     const test = encoderTest(s.hwaccel, caps)
     if (test === 'testing') return { state: 'part', line: `Testing ${encoderLabel(s.hwaccel)}. This takes under a minute.`, task: open }
     if (test === 'failed') {
@@ -338,9 +372,11 @@ const liveTV: Card = {
       return { state: 'attention', line: `${notice.title}.`, task, problem: { tone: 'err', title: notice.title, body: notice.body } }
     }
     const counts = channelCounts(channels, guide.channels)
-    const lede = `${count(sources.length, 'tuner')} · ${count(counts.watchable, 'channel')} · ${accessPhrase(access)}`
-    if (!sources.some((s) => s.enabled)) return { state: 'part', line: `${lede}. Every tuner is off.`, task: { label: 'Open Live TV', href: '/settings/live-tv' } }
-    return { state: 'on', line: lede, task: { label: 'Open Live TV', href: '/settings/live-tv' } }
+    const lede = `${count(sources.length, 'tuner')}, ${count(counts.watchable, 'channel')}.`
+    const open: Task = { label: 'Open Live TV', href: '/settings/live-tv' }
+    if (!sources.some((s) => s.enabled)) return { state: 'part', line: `${lede} Every tuner is off.`, task: open }
+    const through = guide.enabled ? guide.status?.listedThrough : undefined
+    return { state: 'on', line: [lede, through ? `Listings reach ${monthDay(through)}.` : '', access === 'none' ? 'No one can watch yet.' : ''].filter(Boolean).join(' '), task: open }
   },
 }
 
@@ -351,10 +387,13 @@ const requests: Card = {
   sends: 'Each request, to the app you connect.',
   tabs: ['integrations'], tasks: ['/settings/integrations/add/radarr', '/settings/integrations/add/sonarr', '/settings/integrations/add/seerr'],
   since: '0.4.6',
-  reads: ['integrations'],
+  reads: ['integrations', 'integrationDetails', 'users'],
   states: ['not-set-up', 'part', 'on', 'attention'],
   state(r) {
     const items = need(r, 'integrations').items
+    const details = need(r, 'integrationDetails')
+    const users = need(r, 'users').items
+    const people = { linked: users.filter((u) => u.seerrUserId).length, total: users.length }
     if (!items.length) return { state: 'not-set-up', task: { label: 'Connect Radarr, Sonarr or Seerr', href: '/settings/integrations' } }
     const banners = hubBanners(items)
     if (banners.length) {
@@ -367,12 +406,32 @@ const requests: Card = {
       }
     }
     for (const i of items) {
-      const key = todoKeys(connectionChecklist(i))[0]
-      const card = key ? todoCard(i, key) : null
-      if (key && card) return { state: 'part', line: `${i.name} is connected. ${card.body}`, task: { label: `Continue: ${card.action}`, href: `/settings/integrations/${i.id}/${key}`, guarded: true } }
+      const key = todoKeys(connectionChecklist(i, { detail: details[i.id], people: i.kind === 'seerr' ? people : undefined }))[0]
+      const left = key ? stillToDo(i, key, people) : null
+      if (key && left) return { state: 'part', line: `${i.name} is connected. ${left.line}`, task: { label: `Continue: ${left.action}`, href: `/settings/integrations/${i.id}/${key}`, guarded: true } }
     }
     return { state: 'on', line: hubLede(items), task: { label: 'Open Integrations', href: '/settings/integrations' } }
   },
+}
+
+/** What a connection still needs, by its checklist's first item to do, and the button that does it. */
+function stillToDo(i: Replies['integrations']['items'][number], key: string, people: { linked: number; total: number }): { line: string; action: string } | null {
+  const many = i.kind === 'seerr' ? '' : things(i.kind).many
+  switch (key) {
+    case 'webhook': return { line: 'Its webhook is still to add.', action: 'Add the webhook' }
+    case 'requests': return { line: `Where requested ${many} go is still to choose.`, action: `Choose where ${many} go` }
+    case 'folders': {
+      const outside = i.status.webhook.outside
+      return outside > 0
+        ? { line: `${outside === 1 ? '1 event was' : `${outside} events were`} for folders outside your libraries.`, action: 'Check the folders' }
+        : { line: 'Its folders are still to map.', action: 'Map the folders' }
+    }
+    case 'people': {
+      const left = people.total - people.linked
+      return { line: `${left === 1 ? '1 person isn’t' : `${left} people aren’t`} linked to Seerr users yet.`, action: 'Link people' }
+    }
+  }
+  return null
 }
 
 const lists: Card = {
@@ -383,19 +442,17 @@ const lists: Card = {
   tabs: ['lists'], tasks: ['/lists/new'],
   since: '1.2.0',
   reads: ['settings', 'lists'],
-  states: ['not-set-up', 'on', 'attention', 'cant'],
+  states: ['not-set-up', 'on', 'cant'],
   state(r) {
     const s = need(r, 'settings')
     const household = need(r, 'lists').items.filter((l) => l.owner === 'everyone')
     if (!s.tmdbConfigured) return { state: 'cant', line: 'Lists come from TMDB, and there’s no TMDB key yet. Add one in Setup, under Posters, details and trailers.' }
-    if (mdblistKeyState(s) === 'refused' && household.some((l) => l.source.kind === 'mdblist')) {
-      return {
-        state: 'attention', line: 'MDBList refused the key the last time a list was fetched.', task: { label: 'Replace the key', href: '/settings/ratings' },
-        problem: { tone: 'warn', title: 'MDBList refused the key', body: 'MDBList refused this key the last time a list was fetched. Lists from MDBList keep the titles they had until it accepts a key again.' },
-      }
-    }
     if (!household.length) return { state: 'not-set-up', task: { label: 'Make a row from a list', href: '/lists/new?screen=home&back=settings' } }
-    return { state: 'on', line: `${count(household.length, 'list')} for everyone.`, task: { label: 'Open Lists', href: '/settings/lists' } }
+    // A refused MDBList key is Review scores' to report, where it is replaced: one banner, not two.
+    const home = household.filter((l) => l.screen === 'home').length
+    const refused = mdblistKeyState(s) === 'refused' && household.some((l) => l.source.kind === 'mdblist') ? ' Lists from MDBList wait for a new key, under Review scores.' : ''
+    const line = home ? `${count(home, 'row')} from lists on Home.` : `${count(household.length, 'list')} for everyone.`
+    return { state: 'on', line: `${line}${refused}`, task: { label: 'Open Lists', href: '/settings/lists' } }
   },
 }
 
@@ -416,7 +473,7 @@ const reviewScores: Card = {
     if (st === 'nokey' || st === 'off') return { state: 'not-set-up', task: { label: 'Turn on review scores', href: '/settings/ratings/turn-on' } }
     const banner = ratingsBanner(st, o.lastError)
     if (banner) {
-      const task = st === 'refused' ? { label: 'Replace the key', href: '/settings/ratings/turn-on' } : open
+      const task = st === 'refused' ? { label: 'Replace the key', href: '/settings/ratings#mdblist-key' } : open
       return { state: 'attention', line: `${banner.title}.`, task, problem: banner }
     }
     return { state: 'on', line: `On. ${o.titlesWithScores.toLocaleString('en-US')} of ${count(o.titles, 'title')} have scores${st === 'fetching' ? ' so far' : ''}.`, task: open }
@@ -441,13 +498,10 @@ const ai: Card = {
       const b = limitBanner(s.limit, s.people, c.me)
       return { state: 'attention', line: `${b.title}.`, task: open, problem: { tone: 'warn', ...b } }
     }
-    if (s.key?.state === 'refused') {
-      const who = providerName(s.key.provider, s.key.providerName)
-      const title = `${who} refused the server’s key`
-      return { state: 'attention', line: `${title}.`, task: open, problem: { tone: 'warn', title, body: 'People who use the server’s key have no AI features until it is replaced. Keys of their own still work.' } }
-    }
     if (st === 'nokey') return { state: 'on', line: 'On for this server, with no server key. Nobody has AI features until they add a key of their own.', task: open }
-    return { state: 'on', line: `On, with a key from ${providerName(s.key?.provider, s.key?.providerName)}.`, task: open }
+    const who = providerName(s.key?.provider, s.key?.providerName)
+    const refused = s.key?.state === 'refused' ? ` ${who} refused it, so people who use the server’s key have no AI features until it is replaced.` : ''
+    return { state: 'on', line: `On, with a key from ${who}.${refused}`, task: open }
   },
 }
 
@@ -458,9 +512,9 @@ const plex: Card = {
   sends: 'Marks go to your Plex server only when sending is on.',
   tabs: ['plex'], tasks: ['/settings/plex/connect'],
   since: '0.5.7',
-  reads: ['plex'],
+  reads: ['plex', 'plexRuns'],
   states: ['not-set-up', 'part', 'on', 'attention'],
-  state(r) {
+  state(r, ctx) {
     const c = need(r, 'plex').items[0]
     if (!c) return { state: 'not-set-up', task: { label: 'Connect a Plex server', href: '/settings/plex/connect', guarded: true } }
     const open: Task = { label: 'Open Plex', href: '/settings/plex' }
@@ -470,13 +524,18 @@ const plex: Card = {
     }
     const problem = problemBanner(c.problem)
     if (problem) return { state: 'attention', line: `${problem.title}.`, task: open, problem: { tone: 'warn', title: problem.title, body: problem.body } }
-    const approved = plexHasApprovedImport(c, [])
+    const runs = need(r, 'plexRuns')?.items ?? []
+    const importing = !!(need(r, 'plexRuns')?.active ?? runs.find((x) => plexRunActive(x.status)))
+    const approved = plexHasApprovedImport(c, runs)
+    const set = plexHubState(c, approved) === 'set'
+    if (importing) return { state: set ? 'on' : 'part', line: `Connected to ${c.name}. An import is running.`, task: open }
     const next = plexNextStep(c, approved, false)
     if (next === 'link') return { state: 'part', line: `${c.name} · connected. Nothing is read or sent until you link people and libraries.`, task: { label: 'Continue: Link people and libraries', href: '/settings/plex/link' } }
     if (next === 'check') return { state: 'part', line: `${c.name} · connected. It reads Plex and writes nothing until you import.`, task: { label: 'Continue: Check what will change', href: '/settings/plex/import' } }
-    if (plexHubState(c, approved) !== 'set') return { state: 'part', line: `${c.name} · connected`, task: open }
-    const how = c.syncEnabled ? 'keeping up to date' : 'paused'
-    return { state: 'on', line: `${c.name} · ${count(c.linkedUsers, 'person', 'people')} · ${count(c.linkedLibraries, 'library', 'libraries')} · ${how}`, task: open }
+    if (!set) return { state: 'part', line: `Connected to ${c.name}.`, task: open }
+    const last = runs.find((x) => x.finishedAt && (x.status === 'complete' || x.status === 'partial'))
+    const came = last?.finishedAt ? ` Marks came over ${dayOrDate(last.finishedAt, ctx.now)}.` : ''
+    return { state: 'on', line: `Connected to ${c.name}.${came}${c.syncEnabled ? '' : ' Keeping up to date is paused.'}`, task: open }
   },
 }
 
@@ -491,7 +550,7 @@ const people: Card = {
   states: ['not-set-up', 'on'],
   state(r) {
     const all = need(r, 'users').items
-    if (all.length <= 1) return { state: 'not-set-up', line: 'Only you so far.', task: { label: 'Add a person', href: '/settings/users/add', guarded: true } }
+    if (all.length <= 1) return { state: 'not-set-up', line: 'Only you so far.', task: { label: 'Add a person', href: '/settings/users/add' } }
     const limited = all.filter((u) => !u.isAdmin && u.limits).length
     return { state: 'on', line: `${count(all.length, 'person', 'people')}.${limited ? ` ${limited} ${limited === 1 ? 'has' : 'have'} limits.` : ''}`, task: { label: 'Open Users', href: '/settings/users' } }
   },
@@ -526,12 +585,15 @@ const workers: Card = {
     const open: Task = { label: 'Open Transcoding', href: '/settings/transcoding' }
     const old = hub.workers.find((w) => w.state === 'needs_update')
     if (old) {
+      const was = old.version ? versionWords(old.version) : 'an older version'
+      const now = versionWords(hub.version)
       const title = `${old.name} needs the update too`
-      const body = `It runs ${old.version || 'an older version'} and this server runs ${hub.version}. A worker follows its server’s version, so it takes no plays until it is on ${hub.version}.`
-      return { state: 'attention', line: `${old.name} is on ${old.version || 'an older version'} and takes no plays until it is updated to ${hub.version}.`, task: { label: 'Update the worker', href: `/settings/transcoding/workers/${encodeURIComponent(old.name)}` }, problem: { tone: 'warn', title, body } }
+      const body = `It runs ${was} and this server runs ${now}. A worker follows its server’s version, so it takes no plays until it is on ${now}.`
+      return { state: 'attention', line: `${old.name} is on ${was} and takes no plays until it is updated to ${now}.`, task: { label: 'Update the worker', href: `/settings/transcoding/workers/${encodeURIComponent(old.name)}` }, problem: { tone: 'warn', title, body, update: true } }
     }
+    // The hub's banner: an error when nothing can convert, a warning while a worker is at fault.
     const status = hubStatus(hub)
-    if (status.tone === 'err') return { state: 'attention', line: `${status.title}.`, task: open, problem: { tone: 'err', title: status.title, body: status.body } }
+    if (status.tone !== 'ok') return { state: 'attention', line: `${status.title}.`, task: open, problem: { tone: status.tone, title: status.title, body: status.body } }
     return { state: 'on', line: `${status.title}.`, task: open }
   },
 }
@@ -539,7 +601,7 @@ const workers: Card = {
 const places: Card = {
   kind: 'more', group: 'running', id: 'places', name: 'Where addresses are',
   gives: 'Activity says roughly where a play away from home came from.',
-  needs: 'About 65 MB fetched now and each month; 135 MB on disk.',
+  needs: '65 MB fetched now and each month; 135 MB on disk.',
   sends: 'Nothing. Addresses are looked up on the server.',
   tabs: ['history'], tasks: ['/settings/history/places'],
   since: '3.5.2',

@@ -589,5 +589,7 @@
   "casting": true,
   "castAppId": "0A4D0B6A",
   "restoreKeys": true
- }
+ },
+ "integrationDetails": {},
+ "plexRuns": null
 }
