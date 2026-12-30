@@ -75,11 +75,20 @@ function stand({ household = { audio: ['en', 'es'], subtitles: ['en', 'es'] } as
     subtitles: { languages: ['en', 'es'], mode: 'forced', automaticDownload: false, ...(prefsFromHousehold ? { languagesFromHousehold: true } : {}) },
   }
   s.on('GET', '/api/me/preferences', () => ({ status: 200, body: prefs }))
-  s.on('PUT', '/api/me/preferences', () => ({ status: 200, body: prefs }))
+  s.on('PUT', '/api/me/preferences', ({ body }) => {
+    // A list saved empty is the household's again, as the server gives it.
+    const b = body as { audio?: { languages?: string[] } }
+    if (b.audio?.languages?.length === 0) prefs.audio = { languages: household?.audio ?? [], languagesFromHousehold: true }
+    else if (b.audio?.languages) prefs.audio = { languages: b.audio.languages }
+    return { status: 200, body: prefs }
+  })
   return s
 }
 
 const TASK = '/settings/subtitles/household-languages'
+
+/** A list's control by its name, the audio list's where both lists have one. */
+const named = (name: string) => document.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!
 
 describe('Languages for the household', () => {
   it('counts who plays with the list where the server does, and says so in the banner once saved', async () => {
@@ -137,6 +146,37 @@ describe('Audio & subtitles', () => {
     await press(document.querySelector('input[name="subtitle-start"][value="on"]')!)
     await press(d.button('Save'))
     expect(s.to('PUT', '/api/me/preferences').map((r) => r.body)).toEqual([{ subtitles: { mode: 'on', foreignAudio: false } }])
+  })
+
+  it('starts Choose my own from the household’s, and Keep the household’s goes back without saving', async () => {
+    const s = stand()
+    const d = await draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles' })
+    await press(d.button('Choose my own'))
+    expect(d.words()).toContain('These start as the household’s. Change them to make them your own.')
+    await press(d.button('Keep the household’s'))
+    expect(d.words()).toContain('The household’s: English, then Spanish.')
+    expect(s.to('PUT', '/api/me/preferences')).toEqual([])
+    await press(d.button('Choose my own'))
+    await press(named('Remove Spanish'))
+    // Once changed, they are being made the person's own, and Discard is the way back.
+    expect(d.maybeButton('Keep the household’s')).toBeUndefined()
+    // Emptied and saved, they are the household's again, and drawn so.
+    await press(named('Remove English'))
+    await press(d.button('Save'))
+    expect(s.to('PUT', '/api/me/preferences').map((r) => r.body)).toEqual([{ audio: { languages: [] } }])
+    expect(d.button('Choose my own')).toBeDefined()
+  })
+
+  it('says an emptied list of one’s own plays with the household’s, and shows it so once saved', async () => {
+    const s = stand({ prefsFromHousehold: false })
+    const d = await draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles' })
+    await press(named('Remove English'))
+    await press(named('Remove Spanish'))
+    expect(d.words()).toContain('None of your own, so the household’s are used, or each file’s own audio where it has none.')
+    await press(d.button('Save'))
+    expect(s.to('PUT', '/api/me/preferences').map((r) => r.body)).toEqual([{ audio: { languages: [] } }])
+    expect(d.words()).toContain('Audio: the household’s, English, then Spanish. Subtitles: your own, English, then Spanish.')
+    expect(d.button('Choose my own')).toBeDefined()
   })
 
   it('shows someone with their own languages their lists, as before', async () => {

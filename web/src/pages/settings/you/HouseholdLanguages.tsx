@@ -142,7 +142,7 @@ export function HouseholdHelp() {
       <h4>For whom</h4>
       <p>People added from now on, and anyone who hasn’t chosen their own.</p>
       <h4>Each person can change theirs</h4>
-      <p>In Settings › Audio &amp; subtitles. Their own list replaces this one for them.</p>
+      <p>In Settings › Audio &amp; subtitles. Their own list replaces this one for them, and emptying it brings this one back.</p>
     </>
   )
 }

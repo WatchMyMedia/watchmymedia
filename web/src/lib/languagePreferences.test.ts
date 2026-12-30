@@ -97,9 +97,10 @@ describe('Automatic download and the empty subtitle list', () => {
     expect(automaticAvailable(draft({ choice: 'on' }))).toBe(false)
   })
 
-  it('says subtitles fall back to the audio languages only when they will', () => {
-    expect(emptySubtitleText(draft({ choice: 'foreign', audio: ['es'] }))).toContain('use your audio languages')
-    expect(emptySubtitleText(draft({ choice: 'on', audio: ['es'] }))).toBe('No subtitle language yet. Add one below.')
+  it('says an empty list plays with the household’s, and subtitles fall back to the audio languages only when they will', () => {
+    expect(emptySubtitleText(draft({ choice: 'foreign', audio: ['es'] }))).toBe('None of your own, so the household’s are used, or your audio languages where it has none.')
+    expect(emptySubtitleText(draft({ choice: 'on', audio: ['es'] }))).toBe('None of your own, so the household’s are used.')
+    expect(emptySubtitleText(draft({ choice: 'foreign' }))).toBe('None of your own, so the household’s are used.')
   })
 })
 
