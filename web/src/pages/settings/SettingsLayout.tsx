@@ -115,11 +115,12 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
           {unmatched.toLocaleString()}
         </span>
       ),
-    // New while an entry of Setup & features is new to this admin: the page itself, and the entry's own tabs.
-    features: () => marks.features && <NewMark />,
-    ai: () => marks.ai && <NewMark />,
-    'server-ai': () => marks['server-ai'] && <NewMark />,
     security: (current) => protection?.enabled && <span className={`text-xs font-medium ${current ? 'md:text-emerald-700' : ''} text-emerald-400`}>On</span>,
+  }
+  // New while an entry of Setup & features is new to this admin: the page itself, and each new entry's own tabs, beside any count they show.
+  for (const tab of Object.keys(marks) as SettingsTab[]) {
+    const own = extra[tab]
+    extra[tab] = (current) => <>{own?.(current)}<NewMark /></>
   }
 
   const tabs = shownTabs(holds)

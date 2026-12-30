@@ -41,6 +41,24 @@ afterEach(() => {
 
 const tab = (name: string) => [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Settings sections"] a')].find((a) => (a.textContent ?? '').includes(name))!
 
+describe('the sidebar’s New marks', () => {
+  it('are on Setup & features and on each new card’s own tab, and nowhere else', async () => {
+    const { auth } = app()
+    await draw(router.routeTree, { path: '/settings', auth })
+    const marked = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Settings sections"] a')]
+      .filter((a) => [...a.querySelectorAll('span')].some((m) => m.textContent === 'New'))
+      .map((a) => a.getAttribute('href'))
+    expect(marked.sort()).toEqual(['/settings/features', '/settings/history'])
+  })
+
+  it('are on no tab once nothing is new', async () => {
+    const { auth } = app({ page: 'v3.5.2', strip: 'v3.5.2' })
+    await draw(router.routeTree, { path: '/settings', auth })
+    const news = [...document.querySelectorAll('nav[aria-label="Settings sections"] a span')].filter((m) => m.textContent === 'New')
+    expect(news).toEqual([])
+  })
+})
+
 describe('Setup & features is recorded as seen', () => {
   it('not when Settings goes on to its own tab: the New marks stay', async () => {
     const { s, auth } = app()
