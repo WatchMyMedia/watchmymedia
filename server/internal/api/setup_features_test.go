@@ -618,8 +618,7 @@ func TestCheckOutsideAddress(t *testing.T) {
 	elsewhere := serve(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, thisServer+"/api/server", http.StatusFound)
 	})
-	var sameHost string
-	sameHost = serve(func(w http.ResponseWriter, r *http.Request) {
+	sameHost := serve(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/moved/api/server", http.StatusMovedPermanently)
 	})
 	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
