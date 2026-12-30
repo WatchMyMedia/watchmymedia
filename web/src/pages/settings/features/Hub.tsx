@@ -43,7 +43,7 @@ export function FeaturesHub() {
   const guide = setupGuide(BASICS.map((basic) => ({ basic, view: view(basic) })), putAway)
   const found = troubles(FEATURES.map((entry) => ({ entry, view: view(entry) })))
   const fresh = newEntries(CARDS, seen.data ?? undefined, running)
-  const head = headWords({ name: settings.data?.serverName ?? '', guide, cards: CARDS.map(view), attention: found.length, newCount: fresh.length, version })
+  const head = headWords({ name: server.data?.name ?? '', guide, cards: CARDS.map(view), attention: found.length, newCount: fresh.length, version })
 
   useMarkSeenOnLeave(seen.data !== null && seen.data !== undefined)
   const [panel, setPanel] = useState(false)
@@ -94,7 +94,7 @@ export function FeaturesHub() {
 function useMarkSeenOnLeave(kept: boolean) {
   const qc = useQueryClient()
   const keptNow = useRef(kept)
-  keptNow.current = kept
+  useEffect(() => { keptNow.current = kept }, [kept])
   useEffect(() => () => {
     if (!keptNow.current) return
     markFeaturesSeen({ page: true })
@@ -133,7 +133,7 @@ function Attention({ found }: { found: ReturnType<typeof troubles> }) {
 function NewBox({ entries, views, version, notes }: { entries: Feature[]; views: (e: Feature) => View; version: string; notes: boolean }) {
   const id = useId()
   return (
-    <section aria-labelledby={id} className="rounded-xl border border-amber-800 bg-amber-950/20 p-4">
+    <section aria-labelledby={id} className="rounded-xl border border-accent/40 bg-accent/5 p-4">
       <h3 id={id} className="text-lg font-semibold tracking-tight">New in {version}</h3>
       <ul className="mt-2 divide-y divide-line">
         {entries.map((e) => {

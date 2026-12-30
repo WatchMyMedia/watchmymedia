@@ -7,6 +7,7 @@ import { BASICS, CARDS } from '../../lib/features'
 import { setupGuide } from '../../lib/featuresPage'
 import { addedWords, homeStrip, stepsLeftWords } from '../../lib/featuresSeen'
 import { HrefLink } from '../settings/Frame'
+import { useNow } from '../useNow'
 import { entryView, useReplies } from './replies'
 
 // Dismissing the setup strip is kept in this browser, for this admin: the
@@ -44,7 +45,7 @@ export function HomeStrips() {
   const server = useQuery(serverQuery)
   const [dismissed, setDismissed] = useState(() => stepsDismissed(user))
   const [gone, setGone] = useState(false)
-  const now = Date.now()
+  const now = useNow()
   const guide = setupGuide(BASICS.map((basic) => {
     const v = entryView(basic, replies, now, user)
     return { basic, view: v.kind === 'state' ? v : { kind: v.kind } }
@@ -67,7 +68,7 @@ export function HomeStrips() {
   const gold = strip.kind !== 'steps'
   const open = strip.kind === 'steps' ? 'See them' : strip.kind === 'version' ? 'See what’s new' : 'Open it'
   return (
-    <div role="status" className={`mb-5 flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-xl border p-4 text-sm text-neutral-300 ${gold ? 'border-amber-800 bg-amber-950/30' : 'border-line bg-surface'}`}>
+    <div role="status" className={`mb-5 flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-xl border p-4 text-sm text-neutral-300 ${gold ? 'border-accent/40 bg-accent/10' : 'border-line bg-surface'}`}>
       <p className="min-w-0 flex-1 basis-64">
         {strip.kind === 'steps' && <><strong className="text-neutral-100">{strip.left.length === 1 ? '1 setup step left:' : `${strip.left.length} setup steps left:`}</strong> {stepsLeftWords(strip.left)}.</>}
         {strip.kind === 'version' && <><strong className="text-neutral-100">New in {strip.version}:</strong> {addedWords(strip.names)}.</>}

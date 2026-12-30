@@ -25,6 +25,11 @@ export function withOrigin(href: string, origin: FlowOrigin): string {
   return `${path}${sep}from=${origin}${hash ? `#${hash}` : ''}`
 }
 
+/** A task opened from Setup & features: a Settings address comes back to the page; others go as they are. */
+export function fromFeatures(href: string): string {
+  return href.startsWith('/settings/') ? withOrigin(href, 'features') : href
+}
+
 /** What Exit names and opens: one level up from the task, or where it was opened from. */
 export function exitFor(origin: FlowOrigin | null, parent: Crumb): { label: string; href: string } {
   if (origin === 'features') return { label: 'Setup & features', href: FEATURES_HREF }

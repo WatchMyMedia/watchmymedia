@@ -3,7 +3,7 @@ import { Icon } from '../../../components/Icon'
 import { Button } from '../../../components/settings/Frame'
 import { useGo } from '../../../components/settings/hooks'
 import { closedBrowserWords } from '../../../lib/featuresPage'
-import { taskHref } from './Parts'
+import { fromFeatures } from '../../../lib/flowOrigin'
 
 function Check({ ok, title, children, action }: { ok: boolean; title: string; children: ReactNode; action?: ReactNode }) {
   return (
@@ -42,7 +42,7 @@ export function NotificationsPanel({ outside, onClose }: { outside?: string; onC
         <Check
           ok={closed.ok}
           title={closed.title}
-          action={!closed.ok && <Button small guarded onClick={() => go(taskHref('/settings/security/away'))}>Set up Away from home</Button>}
+          action={!closed.ok && <Button small guarded onClick={() => go(fromFeatures('/settings/security/away'))}>Set up Away from home</Button>}
         >
           {closed.body}
         </Check>

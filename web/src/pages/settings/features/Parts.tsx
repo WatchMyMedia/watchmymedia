@@ -5,18 +5,13 @@ import { Button, HrefLink, Pill } from '../../../components/settings/Frame'
 import { useGo } from '../../../components/settings/hooks'
 import type { Card, Feature, Task } from '../../../lib/features'
 import { buttonFor, FAILED_PILL, failedLine, STATE_PILL, type View } from '../../../lib/featuresPage'
-import { withOrigin } from '../../../lib/flowOrigin'
-
-/** A task opened from the page comes back to it. */
-export function taskHref(href: string): string {
-  return href.startsWith('/settings/') ? withOrigin(href, 'features') : href
-}
+import { fromFeatures } from '../../../lib/flowOrigin'
 
 /** A task's button: guarded tasks carry the lock away from home. */
 export function TaskButton({ task, primary, small, full, onClick }: { task: Task; primary?: boolean; small?: boolean; full?: boolean; onClick?: () => void }) {
   const go = useGo()
   return (
-    <Button small={small} variant={primary ? 'primary' : 'secondary'} guarded={task.guarded} className={full ? 'w-full sm:w-auto' : ''} onClick={onClick ?? (() => go(taskHref(task.href)))}>
+    <Button small={small} variant={primary ? 'primary' : 'secondary'} guarded={task.guarded} className={full ? 'w-full sm:w-auto' : ''} onClick={onClick ?? (() => go(fromFeatures(task.href)))}>
       {task.label}
     </Button>
   )
@@ -111,5 +106,5 @@ export function StepMark({ n, done, tone }: { n: number; done?: boolean; tone?: 
 
 /** A link the size of a button's line, for Change, Bring back and the like. */
 export function RowLink({ href, children }: { href: string; children: ReactNode }) {
-  return <HrefLink href={taskHref(href)} className="inline-flex min-h-[36px] items-center text-sm text-neutral-200 underline hover:text-neutral-100">{children}</HrefLink>
+  return <HrefLink href={fromFeatures(href)} className="inline-flex min-h-[36px] items-center text-sm text-neutral-200 underline hover:text-neutral-100">{children}</HrefLink>
 }
