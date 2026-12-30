@@ -33,11 +33,17 @@ function Modal({ children, onClose, className, returnFocus }: {
   </LayerContext.Provider>, document.getElementById('root') ?? document.body)
 }
 
-export type DialogAction = Omit<ButtonProps, 'autoFocus'> & { label: string; safe?: boolean }
+export type DialogAction = Omit<ButtonProps, 'autoFocus'> & {
+  label: string
+  safe?: boolean
+  /** Focus starts here though Return chooses another: a question about what the last press asked for, which loses nothing. */
+  start?: boolean
+}
 
 /**
  * A centred confirmation: a title, a few lines, and its buttons. Focus
- * starts on the safe one (Stay, Keep, Cancel), which Return also chooses.
+ * starts on the safe one (Stay, Keep, Cancel), which Return also chooses,
+ * or on the one marked `start`.
  * Lines that run past the screen scroll between the title and the
  * buttons (`ReadArea`); `foot` is under the buttons.
  */
@@ -48,7 +54,7 @@ export function Dialog({ icon, title, children, actions, onCancel, narrow, foot 
       <h2 className="tv-dialog__title">{title}</h2>
       {children && <ReadArea id="dialog/read" label={title} className="tv-dialog__read" viewClass="tv-dialog__body">{children}</ReadArea>}
       <div className="tv-dialog__actions">
-        {actions.map(({ label, safe, ...a }) => <Button key={a.id} {...a} autoFocus={safe}>{label}</Button>)}
+        {actions.map(({ label, safe, start, ...a }) => <Button key={a.id} {...a} autoFocus={start || safe}>{label}</Button>)}
       </div>
       {foot}
     </section>
