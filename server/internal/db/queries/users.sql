@@ -3,18 +3,21 @@ SELECT COUNT(*) FROM users;
 
 -- name: CreateUser :one
 -- features_seen_page and features_seen_strip are the server's version as
--- the account is made: nothing it had then is new to the account.
+-- the account is made: nothing it had then is new to the account. Its
+-- features_seen_setup_strip stays '': it has setup's steps still to see.
 INSERT INTO users (id, name, password_hash, is_admin, features_seen_page, features_seen_strip)
 VALUES ((SELECT last_id + 1 FROM account_sequence WHERE singleton = 1), ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: GetFeaturesSeen :one
-SELECT features_seen_page, features_seen_strip FROM users WHERE id = ?;
+SELECT features_seen_page, features_seen_strip, features_seen_setup_strip FROM users WHERE id = ?;
 
 -- name: MarkFeaturesSeen :exec
--- Sets the version of what was seen: the page's, the strip's, or both.
+-- Sets the version of what was seen: the page's, the strip's, the setup
+-- strip's, or any of them together.
 UPDATE users SET
     features_seen_page = CASE WHEN CAST(sqlc.arg(page) AS INTEGER) = 1 THEN CAST(sqlc.arg(version) AS TEXT) ELSE features_seen_page END,
-    features_seen_strip = CASE WHEN CAST(sqlc.arg(strip) AS INTEGER) = 1 THEN CAST(sqlc.arg(version) AS TEXT) ELSE features_seen_strip END
+    features_seen_strip = CASE WHEN CAST(sqlc.arg(strip) AS INTEGER) = 1 THEN CAST(sqlc.arg(version) AS TEXT) ELSE features_seen_strip END,
+    features_seen_setup_strip = CASE WHEN CAST(sqlc.arg(setup_strip) AS INTEGER) = 1 THEN CAST(sqlc.arg(version) AS TEXT) ELSE features_seen_setup_strip END
 WHERE id = sqlc.arg(id);
 
 -- name: ListSignInAddressesSince :many

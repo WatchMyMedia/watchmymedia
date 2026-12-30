@@ -157,8 +157,9 @@ func reachedFromOutside(ctx context.Context, deps Deps) bool {
 // MarkFeaturesSeenInput says what an admin has now seen.
 type MarkFeaturesSeenInput struct {
 	Body struct {
-		Page  bool `json:"page,omitempty" required:"false" doc:"Setup & features was opened: what the server's version has is seen."`
-		Strip bool `json:"strip,omitempty" required:"false" doc:"Home's note of new features was put away."`
+		Page       bool `json:"page,omitempty" required:"false" doc:"Setup & features was opened: what the server's version has is seen."`
+		Strip      bool `json:"strip,omitempty" required:"false" doc:"Home's note of new features was put away."`
+		SetupStrip bool `json:"setupStrip,omitempty" required:"false" doc:"Home's steps of setup left to do were put away."`
 	}
 }
 
@@ -173,7 +174,7 @@ func featuresSeenFor(ctx context.Context, deps Deps, u auth.User) *auth.Features
 		deps.Log.WarnContext(ctx, "could not read what an admin has seen of the features", "err", err)
 		return nil
 	}
-	return &auth.FeaturesSeen{Page: row.FeaturesSeenPage, Strip: row.FeaturesSeenStrip}
+	return &auth.FeaturesSeen{Page: row.FeaturesSeenPage, Strip: row.FeaturesSeenStrip, SetupStrip: row.FeaturesSeenSetupStrip}
 }
 
 func registerFeaturesSeen(h huma.API, deps Deps) {
@@ -185,7 +186,7 @@ func registerFeaturesSeen(h huma.API, deps Deps) {
 		Method:        http.MethodPost,
 		Path:          Prefix + "/auth/me/features-seen",
 		Summary:       "Say what of the server's features an admin has seen (admin)",
-		Description:   "Keeps this server's own version, as getServer gives it, as what the signed-in admin has seen: of Setup & features with page, of Home's note of new features with strip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.",
+		Description:   "Keeps this server's own version, as getServer gives it, as what the signed-in admin has seen: of Setup & features with page, of Home's note of new features with strip, of Home's steps of setup left to do with setupStrip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.",
 		Tags:          []string{"auth"},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *MarkFeaturesSeenInput) (*struct{}, error) {
@@ -196,10 +197,10 @@ func registerFeaturesSeen(h huma.API, deps Deps) {
 		if !u.IsAdmin {
 			return nil, huma.Error403Forbidden("only admins have the server's features to see")
 		}
-		if !in.Body.Page && !in.Body.Strip {
+		if !in.Body.Page && !in.Body.Strip && !in.Body.SetupStrip {
 			return nil, nil
 		}
 		return nil, deps.Queries.MarkFeaturesSeen(ctx, db.MarkFeaturesSeenParams{
-			Page: db.BoolInt(in.Body.Page), Strip: db.BoolInt(in.Body.Strip), Version: deps.Version, ID: u.ID})
+			Page: db.BoolInt(in.Body.Page), Strip: db.BoolInt(in.Body.Strip), SetupStrip: db.BoolInt(in.Body.SetupStrip), Version: deps.Version, ID: u.ID})
 	})
 }

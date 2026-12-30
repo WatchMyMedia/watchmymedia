@@ -7,6 +7,7 @@ import (
 
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/db/dbtest"
 )
 
@@ -55,7 +56,7 @@ func TestStartKnowsTheVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen, err := q.GetFeaturesSeen(ctx, u.ID)
-	if err != nil || seen.FeaturesSeenPage != "v3.6.0" {
-		t.Errorf("a new admin has seen %+v (%v)", seen, err)
+	if err != nil || seen != (db.GetFeaturesSeenRow{FeaturesSeenPage: "v3.6.0", FeaturesSeenStrip: "v3.6.0"}) {
+		t.Errorf("a new admin has seen %+v (%v), want the version for the page and the strip and nothing of setup's steps", seen, err)
 	}
 }

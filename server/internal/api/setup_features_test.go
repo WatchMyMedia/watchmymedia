@@ -444,19 +444,32 @@ func TestFeaturesSeen(t *testing.T) {
 	if seen := status(); *seen != (auth.FeaturesSeen{Page: "v3.6.0", Strip: "v3.6.0"}) {
 		t.Errorf("after both %+v", seen)
 	}
+	if code := mark(e.client, `{"setupStrip":true}`); code != http.StatusNoContent {
+		t.Fatalf("setup strip -> %d", code)
+	}
+	if seen := me(e.client).FeaturesSeen; *seen != (auth.FeaturesSeen{Page: "v3.6.0", Strip: "v3.6.0", SetupStrip: "v3.6.0"}) {
+		t.Errorf("after setup's steps %+v", seen)
+	}
 	// A version is the server's own: a client can't send one.
 	if code := mark(e.client, `{"page":true,"version":"v9.9.9"}`); code != http.StatusUnprocessableEntity {
 		t.Errorf("sending a version -> %d", code)
 	}
 
-	// An account made now starts at the server's version; a member has
-	// nothing to see and can't say so.
+	// An account made now starts at the server's version, but for setup's
+	// steps, which a new admin still has to do; a member has nothing to see
+	// and can't say so.
 	if r := doJSON(t, e.client, http.MethodPost, e.URL+"/api/users", `{"name":"sam","password":"password3","isAdmin":true}`, nil); r.StatusCode != http.StatusCreated {
 		t.Fatalf("new admin -> %d", r.StatusCode)
 	}
 	sam := deviceLogin(t, e.URL, "sam", "password3", "sams-tablet", "Sam's tablet")
 	if seen := me(nil, "Authorization", "Bearer "+sam.Token).FeaturesSeen; seen == nil || *seen != (auth.FeaturesSeen{Page: "v3.6.0", Strip: "v3.6.0"}) {
 		t.Errorf("a new admin has seen %+v", seen)
+	}
+	if code := mark(nil, `{"setupStrip":true}`, "Authorization", "Bearer "+sam.Token); code != http.StatusNoContent {
+		t.Fatalf("a new admin's setup strip -> %d", code)
+	}
+	if seen := me(nil, "Authorization", "Bearer "+sam.Token).FeaturesSeen; *seen != (auth.FeaturesSeen{Page: "v3.6.0", Strip: "v3.6.0", SetupStrip: "v3.6.0"}) {
+		t.Errorf("a new admin after setup's steps %+v", seen)
 	}
 	createUser(t, e, "robin", "password2")
 	robin := deviceLogin(t, e.URL, "robin", "password2", "robins-phone", "Robin's phone")
