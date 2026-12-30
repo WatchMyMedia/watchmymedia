@@ -419,9 +419,10 @@ languages only while none are set there. A video still starts on a subtitle trac
 household’s languages.
 
 In the web app the household’s languages are one list for both, set in first-run setup or under
-Settings › Audio & subtitles › Languages for the household. Audio & subtitles shows someone who
-hasn’t chosen their own the household’s list as the household’s, under Yours, with Choose my own;
-saving anything else there leaves them the household’s.
+Settings › Audio & subtitles › Languages for the household. Audio & subtitles shows them under
+Yours with Choose my own, which starts the person’s lists from the household’s, and Keep the
+household’s, which goes back before anything is changed; saving anything else on the page leaves
+them the household’s.
 
 Subtitle size (Smaller, Normal, Larger, Largest), in Settings › Audio & subtitles, is each
 person's too, and each app draws its subtitles at it; subtitles drawn with their own styles

@@ -43,9 +43,10 @@ export function awayChange(answer: 'home' | 'away'): SettingsChange {
 }
 
 /**
- * Finishing or leaving setup marks this version seen, both the page and
- * Home's strip, so nothing is New to someone who has just arrived. The
- * server writes its own version. A refusal changes nothing setup shows.
+ * Leaving setup, by finishing it or any other way, marks this version seen,
+ * both the page and Home's strip, so nothing is New to someone who has just
+ * arrived. The server writes its own version. A refusal changes nothing
+ * setup shows.
  */
 export function markFeaturesSeen() {
   return api.POST('/api/auth/me/features-seen', { body: { page: true, strip: true } }).catch(() => undefined)

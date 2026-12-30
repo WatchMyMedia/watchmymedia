@@ -45,7 +45,7 @@ let shown: { flow: string; index: number } | null = null
  * The page's Settings sidebar and app bar are not drawn while it is open.
  */
 export function FlowFrame({
-  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed, leaving, arrived, exit: exitTo, phoneLine, doneAfterSteps,
+  tab, crumbs, steps, current, stepHref, title, lede, finished, help, back, skip, next, extra, children, wide, keptOut, forMembers, whenClosed, leaving, arrived, exit: exitTo, phoneLine, doneAfterSteps, ownForms,
 }: {
   tab: SettingsTab
   crumbs: Crumb[]
@@ -85,6 +85,13 @@ export function FlowFrame({
   doneAfterSteps?: boolean
   /** The stepper's line on phones, in place of "Step 2 of 4 · …". */
   phoneLine?: string
+  /**
+   * The step's fields are forms of their own, each with its own button (a
+   * folder's Add library, a tuner's Test this address): the frame draws no
+   * form around them, since a form inside a form is no form to a browser,
+   * and its filled button then runs on a press alone.
+   */
+  ownForms?: boolean
 }) {
   const auth = useAuth()
   const go = useGo()
@@ -209,9 +216,13 @@ export function FlowFrame({
       </header>
       {steps && steps.length > 1 && current && !member && <Stepper steps={steps} current={current} stepHref={finished || closed ? undefined : stepHref} phoneLine={phoneLine} finished={doneAfterSteps ? !!finished : undefined} />}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-10 md:px-7">
-        <form id={formId} onSubmit={submit} noValidate className={wide ? '' : 'max-w-4xl'}>
-          {body}
-        </form>
+        {ownForms ? (
+          <div className={wide ? '' : 'max-w-4xl'}>{body}</div>
+        ) : (
+          <form id={formId} onSubmit={submit} noValidate className={wide ? '' : 'max-w-4xl'}>
+            {body}
+          </form>
+        )}
       </main>
       {(back || skip || footerNext || extra || returning) && (
         <footer className="sticky bottom-0 z-20 border-t border-line bg-surface/95 backdrop-blur">
@@ -223,7 +234,7 @@ export function FlowFrame({
             {!member && !closed && (!returning || returning.keep) && extra}
             {!member && !closed && returning?.second && <FooterButton action={{ variant: 'secondary', label: returning.second.label, href: returning.second.href }} className="flex-1 sm:flex-none" />}
             {skip && !member && !closed && <FooterButton action={{ variant: 'secondary', ...skip }} className="flex-1 sm:flex-none" />}
-            {footerNext && <FooterButton action={{ variant: 'primary', ...footerNext }} submitFor={footerNext.href ? undefined : formId} className="basis-full sm:basis-auto" />}
+            {footerNext && <FooterButton action={{ variant: 'primary', ...footerNext }} submitFor={footerNext.href || ownForms ? undefined : formId} className="basis-full sm:basis-auto" />}
           </div>
         </footer>
       )}

@@ -226,9 +226,10 @@ function AddedStep({ frame, source, first }: { frame: Frame; source: LiveSource;
 
 /**
  * First-run setup's Live TV step: the same Address and What was found
- * screens as Settings, in place, with their own buttons.
+ * screens as Settings, in place, with their own buttons. `onTyped` hears
+ * whether an address is typed and not yet saved, for setup's leave check.
  */
-export function SetupTuner() {
+export function SetupTuner({ onTyped }: { onTyped?: (typed: boolean) => void } = {}) {
   const [address, setAddress] = useState('')
   const [name, setName] = useState('')
   const [tested, setTested] = useState<Tested | null>(null)
@@ -236,6 +237,9 @@ export function SetupTuner() {
   const test = useMutation({ mutationFn: testLiveSource })
   const add = useLiveMutation(({ address, name }: { address: string; name: string }) => addLiveSource(address, name))
   const trimmed = address.trim()
+  const typed = !!trimmed || !!tested
+  useEffect(() => { onTyped?.(typed) }, [typed, onTyped])
+  useEffect(() => () => onTyped?.(false), [onTyped])
   const runTest = () => {
     if (!trimmed || test.isPending) return
     add.reset()

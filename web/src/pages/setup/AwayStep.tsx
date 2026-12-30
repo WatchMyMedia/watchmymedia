@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { settingsQuery, useUpdateSettings } from '../../api/settings'
 import { awayAnswerOf, awayChange } from '../../api/setup'
-import { Card, Choice, Message, SectionLabel } from '../../components/settings/Frame'
+import { Button, Card, Choice, LoadingRows, Message, SectionLabel } from '../../components/settings/Frame'
 import { errorText, useGo } from '../../components/settings/hooks'
 import { Icon } from '../../components/Icon'
 import { AWAY_TASK_FROM_SETUP } from '../../lib/setupRules'
@@ -22,17 +22,31 @@ export function AwayStep({ ctx }: { ctx: SetupContext }) {
   const move = useSetupMove()
   const go = useGo()
   const saved = awayAnswerOf(settings.data)
-  const [answer, setAnswer] = useState<'home' | 'away'>(saved || 'home')
+  // The saved answer until one is chosen here: a step opened before the settings arrive shows it once they do.
+  const [picked, setPicked] = useState<'home' | 'away' | null>(null)
+  const answer = picked ?? (saved || 'home')
   const [going, setGoing] = useState<'later' | 'now' | null>(null)
   const next = nextLabel(ctx)
   const ready = ctx.facts?.awayReady ?? false
   const saveThen = (value: 'home' | 'away', then: () => void, which: 'later' | 'now' | null = null) => {
     setGoing(which)
     if (saved === value) return then()
-    update.mutate(awayChange(value), { onSuccess: then, onSettled: () => setGoing(null) })
+    update.mutate(awayChange(value), { onSuccess: () => { setPicked(null); then() }, onSettled: () => setGoing(null) })
   }
   const continueLabel = `Save and continue to ${next.label ?? 'the last screen'}`
   const away = answer === 'away'
+  if (!settings.data) {
+    // Until the saved answer is known nothing is chosen, so nothing can be saved over it.
+    return (
+      <SetupFrame ctx={ctx} title="Will anyone watch away from home?" lede="On another network: at work, on a trip, at a relative’s." back={backTo(ctx)}>
+        {settings.isError ? (
+          <Message tone="err" title="Couldn’t load the server’s settings" actions={<Button small onClick={() => void settings.refetch()}>Try again</Button>}>
+            {errorText(settings.error)} The answer can be saved once they load.
+          </Message>
+        ) : <LoadingRows rows={2} />}
+      </SetupFrame>
+    )
+  }
   return (
     <SetupFrame
       ctx={ctx}
@@ -43,14 +57,14 @@ export function AwayStep({ ctx }: { ctx: SetupContext }) {
       skip={away && !ready ? { label: 'Keep it for later', onClick: () => saveThen('away', () => move(next.key), 'later'), busy: update.isPending && going === 'later', disabled: update.isPending } : undefined}
       next={away && !ready
         ? { label: 'Set it up now', onClick: () => saveThen('away', () => go(AWAY_TASK_FROM_SETUP), 'now'), busy: update.isPending && going === 'now', disabled: update.isPending, onward: true }
-        : { label: continueLabel, onClick: () => saveThen(answer, () => move(next.key)), busy: update.isPending, busyLabel: 'Saving…', disabled: !settings.data }}
+        : { label: continueLabel, onClick: () => saveThen(answer, () => move(next.key)), busy: update.isPending, busyLabel: 'Saving…' }}
     >
       <fieldset className="border-0 p-0">
         <legend className="sr-only">Will anyone watch away from home?</legend>
-        <Choice name="away" value="home" checked={answer === 'home'} disabled={update.isPending} onChange={() => { setAnswer('home'); update.reset() }} title="Only at home for now">
+        <Choice name="away" value="home" checked={answer === 'home'} disabled={update.isPending} onChange={() => { setPicked('home'); update.reset() }} title="Only at home for now">
           Phones, TVs and browsers on your home network, or on your tailnet. Nothing more to set up, and you can change the answer in Setup &amp; features.
         </Choice>
-        <Choice name="away" value="away" checked={away} disabled={update.isPending} onChange={() => { setAnswer('away'); update.reset() }} title="Away from home too">
+        <Choice name="away" value="away" checked={away} disabled={update.isPending} onChange={() => { setPicked('away'); update.reset() }} title="Away from home too">
           People sign in from other networks, at a name that reaches this server.
         </Choice>
       </fieldset>

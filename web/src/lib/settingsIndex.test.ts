@@ -50,9 +50,9 @@ describe('settingsSearchGroups', () => {
   it('finds every subtitle setting for “sub”, and only those', () => {
     const r = searchGroups(settingsSearchGroups(everything), 'sub')
     expect(r.groups.map((g) => [g.id, g.items.map((i) => i.name.text)])).toEqual([
-      ['subtitles', ['Subtitle languages', 'Start subtitles', 'Automatic download', 'Subtitle size', 'OpenSubtitles account', 'Fallback languages', 'Languages for the household', 'Who can download']],
+      ['subtitles', ['Subtitle languages', 'Start subtitles', 'Automatic download', 'Subtitle size', 'OpenSubtitles account', 'Fallback languages', 'Who can download']],
     ])
-    expect(r.count).toBe(9)
+    expect(r.count).toBe(8)
   })
 })
 
