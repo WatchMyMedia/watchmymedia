@@ -11,6 +11,14 @@ import WMMModel
 /// recycling bin; other movies in Radarr, with one; every fifth movie
 /// (by id) and the episodes of shows Sonarr doesn't hold are managed by
 /// neither, so they stay. Sonarr holds Harbor Lights and Copperline.
+///
+/// As the server does, each preview gives a check, and a start deletes only
+/// what the preview with that check said goes: without a good one it is
+/// refused (`delete-unchecked`). An app in ``unanswering`` doesn't answer,
+/// so its titles are left out; a movie in ``titleFails`` is left out on its
+/// own. `-fakesDeleteFails <list>` sets them in a debug build: an app's
+/// name, a movie's id, or `check` for a start that finds its check
+/// forgotten, as after the server restarted (``applyFails(_:)``).
 @MainActor
 public final class FakeBulkRepository: BulkRepository {
     private let library: FakeLibraryRepository
@@ -25,10 +33,25 @@ public final class FakeBulkRepository: BulkRepository {
     public var seerr: String? = "Seerr"
     /// Wants the password again before a delete: the fake admin is away from home and hasn't confirmed it.
     public var wantsPassword = false
+    /// The apps that don't answer ("Radarr", "Radarr 4K", "Sonarr"): what they hold is left out.
+    public var unanswering: Set<String> = []
+    /// Movies whose own call fails, and why: each is left out on its own.
+    public var titleFails: [Int: String] = [:]
+    /// The next start finds no record of its check, as after a restart, and is refused.
+    public var forgetsNextCheck = false
+    /// Awaited by each preview, so a test can hold one while it looks at the sheet.
+    public var previewWait: (@MainActor () async -> Void)?
+    /// The next start's refusal, for tests of one the sheet can't bring about.
+    public var refusesNextStart: APIError?
     /// Every mark sent, for tests.
     public private(set) var sent: [(BulkWatchAction, BulkTitles)] = []
     public private(set) var throughSent: [(episodeID: Int, preview: Bool)] = []
-    public private(set) var deletesStarted: [(BulkTitles, BulkDeleteChoices)] = []
+    /// Every start that went ahead, with the check it kept to.
+    public private(set) var deletesStarted: [(BulkTitles, BulkDeleteChoices, String)] = []
+    /// Every check a start sent, refused or not.
+    public private(set) var checksSent: [String?] = []
+    /// What each check's preview said goes, as the server keeps it.
+    private var checks: [String: (titles: BulkTitles, plan: Plan)] = [:]
     private var undos: [String: [WatchTarget: Bool?]] = [:]
     private var hides: [String: (targets: [WatchTarget], hidden: Bool)] = [:]
     private var listUndos: [String: (id: Int, added: [WatchlistKey])] = [:]
@@ -166,84 +189,113 @@ public final class FakeBulkRepository: BulkRepository {
         await FakeLatency.wait()
         try checkAdmin()
         try check(titles.count)
-        let plan = Self.plan(titles)
+        await previewWait?()
+        let plan = plan(titles)
         var apps: [BulkDeleteApp] = []
-        for (name, group) in [("Radarr", plan.radarr), ("Radarr 4K", plan.radarr4K)] where !group.isEmpty {
+        for (name, group) in [("Radarr", plan.radarr), ("Radarr 4K", plan.radarr4K)] {
+            let failed = plan.leftOut.count { $0.app == name && $0.error == nil }
+            guard !group.isEmpty || failed > 0 else { continue }
             apps.append(BulkDeleteApp(connection: name, kind: .radarr, titles: group.count, files: group.count, sizeBytes: group.reduce(0) { $0 + $1.size },
-                                      recycleBin: name == "Radarr" ? "/data/recycle" : nil, recycleDays: name == "Radarr" ? 7 : 0))
+                                      recycleBin: name == "Radarr" && failed == 0 ? "/data/recycle" : nil, recycleDays: name == "Radarr" && failed == 0 ? 7 : 0,
+                                      unreachable: failed, error: failed > 0 ? Self.noAnswer : nil))
         }
-        if !plan.sonarr.isEmpty {
+        let failedShows = plan.leftOut.count { $0.app == "Sonarr" && $0.error == nil }
+        if !plan.sonarr.isEmpty || failedShows > 0 {
             let shows = Set(plan.sonarr.map { $0.id / 1000 }).count
             apps.append(BulkDeleteApp(connection: "Sonarr", kind: .sonarr, titles: shows, files: plan.sonarr.count, sizeBytes: plan.sonarr.reduce(0) { $0 + $1.size },
-                                      recycleBin: "/data/recycle", recycleDays: 7))
+                                      recycleBin: failedShows == 0 ? "/data/recycle" : nil, recycleDays: failedShows == 0 ? 7 : 0,
+                                      unreachable: failedShows, error: failedShows > 0 ? Self.noAnswer : nil))
         }
-        let going = plan.radarr + plan.radarr4K + plan.sonarr
+        let going = plan.going
+        let token = "check-\(nextToken())"
+        checks[token] = (titles, plan)
         return BulkDeletePreview(
-            movies: titles.movies.count, episodes: titles.episodes.count,
+            movies: titles.movies.count { id in FakeData.movies.contains { $0.id == id } }, episodes: titles.episodes.count,
             files: going.count, sizeBytes: going.reduce(0) { $0 + $1.size }, apps: apps,
             keptFiles: plan.kept.count, kept: plan.kept.map { BulkKeptTitle(type: $0.movie == nil ? .episodes : .movie, title: $0.title, id: $0.id) },
+            leftOut: plan.leftOut.map { out in
+                BulkLeftOutTitle(type: out.item.movie == nil ? .episodes : .movie, title: out.item.title, id: out.item.id,
+                                 connectionID: out.error == nil ? nil : Self.connectionID(out.app), connection: out.error == nil ? nil : out.app, error: out.error)
+            },
             seerr: seerr,
-            running: run?.isOver == false
+            running: run?.isOver == false,
+            check: token
         )
     }
 
-    public func startDelete(_ titles: BulkTitles, choices: BulkDeleteChoices) async throws -> BulkDeleteRun {
+    public func startDelete(_ titles: BulkTitles, choices: BulkDeleteChoices, check token: String?) async throws -> BulkDeleteRun {
         await FakeLatency.wait()
         try checkAdmin()
         try check(titles.count)
+        checksSent.append(token)
         if wantsPassword { throw APIError(status: 403, message: "Enter your password again.", problemType: BulkProblem.confirmPassword) }
         if run?.isOver == false { throw APIError(status: 409, message: "A delete is already running.", problemType: BulkProblem.deleteRunning) }
-        deletesStarted.append((titles, choices))
-        let plan = Self.plan(titles)
-        // A movie is a title of the run; a show's episodes are one.
-        let showIDs = Set(titles.episodes.map { $0 / 1000 })
-        let items = titles.movies.map { id in
-            BulkDeleteRun.Item(type: .movie, title: FakeData.movies.first { $0.id == id }?.title ?? "Movie", id: id, state: .waiting)
-        } + showIDs.sorted().map { show in
-            BulkDeleteRun.Item(type: .episodes, title: FakeData.show(id: show).title, id: show, episodes: titles.episodes.filter { $0 / 1000 == show }.count, state: .waiting)
+        if let refusal = refusesNextStart {
+            refusesNextStart = nil
+            throw refusal
         }
-        let started = BulkDeleteRun(id: "run-\(nextToken())", state: .running, titles: items.count, movies: titles.movies.count, episodes: titles.episodes.count, items: items)
+        if forgetsNextCheck {
+            forgetsNextCheck = false
+            checks = [:]
+        }
+        guard let token, let checked = checks[token], Self.same(checked.titles, titles) else {
+            throw APIError(status: 428, message: "Check what these delete again first.", problemType: BulkProblem.deleteUnchecked)
+        }
+        let plan = checked.plan
+        // Nothing the check said goes: nothing starts, and the check stays.
+        guard !plan.going.isEmpty else {
+            throw APIError(status: 422, message: "None of these can be deleted now.", problemType: BulkProblem.deleteNothing)
+        }
+        checks[token] = nil
+        deletesStarted.append((titles, choices, token))
+        // A movie is a title of the run, a show's episodes one; those no app
+        // manages are kept from the start, and those left out aren't there.
+        let keptMovies = Set(plan.kept.compactMap(\.movie))
+        let goingMovies = Set(plan.going.compactMap(\.movie))
+        let keptShows = Set(plan.kept.filter { $0.movie == nil }.map(\.id))
+        let goingShows = Set(plan.sonarr.map { $0.id / 1000 })
+        let movieItems: [BulkDeleteRun.Item] = titles.movies.compactMap { id in
+            guard keptMovies.contains(id) || goingMovies.contains(id) else { return nil }
+            return BulkDeleteRun.Item(type: .movie, title: FakeData.movies.first { $0.id == id }?.title ?? "Movie", id: id, state: keptMovies.contains(id) ? .kept : .waiting)
+        }
+        let showItems: [BulkDeleteRun.Item] = Set(titles.episodes.map { $0 / 1000 }).sorted().compactMap { show in
+            guard keptShows.contains(show) || goingShows.contains(show) else { return nil }
+            return BulkDeleteRun.Item(type: .episodes, title: FakeData.show(id: show).title, id: show, episodes: titles.episodes.count { $0 / 1000 == show },
+                                      state: keptShows.contains(show) ? .kept : .waiting)
+        }
+        let items = movieItems + showItems
+        let started = BulkDeleteRun(id: "run-\(nextToken())", state: .running, titles: items.count { $0.state == .waiting }, movies: goingMovies.count,
+                                    episodes: plan.sonarr.count, kept: items.count { $0.state == .kept }, items: items)
         run = started
         tell()
-        running = Task { [weak self] in await self?.work(plan, shows: showIDs.sorted(), titles: titles) }
+        running = Task { [weak self] in await self?.work(titles: titles) }
         return started
     }
 
-    private func work(_ plan: Plan, shows: [Int], titles: BulkTitles) async {
-        let keptMovies = Set(plan.kept.compactMap(\.movie))
-        var steps: [(movie: Int?, show: Int?)] = titles.movies.map { ($0, nil) }
-        steps += shows.map { (nil, $0) }
-        for (index, next) in steps.enumerated() {
+    private func work(titles: BulkTitles) async {
+        let steps = run?.items.indices.filter { run?.items[$0].state == .waiting } ?? []
+        for index in steps {
             if var current = run, current.state == .running {
                 current.items[index].state = .deleting
                 run = current
             }
             if step > .zero { try? await Task.sleep(for: step) }
             guard var current = run, current.state == .running else { break }
+            let item = current.items[index]
             current.items[index].state = .deleted
-            if let movie = next.movie {
-                if keptMovies.contains(movie) {
-                    current.kept += 1
-                    current.items[index].state = .kept
-                } else {
-                    library.deletedMovies.insert(movie)
-                    current.files += 1
-                    current.sizeBytes += Self.movieSize(movie)
-                }
-            } else if let show = next.show {
+            if item.type == .movie, let movie = item.id {
+                library.deletedMovies.insert(movie)
+                current.files += 1
+                current.sizeBytes += Self.movieSize(movie)
+            } else if let show = item.id {
                 let episodes = titles.episodes.filter { $0 / 1000 == show }
-                if FakeData.sonarrShows.contains(show) {
-                    library.deleted.formUnion(episodes)
-                    current.files += episodes.count
-                    current.sizeBytes += Int64(episodes.count) * Self.episodeSize
-                } else {
-                    current.kept += 1
-                    current.items[index].state = .kept
-                }
+                library.deleted.formUnion(episodes)
+                current.files += episodes.count
+                current.sizeBytes += Int64(episodes.count) * Self.episodeSize
             }
             current.done += 1
             run = current
-            library.changed(.library(id: next.movie == nil ? FakeData.tvLibrary : FakeData.movieLibrary))
+            library.changed(.library(id: item.type == .movie ? FakeData.movieLibrary : FakeData.tvLibrary))
             tell()
         }
         guard var last = run else { return }
@@ -336,22 +388,42 @@ public final class FakeBulkRepository: BulkRepository {
         var radarr4K: [Item] = []
         var sonarr: [Item] = []
         var kept: [Item] = []
+        /// Left out, with the app that holds them: with no error the app
+        /// itself didn't answer, with one only that title's call failed.
+        /// A show's episodes are one, by the show's id.
+        var leftOut: [(app: String, item: Item, error: String?)] = []
+
+        var going: [Item] { radarr + radarr4K + sonarr }
     }
 
     static let episodeSize: Int64 = 2_400_000_000
+    /// What the server says of an app that didn't answer.
+    static let noAnswer = "it didn’t answer"
 
     static func movieSize(_ id: Int) -> Int64 {
         FakeData.movies.first { $0.id == id }?.quality == "4K" ? 7_800_000_000 : 4_100_000_000
     }
 
-    static func plan(_ titles: BulkTitles) -> Plan {
+    static func connectionID(_ app: String) -> Int { app == "Radarr" ? 1 : app == "Radarr 4K" ? 2 : 3 }
+
+    /// The same selection, whatever the order, as the server compares them.
+    static func same(_ a: BulkTitles, _ b: BulkTitles) -> Bool {
+        Set(a.movies) == Set(b.movies) && Set(a.shows) == Set(b.shows) && Set(a.episodes) == Set(b.episodes)
+    }
+
+    func plan(_ titles: BulkTitles) -> Plan {
         var plan = Plan()
         for id in titles.movies {
             guard let movie = FakeData.movies.first(where: { $0.id == id }) else { continue }
-            let item = Item(id: id, title: movie.title, size: movieSize(id), movie: id)
+            let item = Item(id: id, title: movie.title, size: Self.movieSize(id), movie: id)
+            let app = movie.quality == "4K" ? "Radarr 4K" : "Radarr"
             if id % 5 == 4 {
                 plan.kept.append(item)
-            } else if movie.quality == "4K" {
+            } else if unanswering.contains(app) {
+                plan.leftOut.append((app, item, nil))
+            } else if let error = titleFails[id] {
+                plan.leftOut.append((app, item, error))
+            } else if app == "Radarr 4K" {
                 plan.radarr4K.append(item)
             } else {
                 plan.radarr.append(item)
@@ -360,12 +432,30 @@ public final class FakeBulkRepository: BulkRepository {
         var keptShows: Set<Int> = []
         for id in titles.episodes {
             let show = id / 1000
-            if FakeData.sonarrShows.contains(show) {
-                plan.sonarr.append(Item(id: id, title: "", size: episodeSize))
-            } else if keptShows.insert(show).inserted {
-                plan.kept.append(Item(id: show, title: FakeData.show(id: show).title, size: 0))
+            if !FakeData.sonarrShows.contains(show) {
+                if keptShows.insert(show).inserted { plan.kept.append(Item(id: show, title: FakeData.show(id: show).title, size: 0)) }
+            } else if unanswering.contains("Sonarr") {
+                if keptShows.insert(show).inserted { plan.leftOut.append(("Sonarr", Item(id: show, title: FakeData.show(id: show).title, size: 0), nil)) }
+            } else {
+                plan.sonarr.append(Item(id: id, title: "", size: Self.episodeSize))
             }
         }
         return plan
+    }
+
+    /// `-fakesDeleteFails <list>`, comma separated: an app's name doesn't
+    /// answer, a movie's id has its own call fail ("it no longer has it"),
+    /// and `check` has the first start find its check forgotten.
+    public func applyFails(_ arguments: [String]) {
+        guard let i = arguments.firstIndex(of: "-fakesDeleteFails"), i + 1 < arguments.count else { return }
+        for part in arguments[i + 1].split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) where !part.isEmpty {
+            if part == "check" {
+                forgetsNextCheck = true
+            } else if let id = Int(part) {
+                titleFails[id] = "it no longer has it"
+            } else {
+                unanswering.insert(part)
+            }
+        }
     }
 }

@@ -492,7 +492,8 @@ extension AppServices {
     /// `select` (or `-fakesSelect`) puts it at API level 52: Select on the
     /// library pages and a season's episodes, and Mark watched up to here
     /// (``FakeBulkRepository``); `-fakesAway` makes the admin away from home,
-    /// so a delete asks for the password again ("password").
+    /// so a delete asks for the password again ("password"), and
+    /// `-fakesDeleteFails` has its Radarr or Sonarr not answer.
     public static func fake(signedIn: Bool = true, chosen: Bool = true, client: ClientInfo = .fakePhone, admin: Bool = true, seerr: Bool = false, seerrLinked: Bool = true, liveTV: Bool = false, liveGuide: FakeLiveGuide? = nil, downloads: Bool = false, apiLevel: Int? = nil, recordings: Bool = false, liveAutomatic: Bool = false, rows: Bool = false, follows: Bool = false, related: Bool = false, watchlists: Bool = false, several: Bool = false, redesign: Bool = false, dialogue: Bool = false, nextUp: Bool = false, rowFormats: Bool = false, ratings: Bool = false, select: Bool = false, ai aiSetup: FakeAIRepository.Setup? = nil) -> AppServices {
         let liveTV = liveTV || liveGuide != nil || liveAutomatic
         // `-fakesAI <state>` (read here, as `-fakesLargeLibrary` is) puts the server at API level 44.
@@ -529,6 +530,7 @@ extension AppServices {
             auth.access = .away
             bulk.wantsPassword = true
         }
+        bulk.applyFails(aiArguments)
         let services = AppServices(
             servers: servers,
             auth: auth,

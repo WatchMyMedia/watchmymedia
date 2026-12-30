@@ -1218,12 +1218,21 @@ do, and the count says so. Home's rows don't select.
   watched up to here, with Undo after.
 - **Delete** (`BulkDeleteModel`, `BulkDeleteSheet`) asks once for movies
   and episodes: what each Radarr or Sonarr does, which titles no app
-  manages and stay, Remove from Radarr or Keep it unmonitored, and the
-  password away from home or when the server asks for it. The run goes on
-  on the server; its line (`DeleteRunLine`, `BulkDeleteRuns`) sits above the
-  tabs with Stop, then what it did, from delete.progress and
-  delete.finished. A tab's own page and the pages pushed over it each carry
-  the line: an inset on the first isn't seen under the others.
+  manages and stay, which a Radarr or Sonarr that didn't answer leaves out
+  (they stay too), Remove from Radarr or Keep it unmonitored, and the
+  password away from home or when the server asks for it. Its title, button
+  and list count only what goes; when nothing can go it says why, asks
+  nothing, and has only OK. The preview gives a check, and Delete sends it
+  back with the same selection: the server deletes only what that preview
+  said goes. A start refused as unchecked (428 `delete-unchecked`, as after
+  a restart) or as one that lets nothing go (422 `delete-nothing`) checks
+  again with the last preview in view, and Delete stays off until the new
+  one is here. The run goes on on the server; its line (`DeleteRunLine`,
+  `BulkDeleteRuns`) sits above the tabs with Stop, then what it did, from
+  delete.progress and delete.finished, counting what went against what was
+  to go, not the titles kept from the start. A tab's own page and the pages
+  pushed over it each carry the line: an inset on the first isn't seen
+  under the others.
 - **Apple TV** has no selecting: an episode's More has Mark watched up to
   here under Mark watched, which asks once on its own screen and says how
   many it marked, with no Undo.
@@ -1232,7 +1241,10 @@ do, and the count says so. Home's rows don't select.
 with a recycling bin, Radarr 4K without one, and Sonarr for two shows,
 Harbor Lights among them; two of the ten movies and the other shows are
 managed by neither. `-fakesAway` makes the admin away from home, so Delete
-asks for the password (`password`). `SelectSeveralTests` (WMMFeaturesTests)
+asks for the password (`password`). `-fakesDeleteFails <list>`, comma
+separated, has the fakes leave titles out: an app's name (`Radarr 4K`) for
+one that doesn't answer, a movie's id for one whose own call fails, and
+`check` for a first start the fake has no check for. `SelectSeveralTests` (WMMFeaturesTests)
 and `BulkRepositoryTests` (WMMDataTests) cover the selection and the calls,
 and `UITests/SelectSeveralTests.swift` drives the screens (the
 `WatchMyMediaE2E` scheme, as above; `make apple-test-sim` leaves `UITests/`

@@ -197,7 +197,9 @@ public struct WatchlistBulkResult: Hashable, Sendable {
 
 /// What deleting several would do, from one preview (`POST /api/delete/bulk/preview`).
 public struct BulkDeletePreview: Hashable, Sendable {
-    /// What would go: movies, whole shows, episodes of shows not going whole, recordings.
+    /// What was ticked and found: movies, whole shows, episodes of shows not
+    /// going whole, recordings. Those in ``kept`` and ``leftOut`` are among
+    /// them; ``BulkWords/going(_:titles:)`` takes them away.
     public var movies: Int
     public var shows: Int
     public var episodes: Int
@@ -218,6 +220,9 @@ public struct BulkDeletePreview: Hashable, Sendable {
     public var keptFiles: Int
     /// Titles no Radarr or Sonarr manages: they stay.
     public var kept: [BulkKeptTitle]
+    /// Titles an app that holds them couldn't say what it would do with: they
+    /// stay, and the run leaves them out even if the app answers by then.
+    public var leftOut: [BulkLeftOutTitle]
     /// The Seerr that is told, once a title.
     public var seerr: String?
     /// Another delete of several is running: this one can't start until it ends.
@@ -225,10 +230,13 @@ public struct BulkDeletePreview: Hashable, Sendable {
     /// The choices' defaults: keep in the app, and don't add again.
     public var keep: Bool
     public var exclude: Bool
+    /// Names this preview for the start, which deletes only what it said goes.
+    /// Used once, and good for ten minutes.
+    public var check: String?
 
-    public init(movies: Int = 0, shows: Int = 0, episodes: Int = 0, recordings: Int = 0, skipped: Int = 0, files: Int = 0, sizeBytes: Int64 = 0, apps: [BulkDeleteApp] = [],
-                recordedFiles: Int = 0, trailers: Int = 0, otherEpisodes: [BulkOtherEpisode] = [], keptFiles: Int = 0, kept: [BulkKeptTitle] = [], seerr: String? = nil,
-                running: Bool = false, keep: Bool = false, exclude: Bool = false) {
+    public init(movies: Int = 0, shows: Int = 0, episodes: Int = 0, recordings: Int = 0, skipped: Int = 0, files: Int = 0, sizeBytes: Int64 = 0,
+                apps: [BulkDeleteApp] = [], recordedFiles: Int = 0, trailers: Int = 0, otherEpisodes: [BulkOtherEpisode] = [], keptFiles: Int = 0, kept: [BulkKeptTitle] = [],
+                leftOut: [BulkLeftOutTitle] = [], seerr: String? = nil, running: Bool = false, keep: Bool = false, exclude: Bool = false, check: String? = nil) {
         self.movies = movies
         self.shows = shows
         self.episodes = episodes
@@ -242,14 +250,16 @@ public struct BulkDeletePreview: Hashable, Sendable {
         self.otherEpisodes = otherEpisodes
         self.keptFiles = keptFiles
         self.kept = kept
+        self.leftOut = leftOut
         self.seerr = seerr
         self.running = running
         self.keep = keep
         self.exclude = exclude
+        self.check = check
     }
 
     /// Something would go.
-    public var deletesAnything: Bool { files > 0 || movies + shows + episodes + recordings > kept.count }
+    public var deletesAnything: Bool { files > 0 || movies + shows + episodes + recordings > kept.count + leftOut.count }
 }
 
 /// A title in a delete of several, as the server names it: a movie, a show,
@@ -270,6 +280,32 @@ public struct BulkKeptTitle: Hashable, Sendable {
     }
 }
 
+/// A title a delete of several leaves out because the app that holds it
+/// couldn't say what it would do with it. With no ``connection`` and
+/// ``error``, the app itself failed, and its ``BulkDeleteApp/unreachable``
+/// and ``BulkDeleteApp/error`` say which and why; with them, this title's
+/// own call failed.
+public struct BulkLeftOutTitle: Hashable, Sendable {
+    public var type: BulkTitleType
+    public var title: String
+    /// The movie's or show's id; nil for a recording.
+    public var id: Int?
+    /// The app whose call for this title failed, when it alone failed.
+    public var connectionID: Int?
+    public var connection: String?
+    /// Why, in plain words to follow the app's name: "it no longer has it".
+    public var error: String?
+
+    public init(type: BulkTitleType, title: String, id: Int? = nil, connectionID: Int? = nil, connection: String? = nil, error: String? = nil) {
+        self.type = type
+        self.title = title
+        self.id = id
+        self.connectionID = connectionID
+        self.connection = connection
+        self.error = error
+    }
+}
+
 /// One Radarr or Sonarr in a delete of several.
 public struct BulkDeleteApp: Hashable, Sendable {
     public var connection: String
@@ -284,7 +320,9 @@ public struct BulkDeleteApp: Hashable, Sendable {
     public var recycleBin: String?
     /// Days its recycling bin keeps files; 0 when it is never emptied.
     public var recycleDays: Int
-    /// Titles it couldn't be asked about, and why for the first.
+    /// Its titles left out because it failed itself (didn't answer, refused
+    /// the API key), and why, in plain words to follow its name: "it didn’t
+    /// answer". No error when only some titles failed: those carry their own.
     public var unreachable: Int
     public var error: String?
 
@@ -334,7 +372,8 @@ public struct BulkDeleteRun: Hashable, Sendable, Identifiable {
 
     public var id: String
     public var state: State
-    /// Movies, shows and recordings in the run (a show once): what `done` counts to.
+    /// Movies, shows and recordings the run deletes (a show once): what
+    /// `done` counts to. Titles no app manages aren't among them.
     public var titles: Int
     public var done: Int
     public var movies: Int
@@ -348,7 +387,9 @@ public struct BulkDeleteRun: Hashable, Sendable, Identifiable {
     public var failed: Int
     /// Titles no app manages, which stayed.
     public var kept: Int
-    /// Each title, in the order the run takes them.
+    /// Each title, in the order the run takes them, with those no app
+    /// manages among them, kept from the start. Titles the preview left out
+    /// aren't here.
     public var items: [Item]
 
     /// A title of the run and how far it got.
@@ -438,8 +479,11 @@ public protocol BulkRepository: AnyObject {
     /// What deleting these would do (admins).
     func previewDelete(_ titles: BulkTitles) async throws -> BulkDeletePreview
 
-    /// Starts deleting them in the background; the run as it starts.
-    func startDelete(_ titles: BulkTitles, choices: BulkDeleteChoices) async throws -> BulkDeleteRun
+    /// Starts deleting them in the background; the run as it starts. `check`
+    /// is the preview's that the sheet showed, which the run keeps to:
+    /// without a good one the server refuses (`delete-unchecked`, 428), and
+    /// when that preview let nothing go it starts nothing (`delete-nothing`, 422).
+    func startDelete(_ titles: BulkTitles, choices: BulkDeleteChoices, check: String?) async throws -> BulkDeleteRun
 
     /// The run going on, or the last one since the server started; nil when there is none.
     func deleteRun() async throws -> BulkDeleteRun?
@@ -469,7 +513,7 @@ public final class UnavailableBulk: BulkRepository {
     public func addToWatchlist(_ titles: [WatchlistTitle], listID: Int) async throws -> WatchlistBulkResult { throw Self.refused }
     public func undoWatchlist(_ token: String) async throws -> BulkUndoResult { throw Self.refused }
     public func previewDelete(_ titles: BulkTitles) async throws -> BulkDeletePreview { throw Self.refused }
-    public func startDelete(_ titles: BulkTitles, choices: BulkDeleteChoices) async throws -> BulkDeleteRun { throw Self.refused }
+    public func startDelete(_ titles: BulkTitles, choices: BulkDeleteChoices, check: String?) async throws -> BulkDeleteRun { throw Self.refused }
     public func deleteRun() async throws -> BulkDeleteRun? { nil }
     public func stopDelete() async throws -> BulkDeleteRun? { nil }
     public func confirmPassword(_ password: String) async throws { throw Self.refused }
@@ -481,6 +525,11 @@ public enum BulkProblem {
     public static let tooLarge = "https://watchmy.media/problems/selection-too-large"
     public static let undoExpired = "https://watchmy.media/problems/undo-expired"
     public static let deleteRunning = "https://watchmy.media/problems/delete-running"
+    /// 428: the server has no good check of what the delete keeps to (it
+    /// restarted, or the check is used or old): check again first.
+    public static let deleteUnchecked = "https://watchmy.media/problems/delete-unchecked"
+    /// 422: the check the delete keeps to let nothing go. Nothing started.
+    public static let deleteNothing = "https://watchmy.media/problems/delete-nothing"
     public static let confirmPassword = "https://watchmy.media/problems/confirm-password"
 }
 
@@ -489,4 +538,8 @@ extension APIError {
     public var wantsPassword: Bool { status == 403 && problemType == BulkProblem.confirmPassword }
     /// An Undo sent after its minute, or after a restart.
     public var undoExpired: Bool { status == 410 || problemType == BulkProblem.undoExpired }
+    /// A delete of several the server has no good check for: check again.
+    public var deleteUnchecked: Bool { problemType == BulkProblem.deleteUnchecked || (status == 428 && problemType == nil) }
+    /// A delete of several whose check let nothing go.
+    public var deleteNothing: Bool { problemType == BulkProblem.deleteNothing }
 }

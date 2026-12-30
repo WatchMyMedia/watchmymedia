@@ -97,8 +97,62 @@ import WMMModel
           ],
           "recordedFiles": 0, "recordedSize": 0, "trailers": 0, "otherEpisodes": [], "keptFiles": 3,
           "kept": [ { "type": "movie", "title": "Borrowed Light", "id": 504 } ],
-          "choices": { "keep": false, "exclude": false }, "running": false, "maxSelection": 500, "selectedTitles": 9, "seerr": "Seerr" }
+          "choices": { "keep": false, "exclude": false }, "running": false, "maxSelection": 500, "selectedTitles": 9, "seerr": "Seerr",
+          "check": "c-1" }
         """
+
+    /// Radarr 4K didn't answer, and Radarr no longer has one of its movies.
+    static let previewLeavingOut = """
+        { "movies": 5, "shows": 0, "episodes": 0, "recordings": 0, "skipped": 0, "files": 2, "size": 8200000000,
+          "apps": [
+            { "connectionId": 1, "connection": "Radarr", "kind": "radarr", "titles": 2, "files": 2, "size": 8200000000, "extra": 0,
+              "recycleBin": "/data/recycle", "recycleDays": 7 },
+            { "connectionId": 2, "connection": "Radarr 4K", "kind": "radarr", "titles": 0, "files": 0, "size": 0, "extra": 0,
+              "unreachable": 2, "error": "it didn’t answer" }
+          ],
+          "recordedFiles": 0, "recordedSize": 0, "trailers": 0, "otherEpisodes": [], "keptFiles": 0, "kept": [],
+          "leftOut": [
+            { "type": "movie", "title": "Ninety Fathoms", "id": 500 },
+            { "type": "movie", "title": "Low Orbit", "id": 502 },
+            { "type": "movie", "title": "Quiet Field", "id": 503, "connectionId": 1, "connection": "Radarr", "error": "it no longer has it" },
+            { "type": "album", "title": "Some Album", "id": 9 }
+          ],
+          "choices": { "keep": false, "exclude": false }, "running": false, "maxSelection": 500, "selectedTitles": 2, "check": "c-2" }
+        """
+
+    @Test func theDeletePreviewSaysWhatItLeavesOutAndGivesItsCheck() async throws {
+        try await ready()
+        h.router.on("POST /api/delete/bulk/preview", .json(Self.previewLeavingOut))
+        let preview = try await bulk.previewDelete(BulkTitles(movies: [500, 501, 502, 503, 505]))
+        #expect(preview.check == "c-2")
+        #expect(preview.leftOut == [
+            BulkLeftOutTitle(type: .movie, title: "Ninety Fathoms", id: 500),
+            BulkLeftOutTitle(type: .movie, title: "Low Orbit", id: 502),
+            BulkLeftOutTitle(type: .movie, title: "Quiet Field", id: 503, connectionID: 1, connection: "Radarr", error: "it no longer has it"),
+        ], "a kind of title this version doesn't know is left out of the list")
+        #expect(preview.apps[1].unreachable == 2 && preview.apps[1].error == "it didn’t answer")
+        #expect(BulkWords.leftOutLines(preview) == [
+            "Radarr 4K can’t delete its 2 movies now: it didn’t answer. They’re left out, so they stay.",
+            "Radarr can’t delete Quiet Field now: it no longer has it. It’s left out, so it stays.",
+        ])
+    }
+
+    @Test func aDeleteSendsThePreviewsCheckWithTheSameSelection() async throws {
+        try await ready()
+        h.router.on("POST /api/delete/bulk/preview", .json(Self.preview))
+        h.router.on("POST /api/delete/bulk", .json(#"{"type":"https://watchmy.media/problems/delete-unchecked","title":"Precondition Required","status":428,"detail":"Check what these delete again first."}"#, status: 428))
+        let preview = try await bulk.previewDelete(BulkTitles(movies: [502, 501]))
+        let refused = await #expect(throws: APIError.self) {
+            try await bulk.startDelete(BulkTitles(movies: [502, 501]), choices: BulkDeleteChoices(), check: preview.check)
+        }
+        #expect(refused?.status == 428 && refused?.deleteUnchecked == true && refused?.deleteNothing == false)
+        let body = try h.body(try h.router.last("POST /api/delete/bulk"))
+        #expect(body["check"] as? String == "c-1" && body["movies"] as? [Int] == [502, 501])
+        #expect(h.services.auth.user != nil, "a refused start doesn't sign the device out")
+        h.router.on("POST /api/delete/bulk", .json(#"{"type":"https://watchmy.media/problems/delete-nothing","title":"Unprocessable Entity","status":422,"detail":"None of these can be deleted now."}"#, status: 422))
+        let nothing = await #expect(throws: APIError.self) { try await bulk.startDelete(BulkTitles(movies: [502]), choices: BulkDeleteChoices(), check: "c-1") }
+        #expect(nothing?.deleteNothing == true && nothing?.deleteUnchecked == false)
+    }
 
     @Test func theDeletePreviewNamesEachAppAndWhatStays() async throws {
         try await ready()
@@ -109,6 +163,7 @@ import WMMModel
         #expect(preview.apps[1].recycleBin == nil)
         #expect(preview.kept == [BulkKeptTitle(type: .movie, title: "Borrowed Light", id: 504)])
         #expect(preview.seerr == "Seerr" && preview.sizeBytes == 65_712_999_219)
+        #expect(preview.check == "c-1" && preview.leftOut.isEmpty, "a server that leaves nothing out may send no leftOut")
         #expect(try h.body(try h.router.last("POST /api/delete/bulk/preview"))["movies"] as? [Int] == Array(500...508))
     }
 
@@ -124,10 +179,10 @@ import WMMModel
         #expect(wrong?.status == 401)
         #expect(h.services.auth.user != nil, "a wrong password entered again doesn't sign the device out")
         try await bulk.confirmPassword("right")
-        let run = try await bulk.startDelete(BulkTitles(movies: [502]), choices: BulkDeleteChoices(keep: false, exclude: true))
+        let run = try await bulk.startDelete(BulkTitles(movies: [502]), choices: BulkDeleteChoices(keep: false, exclude: true), check: "c-1")
         #expect(run.id == "run-1" && run.state == .running && run.items.first?.title == "Ninety Fathoms")
         let body = try h.body(try h.router.last("POST /api/delete/bulk"))
-        #expect(body["keep"] as? Bool == false && body["exclude"] as? Bool == true)
+        #expect(body["keep"] as? Bool == false && body["exclude"] as? Bool == true && body["check"] as? String == "c-1")
     }
 
     @Test func aRunReadsAsNoneOnceTheServerHasNone() async throws {
@@ -135,7 +190,7 @@ import WMMModel
         h.router.on("GET /api/delete/bulk", .problem(404, "no delete"))
         #expect(try await bulk.deleteRun() == nil)
         h.router.on("POST /api/delete/bulk", .json(#"{"type":"https://watchmy.media/problems/delete-running","title":"Busy","status":409,"detail":"A delete is running"}"#, status: 409))
-        let busy = await #expect(throws: APIError.self) { try await bulk.startDelete(BulkTitles(movies: [1]), choices: BulkDeleteChoices()) }
+        let busy = await #expect(throws: APIError.self) { try await bulk.startDelete(BulkTitles(movies: [1]), choices: BulkDeleteChoices(), check: "c-1") }
         #expect(busy?.problemType == BulkProblem.deleteRunning)
     }
 

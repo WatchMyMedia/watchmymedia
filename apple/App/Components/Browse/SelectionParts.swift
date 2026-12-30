@@ -250,7 +250,7 @@ struct BulkDeleteSheet: View {
                     case .failed(let message):
                         ErrorState(message: message, retry: { await model.load() })
                     case .loaded:
-                        details
+                        if model.nothingGoes { nothing } else { details }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -273,6 +273,18 @@ struct BulkDeleteSheet: View {
     private static let quiet = Color(hex: 0xB8B8B8)
     private static let body = Color(hex: 0xE5E5E5)
     private static let forGood = Color(hex: 0xFDBA74)
+
+    /// None of what is ticked can go: why, and nothing to choose.
+    private var nothing: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(model.nothingLines, id: \.self) { line in
+                Text(line).font(.system(size: 15)).foregroundStyle(Self.body).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("bulk-delete-nothing")
+    }
 
     @ViewBuilder private var details: some View {
         let apps = model.apps
@@ -305,7 +317,11 @@ struct BulkDeleteSheet: View {
         ForEach(model.warnings, id: \.self) { warning($0) }
         if let kept = model.keptLine {
             warning(kept)
-            disclosure("The \(model.keptTitles.count) that stay", items: model.keptTitles, open: $model.showsKept)
+            disclosure(model.keptDisclosure, items: model.keptTitles, open: $model.showsKept)
+        }
+        if !model.leftOutLines.isEmpty {
+            ForEach(model.leftOutLines, id: \.self) { warning($0) }
+            disclosure(model.leftOutDisclosure, items: model.leftOutTitles, open: $model.showsLeftOut)
         }
         if model.asksKeep {
             VStack(alignment: .leading, spacing: 0) {
@@ -423,44 +439,60 @@ struct BulkDeleteSheet: View {
 
     private var footer: some View {
         VStack(spacing: 10) {
-            if model.asksPassword {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(BulkWords.away).font(.system(size: 13)).foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(model.passwordLabel).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
-                        SecureField("", text: $model.password)
-                            .textContentType(.password)
-                            .submitLabel(.done)
-                            .font(.system(size: 17))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(Palette.sheet, in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(hex: 0x6E6E73)))
-                            .accessibilityLabel(model.passwordLabel)
-                            .accessibilityIdentifier("bulk-delete-password")
-                    }
+            if model.nothingGoes {
+                if let message = model.message {
+                    Text(message).font(.system(size: 14)).foregroundStyle(Palette.warning).frame(maxWidth: .infinity, alignment: .leading)
                 }
+                // Nothing to ask: OK closes it.
+                Button("OK") { dismiss() }
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("bulk-delete-ok")
+            } else {
+                asking
             }
-            if let message = model.message {
-                Text(message).font(.system(size: 14)).foregroundStyle(Palette.warning).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Button(role: .destructive) { Task { await model.confirm() } } label: {
-                Text(model.deleting ? "Deleting…" : model.button)
-            }
-            .buttonStyle(DeleteButtonStyle())
-            .disabled(!model.canDelete)
-            .accessibilityIdentifier("bulk-delete-confirm")
-            Button("Cancel") { dismiss() }
-                .font(.system(size: 17, weight: .semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .accessibilityIdentifier("bulk-delete-cancel")
         }
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .padding(.bottom, 8)
         .background(Palette.sheet)
         .overlay(alignment: .top) { Rectangle().fill(Palette.separator).frame(height: 1) }
+    }
+
+    /// The password away from home, then Delete and Cancel.
+    @ViewBuilder private var asking: some View {
+        if model.asksPassword {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(BulkWords.away).font(.system(size: 13)).foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.passwordLabel).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
+                    SecureField("", text: $model.password)
+                        .textContentType(.password)
+                        .submitLabel(.done)
+                        .font(.system(size: 17))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .background(Palette.sheet, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(hex: 0x6E6E73)))
+                        .accessibilityLabel(model.passwordLabel)
+                        .accessibilityIdentifier("bulk-delete-password")
+                }
+            }
+        }
+        if let message = model.message {
+            Text(message).font(.system(size: 14)).foregroundStyle(Palette.warning).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        Button(role: .destructive) { Task { await model.confirm() } } label: {
+            Text(model.deleting ? "Deleting…" : model.button)
+        }
+        .buttonStyle(DeleteButtonStyle())
+        .disabled(!model.canDelete)
+        .accessibilityIdentifier("bulk-delete-confirm")
+        Button("Cancel") { dismiss() }
+            .font(.system(size: 17, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .accessibilityIdentifier("bulk-delete-cancel")
     }
 }
 
