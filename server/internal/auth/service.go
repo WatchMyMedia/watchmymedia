@@ -157,6 +157,18 @@ type User struct {
 	// AI is filled in where apps read it (getMe, the auth status) while AI
 	// features are on for the server.
 	AI *ai.Status `json:"ai,omitempty" required:"false" doc:"Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then."`
+	// FeaturesSeen is filled in for admins where apps read the account
+	// (getMe, the auth status).
+	FeaturesSeen *FeaturesSeen `json:"featuresSeen,omitempty" required:"false" doc:"What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."`
+}
+
+// FeaturesSeen is what of the server's features an admin has seen, as two
+// of the server's versions (as getServer gives its version). An account
+// made since the server kept them starts with both at the version that made
+// it; one made before has "", which means never.
+type FeaturesSeen struct {
+	Page  string `json:"page" doc:"The server's version when this admin last opened Setup & features; empty for never."`
+	Strip string `json:"strip" doc:"The server's version when this admin last put away Home's note of new features; empty for never."`
 }
 
 type Service struct {
@@ -191,6 +203,9 @@ type Service struct {
 	// mediaKey signs media tokens (see mediatoken.go).
 	mediaKey  []byte
 	logKeyUse logKeyUse
+	// version is the server's, which a new account has seen the features
+	// of (SetVersion).
+	version string
 }
 
 // New creates the service. ttl is the sliding session lifetime; secure
@@ -206,6 +221,14 @@ func New(q *db.Queries, ttl time.Duration, secure bool) *Service {
 	_ = s.SetMediaKey(NewMediaKey())
 	return s
 }
+
+// SetVersion is the server's version, as getServer gives it: an account
+// made from now on has seen the features this version has. Set it before
+// the service makes accounts.
+func (s *Service) SetVersion(v string) { s.version = v }
+
+// Version is what SetVersion set.
+func (s *Service) Version() string { return s.version }
 
 // SetChallenge puts a bot check in front of password sign-ins and setup.
 func (s *Service) SetChallenge(c Challenge) { s.challenge = c }
@@ -244,7 +267,8 @@ func (s *Service) CreateUser(ctx context.Context, name, password string, admin b
 	if err != nil {
 		return User{}, err
 	}
-	row, err := s.q.CreateUser(ctx, db.CreateUserParams{Name: name, PasswordHash: hash, IsAdmin: db.BoolInt(admin)})
+	row, err := s.q.CreateUser(ctx, db.CreateUserParams{Name: name, PasswordHash: hash, IsAdmin: db.BoolInt(admin),
+		FeaturesSeenPage: s.version, FeaturesSeenStrip: s.version})
 	if err != nil {
 		if db.IsUniqueViolation(err) {
 			return User{}, &InvalidError{fmt.Sprintf("a user named %q already exists", name)}

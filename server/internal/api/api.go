@@ -358,6 +358,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	})
 	in(logline.SignIn, func(deps Deps) {
 		registerAuth(h, deps)
+		registerFeaturesSeen(h, deps)
 		registerLimits(h, deps)
 		registerPasskeys(h, deps)
 		registerRestoreKeys(h, deps)

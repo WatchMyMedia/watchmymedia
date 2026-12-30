@@ -24,6 +24,7 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.AIStatus
+import media.watchmy.client.core.api.models.FeaturesSeen
 import media.watchmy.client.core.api.models.LimitSummary
 
 import kotlinx.serialization.Serializable
@@ -41,6 +42,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param name
  * @param recordHistory Plays are kept in history; off, they show only in Now playing.
  * @param ai
+ * @param featuresSeen
  * @param limits
  * @param maxQuality The highest quality this person can play (SD, 720p, 1080p or 4K), when an admin has limited it: offer nothing above it. Absent: any.
  * @param passkeys How many passkeys this person has, at every address. Absent when none.
@@ -65,6 +67,9 @@ data class Account (
 
     @SerialName(value = "ai")
     val ai: AIStatus? = null,
+
+    @SerialName(value = "featuresSeen")
+    val featuresSeen: FeaturesSeen? = null,
 
     @SerialName(value = "limits")
     val limits: LimitSummary? = null,

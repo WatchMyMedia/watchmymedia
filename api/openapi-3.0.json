@@ -731,6 +731,10 @@
             "$ref": "#/components/schemas/AIStatus",
             "description": "Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then."
           },
+          "featuresSeen": {
+            "$ref": "#/components/schemas/FeaturesSeen",
+            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -4634,6 +4638,10 @@
             },
             "type": "array"
           },
+          "languagesFromHousehold": {
+            "description": "languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.",
+            "type": "boolean"
+          },
           "reduceLoudSounds": {
             "description": "Reduce loud sounds: off, medium or high (API level 35).",
             "type": "string"
@@ -4862,6 +4870,29 @@
             "$ref": "#/components/schemas/SubtitleTrack"
           }
         },
+        "type": "object"
+      },
+      "AwaySettings": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "What setup was told: home (only at home for now) or away (away from home too); empty before it was asked.",
+            "enum": [
+              "",
+              "home",
+              "away"
+            ],
+            "type": "string"
+          },
+          "reachedFromOutside": {
+            "description": "A sign-in or a play in the last 30 days came from the internet, as Activity names a network: not at home and not on the tailnet. A play through a proxy that names no client counts, as Activity keeps it as from the internet.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "answer",
+          "reachedFromOutside"
+        ],
         "type": "object"
       },
       "BrowseEntry": {
@@ -5459,6 +5490,20 @@
         },
         "required": [
           "token"
+        ],
+        "type": "object"
+      },
+      "CheckOutsideAddressInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address as typed, read as updateSettings' outsideAddress reads it.",
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
         ],
         "type": "object"
       },
@@ -6912,6 +6957,24 @@
         ],
         "type": "object"
       },
+      "FeaturesSeen": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "description": "The server's version when this admin last opened Setup \u0026 features; empty for never.",
+            "type": "string"
+          },
+          "strip": {
+            "description": "The server's version when this admin last put away Home's note of new features; empty for never.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "strip"
+        ],
+        "type": "object"
+      },
       "FileGroupBody": {
         "additionalProperties": false,
         "properties": {
@@ -7697,6 +7760,52 @@
           "files",
           "totalSize"
         ],
+        "type": "object"
+      },
+      "HouseholdLanguages": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "description": "Audio languages, BCP 47, in order: a person who has saved no audio languages of their own plays with these. Empty while none are kept.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "subtitles": {
+            "description": "Subtitle languages, BCP 47, in order: a person who has saved no subtitle languages of their own plays with these, and the subtitle search's own languages start from them until an admin sets those. Empty while none are kept.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "audio",
+          "subtitles"
+        ],
+        "type": "object"
+      },
+      "HouseholdLanguagesUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "description": "Ordered BCP 47 languages, replacing the kept list; an empty list clears it. Omit to keep.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "subtitles": {
+            "description": "Ordered BCP 47 languages, replacing the kept list; an empty list clears it. Omit to keep.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "IgnoreFilesInputBody": {
@@ -12137,6 +12246,20 @@
         ],
         "type": "object"
       },
+      "MarkFeaturesSeenInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "description": "Setup \u0026 features was opened: what the server's version has is seen.",
+            "type": "boolean"
+          },
+          "strip": {
+            "description": "Home's note of new features was put away.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "MarkLogInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -15621,6 +15744,38 @@
         ],
         "type": "object"
       },
+      "OutsideAddressCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address as the server reads it, an origin such as https://tv.example.net, which updateSettings saves as outsideAddress; empty when it doesn't read as one.",
+            "type": "string"
+          },
+          "message": {
+            "description": "What happened and what to do, in a sentence or two for the admin.",
+            "type": "string"
+          },
+          "ok": {
+            "description": "This server answered at the address.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why it isn't ok: invalid, the address doesn't read as a server's; unreachable, nothing answered there within a few seconds, or what answered couldn't be trusted to be anything; not_this_server, something else answered. Absent when ok.",
+            "enum": [
+              "invalid",
+              "unreachable",
+              "not_this_server"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "address",
+          "message"
+        ],
+        "type": "object"
+      },
       "PairingApproval": {
         "additionalProperties": false,
         "properties": {
@@ -19039,6 +19194,30 @@
         ],
         "type": "object"
       },
+      "PutAwayUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "description": "Ids to put away. Each is lower-case letters, digits, - and :, at most 64 long.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "nullable": true,
+            "type": "array"
+          },
+          "remove": {
+            "description": "Ids to take back; one that isn't put away is no error.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "PutSegmentsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -21761,6 +21940,10 @@
           "activity": {
             "$ref": "#/components/schemas/ActivitySettings"
           },
+          "away": {
+            "$ref": "#/components/schemas/AwaySettings",
+            "description": "What setup was told about watching away from home, and whether anyone reached the server from outside. Absent on servers before API level 52."
+          },
           "backupKeep": {
             "description": "Nightly backups to keep; 0 disables them.",
             "format": "int64",
@@ -21800,6 +21983,10 @@
             },
             "nullable": true,
             "type": "array"
+          },
+          "householdLanguages": {
+            "$ref": "#/components/schemas/HouseholdLanguages",
+            "description": "The household's languages: those of everyone who has saved none of their own. Absent on servers before API level 52."
           },
           "hwDevice": {
             "description": "Requested adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent means backend default.",
@@ -21869,6 +22056,13 @@
           "serverNameDefault": {
             "description": "The name used when none is set: the host name.",
             "type": "string"
+          },
+          "setupPutAway": {
+            "description": "The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 52.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "sortSkipArticles": {
             "description": "Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39.",
@@ -22594,6 +22788,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "featuresSeen": {
+            "$ref": "#/components/schemas/FeaturesSeen",
+            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -22871,6 +23069,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "languagesFromHousehold": {
+            "description": "languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.",
+            "type": "boolean"
           },
           "mode": {
             "description": "off, forced (only foreign-language parts in the audio's language), or on.",
@@ -24311,6 +24513,14 @@
           "activity": {
             "$ref": "#/components/schemas/ActivitySettings"
           },
+          "awayAnswer": {
+            "description": "What setup was told about watching away from home: home (only at home for now) or away (API level 52).",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "type": "string"
+          },
           "backupKeep": {
             "format": "int64",
             "maximum": 365,
@@ -24320,6 +24530,10 @@
           "challenge": {
             "$ref": "#/components/schemas/ChallengeUpdate",
             "description": "Sign-in protection, whichever check: send this or turnstile, not both."
+          },
+          "householdLanguages": {
+            "$ref": "#/components/schemas/HouseholdLanguagesUpdate",
+            "description": "The household's languages: a list that is sent replaces the kept one, and an empty one clears it. People with no languages of their own play with them (API level 52)."
           },
           "hwDevice": {
             "description": "Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.",
@@ -24390,6 +24604,10 @@
             "maxLength": 63,
             "type": "string"
           },
+          "setupPutAway": {
+            "$ref": "#/components/schemas/PutAwayUpdate",
+            "description": "Basics to put away for now or take back, by the web app's ids; at most 32 are put away at once (API level 52)."
+          },
           "sortSkipArticles": {
             "description": "Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39).",
             "type": "boolean"
@@ -24428,6 +24646,10 @@
           },
           "current": {
             "description": "This server's version, as built.",
+            "type": "string"
+          },
+          "currentNotes": {
+            "description": "What this version changed, as Markdown: its release's section of the changelog without the heading, the notes its GitHub release has (a pre-release has the release's it leads to). There with checking for updates off too. Absent on a build that is no release, and on servers before API level 52.",
             "type": "string"
           },
           "date": {
@@ -24603,6 +24825,10 @@
           "ai": {
             "$ref": "#/components/schemas/AIStatus",
             "description": "Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then."
+          },
+          "featuresSeen": {
+            "$ref": "#/components/schemas/FeaturesSeen",
+            "description": "What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup \u0026 features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."
           },
           "id": {
             "format": "int64",
@@ -26884,6 +27110,41 @@
           }
         },
         "summary": "The signed-in user",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/me/features-seen": {
+      "post": {
+        "description": "Keeps this server's own version, as getServer gives it, as what the signed-in admin has seen: of Setup \u0026 features with page, of Home's note of new features with strip. getMe and getAuthStatus read it back as featuresSeen. Members are refused with 403.",
+        "operationId": "markFeaturesSeen",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkFeaturesSeenInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Say what of the server's features an admin has seen (admin)",
         "tags": [
           "auth"
         ]
@@ -41859,6 +42120,48 @@
         "summary": "Change who may download to watch offline (admin)",
         "tags": [
           "offline"
+        ]
+      }
+    },
+    "/api/settings/outside-address/check": {
+      "post": {
+        "description": "Reads the address as updateSettings' outsideAddress does, asks it for the server's identity (getServer) and compares it with this server's. Saves nothing: save the address with updateSettings once ok is true. It asks from the server itself, so a router that doesn't let a machine at home reach the home's own outside address makes a working address unreachable here.",
+        "operationId": "checkOutsideAddress",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckOutsideAddressInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideAddressCheck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check that an address reaches this server (admin)",
+        "tags": [
+          "settings"
         ]
       }
     },

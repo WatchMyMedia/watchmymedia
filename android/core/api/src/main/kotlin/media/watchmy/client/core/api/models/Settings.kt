@@ -24,12 +24,15 @@
 package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.ActivitySettings
+import media.watchmy.client.core.api.models.AwaySettings
 import media.watchmy.client.core.api.models.Capabilities
 import media.watchmy.client.core.api.models.CastSettings
 import media.watchmy.client.core.api.models.ChallengeSettings
 import media.watchmy.client.core.api.models.HardwareDiagnostic
+import media.watchmy.client.core.api.models.HouseholdLanguages
 import media.watchmy.client.core.api.models.Info
 import media.watchmy.client.core.api.models.Inventory
+import media.watchmy.client.core.api.models.PlacesSettings
 import media.watchmy.client.core.api.models.PlaybackCacheLoad
 import media.watchmy.client.core.api.models.RemoteAdminSettings
 import media.watchmy.client.core.api.models.Snapshot
@@ -59,20 +62,24 @@ import kotlinx.serialization.encoding.Encoder
  * @param subtitles
  * @param tmdbConfigured
  * @param turnstile
+ * @param away
  * @param capabilities
  * @param challenge
  * @param configFile Where this server reads its config file, when that is not config.yaml in the data folder (WATCHMYMEDIA_CONFIG, as the Linux packages set it). A backup holds it as config.yaml, and after a restore it goes back there. Absent otherwise and on older servers.
  * @param hardwareAdapters
  * @param hardwareDiagnostics Bounded results of transcoder probes, including failures. Admin-only; synthetic inputs, never library files.
+ * @param householdLanguages
  * @param hwDevice Requested adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent means backend default.
  * @param listsMdblistConfigured An MDBList key is stored, so lists can come from MDBList (API level 22).
  * @param listsMdblistKeyHint Last four characters of the stored MDBList key.
  * @param listsMdblistKeyRefused MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers.
  * @param outsideAddress The address that reaches this server from anywhere, as an admin typed it and the server reads it: an origin such as https://tv.example.net. The links people are sent to sign in with use it. The server doesn't check that it works. Absent when none is kept, and on servers before API level 49.
+ * @param places
  * @param ratingsEnabled Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43.
  * @param ratingsSources The review score sources shown, in order (getRatingSources lists them all); tomatoes, popcorn, imdb and metacritic by default. Absent on servers before API level 43.
  * @param remoteAdmin
  * @param restoreKeys The Android app may enroll a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46.
+ * @param setupPutAway The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 52.
  * @param sortSkipArticles Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39.
  * @param storage
  * @param tmdbKeyFromConfig config.yaml or the environment (tmdb.api_key, WATCHMYMEDIA_TMDB_API_KEY) has a TMDB key too. A saved key overrides it; after the saved key is removed, the server uses that one again from its next restart.
@@ -125,6 +132,9 @@ data class Settings (
     @SerialName(value = "turnstile")
     val turnstile: TurnstileSettings,
 
+    @SerialName(value = "away")
+    val away: AwaySettings? = null,
+
     @SerialName(value = "capabilities")
     val capabilities: Capabilities? = null,
 
@@ -141,6 +151,9 @@ data class Settings (
     /* Bounded results of transcoder probes, including failures. Admin-only; synthetic inputs, never library files. */
     @SerialName(value = "hardwareDiagnostics")
     val hardwareDiagnostics: kotlin.collections.List<HardwareDiagnostic>? = null,
+
+    @SerialName(value = "householdLanguages")
+    val householdLanguages: HouseholdLanguages? = null,
 
     /* Requested adapter: a CUDA index for NVENC, the render node number for QSV and VAAPI on Linux (N is /dev/dri/renderD128+N), a DirectX index for QSV/AMF on Windows; absent means backend default. */
     @SerialName(value = "hwDevice")
@@ -162,6 +175,9 @@ data class Settings (
     @SerialName(value = "outsideAddress")
     val outsideAddress: kotlin.String? = null,
 
+    @SerialName(value = "places")
+    val places: PlacesSettings? = null,
+
     /* Review scores are fetched from MDBList with the stored MDBList key and shown on movie and show pages (off until an admin turns it on). Fetching tells MDBList which titles the libraries hold. Absent on servers before API level 43. */
     @SerialName(value = "ratingsEnabled")
     val ratingsEnabled: kotlin.Boolean? = null,
@@ -176,6 +192,10 @@ data class Settings (
     /* The Android app may enroll a restore key and sign in with it again on a new phone, without the password and without sign-in protection's check (on by default). Off, they are refused and apps don't offer them; the keys enrolled stay, and work again when it is turned back on. Absent on servers below API level 46. */
     @SerialName(value = "restoreKeys")
     val restoreKeys: kotlin.Boolean? = null,
+
+    /* The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 52. */
+    @SerialName(value = "setupPutAway")
+    val setupPutAway: kotlin.collections.List<kotlin.String>? = null,
 
     /* Titles sort by name without a leading The, A or An, so The Matrix is listed under M (on by default); off, they sort as written. Every library, for everyone. Absent on servers before API level 39. */
     @SerialName(value = "sortSkipArticles")

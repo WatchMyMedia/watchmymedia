@@ -23,6 +23,11 @@ COPY --from=web /src/web/dist ./internal/webui/dist
 ARG VERSION=dev
 ARG TARGETOS
 ARG TARGETARCH
+# The release's notes from the changelog, which the server embeds for
+# Settings (deploy/release/embed-notes.sh); none for a development build.
+COPY CHANGELOG.md /src/
+COPY deploy/release/notes.sh deploy/release/embed-notes.sh /src/deploy/release/
+RUN sh /src/deploy/release/embed-notes.sh "$VERSION"
 # The OpenSubtitles API key comes in as a build secret (not an ARG, which
 # the image history would keep); without it the image has no online subtitles.
 RUN --mount=type=secret,id=opensubtitles_api_key,required=false \

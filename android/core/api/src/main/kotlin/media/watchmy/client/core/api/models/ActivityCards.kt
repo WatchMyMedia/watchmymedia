@@ -50,6 +50,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param topShows
  * @param topUsers
  * @param conversions
+ * @param keptFrom Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, the lists and totals here cover. The daily series outlives the plays, and covers the whole period.
  * @param originalMs Of playedMs, the time those played.
  * @param originalPlays Of plays, those sent as the file is: played directly, or only repackaged.
  * @param people How many people have an account, for watchers out of them; absent for one person's cards.
@@ -92,6 +93,10 @@ data class ActivityCards (
 
     @SerialName(value = "conversions")
     val conversions: ActivityConversions? = null,
+
+    /* Set when plays are kept for less long than the period asks for: the first day, YYYY-MM-DD, the lists and totals here cover. The daily series outlives the plays, and covers the whole period. */
+    @SerialName(value = "keptFrom")
+    val keptFrom: kotlin.String? = null,
 
     /* Of playedMs, the time those played. */
     @SerialName(value = "originalMs")

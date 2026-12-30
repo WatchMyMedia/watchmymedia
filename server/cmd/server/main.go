@@ -278,6 +278,7 @@ func serve(parent context.Context) error {
 		return ""
 	}
 	authSvc := startAuth(ctx, queries, cfg.Auth, in(logline.SignIn))
+	authSvc.SetVersion(version)
 	logCtx, stopLog := context.WithCancel(context.Background())
 	defer stopLog()
 	if err := kept.Start(logCtx, serverlog.Options{Conn: conn, Queries: queries, Settings: store, Resolve: playOf,

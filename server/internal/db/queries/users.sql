@@ -2,8 +2,25 @@
 SELECT COUNT(*) FROM users;
 
 -- name: CreateUser :one
-INSERT INTO users (id, name, password_hash, is_admin)
-VALUES ((SELECT last_id + 1 FROM account_sequence WHERE singleton = 1), ?, ?, ?) RETURNING *;
+-- features_seen_page and features_seen_strip are the server's version as
+-- the account is made: nothing it had then is new to the account.
+INSERT INTO users (id, name, password_hash, is_admin, features_seen_page, features_seen_strip)
+VALUES ((SELECT last_id + 1 FROM account_sequence WHERE singleton = 1), ?, ?, ?, ?, ?) RETURNING *;
+
+-- name: GetFeaturesSeen :one
+SELECT features_seen_page, features_seen_strip FROM users WHERE id = ?;
+
+-- name: MarkFeaturesSeen :exec
+-- Sets the version of what was seen: the page's, the strip's, or both.
+UPDATE users SET
+    features_seen_page = CASE WHEN CAST(sqlc.arg(page) AS INTEGER) = 1 THEN CAST(sqlc.arg(version) AS TEXT) ELSE features_seen_page END,
+    features_seen_strip = CASE WHEN CAST(sqlc.arg(strip) AS INTEGER) = 1 THEN CAST(sqlc.arg(version) AS TEXT) ELSE features_seen_strip END
+WHERE id = sqlc.arg(id);
+
+-- name: ListSignInAddressesSince :many
+-- The addresses sign-ins used since a time, for whether anyone reached the
+-- server from outside: sessions are few, so the table is read whole.
+SELECT DISTINCT last_ip FROM sessions WHERE last_seen_at >= ? AND last_ip != '';
 
 -- name: GetUser :one
 SELECT * FROM users WHERE id = ?;
