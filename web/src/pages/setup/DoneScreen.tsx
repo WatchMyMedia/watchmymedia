@@ -65,8 +65,8 @@ function Ticks({ title, items }: { title: string; items: { key: string; done: bo
       <ul className="mt-1.5">
         {items.map((t) => (
           <li key={t.key} className="flex items-start gap-2.5 py-[7px] text-[14.5px]">
-            <span aria-hidden="true" className={`mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full ${t.done ? 'border border-emerald-800 bg-emerald-950 text-emerald-300' : 'border-[1.5px] border-dashed border-neutral-600'}`}>
-              {t.done && <Icon name="check" size={12} strokeWidth={2.8} />}
+            <span aria-hidden="true" className={`mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full ${t.done ? 'border border-emerald-800 bg-emerald-950 text-emerald-300' : 'border-[1.5px] border-dashed border-dim'}`}>
+              {t.done && <Icon name="check" size={12} strokeWidth={2.6} />}
             </span>
             <div className="min-w-0 flex-1 break-words">
               {t.title}
