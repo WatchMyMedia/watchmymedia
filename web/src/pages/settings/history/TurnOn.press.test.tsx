@@ -81,13 +81,28 @@ describe('Turn on Where addresses are', () => {
     expect(d.words()).toContain('Nothing was fetched or kept on this server.')
   })
 
-  it('leaves the fetch running and goes back to Watch history, or to the page it was opened from', async () => {
+  it('leaves the fetch running and goes back to Watch history, or to the page it was opened from, which says when it is done', async () => {
     let { d } = await open(fetching)
+    expect(d.words()).toContain('The fetch carries on, and Settings › Watch history says when it is done.')
+    expect(d.words()).not.toContain('Setup & features')
     await press(d.button('Leave it running'))
     expect(d.path()).toBe('/settings/history')
     ;({ d } = await open(fetching, { path: '/settings/history/places?from=features' }))
+    expect(d.words()).toContain('The fetch carries on, and Setup & features says when it is done.')
     await press(d.button('Leave it running'))
     expect(d.path()).toBe('/settings/features')
+  })
+
+  it('leaves as if opened from nowhere for a from it doesn’t know, whatever its name', async () => {
+    for (const odd of ['constructor', '__proto__', 'toString']) {
+      const { d } = await open(off, { path: `/settings/history/places?from=${odd}` })
+      await press(d.button(/^Exit/))
+      expect(d.path()).toBe('/settings/history')
+      const fetchingNow = await open(fetching, { path: `/settings/history/places?from=${odd}` })
+      expect(fetchingNow.d.words()).toContain('Settings › Watch history says when it is done.')
+      await press(fetchingNow.d.button('Leave it running'))
+      expect(fetchingNow.d.path()).toBe('/settings/history')
+    }
   })
 
   it('says why the databases couldn’t be fetched, and asks again or turns it off', async () => {
@@ -106,6 +121,8 @@ describe('Turn on Where addresses are', () => {
     expect(turn.hasAttribute('disabled')).toBe(true)
     expect(d.words()).toContain('This server can’t fetch the databases.')
     expect(d.words()).toContain('Not on this server')
+    // Which settings would change it, not only why.
+    expect(d.words()).toContain('To change that, set updates.enabled to true in the server’s config.yaml (WATCHMYMEDIA_UPDATES_ENABLED), check that places.url (WATCHMYMEDIA_PLACES_URL) isn’t empty, and restart the server.')
   })
 
   it('goes to Watch history when it is on and in place already, or the server has no lookup', async () => {

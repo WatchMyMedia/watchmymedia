@@ -1,18 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { placesSettingQuery, useFetchPlaces, WHILE_FETCHING_MS } from '../../../api/places'
 import { useUpdateSettings } from '../../../api/settings'
 import { PlacesCredit } from '../../../components/activity/PlacesCredit'
 import { FlowFrame } from '../../../components/settings/Flow'
 import { Card, LoadingRows, Message } from '../../../components/settings/Frame'
+import { Marked } from '../../../components/settings/Marked'
 import { errorText, useGo } from '../../../components/settings/hooks'
-import { useTaskReturn } from '../../../components/settings/taskFrom'
+import { useTaskFrom, useTaskReturn } from '../../../components/settings/taskFrom'
 import { TickedOutcome } from '../../../components/settings/TickedOutcome'
 import {
   PLACES_OFF_AGAIN,
   PLACES_TASK_LEDE,
   PLACES_TASK_TITLE,
   UNAVAILABLE,
+  UNAVAILABLE_SETTING,
   placesFailedWords,
   placesFetchingWords,
   placesOnWords,
@@ -26,18 +28,6 @@ import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 const hub = settingsHref('history')
 const frame = { tab: 'history' as const, crumbs: settingsCrumbs('history', { label: 'Turn on Where addresses are' }) }
 
-/** `**…**` with weight and `` `…` `` as an address, as the words for this task mark them. */
-function Marked({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((part, i): ReactNode => {
-        if (part.startsWith('**')) return <b key={i} className="font-semibold text-neutral-100">{part.slice(2, -2)}</b>
-        if (part.startsWith('`')) return <span key={i} className="font-mono text-[.93em] [overflow-wrap:anywhere]">{part.slice(1, -1)}</span>
-        return part
-      })}
-    </>
-  )
-}
 
 /**
  * Turn on Where addresses are: what is fetched and that no address leaves
@@ -93,7 +83,7 @@ function TurnOnScreen({ p, back, offAgain }: { p: PlacesSetting; back: string; o
     >
       <div className="max-w-2xl">
         {offAgain && !update.isPending && <Message tone="ok" className="mb-4" title={PLACES_OFF_AGAIN.title}>{PLACES_OFF_AGAIN.body}</Message>}
-        {!can && <Message tone="warn" className="mb-4" title="Not on this server">{UNAVAILABLE}</Message>}
+        {!can && <Message tone="warn" className="mb-4" title="Not on this server">{UNAVAILABLE} <Marked text={UNAVAILABLE_SETTING} /></Message>}
         <Card padded>
           <dl className="grid gap-x-4 gap-y-2.5 text-sm sm:grid-cols-[8.5rem_minmax(0,1fr)]">
             {placesTaskFacts(p.source).map((f) => (
@@ -119,7 +109,7 @@ function useTurnOff(onOff: () => void) {
 
 function FetchingScreen({ p, back, onOff }: { p: PlacesSetting; back: string; onOff: () => void }) {
   const { update, turnOff } = useTurnOff(onOff)
-  const words = placesFetchingWords(p.source)
+  const words = placesFetchingWords(p.source, useTaskFrom())
   return (
     <FlowFrame
       {...frame}

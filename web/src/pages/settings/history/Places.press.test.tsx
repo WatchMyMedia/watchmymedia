@@ -166,6 +166,7 @@ describe('Settings › Watch history: where addresses are', () => {
     const { d } = await page({ ...off, available: false })
     expect(toggle().disabled).toBe(true)
     expect(said(box())).toContain('This server is told never to reach the internet')
+    expect(said(box())).toContain('To change that, set updates.enabled to true in the server’s config.yaml')
     expect(said(box())).not.toContain('65 MB')
     expect(d.maybeButton('Set up…')).toBeUndefined()
   })

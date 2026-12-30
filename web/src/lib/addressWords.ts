@@ -197,6 +197,9 @@ export function hiddenByWords(hidden: readonly HiddenBy[] | null | undefined): {
 
 export const UNAVAILABLE = 'This server is told never to reach the internet, so it can’t fetch the databases it would look addresses up in.'
 
+/** Which settings tell it so: either one, and the server can't say which to a page. */
+export const UNAVAILABLE_SETTING = 'To change that, set `updates.enabled` to true in the server’s config.yaml (`WATCHMYMEDIA_UPDATES_ENABLED`), check that `places.url` (`WATCHMYMEDIA_PLACES_URL`) isn’t empty, and restart the server.'
+
 /** What fetching brings down. MaxMind's own databases differ in size, so nothing is said of theirs. */
 const downloaded = (source?: PlacesSource) => (source === 'dbip' ? ', about 65 MB' : '')
 
@@ -327,14 +330,18 @@ export function placesTaskFacts(source: PlacesSource = 'dbip'): { term: string; 
   ]
 }
 
-/** While the databases come: how much, from where, and that the page can be left. */
-export function placesFetchingWords(source: PlacesSource = 'dbip') {
+/**
+ * While the databases come: how much, from where, and that the page can be
+ * left, naming the page that says when they are in: Setup & features when
+ * the task was opened from there, else Watch history.
+ */
+export function placesFetchingWords(source: PlacesSource = 'dbip', from?: string | null) {
   return {
     title: 'Fetching the databases',
     lede: 'Where addresses are is on. Activity says where an address is once the databases are in place.',
     size: source === 'maxmind' ? 'MaxMind’s two databases' : 'About 65 MB',
     from: source === 'maxmind' ? 'From MaxMind, with your key. It takes a minute or a few.' : 'From `downloads.watchmy.media`. It takes a minute or a few.',
-    leave: 'You can leave this page. The fetch carries on, and Setup & features says when it is done.',
+    leave: `You can leave this page. The fetch carries on, and ${from === 'features' ? 'Setup & features' : 'Settings › Watch history'} says when it is done.`,
   }
 }
 
