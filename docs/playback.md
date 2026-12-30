@@ -403,13 +403,17 @@ has (never a commentary or audio description), otherwise on the file’s default
 adds audio languages without having chosen how subtitles start gets subtitles for audio they
 don’t follow.
 
-An admin can also set the household’s languages, audio and subtitle (servers from API level 52),
-in first-run setup or under Settings › Audio & subtitles › Languages for the household, where
-the web app keeps one list for both. Someone who has saved no audio languages of their own plays
-with the household’s, and the same goes for subtitle languages; their Settings shows the
-household’s list until they save one, which is theirs from then on, even an empty one. The
-subtitle search’s own languages, in the Server subtitle service section, start from the
-household’s subtitle languages until an admin sets them.
+An admin can also set the household’s languages, audio and subtitle (servers from API level 52).
+Someone who has saved no audio languages of their own plays with the household’s, and the same
+goes for subtitle languages; their Settings shows the household’s list until they save one,
+which is theirs from then on, even an empty one. The subtitle search’s own languages, in the
+Server subtitle service section, start from the household’s subtitle languages until an admin
+sets them.
+
+In the web app the household’s languages are one list for both, set in first-run setup or under
+Settings › Audio & subtitles › Languages for the household. Audio & subtitles shows someone who
+hasn’t chosen their own the household’s list as the household’s, under Yours, with Choose my own;
+saving anything else there leaves them the household’s.
 
 Subtitle size (Smaller, Normal, Larger, Largest), in Settings › Audio & subtitles, is each
 person's too, and each app draws its subtitles at it; subtitles drawn with their own styles
