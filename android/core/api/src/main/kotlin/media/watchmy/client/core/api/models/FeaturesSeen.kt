@@ -36,6 +36,7 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param page The server's version when this admin last opened Setup & features; empty for never.
  * @param strip The server's version when this admin last put away Home's note of new features; empty for never.
+ * @param setupStrip The server's version when this admin last put away Home's steps of setup left to do; empty for never, as for every new account.
  */
 @Serializable
 
@@ -47,7 +48,11 @@ data class FeaturesSeen (
 
     /* The server's version when this admin last put away Home's note of new features; empty for never. */
     @SerialName(value = "strip")
-    val strip: kotlin.String
+    val strip: kotlin.String,
+
+    /* The server's version when this admin last put away Home's steps of setup left to do; empty for never, as for every new account. */
+    @SerialName(value = "setupStrip")
+    val setupStrip: kotlin.String? = null
 
 ) {
 

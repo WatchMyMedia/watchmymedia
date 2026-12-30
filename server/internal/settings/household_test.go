@@ -56,16 +56,16 @@ func TestPutAway(t *testing.T) {
 	if got, err := s.ChangePutAway(ctx, []string{"away"}, []string{"subtitles", "not-there"}); err != nil || !slices.Equal(got, []string{"live-tv:guide", "away"}) {
 		t.Errorf("adding and removing: %v %v", got, err)
 	}
-	for _, bad := range []string{"", "Away", "away from home", "away/home", "é", strings.Repeat("a", MaxPutAwayID+1)} {
+	for _, bad := range []string{"", "Away", "away from home", "away/home", "é", strings.Repeat("a", MaxPutAwayID+1), ":", "-", "::", "-subtitles", ":guide"} {
 		if _, err := s.ChangePutAway(ctx, nil, []string{bad}); !errors.Is(err, ErrPutAway) {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
-	if _, err := s.ChangePutAway(ctx, []string{strings.Repeat("a", MaxPutAwayID)}, nil); err != nil {
-		t.Errorf("an id of %d: %v", MaxPutAwayID, err)
+	if _, err := s.ChangePutAway(ctx, []string{strings.Repeat("a", MaxPutAwayID), "7-day:x-"}, nil); err != nil {
+		t.Errorf("an id of %d, and one starting with a digit: %v", MaxPutAwayID, err)
 	}
 	var more []string
-	for i := range MaxPutAway - 3 {
+	for i := range MaxPutAway - 4 {
 		more = append(more, fmt.Sprintf("basic-%d", i))
 	}
 	if got, err := s.ChangePutAway(ctx, more, nil); err != nil || len(got) != MaxPutAway {

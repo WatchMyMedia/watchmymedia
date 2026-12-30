@@ -20,7 +20,7 @@ type UpdateStatus = components['schemas']['UpdateStatus']
  */
 export function useFeaturesSeen(): FeaturesSeen | null {
   const { user } = useAuth()
-  return (user?.isAdmin && (user.featuresSeen as FeaturesSeen | undefined)) || null
+  return (user?.isAdmin && user.featuresSeen) || null
 }
 
 /** What can be recorded as seen: the page, Home's note of new features, Home's setup strip. */
@@ -32,8 +32,8 @@ export type SeenPart = { page?: true; strip?: true; setupStrip?: true }
  * that is closing or reloading.
  */
 export async function markFeaturesSeen(which: SeenPart, keepalive = false) {
-  // setupStrip is newer than the generated body; a server without it ignores it.
-  unwrap(await api.POST('/api/auth/me/features-seen', { body: which as { page?: boolean; strip?: boolean }, keepalive }))
+  // A server older than setupStrip ignores it.
+  unwrap(await api.POST('/api/auth/me/features-seen', { body: which, keepalive }))
 }
 
 /** Records what was seen, then reads the auth status again: the tab's mark and Home's strip follow. */

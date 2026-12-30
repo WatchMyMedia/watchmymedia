@@ -7,6 +7,7 @@ import (
 
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/config"
+	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/db/dbtest"
 )
 
@@ -31,11 +32,31 @@ func TestStartEndsApprovals(t *testing.T) {
 		t.Fatalf("signing in for an approval: %+v %v", approving, err)
 	}
 
-	s := startAuth(ctx, q, config.AuthConfig{SessionTTL: time.Hour}, slog.New(slog.DiscardHandler))
+	s := startAuth(ctx, q, config.AuthConfig{SessionTTL: time.Hour}, "v3.6.0", slog.New(slog.DiscardHandler))
 	if _, err := s.ValidateSession(ctx, approving.Token); err == nil {
 		t.Error("a sign-in made to approve a machine outlasted the server's start")
 	}
 	if _, err := s.ValidateSession(ctx, plain.Token); err != nil {
 		t.Errorf("a plain sign-in ended with the server's start: %v", err)
+	}
+}
+
+// The service the server starts knows the server's version, which an
+// account made from then on has seen the features of.
+func TestStartKnowsTheVersion(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	_, q := dbtest.Open(t)
+	s := startAuth(ctx, q, config.AuthConfig{SessionTTL: time.Hour}, "v3.6.0", slog.New(slog.DiscardHandler))
+	if got := s.Version(); got != "v3.6.0" {
+		t.Fatalf("the service runs as %q", got)
+	}
+	u, err := s.CreateUser(ctx, "Robin", "fictional-password", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen, err := q.GetFeaturesSeen(ctx, u.ID)
+	if err != nil || seen != (db.GetFeaturesSeenRow{FeaturesSeenPage: "v3.6.0", FeaturesSeenStrip: "v3.6.0"}) {
+		t.Errorf("a new admin has seen %+v (%v), want the version for the page and the strip and nothing of setup's steps", seen, err)
 	}
 }

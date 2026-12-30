@@ -80,9 +80,9 @@ type Settings struct {
 	// Places is looking up where addresses are (places.go).
 	Places *PlacesSettings `json:"places,omitempty" required:"false" doc:"Looking up roughly where an address in Activity is, on the server itself. Absent on older servers."`
 	// What setup and Setup & features keep (setup_features.go).
-	HouseholdLanguages *HouseholdLanguages `json:"householdLanguages,omitempty" required:"false" doc:"The household's languages: those of everyone who has saved none of their own. Absent on servers before API level 52."`
-	SetupPutAway       []string            `json:"setupPutAway" required:"false" nullable:"false" doc:"The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 52."`
-	Away               *AwaySettings       `json:"away,omitempty" required:"false" doc:"What setup was told about watching away from home, and whether anyone reached the server from outside. Absent on servers before API level 52."`
+	HouseholdLanguages *HouseholdLanguages `json:"householdLanguages,omitempty" required:"false" doc:"The household's languages: those of everyone who has saved none of their own. Absent on servers before API level 53."`
+	SetupPutAway       []string            `json:"setupPutAway" required:"false" nullable:"false" doc:"The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 53."`
+	Away               *AwaySettings       `json:"away,omitempty" required:"false" doc:"What setup was told about watching away from home, and whether anyone reached the server from outside. Absent on servers before API level 53."`
 }
 
 // SubtitlesUpdate changes online subtitles. Username and password go
@@ -196,10 +196,10 @@ type UpdateSettingsInput struct {
 		// a key and turn the lookup on.
 		PlacesMaxMind *PlacesMaxMindUpdate `json:"placesMaxMind,omitempty" required:"false" doc:"Fetch the databases of where addresses are from MaxMind with this sign-in, which is checked with MaxMind before it is kept. Both fields empty forgets it, deletes MaxMind's databases and goes back to DB-IP's."`
 		PlacesEnabled *bool                `json:"placesEnabled,omitempty" required:"false" doc:"Look up where addresses are. On fetches the databases; off deletes them."`
-		// From API level 52 (setup_features.go).
-		HouseholdLanguages *HouseholdLanguagesUpdate `json:"householdLanguages,omitempty" required:"false" doc:"The household's languages: a list that is sent replaces the kept one, and an empty one clears it. People with no languages of their own play with them (API level 52)."`
-		SetupPutAway       *PutAwayUpdate            `json:"setupPutAway,omitempty" required:"false" doc:"Basics to put away for now or take back, by the web app's ids; at most 32 are put away at once (API level 52)."`
-		AwayAnswer         *string                   `json:"awayAnswer,omitempty" required:"false" enum:"home,away" doc:"What setup was told about watching away from home: home (only at home for now) or away (API level 52)."`
+		// From API level 53 (setup_features.go).
+		HouseholdLanguages *HouseholdLanguagesUpdate `json:"householdLanguages,omitempty" required:"false" doc:"The household's languages: a list that is sent replaces the kept one, and an empty one clears it. People with no languages of their own play with them (API level 53)."`
+		SetupPutAway       *PutAwayUpdate            `json:"setupPutAway,omitempty" required:"false" doc:"Basics to put away for now or take back, by the web app's ids; at most 32 are put away at once (API level 53)."`
+		AwayAnswer         *string                   `json:"awayAnswer,omitempty" required:"false" enum:"home,away" doc:"What setup was told about watching away from home: home (only at home for now) or away (API level 53)."`
 	}
 }
 

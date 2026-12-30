@@ -1642,6 +1642,35 @@ jobs:
       - name: Build the Windows app
         shell: bash
         run: windows/build.sh
+      # windows/build.sh puts a release's notes in the server before it
+      # builds it (deploy/release/embed-notes.sh). In a checkout with
+      # Windows line endings notes.sh found no heading, and a release would
+      # have been built without them: check, with the newest release's
+      # section, that this checkout has the scripts and the changelog with
+      # Unix line endings and writes that section.
+      - name: Check a release's notes are written in a Windows checkout
+        shell: bash
+        run: |
+          set -eu
+          if git ls-files --eol CHANGELOG.md deploy/release/embed-notes.sh deploy/release/notes.sh | grep -v 'w/lf'; then
+            echo "These are checked out with other line endings than Unix's (.gitattributes)" >&2
+            exit 1
+          fi
+          release=$(awk '$1 == "##" && $2 ~ /^[0-9]+[.][0-9]+[.][0-9]+$/ && v == "" { v = $2 } END { print v }' CHANGELOG.md)
+          if [ -z "$release" ]; then
+            echo "CHANGELOG.md has no release's section" >&2
+            exit 1
+          fi
+          sh deploy/release/embed-notes.sh "v$release"
+          written=server/internal/updates/notes/$release.md
+          sh deploy/release/notes.sh "v$release" > "$RUNNER_TEMP/notes.md"
+          diff "$RUNNER_TEMP/notes.md" "$written"
+          if [ ! -s "$written" ] || grep -q "$(printf '\r')" "$written"; then
+            echo "$written is empty or has carriage returns" >&2
+            exit 1
+          fi
+          echo "The notes of $release are written as notes.sh prints them"
+          sh deploy/release/embed-notes.sh development
       - name: Check the pinned updater DLL
         working-directory: windows
         shell: pwsh

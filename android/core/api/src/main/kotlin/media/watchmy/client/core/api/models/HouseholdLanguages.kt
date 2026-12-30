@@ -36,6 +36,8 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param audio Audio languages, BCP 47, in order: a person who has saved no audio languages of their own plays with these. Empty while none are kept.
  * @param subtitles Subtitle languages, BCP 47, in order: a person who has saved no subtitle languages of their own plays with these, and the subtitle search's own languages start from them until an admin sets those. Empty while none are kept.
+ * @param following How many of those accounts have no language list of their own, audio or subtitles, and so play with these: someone with a list of either kind isn't counted. A list saved empty counts as none. Absent when they couldn't be counted.
+ * @param people How many accounts the server has. Absent when they couldn't be counted.
  */
 @Serializable
 
@@ -47,7 +49,15 @@ data class HouseholdLanguages (
 
     /* Subtitle languages, BCP 47, in order: a person who has saved no subtitle languages of their own plays with these, and the subtitle search's own languages start from them until an admin sets those. Empty while none are kept. */
     @SerialName(value = "subtitles")
-    val subtitles: kotlin.collections.List<kotlin.String>
+    val subtitles: kotlin.collections.List<kotlin.String>,
+
+    /* How many of those accounts have no language list of their own, audio or subtitles, and so play with these: someone with a list of either kind isn't counted. A list saved empty counts as none. Absent when they couldn't be counted. */
+    @SerialName(value = "following")
+    val following: kotlin.Long? = null,
+
+    /* How many accounts the server has. Absent when they couldn't be counted. */
+    @SerialName(value = "people")
+    val people: kotlin.Long? = null
 
 ) {
 

@@ -34,14 +34,14 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param add Ids to put away. Each is lower-case letters, digits, - and :, at most 64 long.
+ * @param add Ids to put away. Each is lower-case letters, digits, - and :, starting with a letter or a digit, at most 64 long.
  * @param remove Ids to take back; one that isn't put away is no error.
  */
 @Serializable
 
 data class PutAwayUpdate (
 
-    /* Ids to put away. Each is lower-case letters, digits, - and :, at most 64 long. */
+    /* Ids to put away. Each is lower-case letters, digits, - and :, starting with a letter or a digit, at most 64 long. */
     @SerialName(value = "add")
     val add: kotlin.collections.List<kotlin.String>? = null,
 

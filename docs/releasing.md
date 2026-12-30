@@ -27,7 +27,10 @@ The server carries the same notes, for Settings to show what is new in the versi
 apps) runs `deploy/release/embed-notes.sh` with its version before `go build`, which writes the
 section to `server/internal/updates/notes/` for the binary to embed. A build whose version is
 no release's carries none, and so does a release whose section is missing, which the build
-says.
+says. A section that is there but can't be read (an empty one, or `notes.sh` failing) stops
+the build. `.gitattributes` checks the scripts and `CHANGELOG.md` out with Unix line endings
+everywhere, and CI's `windows-app` job checks that a Windows checkout writes the newest
+release's notes.
 
 ### Which apps a release builds
 
