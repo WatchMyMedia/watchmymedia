@@ -1,4 +1,6 @@
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useAuth } from '../authContext'
+import type { FeaturesSeen } from '../lib/featuresSeen'
 import { api, unwrap } from './client'
 import { settingsQuery } from './settings'
 import type { components } from './schema'
@@ -11,23 +13,35 @@ import type { components } from './schema'
 type Settings = components['schemas']['Settings']
 type UpdateStatus = components['schemas']['UpdateStatus']
 
-/** The signed-in admin's own record of what they have seen of Setup & features; null for a member. */
-export const featuresSeenQuery = queryOptions({
-  queryKey: ['me', 'features-seen'],
-  queryFn: async () => unwrap(await api.GET('/api/auth/me')).featuresSeen ?? null,
-})
-
-/** Records that this admin has seen the page, or dismissed a strip: the server writes its own version. */
-export async function markFeaturesSeen(which: { page?: true; strip?: true }) {
-  unwrap(await api.POST('/api/auth/me/features-seen', { body: which }))
+/**
+ * The signed-in admin's own record of what they have seen of Setup &
+ * features, as the auth status the app already holds gives it, so nothing
+ * asks the server again for it; null for a member and on a server without it.
+ */
+export function useFeaturesSeen(): FeaturesSeen | null {
+  const { user } = useAuth()
+  return (user?.isAdmin && (user.featuresSeen as FeaturesSeen | undefined)) || null
 }
 
-/** Records what was seen, and reads it again: the tab's mark and Home's strip follow. */
+/** What can be recorded as seen: the page, Home's note of new features, Home's setup strip. */
+export type SeenPart = { page?: true; strip?: true; setupStrip?: true }
+
+/**
+ * Records that this admin has seen the page, or dismissed a strip: the
+ * server writes its own version. `keepalive` sends it to outlast a page
+ * that is closing or reloading.
+ */
+export async function markFeaturesSeen(which: SeenPart, keepalive = false) {
+  // setupStrip is newer than the generated body; a server without it ignores it.
+  unwrap(await api.POST('/api/auth/me/features-seen', { body: which as { page?: boolean; strip?: boolean }, keepalive }))
+}
+
+/** Records what was seen, then reads the auth status again: the tab's mark and Home's strip follow. */
 export function useMarkFeaturesSeen() {
-  const qc = useQueryClient()
+  const { refresh } = useAuth()
   return useMutation({
-    mutationFn: markFeaturesSeen,
-    onSettled: () => qc.invalidateQueries({ queryKey: featuresSeenQuery.queryKey }),
+    mutationFn: (which: SeenPart) => markFeaturesSeen(which),
+    onSuccess: () => refresh(),
   })
 }
 

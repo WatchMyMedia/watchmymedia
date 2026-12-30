@@ -1,5 +1,5 @@
 import { Breadcrumb, Button, Message, AwayChips } from '../../components/settings/Frame'
-import { useGo, useSettingsPage } from '../../components/settings/hooks'
+import { useGo, useMedia, useSettingsPage } from '../../components/settings/hooks'
 import { adminAwayWording, type AdminLimit } from '../../lib/adminAway'
 import { settingsCrumbs, type Crumb } from '../../lib/settingsRoutes'
 import { PlaybackSettings } from './Playback'
@@ -15,9 +15,15 @@ export function FeaturesSettings() {
   return page?.task === 'whats-new' ? <WhatsNew /> : <FeaturesHub />
 }
 
-/** Settings itself: an admin opens on Setup & features, anyone else, and an admin kept out away from home, on Playback. */
+/**
+ * Settings itself: an admin opens on Setup & features, anyone else, and an
+ * admin kept out away from home, on Playback. At phone width Settings is
+ * its list of tabs alone, so neither is drawn there, nor asks for anything.
+ */
 export function SettingsIndex() {
   const { admin } = useSettingsAccess()
+  const wide = useMedia('(min-width: 768px)')
+  if (!wide) return null
   return admin ? <FeaturesHub /> : <PlaybackSettings />
 }
 

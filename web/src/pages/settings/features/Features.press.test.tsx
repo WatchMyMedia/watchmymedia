@@ -1,41 +1,20 @@
 // @vitest-environment happy-dom
-import { act } from 'react'
 import { describe, expect, it } from 'vitest'
-import recorded from '../../../lib/features.replies.json'
-import { draw, fakeServer, person, press, settle } from '../../../testing/press'
+import { featuresServer } from '../../../testing/featuresServer'
+import { draw, person, press, settle } from '../../../testing/press'
 import { FeaturesSettings } from '../Features'
 
 // The page against a new server's replies, recorded from a throwaway
 // server with nothing set up, with the account's record of what it has seen.
 
-const ROUTES: [string, keyof typeof recorded | 'updates' | 'me'][] = [
-  ['/api/settings', 'settings'], ['/api/libraries', 'libraries'], ['/api/settings/live-tv', 'liveTV'],
-  ['/api/settings/live-tv/guide', 'liveTVGuide'], ['/api/integrations', 'integrations'], ['/api/lists', 'lists'],
-  ['/api/rating-sources', 'ratings'], ['/api/settings/ai', 'serverAI'], ['/api/integrations/plex/connections', 'plex'],
-  ['/api/users', 'users'], ['/api/settings/workers', 'workers'], ['/api/server', 'server'],
-  ['/api/settings/updates', 'updates'], ['/api/auth/me', 'me'],
-]
-
-function server(seen: { page: string; strip: string } | null = { page: 'v3.5.2', strip: 'v3.5.2' }) {
-  const s = fakeServer()
-  const replies: Record<string, unknown> = {
-    ...structuredClone(recorded),
-    settings: { ...structuredClone(recorded.settings), householdLanguages: { audio: [], subtitles: [] }, setupPutAway: [], away: { answer: '', reachedFromOutside: false } },
-    updates: { enabled: true, current: 'v3.5.2', development: false, install: 'binary', updateAvailable: false, currentNotes: '### Added\n\n- Places for addresses.' },
-    me: { id: 1, name: 'Robin', isAdmin: true, ...(seen ? { featuresSeen: seen } : {}) },
-  }
-  for (const [path, name] of ROUTES) s.on('GET', path, () => ({ status: 200, body: replies[name] }))
-  s.on('POST', '/api/auth/me/features-seen', () => ({ status: 204 }))
-  s.on('PUT', '/api/settings', ({ body }) => {
-    const add = (body as { setupPutAway?: { add?: string[] } }).setupPutAway?.add ?? []
-    const settings = replies.settings as { setupPutAway: string[] }
-    settings.setupPutAway = [...settings.setupPutAway, ...add]
-    return { status: 200, body: settings }
-  })
-  return { s, replies }
+let signedIn = person(true)
+function server(seen?: Parameters<typeof featuresServer>[0]) {
+  const got = featuresServer(seen)
+  signedIn = got.auth
+  return got
 }
 
-const page = (auth = person(true)) => draw(<FeaturesSettings />, { path: '/settings/features', auth })
+const page = (auth?: ReturnType<typeof person>) => draw(<FeaturesSettings />, { path: '/settings/features', auth: auth ?? signedIn })
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-setting="${id}"]`)!
 const said = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()
 
@@ -75,25 +54,20 @@ describe('Settings › Setup & features', () => {
     expect(d.maybeButton('Walk through the rest')).toBeUndefined()
   })
 
-  it('marks what came since the version the admin last saw, and clears the marks on leaving', async () => {
+  it('marks what came since the version the admin last saw, and asks nothing of the account for it', async () => {
     const { s } = server({ page: 'v3.5.1', strip: 'v3.5.1' })
     const d = await page()
     expect(d.words()).toContain('New in 3.5.2')
     expect(d.words()).toContain('Updated to 3.5.2, with 1 new feature.')
     expect(said(card('places'))).toContain('New')
     expect(s.to('POST', '/api/auth/me/features-seen')).toEqual([])
-    act(() => d.root.unmount())
-    await settle()
-    expect(s.to('POST', '/api/auth/me/features-seen').map((r) => r.body)).toEqual([{ page: true }])
+    expect(s.to('GET', '/api/auth/me')).toEqual([])
   })
 
-  it('marks nothing New, and records nothing, on a server that keeps no record', async () => {
-    const { s } = server(null)
+  it('marks nothing New on a server that keeps no record', async () => {
+    server(null)
     const d = await page()
     expect(d.words()).not.toContain('New in')
-    act(() => d.root.unmount())
-    await settle()
-    expect(s.to('POST', '/api/auth/me/features-seen')).toEqual([])
   })
 
   it('puts an optional step away for the server with Not now', async () => {

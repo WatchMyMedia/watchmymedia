@@ -23,6 +23,7 @@ import { useSettingsAccess } from './shared'
 import { Icon } from '../../components/Icon'
 import { NewMark } from '../../components/Marks'
 import { useNewMarks } from '../../components/features/useNewMarks'
+import { useRecordSeenOnLeave } from '../../components/features/recordSeen'
 import { canWebPush } from '../../lib/webPush'
 
 type SettingsPath = `/settings/${SettingsTab}`
@@ -86,6 +87,7 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
     [admin, follows, canRequest, reminders, sound, passkeys, sending, ai, push, service],
   )
   const marks = useNewMarks(admin)
+  useRecordSeenOnLeave()
 
   const field = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLElement>(null)

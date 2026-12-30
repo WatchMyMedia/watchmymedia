@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { currentNotesOf, featuresSeenQuery, markFeaturesSeen, putAwayOf, usePutAway } from '../../../api/features'
+import { useId, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { currentNotesOf, putAwayOf, useFeaturesSeen, usePutAway } from '../../../api/features'
+import { usePageShown } from '../../../components/features/recordSeen'
 import { serverQuery } from '../../../api/queries'
 import { settingsQuery, updateStatusQuery } from '../../../api/settings'
 import { useAuth } from '../../../authContext'
@@ -32,7 +33,7 @@ export function FeaturesHub() {
   const settings = useQuery(settingsQuery)
   const server = useQuery(serverQuery)
   const updates = useQuery(updateStatusQuery)
-  const seen = useQuery(featuresSeenQuery)
+  const seen = useFeaturesSeen()
   const running = server.data?.version
   const release = releaseVersion(running)
   const version = release && running ? plainVersion(running) : undefined
@@ -42,10 +43,10 @@ export function FeaturesHub() {
   const view = (e: Feature) => views.get(e.id) ?? { kind: 'waiting' as const }
   const guide = setupGuide(BASICS.map((basic) => ({ basic, view: view(basic) })), putAway)
   const found = troubles(FEATURES.map((entry) => ({ entry, view: view(entry) })))
-  const fresh = newEntries(CARDS, seen.data ?? undefined, running)
+  const fresh = newEntries(CARDS, seen ?? undefined, running)
   const head = headWords({ name: server.data?.name ?? '', guide, cards: CARDS.map(view), attention: found.length, newCount: fresh.length, version })
 
-  useMarkSeenOnLeave(seen.data !== null && seen.data !== undefined)
+  usePageShown(fresh.length > 0)
   const [panel, setPanel] = useState(false)
   const { away } = useAway()
 
@@ -67,7 +68,7 @@ export function FeaturesHub() {
                     key={c.id}
                     card={c}
                     view={view(c)}
-                    fresh={isNew(c.since, seen.data ?? undefined, running)}
+                    fresh={isNew(c.since, seen ?? undefined, running)}
                     onRetry={() => replies.retry(c.reads)}
                     open={c.id === 'notifications' && panel}
                     onOpen={() => setPanel(true)}
@@ -88,19 +89,6 @@ export function FeaturesHub() {
       />
     </HubPage>
   )
-}
-
-/** Leaving the page records the version it was seen on, so the New marks go. A server without the record keeps nothing. */
-function useMarkSeenOnLeave(kept: boolean) {
-  const qc = useQueryClient()
-  const keptNow = useRef(kept)
-  useEffect(() => { keptNow.current = kept }, [kept])
-  useEffect(() => () => {
-    if (!keptNow.current) return
-    markFeaturesSeen({ page: true })
-      .then(() => qc.invalidateQueries({ queryKey: featuresSeenQuery.queryKey }))
-      .catch(() => undefined)
-  }, [qc])
 }
 
 function Attention({ found }: { found: ReturnType<typeof troubles> }) {
