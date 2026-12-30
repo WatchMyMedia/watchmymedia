@@ -8,6 +8,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.TextUnit
+import media.watchmy.client.model.SeveralWords
 import media.watchmy.client.model.OnTopReason
 import media.watchmy.client.model.WATCHED_IT_ALL_NOTE
 import media.watchmy.client.ui.components.rememberLiveClockFormat
@@ -224,6 +225,9 @@ internal fun Actions(show: ShowDetail, ep: EpisodeDetail, state: ShowPageViewMod
     val recap = page.recap?.takeIf { it.state.offered && recapBeside(state.reason) && play != null }
     val menu: @Composable () -> Unit = {
         EpisodeMenu(
+            onUpToHere = if (state.canMarkUpTo) ({ vm.markUpToHere() }) else null,
+            upToHereCount = state.upToHereCount,
+            onOpened = vm::countUpToHere,
             onReport = if (state.canReport) page.onReport else null,
             onReplace = if (state.canReplace) page.onReplace else null,
             onDelete = if (state.canDelete) vm::askDelete else null,
@@ -324,12 +328,23 @@ private fun AirsLine(ep: EpisodeDetail) {
  * episode… in the danger colour. The show's actions are in About the show.
  */
 @Composable
-internal fun EpisodeMenu(onReport: (() -> Unit)?, onReplace: (() -> Unit)?, onDelete: (() -> Unit)?) {
+internal fun EpisodeMenu(
+    onReport: (() -> Unit)?,
+    onReplace: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+    /** Mark watched up to here, first, where the server offers it; with how many it marks, once counted. */
+    onUpToHere: (() -> Unit)? = null,
+    upToHereCount: Int? = null,
+    onOpened: () -> Unit = {},
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         WithName("More for this episode") {
             IconButton(
-                onClick = { open = true },
+                onClick = {
+                    open = true
+                    onOpened()
+                },
                 modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.iconButtonColors(containerColor = WmmColors.Line2, contentColor = WmmColors.Text),
             ) {
@@ -339,7 +354,7 @@ internal fun EpisodeMenu(onReport: (() -> Unit)?, onReplace: (() -> Unit)?, onDe
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            modifier = Modifier.width(240.dp),
+            modifier = Modifier.width(if (onUpToHere != null) 264.dp else 240.dp),
             shape = RoundedCornerShape(12.dp),
             containerColor = MenuGround,
             border = BorderStroke(1.dp, WmmColors.Line2),
@@ -348,6 +363,7 @@ internal fun EpisodeMenu(onReport: (() -> Unit)?, onReplace: (() -> Unit)?, onDe
                 open = false
                 action()
             }
+            onUpToHere?.let { UpToHereItem(upToHereCount) { pick(it) } }
             onReport?.let { MenuItem("Report a problem", WmmIcons.Report) { pick(it) } }
             onReplace?.let { MenuItem("Replace file", WmmIcons.Replace) { pick(it) } }
             onDelete?.let {
@@ -413,6 +429,25 @@ private fun MenuItem(text: String, icon: ImageVector, color: Color = Color(0xFFE
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp)) },
         colors = MenuDefaults.itemColors(textColor = color, leadingIconColor = color),
         contentPadding = PaddingValues(horizontal = 16.dp),
+    )
+}
+
+/** Mark watched up to here, with the line under it saying how many it marks ("This episode and the 15 before it"). */
+@Composable
+private fun UpToHereItem(count: Int?, onClick: () -> Unit) {
+    val color = Color(0xFFE5E5E5)
+    DropdownMenuItem(
+        text = {
+            Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(SeveralWords.UP_TO_HERE, style = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = color))
+                count?.let { Text(SeveralWords.upToHereLine(it), style = TextStyle(fontFamily = Inter, fontSize = 13.sp, color = WmmColors.TextMuted)) }
+            }
+        },
+        onClick = onClick,
+        leadingIcon = { Icon(WmmIcons.UpToHere, contentDescription = null, modifier = Modifier.size(20.dp)) },
+        colors = MenuDefaults.itemColors(textColor = color, leadingIconColor = color),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        modifier = Modifier.heightIn(min = 60.dp),
     )
 }
 

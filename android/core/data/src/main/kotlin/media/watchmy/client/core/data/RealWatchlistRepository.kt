@@ -178,6 +178,43 @@ internal class RealWatchlistRepository(
 
     override fun known(key: WatchlistKey, ids: List<Long>, since: Long) = ledger.known(key, ids, since)
 
+    override suspend fun saveSeveral(id: Long, titles: List<WatchlistTitle>): media.watchmy.client.model.SavedSeveral {
+        if (!http.features().severalAtOnce) throw ApiException(404, WatchlistWords.UPDATE_SERVER)
+        val body = media.watchmy.client.core.api.models.WatchlistBulkInputBody(
+            action = media.watchmy.client.core.api.models.WatchlistBulkInputBody.Action.add,
+            titles = titles.map { t ->
+                media.watchmy.client.core.api.models.WatchlistBulkTitle(
+                    mediaType = if (t.key.type == MediaType.Movie) media.watchmy.client.core.api.models.WatchlistBulkTitle.MediaType.movie else media.watchmy.client.core.api.models.WatchlistBulkTitle.MediaType.tv,
+                    tmdbId = t.key.tmdbId,
+                    title = t.title,
+                    year = t.year?.toLong(),
+                    posterPath = t.posterPath,
+                )
+            },
+        )
+        val reply = api { it.bulkWatchlist(id, body) }
+        val list = reply.watchlist.toModel()
+        keep(list)
+        return media.watchmy.client.model.SavedSeveral(
+            changed = reply.changed.toInt(),
+            already = reply.already.toInt(),
+            didNotFit = reply.didNotFit.toInt(),
+            skipped = reply.skipped.toInt(),
+            watchlist = list,
+            undo = reply.undo?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    override suspend fun undoSaved(token: String) {
+        try {
+            api { it.undoWatchlistBulk(media.watchmy.client.core.api.models.UndoInputBody(token)) }
+        } catch (e: ApiException) {
+            if (e.status == 410) throw ApiException(410, media.watchmy.client.model.UNDO_EXPIRED, e)
+            throw e
+        }
+        quietly { refresh() }
+    }
+
     /** [changed] in the list, in its place, or at the end when it is new. */
     private fun keep(changed: Watchlist) = list.update { now ->
         val all = now.orEmpty()

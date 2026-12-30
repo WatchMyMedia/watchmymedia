@@ -34,6 +34,7 @@ import media.watchmy.client.core.api.models.ErrorModel
 import media.watchmy.client.core.api.models.Info
 import media.watchmy.client.core.api.models.PathCheck
 import media.watchmy.client.core.api.models.PathInputBody
+import media.watchmy.client.core.api.models.PlacesSettings
 import media.watchmy.client.core.api.models.PlaysOlderThan
 import media.watchmy.client.core.api.models.RatingsOverview
 import media.watchmy.client.core.api.models.SaveShareSignInInputBody
@@ -651,6 +652,76 @@ open class SettingsApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.DELETE,
             path = "/api/trickplay",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/settings/places/fetch
+     * Ask for a newer database of where addresses are, now (admin)
+     * The check runs in the background, and a database is fetched only when there is a newer one; read the settings again for how it went. 409 while the lookup is off.
+     * @return PlacesSettings
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun fetchPlaces() : PlacesSettings = withContext(Dispatchers.IO) {
+        val localVarResponse = fetchPlacesWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PlacesSettings
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/settings/places/fetch
+     * Ask for a newer database of where addresses are, now (admin)
+     * The check runs in the background, and a database is fetched only when there is a newer one; read the settings again for how it went. 409 while the lookup is off.
+     * @return ApiResponse<PlacesSettings?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun fetchPlacesWithHttpInfo() : ApiResponse<PlacesSettings?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = fetchPlacesRequestConfig()
+
+        return@withContext request<Unit, PlacesSettings>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation fetchPlaces
+     *
+     * @return RequestConfig
+     */
+    fun fetchPlacesRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/settings/places/fetch",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

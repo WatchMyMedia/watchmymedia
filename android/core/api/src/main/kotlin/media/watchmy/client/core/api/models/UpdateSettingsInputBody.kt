@@ -25,6 +25,7 @@ package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.ActivitySettings
 import media.watchmy.client.core.api.models.ChallengeUpdate
+import media.watchmy.client.core.api.models.PlacesMaxMindUpdate
 import media.watchmy.client.core.api.models.SubtitlesUpdate
 import media.watchmy.client.core.api.models.TurnstileUpdate
 import media.watchmy.client.core.api.models.UploadUpdate
@@ -46,6 +47,8 @@ import kotlinx.serialization.encoding.Encoder
  * @param hwaccel
  * @param listsMdblistKey New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22).
  * @param outsideAddress The address that reaches this server from anywhere, for the links people are sent. Typed as in an app: a path, a query and a trailing dot are dropped; a name with dots and no https:// means https; an IP address, a .local name or a name without dots means http at port 27587; a typed port or scheme is kept. What names no server is refused with 422. Empty string forgets it. Changing it away from home asks for the password again (API level 49).
+ * @param placesEnabled Look up where addresses are. On fetches the databases; off deletes them.
+ * @param placesMaxMind
  * @param ratingsEnabled Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43).
  * @param ratingsSources The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43).
  * @param remoteAdmin
@@ -87,6 +90,13 @@ data class UpdateSettingsInputBody (
     /* The address that reaches this server from anywhere, for the links people are sent. Typed as in an app: a path, a query and a trailing dot are dropped; a name with dots and no https:// means https; an IP address, a .local name or a name without dots means http at port 27587; a typed port or scheme is kept. What names no server is refused with 422. Empty string forgets it. Changing it away from home asks for the password again (API level 49). */
     @SerialName(value = "outsideAddress")
     val outsideAddress: kotlin.String? = null,
+
+    /* Look up where addresses are. On fetches the databases; off deletes them. */
+    @SerialName(value = "placesEnabled")
+    val placesEnabled: kotlin.Boolean? = null,
+
+    @SerialName(value = "placesMaxMind")
+    val placesMaxMind: PlacesMaxMindUpdate? = null,
 
     /* Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43). */
     @SerialName(value = "ratingsEnabled")

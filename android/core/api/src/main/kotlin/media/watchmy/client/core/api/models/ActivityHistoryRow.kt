@@ -56,10 +56,12 @@ import kotlinx.serialization.encoding.Encoder
  * @param startedAt
  * @param stoppedAt
  * @param user
+ * @param cause What most of that waiting was down to, as far as the server could tell: server or connection. Absent when it didn't wait, and when most of it has no known cause.
  * @param day The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play.
  * @param detail
  * @param device
  * @param fileId
+ * @param near Admins: roughly where an away address is, the town as a rule, while the server looks addresses up.
  * @param startupMs From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them.
  * @param trouble It waited long or often enough to say so.
  * @param waitedMs How long those waits lasted together.
@@ -128,6 +130,10 @@ data class ActivityHistoryRow (
     @SerialName(value = "user")
     val user: ActivityUserRef,
 
+    /* What most of that waiting was down to, as far as the server could tell: server or connection. Absent when it didn't wait, and when most of it has no known cause. */
+    @SerialName(value = "cause")
+    val cause: ActivityHistoryRow.Cause? = null,
+
     /* The day startedAt is on, YYYY-MM-DD in the server's time zone: the one the history lists it under, and a page's days and the statistics count it on. A resumed viewing is on the day of its newest play. */
     @SerialName(value = "day")
     val day: kotlin.String? = null,
@@ -140,6 +146,10 @@ data class ActivityHistoryRow (
 
     @SerialName(value = "fileId")
     val fileId: kotlin.Long? = null,
+
+    /* Admins: roughly where an away address is, the town as a rule, while the server looks addresses up. */
+    @SerialName(value = "near")
+    val near: kotlin.String? = null,
 
     /* From asking to play to the first picture, as the player measured it; across a viewing, its sittings' together. Absent when the player didn't say, in any of them. */
     @SerialName(value = "startupMs")
@@ -231,6 +241,31 @@ data class ActivityHistoryRow (
         }
 
         override fun serialize(encoder: Encoder, value: Network) {
+            encoder.encodeSerializableValue(kotlin.String.serializer(), value.value)
+        }
+    }
+    /**
+     * What most of that waiting was down to, as far as the server could tell: server or connection. Absent when it didn't wait, and when most of it has no known cause.
+     *
+     * Values: server,connection,unknown_default_open_api
+     */
+    @Serializable(with = CauseSerializer::class)
+    enum class Cause(val value: kotlin.String) {
+        @SerialName(value = "server") server("server"),
+        @SerialName(value = "connection") connection("connection"),
+        @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
+
+    internal object CauseSerializer : KSerializer<Cause> {
+        override val descriptor = kotlin.String.serializer().descriptor
+
+        override fun deserialize(decoder: Decoder): Cause {
+            val value = decoder.decodeSerializableValue(kotlin.String.serializer())
+            return Cause.entries.firstOrNull { it.value == value }
+                ?: Cause.unknown_default_open_api
+        }
+
+        override fun serialize(encoder: Encoder, value: Cause) {
             encoder.encodeSerializableValue(kotlin.String.serializer(), value.value)
         }
     }

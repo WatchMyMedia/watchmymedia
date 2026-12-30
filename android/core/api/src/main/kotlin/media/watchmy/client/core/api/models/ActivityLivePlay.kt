@@ -59,6 +59,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param user
  * @param auto
  * @param ip Shown to admins and to the person watching.
+ * @param near Admins: roughly where an away address is, the town as a rule, while the server looks addresses up.
  * @param serverPaced The server's configured upload ceiling applied to recent delivery; bandwidth then is not a spare-link measurement.
  * @param stallMs Time those rebuffers took.
  * @param stalls Rebuffers the player reported in this play.
@@ -130,6 +131,10 @@ data class ActivityLivePlay (
     /* Shown to admins and to the person watching. */
     @SerialName(value = "ip")
     val ip: kotlin.String? = null,
+
+    /* Admins: roughly where an away address is, the town as a rule, while the server looks addresses up. */
+    @SerialName(value = "near")
+    val near: kotlin.String? = null,
 
     /* The server's configured upload ceiling applied to recent delivery; bandwidth then is not a spare-link measurement. */
     @SerialName(value = "serverPaced")

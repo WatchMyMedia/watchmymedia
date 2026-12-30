@@ -27,6 +27,10 @@ import java.io.IOException
 import okhttp3.Call
 import okhttp3.HttpUrl
 
+import media.watchmy.client.core.api.models.BulkDeleteInputBody
+import media.watchmy.client.core.api.models.BulkDeletePreview
+import media.watchmy.client.core.api.models.BulkDeleteRun
+import media.watchmy.client.core.api.models.BulkDeleteSelection
 import media.watchmy.client.core.api.models.DeleteOptions
 import media.watchmy.client.core.api.models.DeletePreview
 import media.watchmy.client.core.api.models.DeleteResult
@@ -374,6 +378,76 @@ open class DeleteApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
     }
 
     /**
+     * GET /api/delete/bulk
+     * The delete of several that is running, or the last one
+     * What it has done so far, title by title. 404 when none has run since the server started. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+     * @return BulkDeleteRun
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getBulkDelete() : BulkDeleteRun = withContext(Dispatchers.IO) {
+        val localVarResponse = getBulkDeleteWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as BulkDeleteRun
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/delete/bulk
+     * The delete of several that is running, or the last one
+     * What it has done so far, title by title. 404 when none has run since the server started. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+     * @return ApiResponse<BulkDeleteRun?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getBulkDeleteWithHttpInfo() : ApiResponse<BulkDeleteRun?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getBulkDeleteRequestConfig()
+
+        return@withContext request<Unit, BulkDeleteRun>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getBulkDelete
+     *
+     * @return RequestConfig
+     */
+    fun getBulkDeleteRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/delete/bulk",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * GET /api/settings/deleting
      * Who may delete episodes and movies (admin)
      * 
@@ -436,6 +510,80 @@ open class DeleteApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/settings/deleting",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/delete/bulk/preview
+     * Say what deleting several movies, shows, episodes and recordings would do
+     * Asks each Radarr and Sonarr about each movie and show now, as previewDelete does for one, and adds it up for one dialog: what goes, from which app, to its recycling bin or for good; what goes with it (an episode not selected that shares a file, files in a folder the app doesn&#39;t list, trailers); and what stays (titles no app manages, files no app holds). Up to 500 titles (selection-too-large). Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+     * @param bulkDeleteSelection 
+     * @return BulkDeletePreview
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun previewBulkDelete(bulkDeleteSelection: BulkDeleteSelection) : BulkDeletePreview = withContext(Dispatchers.IO) {
+        val localVarResponse = previewBulkDeleteWithHttpInfo(bulkDeleteSelection = bulkDeleteSelection)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as BulkDeletePreview
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/delete/bulk/preview
+     * Say what deleting several movies, shows, episodes and recordings would do
+     * Asks each Radarr and Sonarr about each movie and show now, as previewDelete does for one, and adds it up for one dialog: what goes, from which app, to its recycling bin or for good; what goes with it (an episode not selected that shares a file, files in a folder the app doesn&#39;t list, trailers); and what stays (titles no app manages, files no app holds). Up to 500 titles (selection-too-large). Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+     * @param bulkDeleteSelection 
+     * @return ApiResponse<BulkDeletePreview?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun previewBulkDeleteWithHttpInfo(bulkDeleteSelection: BulkDeleteSelection) : ApiResponse<BulkDeletePreview?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = previewBulkDeleteRequestConfig(bulkDeleteSelection = bulkDeleteSelection)
+
+        return@withContext request<BulkDeleteSelection, BulkDeletePreview>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation previewBulkDelete
+     *
+     * @param bulkDeleteSelection 
+     * @return RequestConfig
+     */
+    fun previewBulkDeleteRequestConfig(bulkDeleteSelection: BulkDeleteSelection) : RequestConfig<BulkDeleteSelection> {
+        val localVariableBody = bulkDeleteSelection
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/delete/bulk/preview",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -619,6 +767,150 @@ open class DeleteApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/api/files/{id}/replace".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/delete/bulk
+     * Delete several movies, shows, episodes and recordings in the background
+     * Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show&#39;s episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+     * @param bulkDeleteInputBody 
+     * @return BulkDeleteRun
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun startBulkDelete(bulkDeleteInputBody: BulkDeleteInputBody) : BulkDeleteRun = withContext(Dispatchers.IO) {
+        val localVarResponse = startBulkDeleteWithHttpInfo(bulkDeleteInputBody = bulkDeleteInputBody)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as BulkDeleteRun
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/delete/bulk
+     * Delete several movies, shows, episodes and recordings in the background
+     * Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show&#39;s episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+     * @param bulkDeleteInputBody 
+     * @return ApiResponse<BulkDeleteRun?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun startBulkDeleteWithHttpInfo(bulkDeleteInputBody: BulkDeleteInputBody) : ApiResponse<BulkDeleteRun?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = startBulkDeleteRequestConfig(bulkDeleteInputBody = bulkDeleteInputBody)
+
+        return@withContext request<BulkDeleteInputBody, BulkDeleteRun>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation startBulkDelete
+     *
+     * @param bulkDeleteInputBody 
+     * @return RequestConfig
+     */
+    fun startBulkDeleteRequestConfig(bulkDeleteInputBody: BulkDeleteInputBody) : RequestConfig<BulkDeleteInputBody> {
+        val localVariableBody = bulkDeleteInputBody
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/delete/bulk",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /api/delete/bulk/stop
+     * Stop the delete of several after the title in hand
+     * The movie or show being deleted finishes; the rest stay. 404 when none is running. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+     * @return BulkDeleteRun
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun stopBulkDelete() : BulkDeleteRun = withContext(Dispatchers.IO) {
+        val localVarResponse = stopBulkDeleteWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as BulkDeleteRun
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /api/delete/bulk/stop
+     * Stop the delete of several after the title in hand
+     * The movie or show being deleted finishes; the rest stay. 404 when none is running. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+     * @return ApiResponse<BulkDeleteRun?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun stopBulkDeleteWithHttpInfo() : ApiResponse<BulkDeleteRun?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = stopBulkDeleteRequestConfig()
+
+        return@withContext request<Unit, BulkDeleteRun>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation stopBulkDelete
+     *
+     * @return RequestConfig
+     */
+    fun stopBulkDeleteRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/api/delete/bulk/stop",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,

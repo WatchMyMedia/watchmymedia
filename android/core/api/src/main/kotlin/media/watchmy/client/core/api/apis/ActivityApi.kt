@@ -27,10 +27,18 @@ import java.io.IOException
 import okhttp3.Call
 import okhttp3.HttpUrl
 
+import media.watchmy.client.core.api.models.ActivityAddressDetail
+import media.watchmy.client.core.api.models.ActivityAddressPlace
 import media.watchmy.client.core.api.models.ActivityCards
+import media.watchmy.client.core.api.models.ActivityDeviceDetail
+import media.watchmy.client.core.api.models.ActivityDevicesOutputBody
 import media.watchmy.client.core.api.models.ActivityHeatmap
 import media.watchmy.client.core.api.models.ActivityPage
+import media.watchmy.client.core.api.models.ActivityPlaces
+import media.watchmy.client.core.api.models.ActivityPlaybackStats
 import media.watchmy.client.core.api.models.ActivitySeries
+import media.watchmy.client.core.api.models.ActivityTitleDetail
+import media.watchmy.client.core.api.models.ActivityTitleList
 import media.watchmy.client.core.api.models.ActivityUserDetail
 import media.watchmy.client.core.api.models.ActivityUsersOutputBody
 import media.watchmy.client.core.api.models.DeleteHistoryInputBody
@@ -40,6 +48,7 @@ import media.watchmy.client.core.api.models.GroupOutputBody
 import media.watchmy.client.core.api.models.LiveActivity
 import media.watchmy.client.core.api.models.PlayExplained
 import media.watchmy.client.core.api.models.PlayLog
+import media.watchmy.client.core.api.models.StatsLiveTVOutputBody
 import media.watchmy.client.core.api.models.StopPlayInputBody
 
 import kotlinx.serialization.SerialName
@@ -298,6 +307,25 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      }
 
     /**
+     * enum for parameter cause
+     */
+     enum class CauseExportHistory(val value: kotlin.String) {
+         @SerialName(value = "") none(""),
+         @SerialName(value = "server") server("server"),
+         @SerialName(value = "connection") connection("connection"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
      * enum for parameter reason
      */
      enum class ReasonExportHistory(val value: kotlin.String) {
@@ -335,6 +363,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
+     * @param ip Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start. (optional)
      * @param type  (optional)
      * @param library  (optional)
      * @param mode  (optional)
@@ -344,6 +373,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param show  (optional)
      * @param episode  (optional)
      * @param trouble Only what has trouble set. (optional)
+     * @param cause Only what waited, and mostly for this cause (cause). (optional)
      * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
      * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
@@ -357,8 +387,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @throws ServerException If the API returns a server error response
      */
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun exportHistory(from: kotlin.String? = null, to: kotlin.String? = null, days: kotlin.Long? = null, q: kotlin.String? = null, user: kotlin.Long? = null, device: kotlin.Long? = null, type: TypeExportHistory? = null, library: kotlin.Long? = null, mode: ModeExportHistory? = null, network: NetworkExportHistory? = null, completed: CompletedExportHistory? = null, movie: kotlin.Long? = null, show: kotlin.Long? = null, episode: kotlin.Long? = null, trouble: kotlin.Boolean? = null, reason: ReasonExportHistory? = null, dayTotals: kotlin.Boolean? = null, grouped: kotlin.Boolean? = true, cursor: kotlin.String? = null, limit: kotlin.Long? = 50L) : Unit = withContext(Dispatchers.IO) {
-        val localVarResponse = exportHistoryWithHttpInfo(from = from, to = to, days = days, q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
+    suspend fun exportHistory(from: kotlin.String? = null, to: kotlin.String? = null, days: kotlin.Long? = null, q: kotlin.String? = null, user: kotlin.Long? = null, device: kotlin.Long? = null, ip: kotlin.String? = null, type: TypeExportHistory? = null, library: kotlin.Long? = null, mode: ModeExportHistory? = null, network: NetworkExportHistory? = null, completed: CompletedExportHistory? = null, movie: kotlin.Long? = null, show: kotlin.Long? = null, episode: kotlin.Long? = null, trouble: kotlin.Boolean? = null, cause: CauseExportHistory? = null, reason: ReasonExportHistory? = null, dayTotals: kotlin.Boolean? = null, grouped: kotlin.Boolean? = true, cursor: kotlin.String? = null, limit: kotlin.Long? = 50L) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = exportHistoryWithHttpInfo(from = from, to = to, days = days, q = q, user = user, device = device, ip = ip, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, cause = cause, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> Unit
@@ -385,6 +415,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
+     * @param ip Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start. (optional)
      * @param type  (optional)
      * @param library  (optional)
      * @param mode  (optional)
@@ -394,6 +425,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param show  (optional)
      * @param episode  (optional)
      * @param trouble Only what has trouble set. (optional)
+     * @param cause Only what waited, and mostly for this cause (cause). (optional)
      * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
      * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
@@ -404,8 +436,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun exportHistoryWithHttpInfo(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeExportHistory?, library: kotlin.Long?, mode: ModeExportHistory?, network: NetworkExportHistory?, completed: CompletedExportHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, reason: ReasonExportHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = exportHistoryRequestConfig(from = from, to = to, days = days, q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
+    suspend fun exportHistoryWithHttpInfo(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, ip: kotlin.String?, type: TypeExportHistory?, library: kotlin.Long?, mode: ModeExportHistory?, network: NetworkExportHistory?, completed: CompletedExportHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, cause: CauseExportHistory?, reason: ReasonExportHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = exportHistoryRequestConfig(from = from, to = to, days = days, q = q, user = user, device = device, ip = ip, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, cause = cause, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
 
         return@withContext request<Unit, Unit>(
             localVariableConfig
@@ -421,6 +453,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
+     * @param ip Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start. (optional)
      * @param type  (optional)
      * @param library  (optional)
      * @param mode  (optional)
@@ -430,6 +463,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param show  (optional)
      * @param episode  (optional)
      * @param trouble Only what has trouble set. (optional)
+     * @param cause Only what waited, and mostly for this cause (cause). (optional)
      * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
      * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
@@ -437,7 +471,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param limit  (optional, default to 50L)
      * @return RequestConfig
      */
-    fun exportHistoryRequestConfig(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeExportHistory?, library: kotlin.Long?, mode: ModeExportHistory?, network: NetworkExportHistory?, completed: CompletedExportHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, reason: ReasonExportHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : RequestConfig<Unit> {
+    fun exportHistoryRequestConfig(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, ip: kotlin.String?, type: TypeExportHistory?, library: kotlin.Long?, mode: ModeExportHistory?, network: NetworkExportHistory?, completed: CompletedExportHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, cause: CauseExportHistory?, reason: ReasonExportHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -458,6 +492,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 }
                 if (device != null) {
                     put("device", listOf(device.toString()))
+                }
+                if (ip != null) {
+                    put("ip", listOf(ip.toString()))
                 }
                 if (type != null) {
                     put("type", listOf(type.value))
@@ -486,6 +523,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 if (trouble != null) {
                     put("trouble", listOf(trouble.toString()))
                 }
+                if (cause != null) {
+                    put("cause", listOf(cause.value))
+                }
                 if (reason != null) {
                     put("reason", listOf(reason.value))
                 }
@@ -508,6 +548,201 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/history.csv",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * enum for parameter kind
+     */
+     enum class KindExportStatsTitles(val value: kotlin.String) {
+         @SerialName(value = "") none(""),
+         @SerialName(value = "movie") movie("movie"),
+         @SerialName(value = "show") show("show"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter filter
+     */
+     enum class FilterExportStatsTitles(val value: kotlin.String) {
+         @SerialName(value = "watched") watched("watched"),
+         @SerialName(value = "never") never("never"),
+         @SerialName(value = "year") year("year"),
+         @SerialName(value = "left") left("left"),
+         @SerialName(value = "converted") converted("converted"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter sort
+     */
+     enum class SortExportStatsTitles(val value: kotlin.String) {
+         @SerialName(value = "title") title("title"),
+         @SerialName(value = "viewings") viewings("viewings"),
+         @SerialName(value = "people") people("people"),
+         @SerialName(value = "time") time("time"),
+         @SerialName(value = "last") last("last"),
+         @SerialName(value = "finished") finished("finished"),
+         @SerialName(value = "played") played("played"),
+         @SerialName(value = "size") size("size"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter order
+     */
+     enum class OrderExportStatsTitles(val value: kotlin.String) {
+         @SerialName(value = "") none(""),
+         @SerialName(value = "asc") asc("asc"),
+         @SerialName(value = "desc") desc("desc"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * GET /api/stats/titles.csv
+     * Export the library&#39;s titles as CSV (admin)
+     * The same filters and order as the list of titles, every matching title up to 100,000.
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time. (optional, default to 30L)
+     * @param library Only one library&#39;s titles. (optional)
+     * @param kind Only movies or only shows. (optional)
+     * @param filter watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. (optional, default to Filter.watched)
+     * @param q Titles with every one of these words, or parts of words, in them. (optional)
+     * @param sort finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name. (optional, default to Sort.viewings)
+     * @param order Ascending or descending; absent for the sort&#39;s own direction: A to Z for title, the most, newest or largest first for the rest. (optional)
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun exportStatsTitles(days: kotlin.Long? = 30L, library: kotlin.Long? = null, kind: KindExportStatsTitles? = null, filter: FilterExportStatsTitles? = FilterExportStatsTitles.watched, q: kotlin.String? = null, sort: SortExportStatsTitles? = SortExportStatsTitles.viewings, order: OrderExportStatsTitles? = null) : Unit = withContext(Dispatchers.IO) {
+        val localVarResponse = exportStatsTitlesWithHttpInfo(days = days, library = library, kind = kind, filter = filter, q = q, sort = sort, order = order)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/stats/titles.csv
+     * Export the library&#39;s titles as CSV (admin)
+     * The same filters and order as the list of titles, every matching title up to 100,000.
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time. (optional, default to 30L)
+     * @param library Only one library&#39;s titles. (optional)
+     * @param kind Only movies or only shows. (optional)
+     * @param filter watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. (optional, default to Filter.watched)
+     * @param q Titles with every one of these words, or parts of words, in them. (optional)
+     * @param sort finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name. (optional, default to Sort.viewings)
+     * @param order Ascending or descending; absent for the sort&#39;s own direction: A to Z for title, the most, newest or largest first for the rest. (optional)
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun exportStatsTitlesWithHttpInfo(days: kotlin.Long?, library: kotlin.Long?, kind: KindExportStatsTitles?, filter: FilterExportStatsTitles?, q: kotlin.String?, sort: SortExportStatsTitles?, order: OrderExportStatsTitles?) : ApiResponse<Unit?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = exportStatsTitlesRequestConfig(days = days, library = library, kind = kind, filter = filter, q = q, sort = sort, order = order)
+
+        return@withContext request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation exportStatsTitles
+     *
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time. (optional, default to 30L)
+     * @param library Only one library&#39;s titles. (optional)
+     * @param kind Only movies or only shows. (optional)
+     * @param filter watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. (optional, default to Filter.watched)
+     * @param q Titles with every one of these words, or parts of words, in them. (optional)
+     * @param sort finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name. (optional, default to Sort.viewings)
+     * @param order Ascending or descending; absent for the sort&#39;s own direction: A to Z for title, the most, newest or largest first for the rest. (optional)
+     * @return RequestConfig
+     */
+    fun exportStatsTitlesRequestConfig(days: kotlin.Long?, library: kotlin.Long?, kind: KindExportStatsTitles?, filter: FilterExportStatsTitles?, q: kotlin.String?, sort: SortExportStatsTitles?, order: OrderExportStatsTitles?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (days != null) {
+                    put("days", listOf(days.toString()))
+                }
+                if (library != null) {
+                    put("library", listOf(library.toString()))
+                }
+                if (kind != null) {
+                    put("kind", listOf(kind.value))
+                }
+                if (filter != null) {
+                    put("filter", listOf(filter.value))
+                }
+                if (q != null) {
+                    put("q", listOf(q.toString()))
+                }
+                if (sort != null) {
+                    put("sort", listOf(sort.value))
+                }
+                if (order != null) {
+                    put("order", listOf(order.value))
+                }
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/stats/titles.csv",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -578,6 +813,295 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/activity",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/activity/addresses/{address}
+     * An address plays came from: its kind of network and who played from it (admin)
+     * The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on; getActivityAddressPlace says roughly where it is.
+     * @param address An IPv4 or IPv6 address, as a play has it.
+     * @return ActivityAddressDetail
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getActivityAddress(address: kotlin.String) : ActivityAddressDetail = withContext(Dispatchers.IO) {
+        val localVarResponse = getActivityAddressWithHttpInfo(address = address)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityAddressDetail
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/activity/addresses/{address}
+     * An address plays came from: its kind of network and who played from it (admin)
+     * The people and devices whose viewings in the history came from the address, with how many and when last. It says which kind of network the address is on; getActivityAddressPlace says roughly where it is.
+     * @param address An IPv4 or IPv6 address, as a play has it.
+     * @return ApiResponse<ActivityAddressDetail?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getActivityAddressWithHttpInfo(address: kotlin.String) : ApiResponse<ActivityAddressDetail?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getActivityAddressRequestConfig(address = address)
+
+        return@withContext request<Unit, ActivityAddressDetail>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getActivityAddress
+     *
+     * @param address An IPv4 or IPv6 address, as a play has it.
+     * @return RequestConfig
+     */
+    fun getActivityAddressRequestConfig(address: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/activity/addresses/{address}".replace("{"+"address"+"}", encodeURIComponent(address.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/activity/addresses/{address}/place
+     * Roughly where an address is, and whose network it is on (admin)
+     * Looked up in a database on the server&#39;s own disk: the address is sent nowhere. Any address is answered, whether or not anything played from it.
+     * @param address An IPv4 or IPv6 address, as a play has it.
+     * @return ActivityAddressPlace
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getActivityAddressPlace(address: kotlin.String) : ActivityAddressPlace = withContext(Dispatchers.IO) {
+        val localVarResponse = getActivityAddressPlaceWithHttpInfo(address = address)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityAddressPlace
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/activity/addresses/{address}/place
+     * Roughly where an address is, and whose network it is on (admin)
+     * Looked up in a database on the server&#39;s own disk: the address is sent nowhere. Any address is answered, whether or not anything played from it.
+     * @param address An IPv4 or IPv6 address, as a play has it.
+     * @return ApiResponse<ActivityAddressPlace?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getActivityAddressPlaceWithHttpInfo(address: kotlin.String) : ApiResponse<ActivityAddressPlace?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getActivityAddressPlaceRequestConfig(address = address)
+
+        return@withContext request<Unit, ActivityAddressPlace>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getActivityAddressPlace
+     *
+     * @param address An IPv4 or IPv6 address, as a play has it.
+     * @return RequestConfig
+     */
+    fun getActivityAddressPlaceRequestConfig(address: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/activity/addresses/{address}/place".replace("{"+"address"+"}", encodeURIComponent(address.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/activity/devices/{id}
+     * A device: how its plays went, why it converts and where it played from (admin)
+     * 
+     * @param id 
+     * @return ActivityDeviceDetail
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getActivityDevice(id: kotlin.Long) : ActivityDeviceDetail = withContext(Dispatchers.IO) {
+        val localVarResponse = getActivityDeviceWithHttpInfo(id = id)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityDeviceDetail
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/activity/devices/{id}
+     * A device: how its plays went, why it converts and where it played from (admin)
+     * 
+     * @param id 
+     * @return ApiResponse<ActivityDeviceDetail?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getActivityDeviceWithHttpInfo(id: kotlin.Long) : ApiResponse<ActivityDeviceDetail?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getActivityDeviceRequestConfig(id = id)
+
+        return@withContext request<Unit, ActivityDeviceDetail>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getActivityDevice
+     *
+     * @param id 
+     * @return RequestConfig
+     */
+    fun getActivityDeviceRequestConfig(id: kotlin.Long) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/activity/devices/{id}".replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/activity/places
+     * Whether addresses can be looked up now, and from which database (admin)
+     * For the credit a page with near on it owes the database. No address is looked up.
+     * @return ActivityPlaces
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getActivityPlaces() : ActivityPlaces = withContext(Dispatchers.IO) {
+        val localVarResponse = getActivityPlacesWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityPlaces
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/activity/places
+     * Whether addresses can be looked up now, and from which database (admin)
+     * For the credit a page with near on it owes the database. No address is looked up.
+     * @return ApiResponse<ActivityPlaces?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getActivityPlacesWithHttpInfo() : ApiResponse<ActivityPlaces?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getActivityPlacesRequestConfig()
+
+        return@withContext request<Unit, ActivityPlaces>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getActivityPlaces
+     *
+     * @return RequestConfig
+     */
+    fun getActivityPlacesRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/activity/places",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -840,6 +1364,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param library  (optional)
      * @param conversions Also count why the period&#39;s plays were converted (conversions). From API level 34. (optional)
      * @param compare Also total the same number of days straight before the period (previous). (optional)
+     * @param peak Find the most streams at once (peak). A page that doesn&#39;t show it passes false and spares the server the work; the playback statistics have it too. (optional, default to true)
+     * @param recent List the newest viewings (recent). A page that doesn&#39;t show them passes false. (optional, default to true)
      * @return ActivityCards
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -849,8 +1375,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun getStatsCards(days: kotlin.Long? = 30L, by: ByGetStatsCards? = ByGetStatsCards.plays, user: kotlin.Long? = null, library: kotlin.Long? = null, conversions: kotlin.Boolean? = null, compare: kotlin.Boolean? = null) : ActivityCards = withContext(Dispatchers.IO) {
-        val localVarResponse = getStatsCardsWithHttpInfo(days = days, by = by, user = user, library = library, conversions = conversions, compare = compare)
+    suspend fun getStatsCards(days: kotlin.Long? = 30L, by: ByGetStatsCards? = ByGetStatsCards.plays, user: kotlin.Long? = null, library: kotlin.Long? = null, conversions: kotlin.Boolean? = null, compare: kotlin.Boolean? = null, peak: kotlin.Boolean? = true, recent: kotlin.Boolean? = true) : ActivityCards = withContext(Dispatchers.IO) {
+        val localVarResponse = getStatsCardsWithHttpInfo(days = days, by = by, user = user, library = library, conversions = conversions, compare = compare, peak = peak, recent = recent)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityCards
@@ -877,14 +1403,16 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param library  (optional)
      * @param conversions Also count why the period&#39;s plays were converted (conversions). From API level 34. (optional)
      * @param compare Also total the same number of days straight before the period (previous). (optional)
+     * @param peak Find the most streams at once (peak). A page that doesn&#39;t show it passes false and spares the server the work; the playback statistics have it too. (optional, default to true)
+     * @param recent List the newest viewings (recent). A page that doesn&#39;t show them passes false. (optional, default to true)
      * @return ApiResponse<ActivityCards?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun getStatsCardsWithHttpInfo(days: kotlin.Long?, by: ByGetStatsCards?, user: kotlin.Long?, library: kotlin.Long?, conversions: kotlin.Boolean?, compare: kotlin.Boolean?) : ApiResponse<ActivityCards?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = getStatsCardsRequestConfig(days = days, by = by, user = user, library = library, conversions = conversions, compare = compare)
+    suspend fun getStatsCardsWithHttpInfo(days: kotlin.Long?, by: ByGetStatsCards?, user: kotlin.Long?, library: kotlin.Long?, conversions: kotlin.Boolean?, compare: kotlin.Boolean?, peak: kotlin.Boolean?, recent: kotlin.Boolean?) : ApiResponse<ActivityCards?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getStatsCardsRequestConfig(days = days, by = by, user = user, library = library, conversions = conversions, compare = compare, peak = peak, recent = recent)
 
         return@withContext request<Unit, ActivityCards>(
             localVariableConfig
@@ -900,9 +1428,11 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param library  (optional)
      * @param conversions Also count why the period&#39;s plays were converted (conversions). From API level 34. (optional)
      * @param compare Also total the same number of days straight before the period (previous). (optional)
+     * @param peak Find the most streams at once (peak). A page that doesn&#39;t show it passes false and spares the server the work; the playback statistics have it too. (optional, default to true)
+     * @param recent List the newest viewings (recent). A page that doesn&#39;t show them passes false. (optional, default to true)
      * @return RequestConfig
      */
-    fun getStatsCardsRequestConfig(days: kotlin.Long?, by: ByGetStatsCards?, user: kotlin.Long?, library: kotlin.Long?, conversions: kotlin.Boolean?, compare: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun getStatsCardsRequestConfig(days: kotlin.Long?, by: ByGetStatsCards?, user: kotlin.Long?, library: kotlin.Long?, conversions: kotlin.Boolean?, compare: kotlin.Boolean?, peak: kotlin.Boolean?, recent: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -923,6 +1453,12 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 }
                 if (compare != null) {
                     put("compare", listOf(compare.toString()))
+                }
+                if (peak != null) {
+                    put("peak", listOf(peak.toString()))
+                }
+                if (recent != null) {
+                    put("recent", listOf(recent.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
@@ -963,6 +1499,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 90L)
      * @param by  (optional, default to By.plays)
      * @param user Admins only; others always see their own. (optional)
+     * @param library Only one library&#39;s plays. (optional)
      * @return ActivityHeatmap
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -972,8 +1509,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun getStatsHeatmap(days: kotlin.Long? = 90L, by: ByGetStatsHeatmap? = ByGetStatsHeatmap.plays, user: kotlin.Long? = null) : ActivityHeatmap = withContext(Dispatchers.IO) {
-        val localVarResponse = getStatsHeatmapWithHttpInfo(days = days, by = by, user = user)
+    suspend fun getStatsHeatmap(days: kotlin.Long? = 90L, by: ByGetStatsHeatmap? = ByGetStatsHeatmap.plays, user: kotlin.Long? = null, library: kotlin.Long? = null) : ActivityHeatmap = withContext(Dispatchers.IO) {
+        val localVarResponse = getStatsHeatmapWithHttpInfo(days = days, by = by, user = user, library = library)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityHeatmap
@@ -997,14 +1534,15 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 90L)
      * @param by  (optional, default to By.plays)
      * @param user Admins only; others always see their own. (optional)
+     * @param library Only one library&#39;s plays. (optional)
      * @return ApiResponse<ActivityHeatmap?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun getStatsHeatmapWithHttpInfo(days: kotlin.Long?, by: ByGetStatsHeatmap?, user: kotlin.Long?) : ApiResponse<ActivityHeatmap?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = getStatsHeatmapRequestConfig(days = days, by = by, user = user)
+    suspend fun getStatsHeatmapWithHttpInfo(days: kotlin.Long?, by: ByGetStatsHeatmap?, user: kotlin.Long?, library: kotlin.Long?) : ApiResponse<ActivityHeatmap?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getStatsHeatmapRequestConfig(days = days, by = by, user = user, library = library)
 
         return@withContext request<Unit, ActivityHeatmap>(
             localVariableConfig
@@ -1017,9 +1555,10 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 90L)
      * @param by  (optional, default to By.plays)
      * @param user Admins only; others always see their own. (optional)
+     * @param library Only one library&#39;s plays. (optional)
      * @return RequestConfig
      */
-    fun getStatsHeatmapRequestConfig(days: kotlin.Long?, by: ByGetStatsHeatmap?, user: kotlin.Long?) : RequestConfig<Unit> {
+    fun getStatsHeatmapRequestConfig(days: kotlin.Long?, by: ByGetStatsHeatmap?, user: kotlin.Long?, library: kotlin.Long?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -1032,6 +1571,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 if (user != null) {
                     put("user", listOf(user.toString()))
                 }
+                if (library != null) {
+                    put("library", listOf(library.toString()))
+                }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
         localVariableHeaders["Accept"] = "application/json, application/problem+json"
@@ -1039,6 +1581,174 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/stats/heatmap",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/stats/live-tv
+     * What was watched live: each day and each channel, and when no tuner was free (admin)
+     * The server keeps one total for each channel and day, with nobody&#39;s name and no programs; the history lists nothing watched live. Someone whose history isn&#39;t recorded isn&#39;t counted. What is being watched now is up to a minute behind.
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
+     * @return StatsLiveTVOutputBody
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getStatsLiveTV(days: kotlin.Long? = 30L) : StatsLiveTVOutputBody = withContext(Dispatchers.IO) {
+        val localVarResponse = getStatsLiveTVWithHttpInfo(days = days)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as StatsLiveTVOutputBody
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/stats/live-tv
+     * What was watched live: each day and each channel, and when no tuner was free (admin)
+     * The server keeps one total for each channel and day, with nobody&#39;s name and no programs; the history lists nothing watched live. Someone whose history isn&#39;t recorded isn&#39;t counted. What is being watched now is up to a minute behind.
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
+     * @return ApiResponse<StatsLiveTVOutputBody?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getStatsLiveTVWithHttpInfo(days: kotlin.Long?) : ApiResponse<StatsLiveTVOutputBody?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getStatsLiveTVRequestConfig(days = days)
+
+        return@withContext request<Unit, StatsLiveTVOutputBody>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getStatsLiveTV
+     *
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
+     * @return RequestConfig
+     */
+    fun getStatsLiveTVRequestConfig(days: kotlin.Long?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (days != null) {
+                    put("days", listOf(days.toString()))
+                }
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/stats/live-tv",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/stats/playback
+     * How plays went: how soon they started, which had trouble and where
+     * The period&#39;s figures with those of the period before, trouble day by day, and the same figures by device, by network and by how it was sent. An admin reading everyone&#39;s plays also gets how busy the server was (server): the most streams at once, what it sent and which machines converted. Other users get the figures for their own plays.
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
+     * @param user Admins only; others always see their own. (optional)
+     * @param library  (optional)
+     * @return ActivityPlaybackStats
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getStatsPlayback(days: kotlin.Long? = 30L, user: kotlin.Long? = null, library: kotlin.Long? = null) : ActivityPlaybackStats = withContext(Dispatchers.IO) {
+        val localVarResponse = getStatsPlaybackWithHttpInfo(days = days, user = user, library = library)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityPlaybackStats
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/stats/playback
+     * How plays went: how soon they started, which had trouble and where
+     * The period&#39;s figures with those of the period before, trouble day by day, and the same figures by device, by network and by how it was sent. An admin reading everyone&#39;s plays also gets how busy the server was (server): the most streams at once, what it sent and which machines converted. Other users get the figures for their own plays.
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
+     * @param user Admins only; others always see their own. (optional)
+     * @param library  (optional)
+     * @return ApiResponse<ActivityPlaybackStats?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getStatsPlaybackWithHttpInfo(days: kotlin.Long?, user: kotlin.Long?, library: kotlin.Long?) : ApiResponse<ActivityPlaybackStats?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getStatsPlaybackRequestConfig(days = days, user = user, library = library)
+
+        return@withContext request<Unit, ActivityPlaybackStats>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getStatsPlayback
+     *
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. (optional, default to 30L)
+     * @param user Admins only; others always see their own. (optional)
+     * @param library  (optional)
+     * @return RequestConfig
+     */
+    fun getStatsPlaybackRequestConfig(days: kotlin.Long?, user: kotlin.Long?, library: kotlin.Long?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (days != null) {
+                    put("days", listOf(days.toString()))
+                }
+                if (user != null) {
+                    put("user", listOf(user.toString()))
+                }
+                if (library != null) {
+                    put("library", listOf(library.toString()))
+                }
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/stats/playback",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -1111,6 +1821,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param split  (optional, default to Split.type)
      * @param bucket  (optional, default to Bucket.day)
      * @param user Admins only; others always see their own. (optional)
+     * @param library Only one library&#39;s plays. Such a series covers only the days whose plays are still kept. (optional)
      * @return ActivitySeries
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -1120,8 +1831,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun getStatsSeries(days: kotlin.Long? = 30L, by: ByGetStatsSeries? = ByGetStatsSeries.plays, split: SplitGetStatsSeries? = SplitGetStatsSeries.type, bucket: BucketGetStatsSeries? = BucketGetStatsSeries.day, user: kotlin.Long? = null) : ActivitySeries = withContext(Dispatchers.IO) {
-        val localVarResponse = getStatsSeriesWithHttpInfo(days = days, by = by, split = split, bucket = bucket, user = user)
+    suspend fun getStatsSeries(days: kotlin.Long? = 30L, by: ByGetStatsSeries? = ByGetStatsSeries.plays, split: SplitGetStatsSeries? = SplitGetStatsSeries.type, bucket: BucketGetStatsSeries? = BucketGetStatsSeries.day, user: kotlin.Long? = null, library: kotlin.Long? = null) : ActivitySeries = withContext(Dispatchers.IO) {
+        val localVarResponse = getStatsSeriesWithHttpInfo(days = days, by = by, split = split, bucket = bucket, user = user, library = library)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as ActivitySeries
@@ -1147,14 +1858,15 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param split  (optional, default to Split.type)
      * @param bucket  (optional, default to Bucket.day)
      * @param user Admins only; others always see their own. (optional)
+     * @param library Only one library&#39;s plays. Such a series covers only the days whose plays are still kept. (optional)
      * @return ApiResponse<ActivitySeries?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun getStatsSeriesWithHttpInfo(days: kotlin.Long?, by: ByGetStatsSeries?, split: SplitGetStatsSeries?, bucket: BucketGetStatsSeries?, user: kotlin.Long?) : ApiResponse<ActivitySeries?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = getStatsSeriesRequestConfig(days = days, by = by, split = split, bucket = bucket, user = user)
+    suspend fun getStatsSeriesWithHttpInfo(days: kotlin.Long?, by: ByGetStatsSeries?, split: SplitGetStatsSeries?, bucket: BucketGetStatsSeries?, user: kotlin.Long?, library: kotlin.Long?) : ApiResponse<ActivitySeries?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getStatsSeriesRequestConfig(days = days, by = by, split = split, bucket = bucket, user = user, library = library)
 
         return@withContext request<Unit, ActivitySeries>(
             localVariableConfig
@@ -1169,9 +1881,10 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param split  (optional, default to Split.type)
      * @param bucket  (optional, default to Bucket.day)
      * @param user Admins only; others always see their own. (optional)
+     * @param library Only one library&#39;s plays. Such a series covers only the days whose plays are still kept. (optional)
      * @return RequestConfig
      */
-    fun getStatsSeriesRequestConfig(days: kotlin.Long?, by: ByGetStatsSeries?, split: SplitGetStatsSeries?, bucket: BucketGetStatsSeries?, user: kotlin.Long?) : RequestConfig<Unit> {
+    fun getStatsSeriesRequestConfig(days: kotlin.Long?, by: ByGetStatsSeries?, split: SplitGetStatsSeries?, bucket: BucketGetStatsSeries?, user: kotlin.Long?, library: kotlin.Long?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -1190,6 +1903,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 if (user != null) {
                     put("user", listOf(user.toString()))
                 }
+                if (library != null) {
+                    put("library", listOf(library.toString()))
+                }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
         localVariableHeaders["Accept"] = "application/json, application/problem+json"
@@ -1197,6 +1913,170 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/stats/series",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * enum for parameter kind
+     */
+     enum class KindGetStatsTitle(val value: kotlin.String) {
+         @SerialName(value = "movie") movie("movie"),
+         @SerialName(value = "show") show("show"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * GET /api/stats/titles/{kind}/{id}
+     * A movie or a show: who watched it, how it played and its files (admin)
+     * For all the time the history goes back. A title whose files are gone still has its page while the history has a viewing of it.
+     * @param kind 
+     * @param id The movie&#39;s or the show&#39;s id.
+     * @return ActivityTitleDetail
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun getStatsTitle(kind: KindGetStatsTitle, id: kotlin.Long) : ActivityTitleDetail = withContext(Dispatchers.IO) {
+        val localVarResponse = getStatsTitleWithHttpInfo(kind = kind, id = id)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityTitleDetail
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/stats/titles/{kind}/{id}
+     * A movie or a show: who watched it, how it played and its files (admin)
+     * For all the time the history goes back. A title whose files are gone still has its page while the history has a viewing of it.
+     * @param kind 
+     * @param id The movie&#39;s or the show&#39;s id.
+     * @return ApiResponse<ActivityTitleDetail?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun getStatsTitleWithHttpInfo(kind: KindGetStatsTitle, id: kotlin.Long) : ApiResponse<ActivityTitleDetail?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = getStatsTitleRequestConfig(kind = kind, id = id)
+
+        return@withContext request<Unit, ActivityTitleDetail>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getStatsTitle
+     *
+     * @param kind 
+     * @param id The movie&#39;s or the show&#39;s id.
+     * @return RequestConfig
+     */
+    fun getStatsTitleRequestConfig(kind: KindGetStatsTitle, id: kotlin.Long) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/stats/titles/{kind}/{id}".replace("{"+"kind"+"}", encodeURIComponent(kind.value.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /api/activity/devices
+     * Every device with a viewing in the history, and how its plays went (admin)
+     * One entry for each device that still has a viewing in the history, with how its plays of the last 30 days went. A person&#39;s browsers of one name and kind stand on one line (browsers). A device left with nothing in the history is not listed, and is forgotten once it has not been seen for 90 days.
+     * @return ActivityDevicesOutputBody
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun listActivityDevices() : ActivityDevicesOutputBody = withContext(Dispatchers.IO) {
+        val localVarResponse = listActivityDevicesWithHttpInfo()
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityDevicesOutputBody
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/activity/devices
+     * Every device with a viewing in the history, and how its plays went (admin)
+     * One entry for each device that still has a viewing in the history, with how its plays of the last 30 days went. A person&#39;s browsers of one name and kind stand on one line (browsers). A device left with nothing in the history is not listed, and is forgotten once it has not been seen for 90 days.
+     * @return ApiResponse<ActivityDevicesOutputBody?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun listActivityDevicesWithHttpInfo() : ApiResponse<ActivityDevicesOutputBody?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = listActivityDevicesRequestConfig()
+
+        return@withContext request<Unit, ActivityDevicesOutputBody>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation listActivityDevices
+     *
+     * @return RequestConfig
+     */
+    fun listActivityDevicesRequestConfig() : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/activity/devices",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
@@ -1355,6 +2235,25 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      }
 
     /**
+     * enum for parameter cause
+     */
+     enum class CauseListHistory(val value: kotlin.String) {
+         @SerialName(value = "") none(""),
+         @SerialName(value = "server") server("server"),
+         @SerialName(value = "connection") connection("connection"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
      * enum for parameter reason
      */
      enum class ReasonListHistory(val value: kotlin.String) {
@@ -1392,6 +2291,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
+     * @param ip Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start. (optional)
      * @param type  (optional)
      * @param library  (optional)
      * @param mode  (optional)
@@ -1401,6 +2301,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param show  (optional)
      * @param episode  (optional)
      * @param trouble Only what has trouble set. (optional)
+     * @param cause Only what waited, and mostly for this cause (cause). (optional)
      * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
      * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
@@ -1415,8 +2316,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    suspend fun listHistory(from: kotlin.String? = null, to: kotlin.String? = null, days: kotlin.Long? = null, q: kotlin.String? = null, user: kotlin.Long? = null, device: kotlin.Long? = null, type: TypeListHistory? = null, library: kotlin.Long? = null, mode: ModeListHistory? = null, network: NetworkListHistory? = null, completed: CompletedListHistory? = null, movie: kotlin.Long? = null, show: kotlin.Long? = null, episode: kotlin.Long? = null, trouble: kotlin.Boolean? = null, reason: ReasonListHistory? = null, dayTotals: kotlin.Boolean? = null, grouped: kotlin.Boolean? = true, cursor: kotlin.String? = null, limit: kotlin.Long? = 50L) : ActivityPage = withContext(Dispatchers.IO) {
-        val localVarResponse = listHistoryWithHttpInfo(from = from, to = to, days = days, q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
+    suspend fun listHistory(from: kotlin.String? = null, to: kotlin.String? = null, days: kotlin.Long? = null, q: kotlin.String? = null, user: kotlin.Long? = null, device: kotlin.Long? = null, ip: kotlin.String? = null, type: TypeListHistory? = null, library: kotlin.Long? = null, mode: ModeListHistory? = null, network: NetworkListHistory? = null, completed: CompletedListHistory? = null, movie: kotlin.Long? = null, show: kotlin.Long? = null, episode: kotlin.Long? = null, trouble: kotlin.Boolean? = null, cause: CauseListHistory? = null, reason: ReasonListHistory? = null, dayTotals: kotlin.Boolean? = null, grouped: kotlin.Boolean? = true, cursor: kotlin.String? = null, limit: kotlin.Long? = 50L) : ActivityPage = withContext(Dispatchers.IO) {
+        val localVarResponse = listHistoryWithHttpInfo(from = from, to = to, days = days, q = q, user = user, device = device, ip = ip, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, cause = cause, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
 
         return@withContext when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityPage
@@ -1443,6 +2344,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
+     * @param ip Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start. (optional)
      * @param type  (optional)
      * @param library  (optional)
      * @param mode  (optional)
@@ -1452,6 +2354,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param show  (optional)
      * @param episode  (optional)
      * @param trouble Only what has trouble set. (optional)
+     * @param cause Only what waited, and mostly for this cause (cause). (optional)
      * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
      * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
@@ -1463,8 +2366,8 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    suspend fun listHistoryWithHttpInfo(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeListHistory?, library: kotlin.Long?, mode: ModeListHistory?, network: NetworkListHistory?, completed: CompletedListHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, reason: ReasonListHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : ApiResponse<ActivityPage?> = withContext(Dispatchers.IO) {
-        val localVariableConfig = listHistoryRequestConfig(from = from, to = to, days = days, q = q, user = user, device = device, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
+    suspend fun listHistoryWithHttpInfo(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, ip: kotlin.String?, type: TypeListHistory?, library: kotlin.Long?, mode: ModeListHistory?, network: NetworkListHistory?, completed: CompletedListHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, cause: CauseListHistory?, reason: ReasonListHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : ApiResponse<ActivityPage?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = listHistoryRequestConfig(from = from, to = to, days = days, q = q, user = user, device = device, ip = ip, type = type, library = library, mode = mode, network = network, completed = completed, movie = movie, show = show, episode = episode, trouble = trouble, cause = cause, reason = reason, dayTotals = dayTotals, grouped = grouped, cursor = cursor, limit = limit)
 
         return@withContext request<Unit, ActivityPage>(
             localVariableConfig
@@ -1480,6 +2383,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param q Titles (any part of three or more letters, or SxxEyy), user and device names, or the start of an IP address. (optional)
      * @param user Admins only; others always see their own. (optional)
      * @param device  (optional)
+     * @param ip Only what came from this address, whole: a viewing any part of which did. q finds addresses by how they start. (optional)
      * @param type  (optional)
      * @param library  (optional)
      * @param mode  (optional)
@@ -1489,6 +2393,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param show  (optional)
      * @param episode  (optional)
      * @param trouble Only what has trouble set. (optional)
+     * @param cause Only what waited, and mostly for this cause (cause). (optional)
      * @param reason Only what had its sound or picture converted for this reason, as the statistics&#39; conversions count it. (optional)
      * @param dayTotals Also total each day this page has rows of (days). (optional)
      * @param grouped One row per group of resumed plays. (optional, default to true)
@@ -1496,7 +2401,7 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
      * @param limit  (optional, default to 50L)
      * @return RequestConfig
      */
-    fun listHistoryRequestConfig(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, type: TypeListHistory?, library: kotlin.Long?, mode: ModeListHistory?, network: NetworkListHistory?, completed: CompletedListHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, reason: ReasonListHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : RequestConfig<Unit> {
+    fun listHistoryRequestConfig(from: kotlin.String?, to: kotlin.String?, days: kotlin.Long?, q: kotlin.String?, user: kotlin.Long?, device: kotlin.Long?, ip: kotlin.String?, type: TypeListHistory?, library: kotlin.Long?, mode: ModeListHistory?, network: NetworkListHistory?, completed: CompletedListHistory?, movie: kotlin.Long?, show: kotlin.Long?, episode: kotlin.Long?, trouble: kotlin.Boolean?, cause: CauseListHistory?, reason: ReasonListHistory?, dayTotals: kotlin.Boolean?, grouped: kotlin.Boolean?, cursor: kotlin.String?, limit: kotlin.Long?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -1517,6 +2422,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 }
                 if (device != null) {
                     put("device", listOf(device.toString()))
+                }
+                if (ip != null) {
+                    put("ip", listOf(ip.toString()))
                 }
                 if (type != null) {
                     put("type", listOf(type.value))
@@ -1545,6 +2453,9 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
                 if (trouble != null) {
                     put("trouble", listOf(trouble.toString()))
                 }
+                if (cause != null) {
+                    put("cause", listOf(cause.value))
+                }
                 if (reason != null) {
                     put("reason", listOf(reason.value))
                 }
@@ -1567,6 +2478,215 @@ open class ActivityApi(basePath: kotlin.String = defaultBasePath, client: Call.F
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/api/history",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * enum for parameter kind
+     */
+     enum class KindListStatsTitles(val value: kotlin.String) {
+         @SerialName(value = "") none(""),
+         @SerialName(value = "movie") movie("movie"),
+         @SerialName(value = "show") show("show"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter filter
+     */
+     enum class FilterListStatsTitles(val value: kotlin.String) {
+         @SerialName(value = "watched") watched("watched"),
+         @SerialName(value = "never") never("never"),
+         @SerialName(value = "year") year("year"),
+         @SerialName(value = "left") left("left"),
+         @SerialName(value = "converted") converted("converted"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter sort
+     */
+     enum class SortListStatsTitles(val value: kotlin.String) {
+         @SerialName(value = "title") title("title"),
+         @SerialName(value = "viewings") viewings("viewings"),
+         @SerialName(value = "people") people("people"),
+         @SerialName(value = "time") time("time"),
+         @SerialName(value = "last") last("last"),
+         @SerialName(value = "finished") finished("finished"),
+         @SerialName(value = "played") played("played"),
+         @SerialName(value = "size") size("size"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter order
+     */
+     enum class OrderListStatsTitles(val value: kotlin.String) {
+         @SerialName(value = "") none(""),
+         @SerialName(value = "asc") asc("asc"),
+         @SerialName(value = "desc") desc("desc"),
+         @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * GET /api/stats/titles
+     * The library&#39;s titles: what was watched of each, how it played and what it takes on disk (admin)
+     * One line for each movie and each show the library has a file of; a show&#39;s counts its episodes&#39; viewings and adds up their files. The first page also has the four figures of the period and the library (figures). Nothing is changed or deleted.
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time. (optional, default to 30L)
+     * @param library Only one library&#39;s titles. (optional)
+     * @param kind Only movies or only shows. (optional)
+     * @param filter watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. (optional, default to Filter.watched)
+     * @param q Titles with every one of these words, or parts of words, in them. (optional)
+     * @param sort finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name. (optional, default to Sort.viewings)
+     * @param order Ascending or descending; absent for the sort&#39;s own direction: A to Z for title, the most, newest or largest first for the rest. (optional)
+     * @param cursor nextCursor of the page before, with the same sort and order. (optional)
+     * @param limit  (optional, default to 50L)
+     * @return ActivityTitleList
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    suspend fun listStatsTitles(days: kotlin.Long? = 30L, library: kotlin.Long? = null, kind: KindListStatsTitles? = null, filter: FilterListStatsTitles? = FilterListStatsTitles.watched, q: kotlin.String? = null, sort: SortListStatsTitles? = SortListStatsTitles.viewings, order: OrderListStatsTitles? = null, cursor: kotlin.String? = null, limit: kotlin.Long? = 50L) : ActivityTitleList = withContext(Dispatchers.IO) {
+        val localVarResponse = listStatsTitlesWithHttpInfo(days = days, library = library, kind = kind, filter = filter, q = q, sort = sort, order = order, cursor = cursor, limit = limit)
+
+        return@withContext when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ActivityTitleList
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /api/stats/titles
+     * The library&#39;s titles: what was watched of each, how it played and what it takes on disk (admin)
+     * One line for each movie and each show the library has a file of; a show&#39;s counts its episodes&#39; viewings and adds up their files. The first page also has the four figures of the period and the library (figures). Nothing is changed or deleted.
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time. (optional, default to 30L)
+     * @param library Only one library&#39;s titles. (optional)
+     * @param kind Only movies or only shows. (optional)
+     * @param filter watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. (optional, default to Filter.watched)
+     * @param q Titles with every one of these words, or parts of words, in them. (optional)
+     * @param sort finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name. (optional, default to Sort.viewings)
+     * @param order Ascending or descending; absent for the sort&#39;s own direction: A to Z for title, the most, newest or largest first for the rest. (optional)
+     * @param cursor nextCursor of the page before, with the same sort and order. (optional)
+     * @param limit  (optional, default to 50L)
+     * @return ApiResponse<ActivityTitleList?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    suspend fun listStatsTitlesWithHttpInfo(days: kotlin.Long?, library: kotlin.Long?, kind: KindListStatsTitles?, filter: FilterListStatsTitles?, q: kotlin.String?, sort: SortListStatsTitles?, order: OrderListStatsTitles?, cursor: kotlin.String?, limit: kotlin.Long?) : ApiResponse<ActivityTitleList?> = withContext(Dispatchers.IO) {
+        val localVariableConfig = listStatsTitlesRequestConfig(days = days, library = library, kind = kind, filter = filter, q = q, sort = sort, order = order, cursor = cursor, limit = limit)
+
+        return@withContext request<Unit, ActivityTitleList>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation listStatsTitles
+     *
+     * @param days Today and the days before it, so many in all, in the server&#39;s time zone; 0 is all time. What was watched is counted over it; never, and year, go by all time. (optional, default to 30L)
+     * @param library Only one library&#39;s titles. (optional)
+     * @param kind Only movies or only shows. (optional)
+     * @param filter watched: watched in the period. never: nobody is known to have watched any of it, ever. year: someone has, but nobody in the last 365 days. left: three viewings or more in the period, of a title nobody ever finished as far as is known: no viewing of it was, in the period or before, and nobody has any of it marked as watched. converted: three viewings or more in the period, none of them played as the file is. (optional, default to Filter.watched)
+     * @param q Titles with every one of these words, or parts of words, in them. (optional)
+     * @param sort finished goes by the share of the viewings that were finished, and played by the share that were converted. A title with nothing to go by (no viewings for those two, no lastAt for last) comes after the others either way. Titles alike go by name. (optional, default to Sort.viewings)
+     * @param order Ascending or descending; absent for the sort&#39;s own direction: A to Z for title, the most, newest or largest first for the rest. (optional)
+     * @param cursor nextCursor of the page before, with the same sort and order. (optional)
+     * @param limit  (optional, default to 50L)
+     * @return RequestConfig
+     */
+    fun listStatsTitlesRequestConfig(days: kotlin.Long?, library: kotlin.Long?, kind: KindListStatsTitles?, filter: FilterListStatsTitles?, q: kotlin.String?, sort: SortListStatsTitles?, order: OrderListStatsTitles?, cursor: kotlin.String?, limit: kotlin.Long?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (days != null) {
+                    put("days", listOf(days.toString()))
+                }
+                if (library != null) {
+                    put("library", listOf(library.toString()))
+                }
+                if (kind != null) {
+                    put("kind", listOf(kind.value))
+                }
+                if (filter != null) {
+                    put("filter", listOf(filter.value))
+                }
+                if (q != null) {
+                    put("q", listOf(q.toString()))
+                }
+                if (sort != null) {
+                    put("sort", listOf(sort.value))
+                }
+                if (order != null) {
+                    put("order", listOf(order.value))
+                }
+                if (cursor != null) {
+                    put("cursor", listOf(cursor.toString()))
+                }
+                if (limit != null) {
+                    put("limit", listOf(limit.toString()))
+                }
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json, application/problem+json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/api/stats/titles",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = false,
