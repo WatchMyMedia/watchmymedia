@@ -5,7 +5,7 @@ import { awayAnswerOf, awayChange } from '../../api/setup'
 import { Button, Card, Choice, LoadingRows, Message, SectionLabel } from '../../components/settings/Frame'
 import { errorText, useGo } from '../../components/settings/hooks'
 import { Icon } from '../../components/Icon'
-import { AWAY_TASK_FROM_SETUP } from '../../lib/setupRules'
+import { adminAwayLine, AWAY_TASK_FROM_SETUP } from '../../lib/setupRules'
 import { AWAY_GUIDE } from '../../lib/webPush'
 import { SetupFrame } from './SetupFrame'
 import { backTo, nextLabel, useSetupMove, type SetupContext } from './move'
@@ -80,7 +80,7 @@ export function AwayStep({ ctx }: { ctx: SetupContext }) {
               A check on the sign-in page before a password is tried, with free keys from Cloudflare or Google. About three minutes.
             </Need>
             <Need n={3} title="Admin settings from anywhere, if you want them">
-              Off unless you turn it on: server settings open only on your home network or tailnet.
+              {adminAwayLine(settings.data.remoteAdmin, ready)}
             </Need>
           </Card>
           <p className="mt-3 text-sm text-neutral-400">
