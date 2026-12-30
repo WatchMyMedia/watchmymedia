@@ -331,7 +331,12 @@ type HealthOutput struct {
 // save; and admins delete several movies, shows, episodes and recordings in
 // one run in the background (previewBulkDelete, startBulkDelete,
 // getBulkDelete, stopBulkDelete, and the delete.progress and delete.finished
-// events). A server below this level answers these routes 404.
+// events). A run deletes only what the preview its check names said goes
+// (the preview's check, sent back with the start; delete-unchecked without
+// a good one), and leaves out the titles of an app that failed then, or a
+// title whose own call failed (leftOut). A start that would delete nothing
+// is refused (delete-nothing). A server below this level answers these
+// routes 404.
 // 53: setting the server up and Setup & features. For admins:
 // Settings.householdLanguages and updateSettings' householdLanguages (the
 // languages of everyone who has saved none of their own, or saved an empty

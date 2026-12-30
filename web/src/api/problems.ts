@@ -67,12 +67,16 @@ export type Problem =
   | 'selection-too-large'
   /** 409: a delete of several is running already. */
   | 'delete-running'
+  /** 428: a delete of several has no good check of what it deletes to keep to (the server restarted since, or the check is old or used): check again first. */
+  | 'delete-unchecked'
+  /** 422: a delete of several whose check lets nothing go: every title is one no app manages, or one left out. Nothing starts. */
+  | 'delete-nothing'
 
 const KNOWN: ReadonlySet<string> = new Set<Problem>([
   'passkey-unknown', 'passkey-refused', 'passkey-ceremony-gone', 'passkeys-off', 'passkey-limit', 'passkey-taken', 'passkey-not-verified',
   'passkey-address', 'passkey-browser-only', 'sign-in-check-failed', 'sign-in-check-unavailable', 'sign-in-check-over-quota', 'confirm-password',
   'limits-changed', 'push-endpoint', 'push-limit', 'worker-address', 'worker-joined', 'worker-key-configured', 'placement-configured',
-  'wrong-code', 'approval-ended', 'approval-needs-admin', 'cross-origin-refused', 'undo-expired', 'selection-too-large', 'delete-running',
+  'wrong-code', 'approval-ended', 'approval-needs-admin', 'cross-origin-refused', 'undo-expired', 'selection-too-large', 'delete-running', 'delete-unchecked', 'delete-nothing',
 ])
 
 /** The problem a refusal names, or undefined for none, another error, or a type this page doesn't know. */

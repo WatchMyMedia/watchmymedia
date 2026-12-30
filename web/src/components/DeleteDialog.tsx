@@ -4,7 +4,31 @@ import { useAuth } from '../authContext'
 import { bulkDeletePreviewQuery, startBulkDelete } from '../api/bulk'
 import { problemOf } from '../api/problems'
 import { ConfirmationCancelled } from '../api/withConfirm'
-import { answering, appDoes, appKinds, appOne, binWords, bulkDeleteButton, bulkDeleteTitle, bulkFilesLine, bulkSeerrLine, deleteSelection, goesAlong, goingCounts, kindCounts, listedTitles, oneShow, recordedLine, recordingsLeftOut, staysWords, titlesWords, type DeletableTitle } from '../lib/bulk'
+import {
+  answering,
+  appDoes,
+  appKinds,
+  appOne,
+  binWords,
+  bulkDeleteButton,
+  bulkDeleteTitle,
+  bulkFilesLine,
+  bulkNothingTitle,
+  bulkSeerrLine,
+  deleteSelection,
+  goesAlong,
+  goingCounts,
+  goingTitles,
+  kindCounts,
+  leftOutLines,
+  listedTitles,
+  oneShow,
+  recordedLine,
+  recordingsLeftOut,
+  staysWords,
+  titlesWords,
+  type DeletableTitle,
+} from '../lib/bulk'
 import { formatBytes, plural } from '../lib/format'
 import { usePasswordConfirm } from './passkeys'
 import { useAway } from './settings/hooks'
@@ -358,11 +382,13 @@ export function ReplaceFileDialog({
  * Delete several movies, shows, episodes or recordings: one dialog, built
  * from one preview, for admins. What the library doesn't have is left out. What goes is said for each app in a block of its
  * own (one app's is a line), with no choice of app; then what goes with
- * it, what stays, and the choices asked once for all. Away from home the
+ * it, what stays, and the choices asked once for all. Titles of an app
+ * that didn't answer are left out, said why, and not counted: the server
+ * won't delete what the dialog couldn't show. Away from home the
  * password is asked for in the dialog. Confirmed, the dialog closes and
  * the run goes on in the background.
  */
-export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarted }: { titles: readonly DeletableTitle[]; show?: string; onClose: () => void; onStarted: () => void }) {
+export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarted }: { titles: readonly DeletableTitle[]; show?: string; onClose: () => void; onStarted: (going: DeletableTitle[]) => void }) {
   const qc = useQueryClient()
   const auth = useAuth()
   const { away, confirmed } = useAway()
@@ -407,15 +433,23 @@ export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarte
   const goingCount = going.movies + going.shows + going.episodes + going.recordings
   const leftOut = recordingsLeftOut(p, titles)
   const kept = p.kept.length
+  const unanswered = leftOutLines(p)
+  const leftOutList = p.leftOut ?? []
   if (goingCount === 0) {
+    const why = [leftOut, kept > 0 ? staysWords(kept, titles.length) : undefined, ...unanswered].filter((w): w is string => !!w)
     return (
       <Modal titleId={titleId} onClose={onClose}>
-        {heading(bulkDeleteTitle(kindCounts(titles), show))}
-        <p className={bodyText}>{leftOut ?? staysWords(titles.length, titles.length)}</p>
+        {heading(bulkNothingTitle(kindCounts(titles), show))}
+        {(why.length ? why : [staysWords(titles.length, titles.length)]).map((w) => (
+          <p key={w} className={bodyText}>
+            {w}
+          </p>
+        ))}
         {closeOnly('OK')}
       </Modal>
     )
   }
+  const goingNow = goingTitles(p, titles)
 
   const apps = answering(p)
   // Recordings are the server's own to delete: with no app in it, there is nothing to choose of one.
@@ -429,18 +463,34 @@ export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarte
   const appsName = names.join(' and ')
   const whole = !onlyEpisodes && apps.length > 0
   const keptStays = kept > 0 && titles.length > 1
-  const seerr = apps.length ? bulkSeerrLine(p.seerr, kind, new Set(titles.flatMap((t) => (t.kind === 'episode' ? [t.showId] : []))).size) : null
+  const episodeShows = new Set(goingNow.flatMap((t) => (t.kind === 'episode' ? [t.showId] : []))).size
+  const seerr = apps.length ? bulkSeerrLine(p.seerr, kind, episodeShows, going.movies + going.shows + episodeShows) : null
 
   const start = async () => {
     setError('')
     setBusy(true)
     try {
       if (asks && !(await password.submit())) return
-      await startBulkDelete(qc, { ...selection, ...(whole ? { keep: k, exclude: x } : {}), ...(recorded ? { recordAgain } : {}) }, p.apps)
-      onStarted()
+      // The check names the preview this dialog shows, which the run keeps to.
+      await startBulkDelete(qc, { ...selection, check: p.check, ...(whole ? { keep: k, exclude: x } : {}), ...(recorded ? { recordAgain } : {}) }, p.apps)
+      onStarted(goingNow)
     } catch (e) {
       if (e instanceof ConfirmationCancelled) return
-      setError(problemOf(e) === 'delete-running' ? 'A delete of several is running already: wait for it to end, or stop it.' : e instanceof Error ? e.message : 'Couldn’t start the delete. Try again.')
+      const problem = problemOf(e)
+      if (problem === 'delete-unchecked') {
+        // The server keeps to the check this dialog showed; when it has no
+        // record of it (it restarted, or the check is old), check again and
+        // show what that says first.
+        void preview.refetch()
+        setError('These were checked again, as the server had no record of the last check. Look it over, then delete.')
+        return
+      }
+      if (problem === 'delete-nothing') {
+        void preview.refetch()
+        setError('None of these can be deleted now, so nothing was started.')
+        return
+      }
+      setError(problem === 'delete-running' ? 'A delete of several is running already: wait for it to end, or stop it.' : e instanceof Error ? e.message : 'Couldn’t start the delete. Try again.')
     } finally {
       setBusy(false)
     }
@@ -477,6 +527,21 @@ export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarte
         </>
       )}
       {leftOut && <Warning>{leftOut}</Warning>}
+      {unanswered.length > 0 && (
+        <>
+          {unanswered.map((w) => (
+            <Warning key={w}>{w}</Warning>
+          ))}
+          <details className={disclosure} open>
+            <summary className={summaryLine}>The {leftOutList.length === 1 ? 'one' : leftOutList.length} left out</summary>
+            <ul className={titleList}>
+              {leftOutList.map((t) => (
+                <li key={`${t.type}-${t.id ?? t.recordingId}`}>{t.title}</li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
       {apps.length === 1 ? (
         <p className={bodyText}>{oneLine(apps[0])}</p>
       ) : apps.length === 0 ? null : (
@@ -542,7 +607,7 @@ export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarte
       <details className={disclosure}>
         <summary className={summaryLine}>The {goingCount === 1 ? titlesWords(going).replace(/^1 /, '') : titlesWords(going)}</summary>
         <ul className={titleList}>
-          {listedTitles(titles.filter((t) => !p.kept.some((c) => (c.type === 'episodes' ? t.kind === 'episode' && t.showId === c.id : c.type === t.kind && (c.recordingId ?? c.id) === t.id)))).map((line) => (
+          {listedTitles(goingNow).map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
@@ -571,7 +636,7 @@ export function BulkDeleteDialog({ titles: ticked, show: page, onClose, onStarte
         <button type="button" className={cancelBtn} onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className={dangerBtn} disabled={busy || p.running || (asks && (!password.password || password.wait > 0))} onClick={() => void start()}>
+        <button type="button" className={dangerBtn} disabled={busy || preview.isFetching || p.running || goingCount === 0 || (asks && (!password.password || password.wait > 0))} onClick={() => void start()}>
           {busy ? 'Starting…' : bulkDeleteButton(going)}
         </button>
       </div>

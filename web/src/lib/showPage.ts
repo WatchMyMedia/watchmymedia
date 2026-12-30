@@ -112,6 +112,23 @@ export function afterEpisodeDelete<E extends Pick<Episode, 'id' | 'number'>>(lis
   return undefined
 }
 
+/**
+ * Where the page goes when a delete of several takes the episode on top
+ * (`current`): the next episode in the season's row that still has a file
+ * and isn't among those going (`gone`), else the one before. None when no
+ * other one stays, and the page opens the season, as after deleting one.
+ */
+export function afterEpisodesDelete<E extends Pick<Episode, 'id' | 'number' | 'hasFile'>>(listed: E[], gone: ReadonlySet<number>, current: number): { episode: E; which: 'next' | 'previous' } | undefined {
+  const sorted = [...listed].sort((a, b) => a.number - b.number)
+  const i = sorted.findIndex((e) => e.id === current)
+  if (i < 0) return undefined
+  const stays = (e: E) => e.hasFile && !gone.has(e.id)
+  const next = sorted.slice(i + 1).find(stays)
+  if (next) return { episode: next, which: 'next' }
+  const before = sorted.slice(0, i).reverse().find(stays)
+  return before && { episode: before, which: 'previous' }
+}
+
 /** The tab to open after deleting a season: the next tab, else the one before. */
 export function afterSeasonDelete(tabs: Pick<Season, 'number'>[], number: number): number | undefined {
   const i = tabs.findIndex((s) => s.number === number)

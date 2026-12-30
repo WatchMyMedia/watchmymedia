@@ -359,15 +359,27 @@ export function oneShow(titles: readonly DeletableTitle[]): string | undefined {
   return shows.size === 1 ? [...shows][0] : undefined
 }
 
-/** What would go, by kind, leaving out what no app manages. */
+/** What stays: the titles no app manages, and those an app that didn't answer holds. */
+const staying = (p: BulkDeletePreview) => [...p.kept, ...(p.leftOut ?? [])]
+
+/** Whether a ticked title is one that stays, by the preview's kept and leftOut. */
+function stays(p: BulkDeletePreview, t: DeletableTitle): boolean {
+  return staying(p).some((c) => (c.type === 'episodes' ? t.kind === 'episode' && t.showId === c.id : c.type === t.kind && (c.recordingId ?? c.id) === t.id))
+}
+
+/** The titles ticked that go: not those no app manages, nor those an app that didn't answer holds. */
+export const goingTitles = (p: BulkDeletePreview, titles: readonly DeletableTitle[]) => titles.filter((t) => !stays(p, t))
+
+/** What would go, by kind, leaving out what no app manages and what an app that didn't answer holds. */
 export function goingCounts(p: BulkDeletePreview, titles: readonly DeletableTitle[]) {
-  const kept = (type: string) => p.kept.filter((k) => k.type === type)
-  const keptShows = new Set(kept('episodes').map((k) => k.id))
-  const keptEpisodes = titles.filter((t) => t.kind === 'episode' && keptShows.has(t.showId)).length
+  const out = staying(p)
+  const left = (type: string) => out.filter((k) => k.type === type)
+  const leftShows = new Set(left('episodes').map((k) => k.id))
+  const leftEpisodes = titles.filter((t) => t.kind === 'episode' && leftShows.has(t.showId)).length
   return {
-    movies: Math.max(0, p.movies - kept('movie').length),
-    shows: Math.max(0, p.shows - kept('show').length),
-    episodes: Math.max(0, p.episodes - keptEpisodes),
+    movies: Math.max(0, p.movies - left('movie').length),
+    shows: Math.max(0, p.shows - left('show').length),
+    episodes: Math.max(0, p.episodes - leftEpisodes),
     recordings: p.recordings,
   }
 }
@@ -376,6 +388,18 @@ export function goingCounts(p: BulkDeletePreview, titles: readonly DeletableTitl
 export function bulkDeleteTitle(going: KindCounts, show?: string): string {
   const what = titlesWords(going)
   return going.episodes && !going.movies && !going.shows && show ? `Delete ${what} of ${show}?` : `Delete ${what}?`
+}
+
+/**
+ * The title when none of what is ticked can be deleted, which asks
+ * nothing: "Can’t delete these 2 movies", "Can’t delete this movie",
+ * "Can’t delete these 3 episodes of Harbor Lights".
+ */
+export function bulkNothingTitle(ticked: KindCounts, show?: string): string {
+  const n = ticked.movies + ticked.shows + ticked.episodes + (ticked.recordings ?? 0)
+  const what = titlesWords(ticked)
+  const these = n === 1 ? `this ${what.replace(/^1 /, '')}` : `these ${what}`
+  return ticked.episodes && !ticked.movies && !ticked.shows && show ? `Can’t delete ${these} of ${show}` : `Can’t delete ${these}`
 }
 
 /** The dialog's button: what its title asks. */
@@ -429,8 +453,42 @@ export function goesAlong(p: BulkDeletePreview, keep: boolean): string[] {
     const kinds = appKinds(answering(p))
     out.push(`The folders also hold ${plural(extra, 'file')} ${kinds.join(' and ')} ${kinds.length === 1 ? 'doesn’t' : 'don’t'} list. ${extra === 1 ? 'It goes' : 'They go'} too.`)
   }
-  for (const a of p.apps.filter((x) => x.error)) out.push(`Couldn’t reach ${a.connection}: ${a.error}. It can’t delete ${a.unreachable === 1 ? 'that title' : `those ${a.unreachable}`} until it answers.`)
   return out
+}
+
+/**
+ * What an app that didn't answer leaves out, and why, one line an app:
+ * "Radarr 4K can’t delete its 2 movies now: it didn’t answer. They’re
+ * left out, so they stay." The server never deletes them in this run,
+ * however soon the app answers.
+ */
+export function leftOutLines(p: BulkDeletePreview): string[] {
+  const leftOut = p.leftOut ?? []
+  const shows = leftOut.filter((t) => !t.error && (t.type === 'show' || t.type === 'episodes'))
+  const episodesOnly = shows.length > 0 && shows.every((t) => t.type === 'episodes')
+  const stays = (one: boolean) => (one ? 'It’s left out, so it stays.' : 'They’re left out, so they stay.')
+  // An app that failed itself: all it holds is left out.
+  const whole = p.apps.flatMap((a) => {
+    const n = a.unreachable ?? 0
+    if (n === 0) return []
+    const sonarrEpisodes = a.kind === 'sonarr' && episodesOnly
+    const what = sonarrEpisodes ? 'the episodes it holds' : `its ${n === 1 ? '' : `${n} `}${a.kind === 'radarr' ? (n === 1 ? 'movie' : 'movies') : n === 1 ? 'show' : 'shows'}`
+    return [`${a.connection} can’t delete ${what} now: ${a.error || 'it didn’t answer'}. ${stays(n === 1 && !sonarrEpisodes)}`]
+  })
+  // A title whose own call failed: that title alone, by app and reason.
+  const alone = new Map<string, typeof leftOut>()
+  for (const t of leftOut) {
+    if (!t.error) continue
+    const key = `${t.connectionId ?? t.connection}\u0000${t.error}`
+    alone.set(key, [...(alone.get(key) ?? []), t])
+  }
+  const one = [...alone.values()].map((ts) => {
+    const [t] = ts
+    if (ts.length > 1) return `${t.connection} can’t delete ${ts.length} of these now: for each, ${t.error}. ${stays(false)}`
+    const what = t.type === 'episodes' ? `the episodes of ${t.title}` : t.title
+    return `${t.connection} can’t delete ${what} now: ${t.error}. ${stays(t.type !== 'episodes')}`
+  })
+  return [...whole, ...one]
 }
 
 /** The server's own part: the recordings, which go for good and not to an app's recycling bin. */
@@ -454,11 +512,16 @@ export function staysWords(kept: number, selected: number): string {
   return `${who} managed by Radarr or Sonarr, so ${kept === 1 ? 'it stays' : 'they stay'}. Delete ${kept === 1 ? 'it' : 'them'} where ${kept === 1 ? 'it was' : 'they were'} downloaded, or on disk.`
 }
 
-/** What Seerr is told, once a movie or show. */
-export function bulkSeerrLine(seerr: string | undefined, kind: 'episodes' | 'titles', shows = 1): string | null {
+/**
+ * What Seerr is told, once a movie or show. `shows`: the shows whose
+ * episodes go; `titles`: the movies and shows Seerr is told about, so one
+ * is "it".
+ */
+export function bulkSeerrLine(seerr: string | undefined, kind: 'episodes' | 'titles', shows = 1, titles = 2): string | null {
   if (!seerr) return null
   if (kind === 'episodes' && shows > 1) return `${seerr} is told once for each show: it clears its record of the show and rebuilds it from Sonarr, which loses its request history for the show.`
   if (kind === 'episodes') return `${seerr} is told once for the show: it clears its record of the show and rebuilds it from Sonarr, which loses its request history for the show.`
+  if (titles === 1) return `${seerr} is told too, so it stops showing it as available and it can be requested again.`
   return `${seerr} is told too, so it stops showing them as available and they can be requested again.`
 }
 
@@ -517,7 +580,7 @@ export function runHeadline(r: BulkDeleteRun): string {
   const went = deletedItems(r)
   const all = wentCounts(going)
   const size = r.size > 0 ? `, ${formatBytes(r.size)}` : ''
-  if (r.state === 'stopped') return `Stopped. Deleted ${went.length} of ${titlesWords(all)}${size}.`
+  if (r.state === 'stopped' && went.length < going.length) return `Stopped. Deleted ${went.length} of ${titlesWords(all)}${size}.`
   if (went.length === going.length) return `Deleted ${titlesWords(wentCounts(went))}${size}.`
   if (went.length === 0) return `Nothing was deleted.`
   return `Deleted ${went.length} of ${titlesWords(all)}.`

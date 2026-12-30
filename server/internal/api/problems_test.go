@@ -249,9 +249,17 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 			http.StatusGone, undoExpiredType)
 		check(t, "a second delete of several", doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk", `{"movies":[1]}`, nil),
 			http.StatusConflict, deleteRunningType)
+		idle := newTestServer(t)
+		check(t, "a delete of several with no preview", doJSON(t, idle.client, http.MethodPost, idle.URL+"/api/delete/bulk", `{"movies":[1]}`, nil),
+			http.StatusPreconditionRequired, deleteUncheckedType)
+		// Its one movie is in no app, so its preview lets nothing go.
+		var checked struct{ Check string }
+		doJSON(t, idle.client, http.MethodPost, idle.URL+"/api/delete/bulk/preview", `{"movies":[1]}`, &checked)
+		check(t, "a delete of several that would delete nothing", doJSON(t, idle.client, http.MethodPost, idle.URL+"/api/delete/bulk", `{"movies":[1],"check":"`+checked.Check+`"}`, nil),
+			http.StatusUnprocessableEntity, deleteNothingType)
 	})
 
-	for _, typ := range []string{selectionTooLargeType, undoExpiredType, deleteRunningType, workerAddressType, workerJoinedType, wrongCodeType, approvalEndedType, approvalNeedsAdminType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
+	for _, typ := range []string{selectionTooLargeType, undoExpiredType, deleteRunningType, deleteUncheckedType, deleteNothingType, workerAddressType, workerJoinedType, wrongCodeType, approvalEndedType, approvalNeedsAdminType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
 		aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
 		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType,
 		pushEndpointType, pushLimitType, crossOriginRefusedType} {
