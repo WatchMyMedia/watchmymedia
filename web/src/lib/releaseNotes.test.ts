@@ -40,6 +40,14 @@ describe('noteBlocks', () => {
     expect(noteText('**Tablo tuners.** Antenna channels')).toEqual([{ text: 'Tablo tuners.', strong: true }, { text: ' Antenna channels' }])
   })
 
+  it('keeps emphasis as emphasis, and a lone asterisk as one', () => {
+    expect(noteText('Opens *Setup & features* first')).toEqual([{ text: 'Opens ' }, { text: 'Setup & features', em: true }, { text: ' first' }])
+    expect(noteText('**Bold and *both***')).toEqual([{ text: 'Bold and ', strong: true }, { text: 'both', strong: true, em: true }])
+    expect(noteText('[*Guide*](https://example.com/g) and `*code*`')).toEqual([{ text: 'Guide', href: 'https://example.com/g' }, { text: ' and *code*' }])
+    expect(noteText('5 * 3 * 2, and a star*')).toEqual([{ text: '5 * 3 * 2, and a star*' }])
+    expect(noteText('\\*not emphasis\\*')).toEqual([{ text: '*not emphasis*' }])
+  })
+
   it('draws HTML as its words', () => {
     expect(noteBlocks('<img src=x onerror=alert(1)> and <b>bold</b>')).toEqual([{ kind: 'paragraph', text: [{ text: '<img src=x onerror=alert(1)> and <b>bold</b>' }] }])
   })

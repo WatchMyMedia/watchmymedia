@@ -15,7 +15,8 @@ function Text({ parts }: { parts: readonly NoteText[] }) {
   return (
     <>
       {parts.map((p, i) => {
-        const words: ReactNode = p.strong ? <b className="font-semibold text-neutral-100">{p.text}</b> : p.text
+        const said: ReactNode = p.em ? <em>{p.text}</em> : p.text
+        const words: ReactNode = p.strong ? <b className="font-semibold text-neutral-100">{said}</b> : said
         return p.href
           ? <a key={i} href={p.href} target="_blank" rel="noreferrer" className="text-neutral-100 underline">{words}</a>
           : <Fragment key={i}>{words}</Fragment>

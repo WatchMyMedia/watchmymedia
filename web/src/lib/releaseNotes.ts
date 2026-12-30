@@ -1,11 +1,11 @@
 // The running version's notes, as the server carries them (`currentNotes`):
 // this release's section of the changelog, in Markdown. What's new in this
 // version draws its headings, paragraphs, lists and links, with bold kept as
-// bold, and nothing else: no HTML, pictures or tables, and a code span is its
+// bold and *emphasis* as emphasis, and nothing else: no HTML, pictures or tables, and a code span is its
 // words. The page builds elements from these blocks; nothing is set as HTML.
 
-/** A run of words: plain, bold, or a link. */
-export type NoteText = { text: string; strong?: boolean; href?: string }
+/** A run of words: plain, bold, emphasized, or a link. */
+export type NoteText = { text: string; strong?: boolean; em?: boolean; href?: string }
 
 export type NoteBlock =
   | { kind: 'heading'; text: NoteText[] }
@@ -25,16 +25,30 @@ export function noteHref(href: string): string | undefined {
   return REPOSITORY + h.replace(/^\.?\//, '')
 }
 
-/** A line's inline Markdown: links, bold, code spans; HTML tags are kept as their words. */
+/** Whether the `*` at `at`, read after any `**` before it, stands alone. */
+const single = (source: string, at: number) => source[at] === '*' && source[at + 1] !== '*'
+
+/** Where a lone `*` after a word closes emphasis opened before `from`; -1 for none. */
+function emphasisEnd(source: string, from: number): number {
+  for (let j = from; j < source.length; j++) {
+    if (source.startsWith('**', j)) { j++; continue }
+    if (single(source, j) && !/\s/.test(source[j - 1])) return j
+  }
+  return -1
+}
+
+/** A line's inline Markdown: links, bold, emphasis, code spans; HTML tags are kept as their words. */
 export function noteText(source: string): NoteText[] {
   const out: NoteText[] = []
-  const push = (text: string, more: Omit<NoteText, 'text'> = {}) => {
+  let strong = false
+  let em = false
+  const marks = (): Omit<NoteText, 'text'> => ({ ...(strong ? { strong } : {}), ...(em ? { em } : {}) })
+  const push = (text: string, more: Omit<NoteText, 'text'> = marks()) => {
     if (!text) return
     const last = out[out.length - 1]
-    if (last && !last.href && !more.href && !!last.strong === !!more.strong) last.text += text
+    if (last && !last.href && !more.href && !!last.strong === !!more.strong && !!last.em === !!more.em) last.text += text
     else out.push({ text, ...more })
   }
-  let strong = false
   let i = 0
   while (i < source.length) {
     const rest = source.slice(i)
@@ -43,10 +57,25 @@ export function noteText(source: string): NoteText[] {
       i += 2
       continue
     }
+    // A lone * opens emphasis before a word, when another closes it after one; else it is an asterisk.
+    if (single(source, i)) {
+      if (em && i > 0 && !/\s/.test(source[i - 1])) {
+        em = false
+        i += 1
+        continue
+      }
+      if (!em && i + 1 < source.length && !/\s/.test(source[i + 1])) {
+        if (emphasisEnd(source, i + 2) > 0) {
+          em = true
+          i += 1
+          continue
+        }
+      }
+    }
     if (rest[0] === '`') {
       const end = source.indexOf('`', i + 1)
       if (end > i) {
-        push(source.slice(i + 1, end), strong ? { strong } : {})
+        push(source.slice(i + 1, end))
         i = end + 1
         continue
       }
@@ -54,19 +83,19 @@ export function noteText(source: string): NoteText[] {
     if (rest[0] === '[') {
       const m = /^\[([^\]]*)\]\(([^)\s]*)\)/.exec(rest)
       if (m) {
-        const words = m[1].replace(/\*\*|`/g, '')
+        const words = m[1].replace(/\*+|`/g, '')
         const href = noteHref(m[2])
-        push(words, href ? { href, ...(strong ? { strong } : {}) } : strong ? { strong } : {})
+        push(words, href ? { href, ...marks() } : marks())
         i += m[0].length
         continue
       }
     }
     if (rest[0] === '\\' && rest.length > 1) {
-      push(rest[1], strong ? { strong } : {})
+      push(rest[1])
       i += 2
       continue
     }
-    push(rest[0], strong ? { strong } : {})
+    push(rest[0])
     i += 1
   }
   return out
