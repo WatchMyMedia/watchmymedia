@@ -50,12 +50,18 @@ export async function undoBulkWatch(qc: QueryClient, undo: string): Promise<Undo
   }
 }
 
+/** The watchlists, their pages and the titles' own pages. Rows come with the server's event. */
+function listsChanged(qc: QueryClient) {
+  invalidateWatchlists(qc)
+  void qc.invalidateQueries({ queryKey: ['lists'] })
+}
+
 /** Saves several titles to a watchlist, or takes them off, in one change. */
 export async function bulkWatchlist(qc: QueryClient, listId: number, action: 'add' | 'remove', titles: WatchlistBulkTitle[]): Promise<WatchlistBulkResult> {
   try {
     return unwrap(await api.POST('/api/me/watchlists/{id}/titles/bulk', { params: { path: { id: listId } }, body: { action, titles } }))
   } finally {
-    invalidateWatchlists(qc)
+    listsChanged(qc)
   }
 }
 
@@ -63,7 +69,7 @@ export async function undoWatchlistBulk(qc: QueryClient, undo: string): Promise<
   try {
     return unwrap(await api.POST('/api/me/watchlists/titles/undo', { body: { undo } }))
   } finally {
-    invalidateWatchlists(qc)
+    listsChanged(qc)
   }
 }
 

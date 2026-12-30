@@ -10,7 +10,10 @@ import { Icon, OpensElsewhere } from '../components/Icon'
 import { useListView } from '../components/ListHooks'
 import { ListFilters, ListMoreMenu, ListProgress } from '../components/ListParts'
 import { RequestDialog } from '../components/RequestDialog'
+import { PageRun, SelectButton, TitlesBar } from '../components/select/PageSelection'
+import { usePageSelection } from '../components/select/usePageSelection'
 import { WatchlistAction } from '../components/watchlists/WatchlistButton'
+import { entrySelected, entriesListed } from '../lib/bulk'
 import { relativeTime } from '../lib/format'
 import { listTally } from '../lib/listProgress'
 import { MAX_ENTRIES, canEditList, canRefresh, emptyListWords, isWatchlist, listMeta, notFoundWords, retryWords, screenName, type MediaList, type MediaListEntry } from '../lib/mediaLists'
@@ -28,7 +31,8 @@ import { WatchlistPage } from './WatchlistPage'
  * cards; missing ones are dimmed with TMDB's poster and Request where the
  * person may ask for them; imports TMDB couldn't find are Not found. A list
  * holds 250 titles at most, so the page asks for all of them at once and
- * counts from them.
+ * counts from them. Several can be selected, missing ones too, which only a
+ * watchlist can take.
  */
 export function ListPage({ listId, search = {} }: { listId: number; search?: ListSearch }) {
   const list = useQuery(mediaListQuery(listId))
@@ -41,6 +45,8 @@ function FetchedListPage({ listId }: { listId: number }) {
   const entries = useQuery({ ...mediaListEntriesQuery(listId, 0, MAX_ENTRIES), enabled: list.isSuccess })
   const [requesting, setRequesting] = useState<MediaListEntry | null>(null)
   const view = useListView(entries.data?.items ?? [])
+  const listed = entriesListed(view.shown)
+  const page = usePageSelection(listed, { settled: false })
 
   if (list.isPending) return <p className="text-neutral-400">Loading…</p>
   if (list.isError) {
@@ -57,9 +63,10 @@ function FetchedListPage({ listId }: { listId: number }) {
   const l = list.data
   const e = entries.data
   const tally = listTally(e?.items ?? [])
+  const every = entriesListed(view.filtered)
   return (
     <div className="flex flex-col gap-[22px] pb-12">
-      <ListHeader list={l} />
+      <ListHeader list={l} selecting={page.sel.mode} />
       {l.error && <Failed list={l} />}
       {e && e.items.length > 0 && <ListProgress tally={tally} />}
       {entries.isPending && <p className="text-neutral-400">Loading titles…</p>}
@@ -67,19 +74,36 @@ function FetchedListPage({ listId }: { listId: number }) {
       {e && e.items.length === 0 && <p className="text-neutral-400">{emptyListWords(l)}</p>}
       {e && e.items.length > 0 && (
         <div className="flex flex-col gap-3">
-          <ListFilters tally={tally} value={view.filter} onChange={view.setFilter}>
-            <span className="text-[13px] text-neutral-400 md:ml-auto">{view.showing} · in the list’s order</span>
-          </ListFilters>
-          <RequestNote list={l} />
+          {page.sel.mode ? (
+            <TitlesBar page={page} label="Selected titles" more={page.sel.count < every.length ? { label: `Select all ${every.length.toLocaleString()}`, onSelect: () => page.sel.addAll(every) } : undefined} />
+          ) : (
+            <>
+              <ListFilters tally={tally} value={view.filter} onChange={view.setFilter}>
+                <span className="text-[13px] text-neutral-400 md:ml-auto">{view.showing} · in the list’s order</span>
+                <SelectButton page={page} />
+              </ListFilters>
+              <RequestNote list={l} />
+            </>
+          )}
+          <PageRun page={page} />
         </div>
       )}
       {e && view.shown.length > 0 && (
         <ol aria-label={`${l.name}, in order`} className={`grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-x-3 gap-y-[18px] md:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] md:gap-x-4 md:gap-y-[22px] ${entries.isPlaceholderData ? 'opacity-60' : ''}`}>
-          {view.shown.map((entry) => (
-            <li key={entry.rank} className="flex min-w-0 flex-col">
-              <ListEntryCard entry={entry} rank={entry.rank} onRequest={() => setRequesting(entry)} actions={entry.found && entryTitle(entry) ? <SaveMissing entry={entry} /> : undefined} />
-            </li>
-          ))}
+          {view.shown.map((entry) => {
+            const t = entrySelected(entry)
+            return (
+              <li key={entry.rank} className="flex min-w-0 flex-col">
+                <ListEntryCard
+                  entry={entry}
+                  rank={entry.rank}
+                  onRequest={() => setRequesting(entry)}
+                  actions={entry.found && entryTitle(entry) ? <SaveMissing entry={entry} /> : undefined}
+                  pick={t && page.pick(t.key, t.title.title, entry.year)}
+                />
+              </li>
+            )
+          })}
         </ol>
       )}
       {e && view.of === 0 && e.items.length > 0 && <p className="text-neutral-400">Nothing here under this choice.</p>}
@@ -97,7 +121,8 @@ function FetchedListPage({ listId }: { listId: number }) {
   )
 }
 
-function ListHeader({ list }: { list: MediaList }) {
+/** selecting: its buttons wait, since they act on the whole list and not on what is ticked. */
+function ListHeader({ list, selecting }: { list: MediaList; selecting: boolean }) {
   const refresh = useRefreshMediaList()
   const libraries = useQuery(librariesQuery)
   const [deleting, setDeleting] = useState(false)
@@ -139,7 +164,7 @@ function ListHeader({ list }: { list: MediaList }) {
           )}
         </div>
         {list.canEdit && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div inert={selecting || undefined} className={`flex flex-wrap items-center gap-2 ${selecting ? 'opacity-40' : ''}`}>
             {fetched && (
               <button type="button" disabled={!canRefresh(list) || refresh.isPending} onClick={() => refresh.mutate(list.id)} className="btn">
                 <Icon name="refresh" size={16} />

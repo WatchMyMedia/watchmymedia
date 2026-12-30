@@ -140,6 +140,8 @@ export const ICONS = {
   // Changing things
   /** Add, New, Request. */
   plus: [{ d: 'M12 5v14M5 12h14' }],
+  /** Takes titles off a list: Remove from a watchlist. */
+  minus: [{ d: 'M5 12h14' }],
   /** Edit. */
   pencil: [{ d: 'M4 20l.9-4.2L16.2 4.5a1.5 1.5 0 0 1 2.1 0l1.2 1.2a1.5 1.5 0 0 1 0 2.1L8.2 19.1zM14 6.7l3.3 3.3' }],
   /** Delete, Remove. */

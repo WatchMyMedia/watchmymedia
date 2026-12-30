@@ -9,18 +9,9 @@ import { addedWords, leftToWatch, newFlag, showCardLine, youWords } from '../lib
 import { formatDate, formatRuntime, formatBytes } from '../lib/format'
 import { useNow } from './useNow'
 import { FactText } from './Marks'
+import { PickCard } from './select/PickCard'
+import { cornerClass, type CardPick } from './select/pick'
 import { PickCircle, PickCover } from './select/SelectionBar'
-
-/** A card's or a row's part in a selection: ticked or not, and its press. */
-export type CardPick = {
-  on: boolean
-  /** Selecting: a press anywhere ticks it, and its links don't open. */
-  mode: boolean
-  label: string
-  onPress: (e: { shiftKey: boolean }) => void
-  /** Waiting its turn in a delete of several. */
-  waiting?: boolean
-}
 
 /**
  * A title in a library's grid: the poster with New ("2 new" for a show's new
@@ -37,24 +28,18 @@ export function LibraryCard({ item, role, pick }: { item: BrowseItem; role?: str
   const second = show ? showStatusWords(item) : ''
   const links = posterLinks(item, first)
   return (
-    <div className={pick ? `group/pick relative ${pick.on ? 'picked' : ''} ${pick.waiting ? 'opacity-40' : ''}` : undefined}>
-      {pick?.mode && <PickCover onPress={pick.onPress} />}
-      {/* The circle shows under the pointer, and stays while selecting; the keyboard reaches it once selecting. */}
-      {pick && <PickCircle on={pick.on} label={pick.label} shown={pick.mode} focusable={pick.mode} onPress={pick.onPress} />}
-      <div inert={pick?.mode || undefined}>
-        <CardPicture {...links.picture}>
-          <Poster path={item.posterPath} alt={item.title} />
-          {/* New gives its corner to the circle. */}
-          {flag && <CardFlag className={pick ? (pick.mode ? 'hidden' : 'group-hover/pick:hidden') : ''}>{flag}</CardFlag>}
-          {item.watched && <WatchedTick />}
-          {!item.watched && item.progress ? <CardProgress pct={Math.round(item.progress * 100)} /> : null}
-        </CardPicture>
-        <CardTitle {...links.title} />
-        <CardLine segments={links.line} className={show ? 'text-neutral-300' : 'text-neutral-400'} />
-        {second && <CardLine segments={[{ text: second }]} />}
-        {role && <CardLine segments={[{ text: role }]} />}
-      </div>
-    </div>
+    <PickCard pick={pick}>
+      <CardPicture {...links.picture}>
+        <Poster path={item.posterPath} alt={item.title} />
+        {flag && <CardFlag className={cornerClass(pick)}>{flag}</CardFlag>}
+        {item.watched && <WatchedTick />}
+        {!item.watched && item.progress ? <CardProgress pct={Math.round(item.progress * 100)} /> : null}
+      </CardPicture>
+      <CardTitle {...links.title} />
+      <CardLine segments={links.line} className={show ? 'text-neutral-300' : 'text-neutral-400'} />
+      {second && <CardLine segments={[{ text: second }]} />}
+      {role && <CardLine segments={[{ text: role }]} />}
+    </PickCard>
   )
 }
 
