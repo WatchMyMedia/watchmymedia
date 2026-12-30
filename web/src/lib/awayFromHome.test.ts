@@ -141,6 +141,20 @@ describe('the address', () => {
     expect(addressParts('Go to https://elsewhere.example.org.', []).at(-1)).toEqual({ text: '.' })
   })
 
+  it('reads the server’s redirect words as it says them, each address marked', () => {
+    const marked = (said: string, typed: string, host: string) => addressParts(said, [typed, host]).filter((p) => p.address).map((p) => p.text)
+    // Sent on to another address: type that one.
+    expect(marked(
+      'http://redirect.example.net sends visitors on to https://elsewhere.example.org rather than answering itself. Type https://elsewhere.example.org and check that instead, or change where http://redirect.example.net points.',
+      'http://redirect.example.net', 'redirect.example.net',
+    )).toEqual(['http://redirect.example.net', 'https://elsewhere.example.org', 'https://elsewhere.example.org', 'http://redirect.example.net'])
+    // Sent on to a page of its own: something else is in front.
+    expect(marked(
+      'http://samehost.example.net sends visitors on to http://samehost.example.net/web/ rather than answering itself, so it isn’t this server, which answers at its address without sending anyone on.',
+      'http://samehost.example.net', 'samehost.example.net',
+    )).toEqual(['http://samehost.example.net', 'http://samehost.example.net/web/'])
+  })
+
   it('is saved as the server found it, with that people watch away from home', () => {
     expect(addressSave('https://tv.example.net')).toEqual({ outsideAddress: 'https://tv.example.net', awayAnswer: 'away' })
   })
