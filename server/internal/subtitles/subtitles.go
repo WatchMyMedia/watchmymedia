@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+	"golang.org/x/text/language"
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/opensubtitles"
@@ -154,12 +155,47 @@ func (s *Service) SetAccount(ctx context.Context, username, password string) err
 }
 
 // Languages are the languages searched, in order.
-func (s *Service) Languages(ctx context.Context) []string {
-	v, _ := s.settings.Get(ctx, settings.KeySubtitleLanguages, "")
+func (s *Service) Languages(ctx context.Context) []string { return Languages(ctx, s.settings) }
+
+// MaxLanguages is how many languages are searched at most, as an admin can
+// set them.
+const MaxLanguages = 10
+
+// Languages are the languages a search names when the person asking has
+// none: those an admin set, else the household's subtitle languages, else
+// DefaultLanguages.
+func Languages(ctx context.Context, store *settings.Store) []string {
+	if store == nil {
+		return DefaultLanguages
+	}
+	v, _ := store.Get(ctx, settings.KeySubtitleLanguages, "")
 	if langs := ParseLanguages(v); len(langs) > 0 {
 		return langs
 	}
+	if _, household, err := store.HouseholdLanguages(ctx); err == nil && len(household) > 0 {
+		named := make([]string, 0, len(household))
+		for _, lang := range household {
+			named = append(named, ProviderLanguage(lang))
+		}
+		if langs := ParseLanguages(strings.Join(named, ",")); len(langs) > 0 {
+			return langs[:min(len(langs), MaxLanguages)]
+		}
+	}
 	return DefaultLanguages
+}
+
+// ProviderLanguage is how OpenSubtitles names a BCP 47 language: it names
+// a few regions itself, and others by their base language, which a search
+// asks for and its results still match against the full language.
+func ProviderLanguage(bcp47 string) string {
+	lower := strings.ToLower(bcp47)
+	switch lower {
+	case "pt-br", "pt-pt", "zh-cn", "zh-tw":
+		return lower
+	}
+	tag, _ := language.Parse(bcp47)
+	base, _ := tag.Base()
+	return base.String()
 }
 
 var languageRe = regexp.MustCompile(`^[a-z]{2,3}(-[a-z]{2})?$`)

@@ -5,12 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"golang.org/x/text/language"
 
 	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/opensubtitles"
@@ -318,15 +316,5 @@ func subtitleTrackURL(fileID int64, trackID string) string {
 	return Prefix + "/files/" + strconv.FormatInt(fileID, 10) + "/subtitles/" + trackID + ".vtt"
 }
 
-// OpenSubtitles names a few regions itself; other BCP 47 preferences use
-// their base language for search and still match against the full preference.
-func providerSubtitleLanguage(want string) string {
-	lower := strings.ToLower(want)
-	switch lower {
-	case "pt-br", "pt-pt", "zh-cn", "zh-tw":
-		return lower
-	}
-	tag, _ := language.Parse(want)
-	base, _ := tag.Base()
-	return base.String()
-}
+// providerSubtitleLanguage is how OpenSubtitles names a preference.
+func providerSubtitleLanguage(want string) string { return subtitles.ProviderLanguage(want) }

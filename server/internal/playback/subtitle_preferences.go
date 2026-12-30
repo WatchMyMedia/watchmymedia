@@ -19,6 +19,9 @@ type SubtitlePreferences struct {
 	AutomaticDownload bool `json:"automaticDownload" doc:"When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow one exact-file subtitle download per play. Off by default."`
 	// Size is applied by each app's own cue drawing; the server stores it.
 	Size string `json:"size,omitempty" required:"false" doc:"Subtitle size: smaller, normal, larger or largest, which apps draw at 0.79, 1, 1.21 and 1.5 times their own size. Absent until the person chooses one, and drawn as normal then; a TV that kept its own size before API level 35 moves it up only while this is absent (API level 35)."`
+	// LanguagesFromHousehold says languages are the household's, which a
+	// person plays with until they save a list of their own.
+	LanguagesFromHousehold bool `json:"languagesFromHousehold,omitempty" required:"false" doc:"languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52."`
 }
 
 // SubtitleSizes are the sizes a person can choose, smallest first.

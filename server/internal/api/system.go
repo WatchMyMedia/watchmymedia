@@ -322,8 +322,19 @@ type HealthOutput struct {
 // wants, and with events in it the app's next reports carry events
 // (PlayerEvent): the first picture, waits, jumps, changes of quality, errors
 // and changes of track. An app that wasn't asked sends none, as a server
-// below this level refuses a report that has them.
-const APILevel = 51
+// below this level refuses a report that has them. 52: setting the server
+// up and Setup & features. For admins: Settings.householdLanguages and
+// updateSettings' householdLanguages (the languages of everyone who has
+// saved none of their own, which getPreferences then gives them, marked
+// languagesFromHousehold, and where the subtitle search's own languages
+// start), Settings.setupPutAway and updateSettings' setupPutAway (the
+// basics put away for now), Settings.away and updateSettings' awayAnswer
+// (what setup was told about watching away from home, and whether anyone
+// reached the server from outside in 30 days), featuresSeen on getMe and
+// getAuthStatus with markFeaturesSeen (what of the features an admin has
+// seen), getUpdateStatus' currentNotes (this release's notes) and
+// checkOutsideAddress (whether an address reaches this server).
+const APILevel = 52
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

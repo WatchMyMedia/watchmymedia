@@ -41,6 +41,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param startPositionMs
  * @param stream
  * @param auto
+ * @param machine Admins: the transcoding worker that made the play's stream, by name; absent when this server made it, and for a play from before this was kept.
  */
 @Serializable
 
@@ -59,7 +60,11 @@ data class ActivityPlayExtra (
     val stream: ActivityStream,
 
     @SerialName(value = "auto")
-    val auto: ActivityPlayAuto? = null
+    val auto: ActivityPlayAuto? = null,
+
+    /* Admins: the transcoding worker that made the play's stream, by name; absent when this server made it, and for a play from before this was kept. */
+    @SerialName(value = "machine")
+    val machine: kotlin.String? = null
 
 ) {
 

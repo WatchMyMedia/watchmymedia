@@ -39,7 +39,10 @@ import kotlinx.serialization.encoding.Encoder
  * @param playId The sitting it belongs to: an item's id.
  * @param positionMs Where in the title: for a jump, where it left.
  * @param afterJumpMs For a wait straight after a jump, where that landed; absent for any other.
+ * @param cause What a wait was down to, as far as the server could tell: server, when the stream it was making was not ahead of the viewer, or connection, when the link was slower than the stream needs. Absent when not known, as for every wait from before this was kept.
  * @param counted The wait is one of the viewing's waits and waitedMs. A short one straight after a jump isn't.
+ * @param linkBps For a wait, the link's speed then, in bits per second, by the player's own estimate. Absent when not known.
+ * @param needsBps For a wait, what the stream needed then, in bits per second. Absent when not known.
  * @param toMs Where a jump landed.
  * @param waitedMs How long a wait lasted; for a switch, the wait for the new stream, absent when the player told of none.
  */
@@ -66,9 +69,21 @@ data class ActivityPlayEvent (
     @SerialName(value = "afterJumpMs")
     val afterJumpMs: kotlin.Long? = null,
 
+    /* What a wait was down to, as far as the server could tell: server, when the stream it was making was not ahead of the viewer, or connection, when the link was slower than the stream needs. Absent when not known, as for every wait from before this was kept. */
+    @SerialName(value = "cause")
+    val cause: ActivityPlayEvent.Cause? = null,
+
     /* The wait is one of the viewing's waits and waitedMs. A short one straight after a jump isn't. */
     @SerialName(value = "counted")
     val counted: kotlin.Boolean? = null,
+
+    /* For a wait, the link's speed then, in bits per second, by the player's own estimate. Absent when not known. */
+    @SerialName(value = "linkBps")
+    val linkBps: kotlin.Long? = null,
+
+    /* For a wait, what the stream needed then, in bits per second. Absent when not known. */
+    @SerialName(value = "needsBps")
+    val needsBps: kotlin.Long? = null,
 
     /* Where a jump landed. */
     @SerialName(value = "toMs")
@@ -80,6 +95,31 @@ data class ActivityPlayEvent (
 
 ) {
 
+    /**
+     * What a wait was down to, as far as the server could tell: server, when the stream it was making was not ahead of the viewer, or connection, when the link was slower than the stream needs. Absent when not known, as for every wait from before this was kept.
+     *
+     * Values: server,connection,unknown_default_open_api
+     */
+    @Serializable(with = CauseSerializer::class)
+    enum class Cause(val value: kotlin.String) {
+        @SerialName(value = "server") server("server"),
+        @SerialName(value = "connection") connection("connection"),
+        @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
+
+    internal object CauseSerializer : KSerializer<Cause> {
+        override val descriptor = kotlin.String.serializer().descriptor
+
+        override fun deserialize(decoder: Decoder): Cause {
+            val value = decoder.decodeSerializableValue(kotlin.String.serializer())
+            return Cause.entries.firstOrNull { it.value == value }
+                ?: Cause.unknown_default_open_api
+        }
+
+        override fun serialize(encoder: Encoder, value: Cause) {
+            encoder.encodeSerializableValue(kotlin.String.serializer(), value.value)
+        }
+    }
 
 }
 

@@ -25,6 +25,9 @@ package media.watchmy.client.core.api.models
 
 import media.watchmy.client.core.api.models.ActivitySettings
 import media.watchmy.client.core.api.models.ChallengeUpdate
+import media.watchmy.client.core.api.models.HouseholdLanguagesUpdate
+import media.watchmy.client.core.api.models.PlacesMaxMindUpdate
+import media.watchmy.client.core.api.models.PutAwayUpdate
 import media.watchmy.client.core.api.models.SubtitlesUpdate
 import media.watchmy.client.core.api.models.TurnstileUpdate
 import media.watchmy.client.core.api.models.UploadUpdate
@@ -40,18 +43,23 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param activity
+ * @param awayAnswer What setup was told about watching away from home: home (only at home for now) or away (API level 52).
  * @param backupKeep
  * @param challenge
+ * @param householdLanguages
  * @param hwDevice Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index.
  * @param hwaccel
  * @param listsMdblistKey New MDBList API key, checked with MDBList before it is kept; empty string clears it; omit to keep (API level 22).
  * @param outsideAddress The address that reaches this server from anywhere, for the links people are sent. Typed as in an app: a path, a query and a trailing dot are dropped; a name with dots and no https:// means https; an IP address, a .local name or a name without dots means http at port 27587; a typed port or scheme is kept. What names no server is refused with 422. Empty string forgets it. Changing it away from home asks for the password again (API level 49).
+ * @param placesEnabled Look up where addresses are. On fetches the databases; off deletes them.
+ * @param placesMaxMind
  * @param ratingsEnabled Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43).
  * @param ratingsSources The sources to show, in order, from getRatingSources; omit to keep. At least one (API level 43).
  * @param remoteAdmin
  * @param restoreKeys Let the Android app sign in again on a new phone with its restore key (on by default). API level 46.
  * @param scanIntervalMinutes
  * @param serverName Empty string goes back to the host name.
+ * @param setupPutAway
  * @param sortSkipArticles Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39).
  * @param subtitles
  * @param tmdbApiKey New key; empty string clears it; omit to keep.
@@ -67,11 +75,18 @@ data class UpdateSettingsInputBody (
     @SerialName(value = "activity")
     val activity: ActivitySettings? = null,
 
+    /* What setup was told about watching away from home: home (only at home for now) or away (API level 52). */
+    @SerialName(value = "awayAnswer")
+    val awayAnswer: UpdateSettingsInputBody.AwayAnswer? = null,
+
     @SerialName(value = "backupKeep")
     val backupKeep: kotlin.Long? = null,
 
     @SerialName(value = "challenge")
     val challenge: ChallengeUpdate? = null,
+
+    @SerialName(value = "householdLanguages")
+    val householdLanguages: HouseholdLanguagesUpdate? = null,
 
     /* Adapter index for the explicit hardware backend; -1 resets to its default. Omit to keep, except a backend change clears the old index. */
     @SerialName(value = "hwDevice")
@@ -87,6 +102,13 @@ data class UpdateSettingsInputBody (
     /* The address that reaches this server from anywhere, for the links people are sent. Typed as in an app: a path, a query and a trailing dot are dropped; a name with dots and no https:// means https; an IP address, a .local name or a name without dots means http at port 27587; a typed port or scheme is kept. What names no server is refused with 422. Empty string forgets it. Changing it away from home asks for the password again (API level 49). */
     @SerialName(value = "outsideAddress")
     val outsideAddress: kotlin.String? = null,
+
+    /* Look up where addresses are. On fetches the databases; off deletes them. */
+    @SerialName(value = "placesEnabled")
+    val placesEnabled: kotlin.Boolean? = null,
+
+    @SerialName(value = "placesMaxMind")
+    val placesMaxMind: PlacesMaxMindUpdate? = null,
 
     /* Fetch review scores from MDBList and show them; needs a stored MDBList key to turn on (API level 43). */
     @SerialName(value = "ratingsEnabled")
@@ -109,6 +131,9 @@ data class UpdateSettingsInputBody (
     /* Empty string goes back to the host name. */
     @SerialName(value = "serverName")
     val serverName: kotlin.String? = null,
+
+    @SerialName(value = "setupPutAway")
+    val setupPutAway: PutAwayUpdate? = null,
 
     /* Leave out a leading The, A or An when sorting titles by name (on by default); off sorts them as written. Saving a change sends library.changed with no library, so clients read everything again (API level 39). */
     @SerialName(value = "sortSkipArticles")
@@ -137,6 +162,31 @@ data class UpdateSettingsInputBody (
 
 ) {
 
+    /**
+     * What setup was told about watching away from home: home (only at home for now) or away (API level 52).
+     *
+     * Values: home,away,unknown_default_open_api
+     */
+    @Serializable(with = AwayAnswerSerializer::class)
+    enum class AwayAnswer(val value: kotlin.String) {
+        @SerialName(value = "home") home("home"),
+        @SerialName(value = "away") away("away"),
+        @SerialName(value = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
+
+    internal object AwayAnswerSerializer : KSerializer<AwayAnswer> {
+        override val descriptor = kotlin.String.serializer().descriptor
+
+        override fun deserialize(decoder: Decoder): AwayAnswer {
+            val value = decoder.decodeSerializableValue(kotlin.String.serializer())
+            return AwayAnswer.entries.firstOrNull { it.value == value }
+                ?: AwayAnswer.unknown_default_open_api
+        }
+
+        override fun serialize(encoder: Encoder, value: AwayAnswer) {
+            encoder.encodeSerializableValue(kotlin.String.serializer(), value.value)
+        }
+    }
     /**
      * Values: auto,software,videotoolbox,nvenc,qsv,vaapi,amf,rkmpp,unknown_default_open_api
      */

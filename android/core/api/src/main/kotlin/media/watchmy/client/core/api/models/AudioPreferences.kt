@@ -36,6 +36,7 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * @param languages Preferred BCP 47 languages for the audio track, in order. Empty plays the file's default track.
  * @param dialogueBoost Boost dialogue: off, medium or high. While it or reduceLoudSounds is on, the server converts the sound of every play of this person's except downloads (API level 35).
+ * @param languagesFromHousehold languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52.
  * @param reduceLoudSounds Reduce loud sounds: off, medium or high (API level 35).
  */
 @Serializable
@@ -49,6 +50,10 @@ data class AudioPreferences (
     /* Boost dialogue: off, medium or high. While it or reduceLoudSounds is on, the server converts the sound of every play of this person's except downloads (API level 35). */
     @SerialName(value = "dialogueBoost")
     val dialogueBoost: kotlin.String? = null,
+
+    /* languages are the household's, which an admin chose in Settings: this person has saved none of their own, and plays with these until they do. Saving a list, an empty one included, makes it theirs. Absent when the languages are their own, and on servers before API level 52. */
+    @SerialName(value = "languagesFromHousehold")
+    val languagesFromHousehold: kotlin.Boolean? = null,
 
     /* Reduce loud sounds: off, medium or high (API level 35). */
     @SerialName(value = "reduceLoudSounds")

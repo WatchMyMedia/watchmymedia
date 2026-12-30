@@ -41,6 +41,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param install How the server was installed, which decides the download, or the command that updates it.
  * @param updateAvailable
  * @param checked When the last check that worked ran; absent before the first.
+ * @param currentNotes What this version changed, as Markdown: its release's section of the changelog without the heading, the notes its GitHub release has (a pre-release has the release's it leads to). There with checking for updates off too. Absent on a build that is no release, and on servers before API level 52.
  * @param date Release date of latest (YYYY-MM-DD).
  * @param download
  * @param error Why the most recent check failed; the other fields are from the last one that worked.
@@ -74,6 +75,10 @@ data class UpdateStatus (
     /* When the last check that worked ran; absent before the first. */
     @SerialName(value = "checked")
     val checked: kotlin.String? = null,
+
+    /* What this version changed, as Markdown: its release's section of the changelog without the heading, the notes its GitHub release has (a pre-release has the release's it leads to). There with checking for updates off too. Absent on a build that is no release, and on servers before API level 52. */
+    @SerialName(value = "currentNotes")
+    val currentNotes: kotlin.String? = null,
 
     /* Release date of latest (YYYY-MM-DD). */
     @SerialName(value = "date")

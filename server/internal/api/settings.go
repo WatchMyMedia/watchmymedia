@@ -79,6 +79,10 @@ type Settings struct {
 	ListsMDBListKeyRefused bool   `json:"listsMdblistKeyRefused,omitempty" required:"false" doc:"MDBList turned down the stored key the last time a list was fetched with it, so lists from MDBList keep the titles they had until it accepts a key again. Forgotten when the server restarts, until the next fetch. Absent on older servers."`
 	// Places is looking up where addresses are (places.go).
 	Places *PlacesSettings `json:"places,omitempty" required:"false" doc:"Looking up roughly where an address in Activity is, on the server itself. Absent on older servers."`
+	// What setup and Setup & features keep (setup_features.go).
+	HouseholdLanguages *HouseholdLanguages `json:"householdLanguages,omitempty" required:"false" doc:"The household's languages: those of everyone who has saved none of their own. Absent on servers before API level 52."`
+	SetupPutAway       []string            `json:"setupPutAway" required:"false" nullable:"false" doc:"The basics of setting the server up that an admin put away for now, by the web app's own ids, in the order they were put away; empty when none are. Absent on servers before API level 52."`
+	Away               *AwaySettings       `json:"away,omitempty" required:"false" doc:"What setup was told about watching away from home, and whether anyone reached the server from outside. Absent on servers before API level 52."`
 }
 
 // SubtitlesUpdate changes online subtitles. Username and password go
@@ -192,6 +196,10 @@ type UpdateSettingsInput struct {
 		// a key and turn the lookup on.
 		PlacesMaxMind *PlacesMaxMindUpdate `json:"placesMaxMind,omitempty" required:"false" doc:"Fetch the databases of where addresses are from MaxMind with this sign-in, which is checked with MaxMind before it is kept. Both fields empty forgets it, deletes MaxMind's databases and goes back to DB-IP's."`
 		PlacesEnabled *bool                `json:"placesEnabled,omitempty" required:"false" doc:"Look up where addresses are. On fetches the databases; off deletes them."`
+		// From API level 52 (setup_features.go).
+		HouseholdLanguages *HouseholdLanguagesUpdate `json:"householdLanguages,omitempty" required:"false" doc:"The household's languages: a list that is sent replaces the kept one, and an empty one clears it. People with no languages of their own play with them (API level 52)."`
+		SetupPutAway       *PutAwayUpdate            `json:"setupPutAway,omitempty" required:"false" doc:"Basics to put away for now or take back, by the web app's ids; at most 32 are put away at once (API level 52)."`
+		AwayAnswer         *string                   `json:"awayAnswer,omitempty" required:"false" enum:"home,away" doc:"What setup was told about watching away from home: home (only at home for now) or away (API level 52)."`
 	}
 }
 
@@ -287,6 +295,10 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 	var hardwareMu sync.Mutex
 	var remoteAdminMu sync.Mutex
 	var uploadSettingsMu sync.Mutex
+	// putAwayMu makes each change of the basics put away one step, from
+	// reading the list to keeping the new one, so two admins' changes both
+	// stand.
+	var putAwayMu sync.Mutex
 	// challengeMu makes each change of sign-in protection one step, from
 	// reading the check that is on to saving the new one: two at once could
 	// leave Settings holding one check's keys while the other is in force.
@@ -328,6 +340,13 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		}
 		outside, newOutside, err := outsideAddressUpdate(ctx, deps, in.Body.OutsideAddress)
 		if err != nil {
+			return nil, err
+		}
+		householdAudio, householdSubtitles, err := householdLanguagesUpdate(in.Body.HouseholdLanguages)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkPutAway(in.Body.SetupPutAway); err != nil {
 			return nil, err
 		}
 		protection, err := challengeUpdate(deps, in.Body.Challenge, in.Body.Turnstile)
@@ -528,6 +547,24 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 				return nil, err
 			}
 		}
+		if householdAudio != nil || householdSubtitles != nil {
+			if err := saveHouseholdLanguages(ctx, deps, householdAudio, householdSubtitles); err != nil {
+				return nil, err
+			}
+		}
+		if in.Body.SetupPutAway != nil {
+			putAwayMu.Lock()
+			err := savePutAway(ctx, deps, *in.Body.SetupPutAway)
+			putAwayMu.Unlock()
+			if err != nil {
+				return nil, err
+			}
+		}
+		if in.Body.AwayAnswer != nil {
+			if err := deps.Settings.Set(ctx, settings.KeyAwayAnswer, *in.Body.AwayAnswer); err != nil {
+				return nil, err
+			}
+		}
 		if in.Body.RemoteAdmin != nil {
 			remoteAdminMu.Lock()
 			defer remoteAdminMu.Unlock()
@@ -550,6 +587,8 @@ func registerSettings(h huma.API, r *chi.Mux, deps Deps) {
 		}
 		return &SettingsOutput{Body: currentSettings(ctx, deps)}, nil
 	})
+
+	registerOutsideAddressCheck(h, deps)
 
 	huma.Register(h, adminOp(h, huma.Operation{
 		OperationID: "checkChallenge",
@@ -792,7 +831,7 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 		snapshot := deps.Upload.Snapshot()
 		s.Upload = &snapshot
 	}
-	s.Subtitles = subtitles.SubtitleStatus{Languages: subtitles.DefaultLanguages, Downloads: subtitles.DownloadsEveryone}
+	s.Subtitles = subtitles.SubtitleStatus{Languages: subtitles.Languages(ctx, deps.Settings), Downloads: subtitles.DownloadsEveryone}
 	if deps.OnlineSubtitles != nil {
 		// Reading the account asks OpenSubtitles; don't let it hold up the page.
 		sctx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -834,6 +873,7 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 		}
 	}
 	s.Places = placesSettings(deps)
+	setupSettings(ctx, deps, &s)
 	s.Cast = CastSettings{Enabled: deps.Cast.Enabled, AppID: deps.Cast.AppID, URL: deps.Cast.URL,
 		ReceiverOrigins: append([]string{}, deps.Cast.ReceiverOrigins...), URLs: castURLs(requestFrom(ctx), deps)}
 	if deps.Playback != nil {

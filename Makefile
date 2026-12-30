@@ -7,6 +7,10 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 # builds without it have no online subtitles.
 OPENSUBTITLES_API_KEY ?=
 LDFLAGS  = -s -w -X main.version=$(VERSION) -X main.openSubtitlesKey=$(OPENSUBTITLES_API_KEY)
+# Every build of the server runs this first: it puts the release's notes from
+# CHANGELOG.md where the server embeds them, and none for a version that is no
+# release's (deploy/release/embed-notes.sh).
+EMBED_NOTES = deploy/release/embed-notes.sh $(VERSION)
 
 .PHONY: help dev web-dev gen gen-sqlc gen-api web build build-universal release ffmpeg-macos ffmpeg-windows windows-app windows-installer windows-test macos-app macos-dmg test bench lint docker docker-up clean fixture fixture-serve apple-api apple-gen apple-test apple-build apple-test-sim apple-archive apple-upload apple-tv-archive apple-tv-upload apple-e2e apple-tv-build apple-tv-test-sim apple-tv-test-sim-ci apple-build-release apple-tv-build-release apple-perf agents-check server-deps android-verify-metadata
 .PHONY: streaming-check release-tag worker-examples
@@ -262,6 +266,7 @@ web: ## Build the web app and copy it into the server for embedding
 	cp -R web/dist/. $(WEB_DIST)/
 
 build: web ## Build a native binary with the web UI embedded -> bin/watchmymedia
+	$(EMBED_NOTES)
 	cd server && CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o ../bin/watchmymedia ./cmd/server
 
 ffmpeg-macos: ## Download the pinned ffmpeg build for macOS into build/ffmpeg/darwin-{arm64,amd64}
@@ -288,6 +293,7 @@ macos-app: build ## Build the menu bar app for this Mac -> build/WatchMyMedia.ap
 # the feed's key, the signing team and the app's identifier.
 build-universal: web ## Build a universal (arm64 + x86_64) macOS binary -> bin/watchmymedia
 	mkdir -p bin build
+	$(EMBED_NOTES)
 	@updater=$$(macos/updater-flags.sh) || exit 1; \
 	[ -n "$$updater" ] && echo "with the worker's installer" || echo "without the worker's installer (no feed key or Developer ID)"; \
 	for arch in arm64 amd64; do \
@@ -302,6 +308,7 @@ macos-dmg: build-universal ffmpeg-macos ## Universal app, signed and notarized w
 
 release: web ffmpeg-macos ffmpeg-linux ffmpeg-windows ## Cross-compile binaries for every platform into dist/ (every archive includes ffmpeg)
 	rm -rf dist && mkdir -p dist
+	$(EMBED_NOTES)
 	@for p in $(PLATFORMS); do \
 	  os=$${p%/*}; arch=$${p#*/}; ext=""; [ "$$os" = windows ] && ext=".exe"; \
 	  out=dist/watchmymedia-$(VERSION)-$$os-$$arch; \
