@@ -14,7 +14,7 @@ type UpdateStatus struct {
 	Enabled bool `json:"enabled" doc:"Checking is on (updates.enabled in config); when off, Settings hides the button."`
 	updates.Status
 	// CurrentNotes is this build's own, so it needs no check.
-	CurrentNotes string `json:"currentNotes,omitempty" required:"false" doc:"What this version changed, as Markdown: its release's section of the changelog without the heading, the notes its GitHub release has (a pre-release has the release's it leads to). There with checking for updates off too. Absent on a build that is no release, and on servers before API level 52."`
+	CurrentNotes string `json:"currentNotes,omitempty" required:"false" doc:"What this version changed, as Markdown: its release's section of the changelog without the heading, the notes its GitHub release has (a pre-release has the release's it leads to). There with checking for updates off too. Absent on a build that is no release, and on servers before API level 53."`
 }
 
 type UpdateStatusOutput struct{ Body UpdateStatus }

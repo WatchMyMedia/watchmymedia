@@ -159,7 +159,7 @@ type User struct {
 	AI *ai.Status `json:"ai,omitempty" required:"false" doc:"Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then."`
 	// FeaturesSeen is filled in for admins where apps read the account
 	// (getMe, the auth status).
-	FeaturesSeen *FeaturesSeen `json:"featuresSeen,omitempty" required:"false" doc:"What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 52."`
+	FeaturesSeen *FeaturesSeen `json:"featuresSeen,omitempty" required:"false" doc:"What of the server's features this admin has seen, for marking what is new: the versions the server ran when they last opened Setup & features, and when they last put away Home's note of new features. Sent by getMe and getAuthStatus, for an admin. Absent for members and on servers before API level 53."`
 }
 
 // FeaturesSeen is what of the server's features an admin has seen, as two

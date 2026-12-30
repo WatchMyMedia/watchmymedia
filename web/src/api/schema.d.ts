@@ -799,6 +799,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/delete/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The delete of several that is running, or the last one
+         * @description What it has done so far, title by title. 404 when none has run since the server started. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+         */
+        get: operations["getBulkDelete"];
+        put?: never;
+        /**
+         * Delete several movies, shows, episodes and recordings in the background
+         * @description Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+         */
+        post: operations["startBulkDelete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/delete/bulk/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say what deleting several movies, shows, episodes and recordings would do
+         * @description Asks each Radarr and Sonarr about each movie and show now, as previewDelete does for one, and adds it up for one dialog: what goes, from which app, to its recycling bin or for good; what goes with it (an episode not selected that shares a file, files in a folder the app doesn't list, trailers); and what stays (titles no app manages, files no app holds). Up to 500 titles (selection-too-large). Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+         */
+        post: operations["previewBulkDelete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/delete/bulk/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the delete of several after the title in hand
+         * @description The movie or show being deleted finishes; the rest stay. 404 when none is running. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+         */
+        post: operations["stopBulkDelete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/delete/preview": {
         parameters: {
             query?: never;
@@ -3549,6 +3613,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/watchlists/titles/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put back what a bulk watchlist change replaced
+         * @description add: takes off the titles it put on, unless they were taken off or saved again since. remove: puts the titles back at their places, unless they were saved there again since. 410 (undo-expired) as undoBulkWatch. From API level 52.
+         */
+        post: operations["undoWatchlistBulk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/watchlists/{id}": {
         parameters: {
             query?: never;
@@ -3571,6 +3655,26 @@ export interface paths {
          * @description 422 for a name another of the person's watchlists has. Another person's watchlist is not found, for admins too. Sends rows.changed to the person. From API level 33.
          */
         patch: operations["updateWatchlist"];
+        trace?: never;
+    };
+    "/api/me/watchlists/{id}/titles/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save several movies and shows to a watchlist, or take them off
+         * @description One change for all of them. add puts them on in the order sent, each as saveToWatchlist would, and stops when the watchlist holds 500 (didNotFit). Up to 500 titles (selection-too-large). Sends lists.changed to the person. The reply carries an undo token good for a minute. From API level 52.
+         */
+        post: operations["bulkWatchlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/me/watchlists/{id}/titles/{mediaType}/{tmdbId}": {
@@ -6056,6 +6160,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users/{id}/limits/titles/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Allow or hide several titles for a person (admin)
+         * @description setUserLimitTitle for up to 500 titles at once (selection-too-large), saved together: all of them or, when someone else saved the person's limits in between, none (limits-changed). Away from trusted networks requires HTTPS and password confirmation. From API level 52.
+         */
+        put: operations["setUserLimitTitles"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users/{id}/passkeys": {
         parameters: {
             query?: never;
@@ -6090,6 +6214,46 @@ export interface paths {
          */
         put: operations["resetUserPassword"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watch/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark several movies, shows and episodes watched or unwatched, or take them off Continue watching
+         * @description One change for all of them, as marking a season is: one watch.changed event an item type, and a mark queued for Plex for each item it turns watched. Titles leave watchlists that remove what is watched, as they do today. Anything the person can't see is skipped, and counted with what isn't here. Up to 500 IDs in all (selection-too-large). The reply carries an undo token good for a minute. From API level 52.
+         */
+        post: operations["bulkWatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watch/bulk/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put back what a bulk mark or Continue watching change replaced
+         * @description Each movie and episode goes back exactly as it was, a place partway through included, with the marks that were waiting to go to Plex, unless it has changed since; those stay as they are now and are counted as kept. 410 (undo-expired) after the minute, after a restart, once used, or for a token that isn't the person's. From API level 52.
+         */
+        post: operations["undoBulkWatch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8657,6 +8821,293 @@ export interface components {
             parent?: string;
             path: string;
         };
+        BulkDeleteApp: {
+            /** @description The connection's name: Radarr 4K. */
+            connection: string;
+            /** Format: int64 */
+            connectionId: number;
+            /** @description Why it couldn't be asked, for the first such title. */
+            error?: string;
+            /**
+             * Format: int64
+             * @description Files in the folders of the movies and shows that go which the app doesn't list. They go too when the titles are removed from the app.
+             */
+            extra: number;
+            /**
+             * Format: int64
+             * @description Files it lists and deletes.
+             */
+            files: number;
+            /** @enum {string} */
+            kind: "radarr" | "sonarr";
+            /** @description Where the app moves what it deletes; empty when it deletes for good. */
+            recycleBin?: string;
+            /**
+             * Format: int64
+             * @description Days the recycling bin keeps files; 0 when it is never emptied.
+             */
+            recycleDays?: number;
+            /** Format: int64 */
+            size: number;
+            /**
+             * Format: int64
+             * @description Movies and shows it holds files of.
+             */
+            titles: number;
+            /**
+             * Format: int64
+             * @description Titles the app couldn't be asked about. It can't delete them until it answers.
+             */
+            unreachable?: number;
+        };
+        BulkDeleteChoices: {
+            /** @description Don't add them again from import lists. Off. */
+            exclude: boolean;
+            /** @description Keep movies and shows in the app, unmonitored. Off. */
+            keep: boolean;
+        };
+        BulkDeleteInputBody: {
+            /** @description Episode IDs, of any shows: grouped by show, one delete a show. */
+            episodes?: number[];
+            /** @description Movies and shows removed from the app: don't add them again from import lists. */
+            exclude?: boolean;
+            /** @description Movies and shows: keep them in Radarr and Sonarr, unmonitored, and delete only the files the app lists. Off removes them from the app with their folders. */
+            keep?: boolean;
+            /** @description Movie IDs. */
+            movies?: number[];
+            /** @description Recordings, and recorded files among the titles: allow them to be recorded again. */
+            recordAgain?: boolean;
+            /** @description Finished Live TV recordings, as deleteLiveTVRecordingFile deletes them. */
+            recordings?: string[];
+            /** @description Show IDs: the whole show goes, its episodes listed in episodes with it. */
+            shows?: number[];
+        };
+        BulkDeleteItem: {
+            /**
+             * Format: int64
+             * @description episodes: how many of the show's episodes.
+             */
+            episodes?: number;
+            /** @description Why it failed, when nothing went. */
+            error?: string;
+            /** @description The apps that couldn't delete it, and why; the others went ahead. */
+            errors?: components["schemas"]["DeleteDone"][];
+            /** Format: int64 */
+            files: number;
+            /**
+             * Format: int64
+             * @description The movie or show.
+             */
+            id?: number;
+            recordingId?: string;
+            /** Format: int64 */
+            size: number;
+            /**
+             * @description kept: no app manages it, so it stays. stopped: the run was stopped before it.
+             * @enum {string}
+             */
+            state: "waiting" | "deleting" | "deleted" | "failed" | "kept" | "stopped";
+            title: string;
+            /** @enum {string} */
+            type: "movie" | "show" | "episodes" | "recording";
+        };
+        BulkDeletePreview: {
+            /** @description Each app that holds some of it. */
+            apps: components["schemas"]["BulkDeleteApp"][];
+            choices: components["schemas"]["BulkDeleteChoices"];
+            /**
+             * Format: int64
+             * @description Episodes, of shows not going whole.
+             */
+            episodes: number;
+            /**
+             * Format: int64
+             * @description Files that go, across every app and the recordings.
+             */
+            files: number;
+            /** @description Titles no Radarr or Sonarr manages, with no recordings to delete. They stay. */
+            kept: components["schemas"]["BulkDeleteTitle"][];
+            /**
+             * Format: int64
+             * @description Files of the titles that go which no app holds. They stay.
+             */
+            keptFiles: number;
+            /**
+             * Format: int64
+             * @description The most titles one delete of several takes.
+             */
+            maxSelection: number;
+            /**
+             * Format: int64
+             * @description Movies that would go.
+             */
+            movies: number;
+            otherEpisodes: components["schemas"]["BulkOtherEpisode"][];
+            /**
+             * Format: int64
+             * @description Files WatchMyMedia recorded, which the server deletes itself, not to a recycling bin.
+             */
+            recordedFiles: number;
+            /** Format: int64 */
+            recordedSize: number;
+            /** Format: int64 */
+            recordings: number;
+            /** @description A delete of several is running on the server: another can't start until it ends. */
+            running: boolean;
+            /** @description The Seerr that is told, once a movie or show. */
+            seerr?: string;
+            /**
+             * Format: int64
+             * @description What the run counts to: movies, shows (a show once, however many of its episodes go) and recordings.
+             */
+            selectedTitles: number;
+            /**
+             * Format: int64
+             * @description Whole shows that would go.
+             */
+            shows: number;
+            /** Format: int64 */
+            size: number;
+            /**
+             * Format: int64
+             * @description IDs left out: not here, named twice, or a recording not finished.
+             */
+            skipped: number;
+            /**
+             * Format: int64
+             * @description The movies' trailer files, which go with them.
+             */
+            trailers: number;
+        };
+        BulkDeleteRun: {
+            /** @description The admin who started it. */
+            by: string;
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            episodes: number;
+            /**
+             * Format: int64
+             * @description Titles at least one app couldn't delete.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Files deleted so far.
+             */
+            files: number;
+            /** Format: date-time */
+            finishedAt?: string;
+            id: string;
+            /** @description In the order the run takes them. */
+            items: components["schemas"]["BulkDeleteItem"][];
+            /**
+             * Format: int64
+             * @description Titles no Radarr or Sonarr manages, which stayed.
+             */
+            kept: number;
+            /** Format: int64 */
+            movies: number;
+            /** Format: int64 */
+            recordings: number;
+            /** Format: int64 */
+            shows: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: date-time */
+            startedAt: string;
+            /** @enum {string} */
+            state: "running" | "stopping" | "finished" | "stopped";
+            /**
+             * Format: int64
+             * @description Movies, shows and recordings in the run, a show once however many of its episodes go: what done counts to.
+             */
+            titles: number;
+        };
+        BulkDeleteSelection: {
+            /** @description Episode IDs, of any shows: grouped by show, one delete a show. */
+            episodes?: number[];
+            /** @description Movie IDs. */
+            movies?: number[];
+            /** @description Finished Live TV recordings, as deleteLiveTVRecordingFile deletes them. */
+            recordings?: string[];
+            /** @description Show IDs: the whole show goes, its episodes listed in episodes with it. */
+            shows?: number[];
+        };
+        BulkDeleteTitle: {
+            /**
+             * Format: int64
+             * @description The movie or show.
+             */
+            id?: number;
+            recordingId?: string;
+            title: string;
+            /** @enum {string} */
+            type: "movie" | "show" | "episodes" | "recording";
+        };
+        BulkOtherEpisode: {
+            /** Format: int64 */
+            episode: number;
+            /** Format: int64 */
+            season: number;
+            show: string;
+            /** Format: int64 */
+            showId: number;
+        };
+        BulkWatchInputBody: {
+            /**
+             * @description watched and unwatched as markWatched and markUnwatched; hide and unhide as hideFromContinueWatching and showInContinueWatching.
+             * @enum {string}
+             */
+            action: "watched" | "unwatched" | "hide" | "unhide";
+            /** @description Episode IDs. */
+            episodes?: number[];
+            /** @description Movie IDs. */
+            movies?: number[];
+            /** @description Count what the change would act on and change nothing, for a question asked first (a TV's "Mark 16 episodes watched?"). No undo token. */
+            preview?: boolean;
+            /** @description Show IDs: a show is its episodes, as markShowWatched marks them. For hide and unhide a show is skipped: Continue watching holds movies and episodes. */
+            shows?: number[];
+            /**
+             * Format: int64
+             * @description Mark watched up to here: an episode ID, alone and with action watched. It marks that episode and, in the show's numbered seasons, every one before it that has aired or has a file here, earlier seasons included. Specials are left out, and a special marks only itself. 404 when the person can't see it.
+             */
+            through?: number;
+        };
+        BulkWatchResult: {
+            /**
+             * Format: int64
+             * @description Of those, the ones that weren't as it leaves them: not watched before a mark, with something to clear before an unmark, on Continue watching before hide, off it before unhide. 0 with preview.
+             */
+            changed: number;
+            /**
+             * Format: int64
+             * @description Episodes it acted on, a show's and through's included.
+             */
+            episodes: number;
+            /**
+             * Format: int64
+             * @description Movies it acted on.
+             */
+            movies: number;
+            /**
+             * Format: int64
+             * @description Shows it acted on, through their episodes.
+             */
+            shows: number;
+            /**
+             * Format: int64
+             * @description IDs it left out, which the server doesn't say more about: not here, not one the person can see, a show for hide or unhide, or named twice.
+             */
+            skipped: number;
+            /** @description Send it to undoBulkWatch while undoUntil lasts to put back exactly what was there. Absent when nothing changed, and with preview. */
+            undo?: string;
+            /**
+             * Format: date-time
+             * @description When undo ends: a minute after the change, or sooner at a restart.
+             */
+            undoUntil?: string;
+        };
         Candidate: {
             country?: string;
             overview?: string;
@@ -9107,6 +9558,23 @@ export interface components {
             /** Format: int64 */
             size: number;
         };
+        DeleteFinished: {
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            files: number;
+            id: string;
+            /** Format: int64 */
+            kept: number;
+            /** Format: int64 */
+            size: number;
+            /** @enum {string} */
+            state: "finished" | "stopped";
+            /** Format: int64 */
+            titles: number;
+        };
         DeleteHistoryInputBody: {
             /** @description Whole groups, by groupId. */
             groups?: number[];
@@ -9159,6 +9627,21 @@ export interface components {
              * @description Movies: the movie's trailer files in the library. They go with the movie when none of its files stays: with its folder when the app removes the movie, else the server deletes them (not to a recycling bin), also when the movie stays in Radarr.
              */
             trailers?: number;
+        };
+        DeleteProgress: {
+            /** @description The title in hand. */
+            current?: string;
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            files: number;
+            id: string;
+            /** Format: int64 */
+            size: number;
+            /** @enum {string} */
+            state: "running" | "stopping";
+            /** Format: int64 */
+            titles: number;
         };
         DeleteResult: {
             apps: components["schemas"]["DeleteDone"][];
@@ -16537,6 +17020,22 @@ export interface components {
             /** @description The widget's site key; empty turns sign-in protection off and forgets the keys. */
             siteKey: string;
         };
+        UndoInputBody: {
+            /** @description The undo token the change answered with. */
+            undo: string;
+        };
+        UndoResult: {
+            /**
+             * Format: int64
+             * @description Those changed again since the change (played, marked, saved or taken off elsewhere), or gone, which stay as they are now.
+             */
+            kept: number;
+            /**
+             * Format: int64
+             * @description Movies, episodes or watchlist titles put back as they were.
+             */
+            restored: number;
+        };
         UnmatchedFile: {
             /** @description For files named by air date (daily shows), YYYY-MM-DD. */
             airDate?: string;
@@ -16805,6 +17304,17 @@ export interface components {
             maxQuality?: string;
             name: string;
         };
+        UserLimitTitle: {
+            /**
+             * @description allow shows the title whatever its rating; hide hides it; clear goes back to the rating.
+             * @enum {string}
+             */
+            rule: "allow" | "hide" | "clear";
+            /** Format: int64 */
+            tmdbId: number;
+            /** @enum {string} */
+            type: "movie" | "show";
+        };
         UserLimitTitleInputBody: {
             /**
              * @description allow shows the title whatever its rating; hide hides it; clear goes back to the rating.
@@ -16815,6 +17325,10 @@ export interface components {
             tmdbId: number;
             /** @enum {string} */
             type: "movie" | "show";
+        };
+        UserLimitTitlesInputBody: {
+            /** @description Each title once; a title named again takes the last rule given. */
+            titles: components["schemas"]["UserLimitTitle"][];
         };
         UserLimits: {
             /** @description Every folder, now and later. False: only the folders in folderIds, and a folder added later starts kept back. */
@@ -16993,6 +17507,58 @@ export interface components {
             name: string;
             /** @description Remove titles once watched. On when left out. */
             removeWatched?: boolean;
+        };
+        WatchlistBulkInputBody: {
+            /** @enum {string} */
+            action: "add" | "remove";
+            /** @description In the order the person selected them; added titles go on in that order. */
+            titles: components["schemas"]["WatchlistBulkTitle"][];
+        };
+        WatchlistBulkResult: {
+            /**
+             * Format: int64
+             * @description add: titles already there, which keep their place. remove: titles that weren't there.
+             */
+            already: number;
+            /**
+             * Format: int64
+             * @description Titles added, or taken off.
+             */
+            changed: number;
+            /**
+             * Format: int64
+             * @description add: titles left off because the watchlist was full, the last sent first.
+             */
+            didNotFit: number;
+            /**
+             * Format: int64
+             * @description add: titles the server has no record of that came without a name, and titles named twice.
+             */
+            skipped: number;
+            /** @description Send it to undoWatchlistBulk while undoUntil lasts. Absent when nothing changed. */
+            undo?: string;
+            /** Format: date-time */
+            undoUntil?: string;
+            /** @description The watchlist as it is now. */
+            watchlist: components["schemas"]["Watchlist"];
+        };
+        WatchlistBulkTitle: {
+            /** @enum {string} */
+            mediaType: "movie" | "tv";
+            /**
+             * @description TMDB's poster path, as Requestable.posterPath. Kept only in TMDB's shape: a slash, then letters, digits, _ or -, then .jpg or .png.
+             * @example /kqjL17yufvn9OVLyXYpvtyrFfak.jpg
+             */
+            posterPath?: string;
+            /** @description Needed for a title the server has no record of: without one the save is refused. */
+            title?: string;
+            /** Format: int64 */
+            tmdbId: number;
+            /**
+             * Format: int64
+             * @description Kept when it is between 1870 and 2100.
+             */
+            year?: number;
         };
         WatchlistList: {
             /** @description In the order they were made. */
@@ -18808,6 +19374,130 @@ export interface operations {
             };
         };
     };
+    getBulkDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDeleteRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startBulkDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDeleteInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDeleteRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    previewBulkDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDeleteSelection"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDeletePreview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    stopBulkDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDeleteRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     previewDelete: {
         parameters: {
             query?: {
@@ -18933,6 +19623,28 @@ export interface operations {
                          * @constant
                          */
                         event: "ai.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["DeleteFinished"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "delete.finished";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["DeleteProgress"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "delete.progress";
                         /** @description The event ID. */
                         id?: number | string;
                         /** @description The retry time in milliseconds. */
@@ -25167,6 +25879,39 @@ export interface operations {
             };
         };
     };
+    undoWatchlistBulk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     deleteWatchlist: {
         parameters: {
             query?: never;
@@ -25220,6 +25965,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Watchlist"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    bulkWatchlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The watchlist's ID. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistBulkInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistBulkResult"];
                 };
             };
             /** @description Error */
@@ -30387,6 +31168,41 @@ export interface operations {
             };
         };
     };
+    setUserLimitTitles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserLimitTitlesInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserLimitsState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     removeUserPasskeys: {
         parameters: {
             query?: never;
@@ -30437,6 +31253,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    bulkWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkWatchInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkWatchResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    undoBulkWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoResult"];
+                };
             };
             /** @description Error */
             default: {

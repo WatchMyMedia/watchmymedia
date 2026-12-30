@@ -71,7 +71,7 @@ General › Address for people away from home**: the name of your
 [reverse proxy or Tailscale Serve](remote-access.md), such as `tv.example.net`. Every link uses
 it from then on, also one made at home. With none set, a link uses the address the admin is at,
 and says so where that reaches only people at home. The server connects to the address only
-when an admin asks it to check one (servers from API level 52), and then only to ask which server
+when an admin asks it to check one (servers from API level 53), and then only to ask which server
 answers there, saving nothing. From inside your home that says whether the address leads to this
 server, not whether it works from outside: open it on a phone with Wi-Fi off. Backups keep it.
 

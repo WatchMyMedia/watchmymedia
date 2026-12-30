@@ -200,6 +200,10 @@ type Deps struct {
 	// approvals are the sign-ins made to approve a machine's request, for
 	// the 401 their browser gets once one ends (approval-ended).
 	approvals *approvalSignIns
+	// undo holds each bulk change's Undo for its minute.
+	undo *undoStore
+	// deletes is the delete of several that is running, or the last one.
+	deletes *bulkDeletes
 }
 
 // clientGone reports whether a request failed because its client went away:
@@ -270,6 +274,12 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	}
 	if deps.approvals == nil {
 		deps.approvals = newApprovalSignIns()
+	}
+	if deps.undo == nil {
+		deps.undo = newUndoStore()
+	}
+	if deps.deletes == nil {
+		deps.deletes = &bulkDeletes{}
 	}
 	deps.AI.defaults()
 	if deps.Lists == nil && deps.Queries != nil {
@@ -367,6 +377,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	in(logline.Playback, func(deps Deps) {
 		registerCast(h, deps)
 		registerWatch(h, deps)
+		registerBulkWatch(h, deps)
 		registerPreferences(h, deps)
 		registerSegments(h, deps)
 		registerShowTracks(h, deps)
@@ -409,11 +420,13 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		registerTitlesByTMDB(h, deps)
 		registerMediaLists(h, deps)
 		registerWatchlists(h, deps)
+		registerBulkWatchlist(h, deps)
 		registerRemovalCounts(h, deps)
 		registerIntegrations(h, r, deps)
 		registerPlex(h, deps)
 		registerRequests(h, deps)
 		registerDelete(h, deps)
+		registerBulkDelete(h, deps)
 		registerPosters(h, deps)
 		registerSortTitles(h, deps)
 		if deps.Images != nil {

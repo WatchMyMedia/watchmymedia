@@ -324,8 +324,16 @@ func (s *Service) RemoveFromWatchlists(ctx context.Context, ownerID int64, media
 // one read. It returns the watchlists that changed.
 func Leave(ctx context.Context, q *db.Queries, ownerID int64, mediaType string, tmdbIDs []int64, now time.Time,
 	finishedAt func(tmdbIDs []int64) (map[int64]string, error)) ([]db.MediaList, error) {
+	changed, _, err := LeaveKeeping(ctx, q, ownerID, mediaType, tmdbIDs, now, finishedAt)
+	return changed, err
+}
+
+// LeaveKeeping is Leave that also returns the entries it took off, as
+// they were, for RestoreEntries to put back.
+func LeaveKeeping(ctx context.Context, q *db.Queries, ownerID int64, mediaType string, tmdbIDs []int64, now time.Time,
+	finishedAt func(tmdbIDs []int64) (map[int64]string, error)) ([]db.MediaList, []db.MediaListEntry, error) {
 	if len(tmdbIDs) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	ids := make([]*int64, len(tmdbIDs))
 	for i := range tmdbIDs {
@@ -333,7 +341,7 @@ func Leave(ctx context.Context, q *db.Queries, ownerID int64, mediaType string, 
 	}
 	saved, err := q.ListLeavingWatchlistEntries(ctx, db.ListLeavingWatchlistEntriesParams{MediaType: mediaType, OwnerID: &ownerID, TmdbIds: ids})
 	if err != nil || len(saved) == 0 {
-		return nil, err
+		return nil, nil, err
 	}
 	var asked []int64
 	for _, e := range saved {
@@ -341,20 +349,29 @@ func Leave(ctx context.Context, q *db.Queries, ownerID int64, mediaType string, 
 	}
 	finished, err := finishedAt(asked)
 	if err != nil || len(finished) == 0 {
-		return nil, err
+		return nil, nil, err
 	}
 	var changed []db.MediaList
+	var left []db.MediaListEntry
 	err = q.Transaction(ctx, func(q *db.Queries) error {
-		changed = changed[:0]
+		changed, left = changed[:0], left[:0]
 		touched := map[int64]bool{}
 		for _, e := range saved {
 			at, ok := finished[e.TmdbID]
 			if !ok || !db.ParseTime(e.AddedAt).Before(db.ParseTime(at)) {
 				continue
 			}
+			entry, err := q.GetMediaListEntry(ctx, db.GetMediaListEntryParams{ListID: e.ListID, Rank: e.Rank})
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
 			if err := q.DeleteMediaListEntry(ctx, db.DeleteMediaListEntryParams{ListID: e.ListID, Rank: e.Rank}); err != nil {
 				return err
 			}
+			left = append(left, entry)
 			touched[e.ListID] = true
 		}
 		stamp := db.FormatTime(now)
@@ -370,5 +387,194 @@ func Leave(ctx context.Context, q *db.Queries, ownerID int64, mediaType string, 
 		}
 		return nil
 	})
-	return changed, err
+	return changed, left, err
+}
+
+// RestoreEntries puts watchlist entries back where they were: each at its
+// rank, while its watchlist is here and holds neither that place nor the
+// title again. It returns the watchlists that changed and how many entries
+// went back.
+func RestoreEntries(ctx context.Context, q *db.Queries, entries []db.MediaListEntry) ([]db.MediaList, int, error) {
+	var changed []db.MediaList
+	back := 0
+	err := q.Transaction(ctx, func(q *db.Queries) error {
+		changed, back = changed[:0], 0
+		touched := map[int64]bool{}
+		for _, e := range entries {
+			if e.TmdbID != nil {
+				_, err := q.GetWatchlistEntry(ctx, db.GetWatchlistEntryParams{ListID: e.ListID, MediaType: e.MediaType, TmdbID: e.TmdbID})
+				if err == nil {
+					continue // saved there again since
+				}
+				if !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+			}
+			n, err := q.RestoreWatchlistEntry(ctx, db.RestoreWatchlistEntryParams{Rank: e.Rank, MediaType: e.MediaType, TmdbID: e.TmdbID,
+				ImdbID: e.ImdbID, Title: e.Title, Year: e.Year, PosterPath: e.PosterPath, AddedAt: e.AddedAt, ListID: e.ListID})
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				back++
+				touched[e.ListID] = true
+			}
+		}
+		stamp := db.FormatTime(time.Now())
+		for id := range touched {
+			if err := q.TouchMediaList(ctx, db.TouchMediaListParams{ID: id, Now: stamp}); err != nil {
+				return err
+			}
+			l, err := q.GetMediaList(ctx, id)
+			if err != nil {
+				return err
+			}
+			changed = append(changed, l)
+		}
+		return nil
+	})
+	return changed, back, err
+}
+
+// SavedAll is what SaveAllToWatchlist did.
+type SavedAll struct {
+	// Added are the entries it made, in the order sent, for Undo.
+	Added []db.MediaListEntry
+	// Already were on the watchlist, and kept their place.
+	Already int
+	// DidNotFit came after the watchlist was full.
+	DidNotFit int
+	// Unknown are titles the server has no record of that came with no
+	// name, which a watchlist can't show.
+	Unknown int
+}
+
+// SaveAllToWatchlist saves several titles to a watchlist in one change, in
+// the order sent: the first sent comes first among them. A title already
+// there keeps its place. Once the watchlist holds MaxWatchlistTitles the
+// rest are counted as not fitting.
+func (s *Service) SaveAllToWatchlist(ctx context.Context, l db.MediaList, titles []Title) (SavedAll, error) {
+	var out SavedAll
+	err := s.q.Transaction(ctx, func(q *db.Queries) error {
+		out = SavedAll{}
+		room, err := q.WatchlistRoom(ctx, l.ID)
+		if err != nil {
+			return err
+		}
+		var keep []Entry
+		for _, t := range titles {
+			_, err := q.GetWatchlistEntry(ctx, db.GetWatchlistEntryParams{ListID: l.ID, MediaType: t.MediaType, TmdbID: &t.TMDBID})
+			if err == nil {
+				out.Already++
+				continue
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if int(room.Entries)+len(keep) >= MaxWatchlistTitles {
+				out.DidNotFit++
+				continue
+			}
+			kept, err := describe(ctx, q, t)
+			if _, bad := errors.AsType[*InvalidError](err); bad {
+				out.Unknown++
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			keep = append(keep, kept)
+		}
+		if len(keep) == 0 {
+			return nil
+		}
+		// A watchlist lists what was saved last first, and titles saved
+		// together by rank, lowest first: the first sent takes the lowest.
+		stamp := db.FormatTime(s.now())
+		for i, kept := range keep {
+			e := db.MediaListEntry{ListID: l.ID, Rank: room.Lowest - int64(len(keep)-i), MediaType: kept.MediaType,
+				TmdbID: &kept.TMDBID, Title: kept.Title, AddedAt: &stamp}
+			if kept.IMDbID != "" {
+				e.ImdbID = &kept.IMDbID
+			}
+			if kept.Year > 0 {
+				e.Year = &kept.Year
+			}
+			if kept.PosterPath != "" {
+				e.PosterPath = &kept.PosterPath
+			}
+			if err := q.InsertWatchlistEntry(ctx, db.InsertWatchlistEntryParams(e)); err != nil {
+				return err
+			}
+			out.Added = append(out.Added, e)
+		}
+		return q.TouchMediaList(ctx, db.TouchMediaListParams{ID: l.ID, Now: stamp})
+	})
+	return out, err
+}
+
+// RemoveAllFromWatchlist takes several titles off a watchlist in one
+// change. It returns the entries it took off, for Undo.
+func (s *Service) RemoveAllFromWatchlist(ctx context.Context, l db.MediaList, titles []Title) ([]db.MediaListEntry, error) {
+	var removed []db.MediaListEntry
+	err := s.q.Transaction(ctx, func(q *db.Queries) error {
+		removed = removed[:0]
+		for _, t := range titles {
+			e, err := q.GetWatchlistEntry(ctx, db.GetWatchlistEntryParams{ListID: l.ID, MediaType: t.MediaType, TmdbID: &t.TMDBID})
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if err := q.DeleteMediaListEntry(ctx, db.DeleteMediaListEntryParams{ListID: l.ID, Rank: e.Rank}); err != nil {
+				return err
+			}
+			removed = append(removed, e)
+		}
+		if len(removed) == 0 {
+			return nil
+		}
+		return q.TouchMediaList(ctx, db.TouchMediaListParams{ID: l.ID, Now: db.FormatTime(s.now())})
+	})
+	return removed, err
+}
+
+// TakeBack undoes SaveAllToWatchlist: it takes off the entries it added
+// that are still as it left them. It returns how many it took off and how
+// many it left, changed or gone since.
+func (s *Service) TakeBack(ctx context.Context, l db.MediaList, added []db.MediaListEntry) (removed, kept int, err error) {
+	err = s.q.Transaction(ctx, func(q *db.Queries) error {
+		removed, kept = 0, 0
+		for _, e := range added {
+			now, err := q.GetMediaListEntry(ctx, db.GetMediaListEntryParams{ListID: e.ListID, Rank: e.Rank})
+			if errors.Is(err, sql.ErrNoRows) {
+				kept++
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if now.MediaType != e.MediaType || !samePtr(now.TmdbID, e.TmdbID) || !samePtr(now.AddedAt, e.AddedAt) {
+				kept++
+				continue
+			}
+			if err := q.DeleteMediaListEntry(ctx, db.DeleteMediaListEntryParams{ListID: e.ListID, Rank: e.Rank}); err != nil {
+				return err
+			}
+			removed++
+		}
+		if removed == 0 {
+			return nil
+		}
+		return q.TouchMediaList(ctx, db.TouchMediaListParams{ID: l.ID, Now: db.FormatTime(s.now())})
+	})
+	return removed, kept, err
+}
+
+func samePtr[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }

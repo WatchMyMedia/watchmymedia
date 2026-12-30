@@ -403,7 +403,7 @@ has (never a commentary or audio description), otherwise on the file’s default
 adds audio languages without having chosen how subtitles start gets subtitles for audio they
 don’t follow.
 
-An admin can also set the household’s languages, audio and subtitle (servers from API level 52).
+An admin can also set the household’s languages, audio and subtitle (servers from API level 53).
 Someone who has saved no audio languages of their own plays with the household’s, and the same
 goes for subtitle languages; their Settings shows the household’s list until they save one,
 which is theirs from then on, even an empty one. The subtitle search’s own languages, in the

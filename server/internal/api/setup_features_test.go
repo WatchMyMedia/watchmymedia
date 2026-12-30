@@ -389,7 +389,7 @@ func TestCheckOutsideAddress(t *testing.T) {
 		return s.URL
 	}
 	other := serve(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"id":"another-server","name":"%s","apiLevel":52}`, marker)
+		_, _ = fmt.Fprintf(w, `{"id":"another-server","name":"%s","apiLevel":53}`, marker)
 	})
 	missing := serve(func(w http.ResponseWriter, r *http.Request) { http.Error(w, marker, http.StatusNotFound) })
 	proxy := serve(func(w http.ResponseWriter, r *http.Request) { http.Error(w, marker, http.StatusBadGateway) })
