@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useAuth } from '../../authContext'
+import { useNextBasic } from '../features/nextBasic'
+import { exitFor, finishedFor, followsExit } from '../../lib/flowOrigin'
+import { useFlowOrigin } from './useFlowOrigin'
 import { adminAwayWording } from '../../lib/adminAway'
 import { phoneStepLine, stepStates, type FlowStep } from '../../lib/flowSteps'
 import { parentOf, tabInfo, type Crumb, type SettingsTab } from '../../lib/settingsRoutes'
@@ -92,7 +95,18 @@ export function FlowFrame({
 }) {
   const auth = useAuth()
   const go = useGo()
-  const exit = exitTo === undefined ? parentOf(crumbs) : exitTo
+  // Opened from Setup & features or from setup, Exit and a finished task's
+  // last buttons go back there; the breadcrumb stays the task's own place.
+  // An Exit the page gives (setup's own) wins, and null draws none.
+  const from = useFlowOrigin(tab)
+  const parent = parentOf(crumbs)
+  const exit: { label: string; href: string } | null = exitTo === undefined ? exitFor(from, parent) : exitTo && { label: exitTo.label, href: exitTo.href ?? '/settings' }
+  // A footer button that names no place (Cancel) leaves the task where Exit goes; one that names its tab goes there.
+  const backTo: FooterAction | undefined = back && from && exit && followsExit(back.label) && back.href === (parent.href ?? '/settings') ? { ...back, href: exit.href } : back
+  const nextBasic = useNextBasic(!!finished && from === 'features', tab)
+  const returning = finished ? finishedFor(from, tab, nextBasic, { partial: finished === 'partial', next, hub: parent.href ?? '/settings' }) : null
+  // Back to an earlier step says so to a screen reader, as its words name only the step.
+  const backStep = !!steps && steps.length > 1 && typeof backTo?.label === 'string' && !followsExit(backTo.label) && !/^Back\b/.test(backTo.label)
   const server = tabInfo(tab).group === 'server'
   const isAdmin = auth.user?.isAdmin ?? false
   const closed = server && isAdmin && !auth.adminAllowed
@@ -139,7 +153,7 @@ export function FlowFrame({
 
   // The footer's filled button is the one Enter and a press run: a member's
   // and a shut-out admin's are the frame's own, never the page's step.
-  const footerNext: FooterAction | undefined = member && forMembers ? forMembers.next : member || closed ? (closed && whenClosed) || { label: 'Back to Settings', href: '/settings' } : next
+  const footerNext: FooterAction | undefined = member && forMembers ? forMembers.next : member || closed ? (closed && whenClosed) || { label: 'Back to Settings', href: '/settings' } : returning?.primary ? { label: returning.primary.label, href: returning.primary.href } : next
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!footerNext || footerNext.disabled || footerNext.busy) return
@@ -190,7 +204,7 @@ export function FlowFrame({
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 md:px-7">
           {exit && (
-            <HrefLink href={exit.href ?? '/settings'} onClick={leaving && ((e) => { e.preventDefault(); leaving(exit.href ?? '/settings') })} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
+            <HrefLink href={exit.href} onClick={leaving && ((e) => { e.preventDefault(); leaving(exit.href) })} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md pr-2 text-sm text-neutral-300 hover:text-neutral-100">
               <Icon name="close" size={16} />
               <span className="sm:hidden">Exit</span>
               <span className="hidden sm:inline">Exit to {exit.label}</span>
@@ -210,14 +224,15 @@ export function FlowFrame({
           </form>
         )}
       </main>
-      {(back || skip || footerNext || extra) && (
+      {(back || skip || footerNext || extra || returning) && (
         <footer className="sticky bottom-0 z-20 border-t border-line bg-surface/95 backdrop-blur">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3 md:px-7">
-            {back && !member && !closed && <FooterButton action={{ variant: 'secondary', ...back, label: <><Icon name="arrow-left" size={16} />{back.label}</> }} className="flex-1 sm:flex-none" />}
+            {backTo && !member && !closed && <FooterButton action={{ variant: 'secondary', ...backTo, label: <><Icon name="arrow-left" size={16} />{backStep && <span className="sr-only">Back: </span>}{backTo.label}</> }} className="flex-1 sm:flex-none" />}
             <span className="hidden flex-1 sm:block" />
             {footerNext?.guarded && !member && !closed && <GuardedCaption className="order-first basis-full sm:order-none sm:max-w-[16rem] sm:basis-auto sm:text-right" />}
             {footerNext?.reason && footerNext.disabled && <span className="order-first basis-full text-[13px] text-warn sm:order-none sm:max-w-[18rem] sm:basis-auto sm:text-right">{footerNext.reason}</span>}
-            {!member && !closed && extra}
+            {!member && !closed && (!returning || returning.keep) && extra}
+            {!member && !closed && returning?.second && <FooterButton action={{ variant: 'secondary', label: returning.second.label, href: returning.second.href }} className="flex-1 sm:flex-none" />}
             {skip && !member && !closed && <FooterButton action={{ variant: 'secondary', ...skip }} className="flex-1 sm:flex-none" />}
             {footerNext && <FooterButton action={{ variant: 'primary', ...footerNext }} submitFor={footerNext.href || ownForms ? undefined : formId} className="basis-full sm:basis-auto" />}
           </div>

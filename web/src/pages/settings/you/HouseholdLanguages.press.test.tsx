@@ -118,6 +118,22 @@ describe('Languages for the household', () => {
     expect(d.words()).toContain('Anyone who hasn’t chosen their own now plays with them, and subtitle searches look for the same languages.')
   })
 
+  it('goes back where it was opened from: Exit, Cancel, and the banner’s link once saved', async () => {
+    for (const [from, exit, link] of [['features', '/settings/features', 'Back to Setup & features'], ['setup', '/setup?step=transcode', 'Continue to Video conversion'], ['constructor', '/settings/subtitles', null]] as const) {
+      stand()
+      const left = await draw(<AudioSubtitlesSettings />, { path: `${TASK}?from=${from}` })
+      expect(left.button(/^Exit/).getAttribute('href'), from).toBe(exit)
+      await press(left.button('Cancel'))
+      expect(left.router.state.location.href, from).toBe(exit)
+      const d = await draw(<AudioSubtitlesSettings />, { path: `${TASK}?from=${from}` })
+      await press(d.button('Remove Spanish'))
+      await press(d.button('Save languages'))
+      expect(d.path()).toBe('/settings/subtitles')
+      if (link) expect(d.button(link).getAttribute('href')).toBe(exit)
+      else expect(d.words()).not.toContain('Setup & features')
+    }
+  })
+
   it('tells a member it is an admin’s, and an admin away from home that it waits', async () => {
     stand()
     const member = await draw(<AudioSubtitlesSettings />, { path: TASK, auth: person(false) })

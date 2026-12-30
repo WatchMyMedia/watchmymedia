@@ -199,7 +199,21 @@ describe('Away from home: the address', () => {
     await press(d.button('Save and finish'))
     expect(d.path()).toBe('/settings/security/away/done')
     expect(d.words()).toContain('Address saved without being checked: https://far.example.org')
+    expect(d.words()).toContain('https://far.example.org is saved, but not yet known to reach this server.')
+    expect(d.words()).not.toContain('People can sign in at')
     expect(d.words()).toContain('Open the address on a phone that isn’t on the home Wi-Fi, to see that it reaches this server.')
+  })
+
+  it('ends partly set up, without the tick, with sign-in protection on and an address saved without the check', async () => {
+    sessionStorage.setItem('wmm.awayFromHome.visit', JSON.stringify({ found: { address: 'https://tv.example.net', protection: 'turnstile', admin: false }, unchecked: 'https://far.example.org' }))
+    const end = '/settings/security/away/done'
+    const { d } = await open(end, { outsideAddress: 'https://far.example.org', challenge: turnstileOn })
+    expect(heading()).toBe('Away from home is partly set up')
+    expect(document.querySelector('h2[tabindex]')!.closest('div.flex')!.textContent).toMatch(/^!/)
+    expect(d.words()).toContain('https://far.example.org is saved, but not yet known to reach this server.')
+    await open(end, { outsideAddress: 'https://tv.example.net', challenge: turnstileOn })
+    expect(heading()).toBe('Away from home is set up')
+    expect(document.querySelector('h2[tabindex]')!.closest('div.flex')!.textContent).not.toMatch(/^!/)
   })
 
   it('asks an admin away from home for the password before the check, and checks again once it is given', async () => {
@@ -302,7 +316,7 @@ describe('Away from home: sign-in protection', () => {
     expect(heading()).toBe('Choose a check')
     expect(d.words()).toContain('Choose a check · 1 of 4')
     expect(d.words()).toContain('If you skip: sign-in protection stays off.')
-    expect(d.maybeButton('Address')).toBeDefined()
+    expect(d.maybeButton('Back: Address')).toBeDefined()
     await press(choice('Cloudflare Turnstile'))
     await press(d.button('Continue to keys'))
     expect(d.path()).toBe('/settings/security/away/protection/turnstile/get')
@@ -313,7 +327,7 @@ describe('Away from home: sign-in protection', () => {
     expect(d.words()).toContain('The same task as in Security')
     expect(d.words()).toContain('At tv.example.net, the name you gave Cloudflare.')
     // Back names the step before by its title, as this task's steps do.
-    expect(d.maybeButton('Choose a check')).toBeDefined()
+    expect(d.maybeButton('Back: Choose a check')).toBeDefined()
     await press(d.button('I have my keys'))
     expect(d.path()).toBe('/settings/security/away/protection/turnstile/keys')
     expect(document.activeElement).toBe(document.querySelector('h2[tabindex]'))

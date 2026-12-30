@@ -23,6 +23,7 @@ export type SettingsEntry = {
 
 /** Other words for a whole tab, for when what is typed is what the tab is about. */
 export const TAB_WORDS: Partial<Record<SettingsTab, readonly string[]>> = {
+  features: ['setup', 'what’s new', 'new features'],
   subtitles: ['captions', 'CC', 'language', 'dub'],
   about: ['version', 'update'],
   'plex-sending': ['send', 'sync', 'scrobble', 'watched'],
@@ -78,6 +79,18 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'account', id: 'devices', name: 'Signed-in devices', words: ['sign out', 'log out', 'logout', 'sessions', 'restore key'] },
   { tab: 'account', id: 'link-tv', name: 'Link a TV', heading: 'Signed-in devices', words: ['QR', 'pair', 'code'] },
 
+  // Setup & features: its setup guide, and a card for each feature an owner can turn on. A card's id is its entry's in lib/features.ts.
+  { tab: 'features', id: 'setup-guide', name: 'Setup guide', heading: 'Setup', words: ['getting started', 'basics', 'checklist', 'first run'] },
+  { tab: 'features', id: 'live-tv', name: 'Live TV', heading: 'More this server can do', words: ['antenna', 'HDHomeRun', 'tuner'] },
+  { tab: 'features', id: 'requests', name: 'Requests', heading: 'More this server can do', words: ['Radarr', 'Sonarr', 'Seerr'] },
+  { tab: 'features', id: 'lists', name: 'Lists and rows', heading: 'More this server can do', words: ['MDBList', 'Home rows'] },
+  { tab: 'features', id: 'review-scores', name: 'Review scores', heading: 'More this server can do', words: ['Rotten Tomatoes', 'IMDb', 'Metacritic', 'ratings'] },
+  { tab: 'features', id: 'ai', name: 'AI features', heading: 'More this server can do', words: ['Anthropic', 'OpenAI', 'Google'] },
+  { tab: 'features', id: 'plex', name: 'Plex', heading: 'More this server can do', words: ['import', 'watched marks'] },
+  { tab: 'features', id: 'people', name: 'People and what they can watch', heading: 'More this server can do', words: ['accounts', 'limits', 'parental'] },
+  { tab: 'features', id: 'notifications', name: 'New episode notifications', heading: 'More this server can do', words: ['push', 'follow'] },
+  { tab: 'features', id: 'workers', name: 'Workers', heading: 'More this server can do', words: ['transcoding', 'GPU'] },
+  { tab: 'features', id: 'places', name: 'Where addresses are', heading: 'More this server can do', words: ['location', 'IP address'] },
   { tab: 'general', id: 'server-name', name: 'Name', heading: 'Server name' },
   { tab: 'general', id: 'away-address', name: 'Address for people away from home', words: ['invite', 'link', 'URL', 'domain', 'public address', 'outside', 'remote access', 'reverse proxy', 'share'] },
   { tab: 'general', id: 'updates', name: 'Check for updates', heading: 'Updates', words: ['version', 'upgrade'] },

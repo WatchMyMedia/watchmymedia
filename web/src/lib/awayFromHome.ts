@@ -244,19 +244,22 @@ type Line = { text: string; done: boolean }
  * The last screen: what this visit changed, and what it found and left as
  * it was, part by part, read from the server for what it is now; and what
  * follows. A visit with nothing found (storage refused) changed nothing it
- * can tell of, so all of it is listed as left.
+ * can tell of, so all of it is listed as left. An address this visit saved
+ * without the check is said to be saved, not to be where people sign in:
+ * nobody has seen it reach this server. `lede` draws the address by `Marked`.
  */
 export function awayDone(
   s: Pick<Settings, 'outsideAddress' | 'challenge' | 'remoteAdmin'>,
   passkeysOn: boolean,
   visit: AwayVisit = {},
-): { complete: boolean; title: string; address?: string; changed: Line[]; kept: Line[]; next: string[] } {
+): { complete: boolean; title: string; lede: string; changed: Line[]; kept: Line[]; next: string[] } {
   const now = awayFound(s)
   const found = visit.found ?? now
   const address = now.address || undefined
   const check = now.protection
   const unchecked = !!address && visit.unchecked === address
-  const complete = !!address && !!check
+  // An address nobody has seen reach this server isn't set up yet, whatever else is.
+  const complete = !!address && !unchecked && !!check
   const changed: Line[] = []
   const kept: Line[] = []
   if (address && address !== found.address) changed.push({ text: unchecked ? `Address saved without being checked: ${address}` : `Address saved: ${address}`, done: true })
@@ -269,7 +272,9 @@ export function awayDone(
   return {
     complete,
     title: complete ? 'Away from home is set up' : 'Away from home is partly set up',
-    address,
+    lede: !address ? 'What is left can be done later, here or on its own tab.'
+      : unchecked ? `\`${address}\` is saved, but not yet known to reach this server.`
+      : `People can sign in at \`${address}\`.`,
     changed,
     kept,
     next: [

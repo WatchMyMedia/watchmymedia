@@ -7,7 +7,7 @@ import { FlowFrame } from '../../../components/settings/Flow'
 import { Card, LoadingRows, Message } from '../../../components/settings/Frame'
 import { Marked } from '../../../components/settings/Marked'
 import { errorText, useGo } from '../../../components/settings/hooks'
-import { useTaskFrom, useTaskReturn } from '../../../components/settings/taskFrom'
+import { useTaskEnd, useTaskOrigin } from '../../../components/settings/useFlowOrigin'
 import { TickedOutcome } from '../../../components/settings/TickedOutcome'
 import {
   PLACES_OFF_AGAIN,
@@ -38,7 +38,7 @@ const frame = { tab: 'history' as const, crumbs: settingsCrumbs('history', { lab
  */
 export function PlacesTurnOnFlow() {
   const go = useGo()
-  const back = useTaskReturn(hub)
+  const back = useTaskEnd('history')(hub)
   const setting = useQuery({ ...placesSettingQuery, refetchInterval: (q) => (q.state.data?.places?.state === 'fetching' ? WHILE_FETCHING_MS : false) })
   const p = setting.data
   const screen = p ? placesScreen(p) : null
@@ -109,7 +109,7 @@ function useTurnOff(onOff: () => void) {
 
 function FetchingScreen({ p, back, onOff }: { p: PlacesSetting; back: string; onOff: () => void }) {
   const { update, turnOff } = useTurnOff(onOff)
-  const words = placesFetchingWords(p.source, useTaskFrom())
+  const words = placesFetchingWords(p.source, useTaskOrigin('history'))
   return (
     <FlowFrame
       {...frame}

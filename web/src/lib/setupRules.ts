@@ -1,5 +1,6 @@
 import { liveTVSetupPlan, type LiveSetupStep, type SetupStepKey } from './liveTVSettingsRules'
 import type { components } from '../api/schema'
+import { FEATURES_HREF } from './flowOrigin'
 import type { FlowStep } from './flowSteps'
 import { languageName } from './format'
 import { encoderLabel, encoderTest, failureAdvice } from './transcodingSettings'
@@ -138,9 +139,6 @@ export function backFrom(plan: SetupPlan, step: LiveSetupStep): { key: SetupStep
   const at = plan.steps.findIndex((s) => s.key === step)
   return at > 0 ? plan.steps[at - 1] : null
 }
-
-/** Where setup's Exit goes. */
-export const FEATURES_HREF = '/settings/features'
 
 /**
  * Exit leaves for Setup & features, where what is left waits. That page

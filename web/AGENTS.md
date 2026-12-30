@@ -425,6 +425,33 @@ the user asks in this conversation; see Authority in the root file.
   apps' settings searches can be held to the same cases. What is typed
   lasts while Settings is open and goes when it is left; `/` stays the
   library search's key.
+- **Setup & features** (`/settings/features`), the tab Settings opens on
+  for an admin, says what the server can do and what is left to set up.
+  Its catalog is `src/lib/features.ts`: the basics and the features an
+  owner turns on, each with what people get, what it needs and sends, its
+  tabs and tasks, the version it came in (`since`), and a rule that reads
+  the reply its own Settings page already asks for and says what that page
+  says, so the page judges nothing itself. A feature an owner turns on
+  gets its entry in the same pull request: `src/lib/features.test.ts`
+  fails on a Server tab, or a task that turns something on (`turn-on`,
+  `add`, `connect`, `setup`), that no entry names and no list excuses with
+  a reason, and on an entry whose `since` is neither a release in
+  `CHANGELOG.md` nor newer, whose states a recorded reply doesn't each
+  reach (`src/lib/features.replies.json`, a new server's, changed by each
+  case), or whose task's address the router lacks. An entry is New while
+  its `since` is newer than the version the admin last left the page on
+  (`featuresSeen.page`), and on a build that isn't a release none is. Its
+  mark sits on the entry's `tabs`, and on the tabs it names in `newOn`,
+  where a task of its own is though the tab is another entry's (Workers, on
+  Transcoding) or each person's; `features.test.ts` fails on one left out. A
+  task opened from the page carries `?from=features`, and one opened from
+  first-run setup `?from=setup`: `FlowFrame` reads it, so Exit and a
+  finished task's last buttons go back there without the task passing
+  anything. `src/lib/flowOrigin.ts` is the one place either address is
+  written and the only names `from` can have; a task that itself says,
+  goes back to or passes on where it was opened from uses
+  `useTaskOrigin`, `useTaskEnd` and `useKeepOrigin`
+  (`src/components/settings/useFlowOrigin.ts`).
 - **The link that shows someone how to sign in** (API level 49,
   `outsideAddress`): `ShareSignIn` (`src/pages/settings/users/`) draws the
   message, the copy buttons and the QR code, in Add a person's last step and

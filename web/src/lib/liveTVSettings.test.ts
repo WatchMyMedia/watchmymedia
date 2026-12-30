@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import {
+  liveTVPutAway,
   accessSaveLabel, accessWarning, addTunerStep, addTunerSteps, asksAccess, channelCounts, channelRowNote, channelSaveError, chosenFolder, guideMatchLine, guideNotice,
   guideRefreshError, guideSetupStep, keepFreeError, listingsPill, liveSetupGuide, liveViewers, recordingDraft, recordingFolders, recordingNeedWarning, recordingNeeds, recordingSaveError,
   recordingSetupStep, refreshSummary, secondsWords, timingSummary, tunerAddError, tunerMoveError, tunerPill, tunerRefreshError, tunerRemoval, tunerTestError,
@@ -253,5 +254,12 @@ describe('The hub’s setup guide', () => {
   })
   it('leaves out tasks this server can’t do', () => {
     expect(liveSetupGuide({ tuners: 1, dismissed: [] }).items.map((i) => i.key)).toEqual(['tuner', 'access'])
+  })
+})
+
+describe('Live TV’s Not now, kept for the server', () => {
+  it('reads its own keys from the server’s list and leaves the basics’ ids alone', () => {
+    expect(liveTVPutAway(['posters', 'live-tv:guide', 'live-tv:access', 'languages'])).toEqual(['guide', 'access'])
+    expect(liveTVPutAway([])).toEqual([])
   })
 })

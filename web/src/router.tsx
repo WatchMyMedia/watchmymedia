@@ -27,6 +27,8 @@ const ConnectPage = lazyRouteComponent(() => import('./pages/Connect'), 'Connect
 const PersonPage = lazyRouteComponent(() => import('./pages/Person'), 'Person')
 const SettingsLayout = lazyRouteComponent(() => import('./pages/settings/SettingsLayout'), 'SettingsLayout')
 const PlaybackSettings = lazyRouteComponent(() => import('./pages/settings/Playback'), 'PlaybackSettings')
+const FeaturesSettings = lazyRouteComponent(() => import('./pages/settings/Features'), 'FeaturesSettings')
+const SettingsIndex = lazyRouteComponent(() => import('./pages/settings/Features'), 'SettingsIndex')
 const AccountSettings = lazyRouteComponent(() => import('./pages/settings/Account'), 'AccountSettings')
 const GeneralSettings = lazyRouteComponent(() => import('./pages/settings/General'), 'GeneralSettings')
 const LibrariesSettings = lazyRouteComponent(() => import('./pages/settings/Libraries'), 'LibrariesSettings')
@@ -113,8 +115,9 @@ const moviesRoute = createRoute({
   },
 })
 
-// Settings: each tab is its own route. Wide screens show Playback on
-// /settings itself; phones list the tabs there. /admin was its old address.
+// Settings: each tab is its own route. Wide screens show Setup & features to
+// an admin on /settings itself, and Playback to anyone else; phones list the
+// tabs there. /admin was its old address.
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin',
@@ -130,7 +133,10 @@ function settingsSubpageGuard({ location }: { location: { pathname: string } }) 
   if (to) throw redirect({ href: to, replace: true })
 }
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsLayout })
-const settingsIndexRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/', component: PlaybackSettings })
+// Settings itself opens on Setup & features for an admin, on Playback for anyone else.
+const settingsIndexRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/', component: SettingsIndex })
+const settingsFeaturesRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/features', component: FeaturesSettings })
+const settingsFeaturesSubRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/features/$', beforeLoad: settingsSubpageGuard, component: FeaturesSettings })
 const settingsPlaybackRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/playback', component: PlaybackSettings })
 const settingsAccountRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/account', component: AccountSettings })
 const settingsAccountSubRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/account/$', beforeLoad: settingsSubpageGuard, component: AccountSettings })
@@ -485,6 +491,8 @@ const routeTree = rootRoute.addChildren([
   adminRoute,
   settingsRoute.addChildren([
     settingsIndexRoute,
+    settingsFeaturesRoute,
+    settingsFeaturesSubRoute,
     settingsPlaybackRoute,
     settingsAccountRoute,
     settingsGeneralRoute,

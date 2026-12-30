@@ -93,6 +93,19 @@ describe('Turn on Where addresses are', () => {
     expect(d.path()).toBe('/settings/features')
   })
 
+  it('goes back where Exit does when a reload lost the address’s from', async () => {
+    window.sessionStorage.setItem('wmm.flowOrigin', JSON.stringify({ tab: 'history', task: 'places', origin: 'features' }))
+    try {
+      const { d } = await open(fetching)
+      expect(d.button(/^Exit/).getAttribute('href')).toBe('/settings/features')
+      expect(d.words()).toContain('The fetch carries on, and Setup & features says when it is done.')
+      await press(d.button('Leave it running'))
+      expect(d.path()).toBe('/settings/features')
+    } finally {
+      window.sessionStorage.clear()
+    }
+  })
+
   it('leaves as if opened from nowhere for a from it doesn’t know, whatever its name', async () => {
     for (const odd of ['constructor', '__proto__', 'toString']) {
       const { d } = await open(off, { path: `/settings/history/places?from=${odd}` })

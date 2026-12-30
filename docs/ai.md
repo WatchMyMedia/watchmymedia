@@ -54,7 +54,10 @@ A key is checked with its provider before it is saved, and then kept in a file i
 folder (`ai-keys`) that only the server's account can read. It is never shown again: pages
 show its provider, model and last four characters. It isn't in the database, the log or any
 reply. A key the provider refuses later is marked as refused and not tried again until it is
-checked again or replaced.
+checked again or replaced. While that is the server's key, everyone on it has no AI features, so
+Settings › Server › AI and Setup & features say it needs attention. The AI page offers Replace the
+key and Check it again; the second is enough for a key whose account had run out of credit, once
+some is added.
 
 Keys are not in backups. After a restore, add each key again; the switches, people's access,
 the limit and the counts are restored with the rest.
