@@ -342,6 +342,14 @@ describe('each step', () => {
       expect(words).toContain('Off: server settings open only on your home network or tailnet. The task’s last step can turn it on.')
     })
 
+    it('under a heading that claims neither, so the two don’t disagree', async () => {
+      for (const [enabled, starts] of [[true, 'On: '], [false, 'Off: ']] as const) {
+        await at({ remoteAdmin: { enabled, fromConfig: false } })
+        const line = [...document.querySelectorAll('p')].find((p) => p.textContent?.startsWith(starts))
+        expect(line?.previousElementSibling?.textContent, starts).toBe('Admin settings from anywhere')
+      }
+    })
+
     it('set by the config file or the environment: on or off, and changed there', async () => {
       const there = 'Set by network.remote_admin in config.yaml or by WATCHMYMEDIA_REMOTE_ADMIN: change it there and restart the server.'
       expect(await at({ remoteAdmin: { enabled: true, fromConfig: true } })).toContain(`On: admins signed in over HTTPS can change server settings away from home. ${there}`)

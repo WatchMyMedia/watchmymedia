@@ -79,7 +79,7 @@ export function AwayStep({ ctx }: { ctx: SetupContext }) {
             <Need n={2} done={ready} title="Sign-in protection">
               A check on the sign-in page before a password is tried, with free keys from Cloudflare or Google. About three minutes.
             </Need>
-            <Need n={3} title="Admin settings from anywhere, if you want them">
+            <Need n={3} title="Admin settings from anywhere">
               {adminAwayLine(settings.data.remoteAdmin, ready)}
             </Need>
           </Card>
