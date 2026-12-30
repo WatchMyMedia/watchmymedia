@@ -5167,7 +5167,7 @@
             "type": "integer"
           },
           "error": {
-            "description": "Why it was left out, in plain words to follow its name: \"it didn't answer\", \"it refused the API key\". Never the app's address; the server's log has the detail.",
+            "description": "Why all its titles were left out, in plain words to follow its name: \"it didn't answer\", \"it refused the API key\". Never the app's address; the server's log has the detail. Empty when only some titles failed: those carry their own error in leftOut.",
             "type": "string"
           },
           "extra": {
@@ -5206,7 +5206,7 @@
             "type": "integer"
           },
           "unreachable": {
-            "description": "Its titles left out because it didn't answer for one of them: they are in leftOut, not counted in titles, and the run doesn't delete them.",
+            "description": "Its titles left out because the app itself failed (it didn't answer, refused the API key, or its settings couldn't be read): they are in leftOut, not counted in titles, and the run doesn't delete them.",
             "format": "int64",
             "type": "integer"
           }
@@ -5243,6 +5243,10 @@
       "BulkDeleteInputBody": {
         "additionalProperties": false,
         "properties": {
+          "check": {
+            "description": "The check of the preview the admin was shown (previewBulkDelete's check), which the run keeps to. Without it, or once it is used or old, nothing starts (delete-unchecked).",
+            "type": "string"
+          },
           "episodes": {
             "description": "Episode IDs, of any shows: grouped by show, one delete a show.",
             "items": {
@@ -5358,6 +5362,48 @@
         ],
         "type": "object"
       },
+      "BulkDeleteLeftOut": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "connectionId": {
+            "description": "When this title alone failed: the app whose call for it failed. Absent when the app itself failed (its apps entry has unreachable and error).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "description": "When this title alone failed: why, in plain words to follow the app's name (\"it no longer has it\", \"it had an error\").",
+            "type": "string"
+          },
+          "id": {
+            "description": "The movie or show.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordingId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "show",
+              "episodes",
+              "recording"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
       "BulkDeletePreview": {
         "additionalProperties": false,
         "properties": {
@@ -5367,6 +5413,10 @@
               "$ref": "#/components/schemas/BulkDeleteApp"
             },
             "type": "array"
+          },
+          "check": {
+            "description": "Names this preview for startBulkDelete, which keeps to it. Used once, and good for ten minutes.",
+            "type": "string"
           },
           "choices": {
             "$ref": "#/components/schemas/BulkDeleteChoices"
@@ -5394,9 +5444,9 @@
             "type": "integer"
           },
           "leftOut": {
-            "description": "Titles an app that holds them didn't answer for (its unreachable and error say which and why). They stay: the run leaves them out, even if the app answers by then.",
+            "description": "Titles an app that holds them couldn't say what it would do with: every title of an app that failed itself (its unreachable and error say which and why), or one title whose own call failed (its connection and error say). They stay: the run leaves them out, even if the app answers by then.",
             "items": {
-              "$ref": "#/components/schemas/BulkDeleteTitle"
+              "$ref": "#/components/schemas/BulkDeleteLeftOut"
             },
             "type": "array"
           },
@@ -29114,7 +29164,7 @@
         ]
       },
       "post": {
-        "description": "Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. It keeps to the last previewBulkDelete of the same selection by the same admin: it deletes only the titles that said go, from the apps that answered for each, and leaves out the rest, even if an app answers by then. With no such preview since the server started, nothing starts (delete-unchecked): preview again. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.",
+        "description": "Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. It keeps to the preview named by check, which previewBulkDelete gave the same admin for the same selection: it deletes only the titles that said go, from the apps that answered for each, and leaves out the rest, even if an app answers by then. A check is used once and is good for ten minutes; without a good one nothing starts (delete-unchecked): preview again. When the preview let nothing go (every title kept or left out), nothing starts (delete-nothing), the check stays and the last run's record is kept. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.",
         "operationId": "startBulkDelete",
         "requestBody": {
           "content": {

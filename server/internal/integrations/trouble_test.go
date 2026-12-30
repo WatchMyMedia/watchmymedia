@@ -96,3 +96,34 @@ func TestTroubleSaysWhyInPlainWords(t *testing.T) {
 		t.Error("no error has words")
 	}
 }
+
+// The app itself failing leaves out all it holds; a call that failed over
+// one title leaves out that title alone.
+func TestAppFailedIsTheAppNotOneTitle(t *testing.T) {
+	t.Parallel()
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	c := &apiclient.Client{App: "Radarr", Base: gone.URL + "/api/v3", Key: "k", HTTP: apiclient.HTTPClient(time.Second)}
+	noAnswer := c.Do(t.Context(), apiclient.Call{Method: http.MethodGet, Path: "/movie/5"}, nil)
+	for _, x := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"no answer", noAnswer, true},
+		{"its key refused", &apiclient.Error{Status: http.StatusUnauthorized}, true},
+		{"forbidden", &apiclient.Error{Status: http.StatusForbidden}, true},
+		{"its settings unread", settingsError{&apiclient.Error{Status: http.StatusInternalServerError}}, true},
+		{"a title it no longer has", &apiclient.Error{Status: http.StatusNotFound}, false},
+		{"its error over one title", &apiclient.Error{Status: http.StatusInternalServerError}, false},
+		{"none", nil, false},
+	} {
+		if got := AppFailed(x.err); got != x.want {
+			t.Errorf("%s: AppFailed(%v) = %v, want %v", x.name, x.err, got, x.want)
+		}
+	}
+	// Its settings' failure is still said in plain words.
+	if got := Trouble(settingsError{&apiclient.Error{Status: http.StatusInternalServerError}}); got != "it had an error" {
+		t.Errorf("Trouble(settings) = %q", got)
+	}
+}

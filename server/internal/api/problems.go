@@ -144,10 +144,14 @@ const (
 	// deleteRunningType: 409, a delete of several is already running on
 	// the server: wait for it, or stop it.
 	deleteRunningType = problemBase + "delete-running"
-	// deleteUncheckedType: 428, a delete of several has no preview of its
-	// selection to keep to (the server restarted since, say): preview it
-	// again, and show what that says, before starting.
+	// deleteUncheckedType: 428, a delete of several names no preview of its
+	// selection to keep to (the server restarted since, or the check is used
+	// or old): preview it again, and show what that says, before starting.
 	deleteUncheckedType = problemBase + "delete-unchecked"
+	// deleteNothingType: 422, the preview a delete of several keeps to let
+	// nothing go: every title is one no app manages, or one left out.
+	// Nothing starts, and the last run's record stays.
+	deleteNothingType = problemBase + "delete-nothing"
 )
 
 // problem is a refusal with status, problem type typ and detail, as huma's

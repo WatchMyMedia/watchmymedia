@@ -331,10 +331,12 @@ type HealthOutput struct {
 // save; and admins delete several movies, shows, episodes and recordings in
 // one run in the background (previewBulkDelete, startBulkDelete,
 // getBulkDelete, stopBulkDelete, and the delete.progress and delete.finished
-// events). A run deletes only what the admin's preview of the same
-// selection said goes (delete-unchecked without one), and leaves out the
-// titles of an app that didn't answer then (leftOut). A server below this
-// level answers these routes 404.
+// events). A run deletes only what the preview its check names said goes
+// (the preview's check, sent back with the start; delete-unchecked without
+// a good one), and leaves out the titles of an app that failed then, or a
+// title whose own call failed (leftOut). A start that would delete nothing
+// is refused (delete-nothing). A server below this level answers these
+// routes 404.
 const APILevel = 52
 
 // ServerInfo identifies the server to apps before anyone signs in.

@@ -38,10 +38,10 @@ type bulkDeleteEnv struct {
 	// dropped, as an app that has stopped or crashed does.
 	radarrDown atomic.Bool
 	radarrURL  string
-	movies   map[string]int64
-	shows    map[string]int64
-	episodes map[string]int64
-	recorded string
+	movies     map[string]int64
+	shows      map[string]int64
+	episodes   map[string]int64
+	recorded   string
 }
 
 func newBulkDeleteEnv(t *testing.T, hold bool) *bulkDeleteEnv {
@@ -240,16 +240,46 @@ func (e *bulkDeleteEnv) preview(t *testing.T, sel string) BulkDeletePreview {
 }
 
 // start previews sel, then starts deleting it with the choices in more
-// (`,"keep":true`), as the dialog does.
+// (`,"keep":true`), naming the preview's check, as the dialog does.
 func (e *bulkDeleteEnv) start(t *testing.T, sel, more string) BulkDeleteRun {
 	t.Helper()
-	e.preview(t, sel+"}")
+	return e.startChecked(t, sel, more, e.preview(t, sel+"}").Check)
+}
+
+// startChecked starts deleting sel, keeping to the preview named check.
+func (e *bulkDeleteEnv) startChecked(t *testing.T, sel, more, check string) BulkDeleteRun {
+	t.Helper()
 	var run BulkDeleteRun
-	if got := doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk", sel+more+"}", &run); got.StatusCode != http.StatusAccepted {
+	if got := doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk", sel+more+checked(check)+"}", &run); got.StatusCode != http.StatusAccepted {
 		t.Fatalf("start -> %d %s", got.StatusCode, got.Body)
 	}
 	return run
 }
+
+// checked is the start's field naming a preview's check.
+func checked(check string) string { return `,"check":"` + check + `"` }
+
+// refusedAs checks a start of body by c is refused with typ.
+func (e *bulkDeleteEnv) refusedAs(t *testing.T, c *http.Client, what, body string, status int, typ string) {
+	t.Helper()
+	got := doJSON(t, c, http.MethodPost, e.URL+"/api/delete/bulk", body, nil)
+	var problem struct{ Type string }
+	_ = json.Unmarshal(got.Body, &problem)
+	if got.StatusCode != status || problem.Type != typ {
+		t.Errorf("%s -> %d %s", what, got.StatusCode, got.Body)
+	}
+}
+
+func leftTitles[T interface{ name() string }](ts []T) []string {
+	var out []string
+	for _, x := range ts {
+		out = append(out, x.name())
+	}
+	return out
+}
+
+func (x BulkDeleteTitle) name() string   { return x.Title }
+func (x BulkDeleteLeftOut) name() string { return x.Title }
 
 func (e *bulkDeleteEnv) wait(t *testing.T) BulkDeleteRun {
 	t.Helper()
@@ -319,7 +349,7 @@ func TestBulkDeleteGroupsByTitle(t *testing.T) {
 	}
 
 	var run BulkDeleteRun
-	if got := doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk", e.selection()+`,"exclude":true}`, &run); got.StatusCode != http.StatusAccepted {
+	if got := doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk", e.selection()+`,"exclude":true`+checked(p.Check)+`}`, &run); got.StatusCode != http.StatusAccepted {
 		t.Fatalf("start -> %d %s", got.StatusCode, got.Body)
 	}
 	// The run counts what goes, as the preview's selectedTitles does:
@@ -476,18 +506,16 @@ func TestBulkDeleteLeavesOutAnAppThatDidNotAnswer(t *testing.T) {
 	if err := json.Unmarshal(got.Body, &p); err != nil {
 		t.Fatal(err)
 	}
-	names := func(ts []BulkDeleteTitle) []string {
-		var out []string
-		for _, x := range ts {
-			out = append(out, x.Title)
+	if want := []string{"Quiet Field", "North Road"}; !slices.Equal(leftTitles(p.LeftOut), want) {
+		t.Errorf("left out = %v, want %v", leftTitles(p.LeftOut), want)
+	}
+	for _, x := range p.LeftOut {
+		if x.Connection != "" || x.Error != "" {
+			t.Errorf("%s, left out with all of Radarr's, says why of its own: %+v", x.Title, x)
 		}
-		return out
 	}
-	if want := []string{"Quiet Field", "North Road"}; !slices.Equal(names(p.LeftOut), want) {
-		t.Errorf("left out = %v, want %v", names(p.LeftOut), want)
-	}
-	if want := []string{"Paper Moon"}; !slices.Equal(names(p.Kept), want) {
-		t.Errorf("kept = %v, want %v", names(p.Kept), want)
+	if want := []string{"Paper Moon"}; !slices.Equal(leftTitles(p.Kept), want) {
+		t.Errorf("kept = %v, want %v", leftTitles(p.Kept), want)
 	}
 	if p.Movies != 3 || p.Shows != 1 || p.SelectedTitles != 1 || p.Files != 1 || p.Size != 400 || p.Trailers != 0 {
 		t.Errorf("counts = movies %d, shows %d, selected %d, files %d, size %d", p.Movies, p.Shows, p.SelectedTitles, p.Files, p.Size)
@@ -505,10 +533,7 @@ func TestBulkDeleteLeavesOutAnAppThatDidNotAnswer(t *testing.T) {
 
 	// Radarr answers again before Delete is pressed.
 	e.radarrDown.Store(false)
-	var run BulkDeleteRun
-	if got := doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk", sel+"}", &run); got.StatusCode != http.StatusAccepted {
-		t.Fatalf("start -> %d %s", got.StatusCode, got.Body)
-	}
+	run := e.startChecked(t, sel, "", p.Check)
 	if run.Titles != 1 || run.Kept != 1 || len(run.Items) != 2 {
 		t.Errorf("run = %+v", run)
 	}
@@ -541,13 +566,12 @@ func TestBulkDeleteSaysInPlainWordsWhyAnAppFailed(t *testing.T) {
 	t.Parallel()
 	e := newBulkDeleteEnv(t, false)
 	sel := fmt.Sprintf(`{"movies":[%d,%d],"shows":[%d]`, e.movies["Quiet Field"], e.movies["North Road"], e.shows["Glass Coast"])
-	if p := e.preview(t, sel+"}"); p.SelectedTitles != 3 || len(p.LeftOut) != 0 || p.Apps[0].Titles != 2 {
+	p := e.preview(t, sel+"}")
+	if p.SelectedTitles != 3 || len(p.LeftOut) != 0 || p.Apps[0].Titles != 2 {
 		t.Fatalf("preview = %+v", p)
 	}
 	e.radarrDown.Store(true)
-	if got := doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk", sel+"}", nil); got.StatusCode != http.StatusAccepted {
-		t.Fatalf("start -> %d %s", got.StatusCode, got.Body)
-	}
+	e.startChecked(t, sel, "", p.Check)
 	e.wait(t)
 	got := doJSON(t, e.client, http.MethodGet, e.URL+"/api/delete/bulk", "", nil)
 	e.rawText(t, got.Body)
@@ -572,35 +596,232 @@ func TestBulkDeleteSaysInPlainWordsWhyAnAppFailed(t *testing.T) {
 	}
 }
 
-// A run keeps to the preview the admin was shown of the same selection,
-// once: with none (the server restarted since), or one of another
-// selection, nothing starts.
+// A run keeps to the preview the dialog showed, named by its check, once:
+// with no check, another selection's, another admin's, one used already or
+// one too old, nothing starts.
 func TestBulkDeleteNeedsItsPreview(t *testing.T) {
 	t.Parallel()
 	e := newBulkDeleteEnv(t, false)
 	sel := fmt.Sprintf(`{"movies":[%d,%d]`, e.movies["Quiet Field"], e.movies["North Road"])
 	refused := func(what, body string) {
 		t.Helper()
-		got := doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk", body, nil)
-		var problem struct{ Type string }
-		_ = json.Unmarshal(got.Body, &problem)
-		if got.StatusCode != http.StatusPreconditionRequired || problem.Type != deleteUncheckedType {
-			t.Errorf("%s -> %d %s", what, got.StatusCode, got.Body)
-		}
+		e.refusedAs(t, e.client, what, body, http.StatusPreconditionRequired, deleteUncheckedType)
 	}
 	refused("no preview", sel+"}")
-	e.preview(t, fmt.Sprintf(`{"movies":[%d]}`, e.movies["Quiet Field"]))
-	refused("a preview of another selection", sel+"}")
-	// The same IDs in another order, with the choices, are the same selection.
-	e.preview(t, fmt.Sprintf(`{"movies":[%d,%d,%d]}`, e.movies["North Road"], e.movies["Quiet Field"], e.movies["North Road"]))
-	if got := doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk", sel+`,"keep":true}`, nil); got.StatusCode != http.StatusAccepted {
-		t.Fatalf("start -> %d %s", got.StatusCode, got.Body)
+	mine := e.preview(t, sel+"}")
+	if mine.Check == "" {
+		t.Fatal("the preview has no check")
 	}
+	refused("no check", sel+"}")
+	refused("a check made up", sel+checked("made-up")+"}")
+	other := e.preview(t, fmt.Sprintf(`{"movies":[%d]}`, e.movies["Quiet Field"]))
+	refused("another selection's check", sel+checked(other.Check)+"}")
+
+	// Another admin can't use this admin's check.
+	if _, err := e.q.CreateUser(t.Context(), db.CreateUserParams{Name: "second", PasswordHash: adminHash(), IsAdmin: 1}); err != nil {
+		t.Fatal(err)
+	}
+	second, got := loginFor(t, e.URL, "second", "password1", "")
+	if got.StatusCode != http.StatusOK {
+		t.Fatalf("second admin's sign-in -> %d %s", got.StatusCode, got.Body)
+	}
+	e.refusedAs(t, second, "another admin's check", sel+checked(mine.Check)+"}", http.StatusPreconditionRequired, deleteUncheckedType)
+
+	// A check too old.
+	e.deletes.mu.Lock()
+	for i := range e.deletes.checked {
+		if e.deletes.checked[i].token == mine.Check {
+			e.deletes.checked[i].at = e.deletes.checked[i].at.Add(-checkedFor - time.Second)
+		}
+	}
+	e.deletes.mu.Unlock()
+	refused("a check too old", sel+checked(mine.Check)+"}")
+
+	// The same IDs in another order, with the choices, are the same selection.
+	again := e.preview(t, fmt.Sprintf(`{"movies":[%d,%d,%d]}`, e.movies["North Road"], e.movies["Quiet Field"], e.movies["North Road"]))
+	e.startChecked(t, sel, `,"keep":true`, again.Check)
 	if run := e.wait(t); run.Done != 2 || run.Failed != 0 {
 		t.Errorf("run = %+v", run)
 	}
-	refused("a preview used already", sel+"}")
+	refused("a check used already", sel+checked(again.Check)+"}")
 	if n := len(e.radarr.CallsTo(http.MethodDelete, "/movie/5")) + len(e.radarr.CallsTo(http.MethodDelete, "/movie/6")); n != 0 {
 		t.Errorf("Keep in Radarr removed movies (%d calls)", n)
+	}
+}
+
+// A dialog that showed Radarr's movies left out keeps to that, though the
+// same admin has since looked at the same selection again, elsewhere,
+// with Radarr answering: the run deletes what the first dialog said.
+func TestBulkDeleteKeepsToTheDialogItsCheckNames(t *testing.T) {
+	t.Parallel()
+	e := newBulkDeleteEnv(t, false)
+	sel := fmt.Sprintf(`{"movies":[%d,%d],"shows":[%d]`, e.movies["Quiet Field"], e.movies["North Road"], e.shows["Glass Coast"])
+	e.radarrDown.Store(true)
+	first := e.preview(t, sel+"}")
+	if len(first.LeftOut) != 2 || first.SelectedTitles != 1 {
+		t.Fatalf("first preview = %+v", first)
+	}
+	e.radarrDown.Store(false)
+	if second := e.preview(t, sel+"}"); len(second.LeftOut) != 0 || second.SelectedTitles != 3 || second.Check == first.Check {
+		t.Fatalf("second preview = %+v", second)
+	}
+	run := e.startChecked(t, sel, "", first.Check)
+	if run.Titles != 1 || len(run.Items) != 1 || run.Items[0].Title != "Glass Coast" {
+		t.Errorf("run = %+v", run)
+	}
+	e.wait(t)
+	e.radarr.Lock()
+	for _, c := range e.radarr.Calls {
+		if c.Method != http.MethodGet {
+			t.Errorf("Radarr was asked to %s %s", c.Method, c.Path)
+		}
+	}
+	e.radarr.Unlock()
+}
+
+// A call that fails for one title (Radarr no longer has the movie, though
+// the server's list of its titles says it does, or errs over it) leaves
+// out that title alone, saying why for it; the app's other titles go. When
+// the app itself fails (its key refused, its settings unread), all of its
+// titles are left out.
+func TestBulkDeleteLeavesOutOneTitleWhoseCallFailed(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		fail    string
+		status  int
+		alone   bool
+		because string
+	}{
+		{"a movie it no longer has", "GET /movie/5", http.StatusNotFound, true, "it no longer has it"},
+		{"its error over one movie", "GET /movie/5", http.StatusInternalServerError, true, "it had an error"},
+		{"its key refused", "GET /movie/5", http.StatusUnauthorized, false, "it refused the API key"},
+		{"its settings unread", "GET /config/mediamanagement", http.StatusInternalServerError, false, "it had an error"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e := newBulkDeleteEnv(t, false)
+			e.radarr.Lock()
+			e.radarr.Fail = map[string]int{c.fail: c.status}
+			e.radarr.Unlock()
+			sel := fmt.Sprintf(`{"movies":[%d,%d]`, e.movies["Quiet Field"], e.movies["North Road"])
+			got := doJSON(t, e.client, http.MethodPost, e.URL+"/api/delete/bulk/preview", sel+"}", nil)
+			e.rawText(t, got.Body)
+			var p BulkDeletePreview
+			if err := json.Unmarshal(got.Body, &p); err != nil {
+				t.Fatal(err)
+			}
+			if len(p.Apps) != 1 {
+				t.Fatalf("apps = %+v", p.Apps)
+			}
+			radarr := p.Apps[0]
+			if !c.alone {
+				if want := []string{"Quiet Field", "North Road"}; !slices.Equal(leftTitles(p.LeftOut), want) || p.SelectedTitles != 0 ||
+					radarr.Unreachable != 2 || radarr.Error != c.because || radarr.Titles != 0 {
+					t.Errorf("preview = %+v", p)
+				}
+				return
+			}
+			if len(p.LeftOut) != 1 || p.LeftOut[0].Title != "Quiet Field" || p.LeftOut[0].Connection != "Radarr" || p.LeftOut[0].ConnectionID != radarr.ConnectionID ||
+				p.LeftOut[0].Error != c.because {
+				t.Errorf("left out = %+v", p.LeftOut)
+			}
+			if p.SelectedTitles != 1 || radarr.Titles != 1 || radarr.Files != 1 || radarr.Size != 20 || radarr.Unreachable != 0 || radarr.Error != "" {
+				t.Errorf("preview = %+v", p)
+			}
+			run := e.startChecked(t, sel, "", p.Check)
+			if run.Titles != 1 || len(run.Items) != 1 || run.Items[0].Title != "North Road" {
+				t.Errorf("run = %+v", run)
+			}
+			if run = e.wait(t); run.Done != 1 || run.Failed != 0 {
+				t.Errorf("finished run = %+v", run)
+			}
+			if len(e.radarr.CallsTo(http.MethodDelete, "/movie/5")) != 0 || len(e.radarr.CallsTo(http.MethodDelete, "/movie/6")) != 1 {
+				t.Errorf("Radarr's deletes = %+v", e.radarr.Calls)
+			}
+		})
+	}
+}
+
+// When the preview let nothing go, nothing starts: no run of nothing
+// replaces the last run's record or tells admins it finished, and the
+// check stays, saying the same again.
+func TestBulkDeleteStartsNothingWhenNothingGoes(t *testing.T) {
+	t.Parallel()
+	e := newBulkDeleteEnv(t, false)
+	e.start(t, fmt.Sprintf(`{"movies":[%d]`, e.movies["North Road"]), "")
+	last := e.wait(t)
+	finished, cancel := e.bus.Subscribe()
+	t.Cleanup(cancel)
+
+	sel := fmt.Sprintf(`{"movies":[%d,%d]`, e.movies["Paper Moon"], e.movies["Quiet Field"])
+	e.radarrDown.Store(true)
+	p := e.preview(t, sel+"}")
+	if p.SelectedTitles != 0 || len(p.Kept) != 1 || len(p.LeftOut) != 1 {
+		t.Fatalf("preview = %+v", p)
+	}
+	for range 2 {
+		e.refusedAs(t, e.client, "a start with nothing to delete", sel+checked(p.Check)+"}", http.StatusUnprocessableEntity, deleteNothingType)
+	}
+	var now BulkDeleteRun
+	doJSON(t, e.client, http.MethodGet, e.URL+"/api/delete/bulk", "", &now)
+	if now.ID != last.ID || now.Done != 1 {
+		t.Errorf("the last run's record = %+v, want run %s", now, last.ID)
+	}
+	for {
+		select {
+		case ev := <-finished:
+			if ev.Type == DeleteFinishedEvent || ev.Type == DeleteProgressEvent {
+				t.Errorf("%s went out: %+v", ev.Type, ev.Data)
+			}
+			continue
+		case <-time.After(50 * time.Millisecond):
+		}
+		break
+	}
+}
+
+// Of one admin's selection the newest checks are kept, each dialog its own:
+// a fifth look drops only the oldest, and no other admin's or selection's.
+func TestBulkDeleteKeepsTheNewestChecksOfASelection(t *testing.T) {
+	t.Parallel()
+	var b bulkDeletes
+	now := time.Now()
+	look := func(token string, user int64, key string, ago time.Duration) {
+		b.remember(checkedSelection{token: token, user: user, key: key, at: now.Add(-ago)})
+	}
+	look("other admin", 2, "a", 6*time.Minute)
+	look("other selection", 1, "b", 6*time.Minute)
+	for i := range checkedSame + 1 {
+		look(fmt.Sprint("look ", i), 1, "a", time.Duration(checkedSame-i)*time.Minute)
+	}
+	good := func(token string, user int64, key string) bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		_, ok := b.findChecked(token, user, key, now)
+		return ok
+	}
+	if good("look 0", 1, "a") {
+		t.Error("the oldest look is still kept")
+	}
+	for i := 1; i <= checkedSame; i++ {
+		if !good(fmt.Sprint("look ", i), 1, "a") {
+			t.Errorf("look %d was dropped", i)
+		}
+	}
+	if !good("other admin", 2, "a") || !good("other selection", 1, "b") {
+		t.Error("another admin's or selection's check was dropped")
+	}
+	if good("look 4", 2, "a") || good("look 4", 1, "b") {
+		t.Error("a check is good for another admin or selection")
+	}
+	// Past their life, all go at the next look.
+	now = now.Add(checkedFor + 5*time.Minute)
+	look("later", 1, "a", 0)
+	b.mu.Lock()
+	left := len(b.checked)
+	b.mu.Unlock()
+	if left != 1 {
+		t.Errorf("%d checks kept past their life", left-1)
 	}
 }

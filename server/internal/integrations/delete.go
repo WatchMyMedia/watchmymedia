@@ -262,7 +262,7 @@ func (s *Service) plan(ctx context.Context, cl *arr.Client, t DeleteTarget, h hi
 	p := plan{hit: h, app: DeleteApp{ConnectionID: h.c.row.ID, Connection: h.c.row.Name, Kind: string(cl.Kind)}}
 	mm, err := cl.MediaManagement(ctx)
 	if err != nil {
-		return p, err
+		return p, settingsError{err}
 	}
 	p.app.RecycleBin, p.app.RecycleDays = mm.RecycleBin, mm.RecycleBinCleanupDays
 	if mm.RecycleBin == "" {

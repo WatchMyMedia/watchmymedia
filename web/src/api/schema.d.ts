@@ -794,7 +794,7 @@ export interface paths {
         put?: never;
         /**
          * Delete several movies, shows, episodes and recordings in the background
-         * @description Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. It keeps to the last previewBulkDelete of the same selection by the same admin: it deletes only the titles that said go, from the apps that answered for each, and leaves out the rest, even if an app answers by then. With no such preview since the server started, nothing starts (delete-unchecked): preview again. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
+         * @description Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. It keeps to the preview named by check, which previewBulkDelete gave the same admin for the same selection: it deletes only the titles that said go, from the apps that answered for each, and leaves out the rest, even if an app answers by then. A check is used once and is good for ten minutes; without a good one nothing starts (delete-unchecked): preview again. When the preview let nothing go (every title kept or left out), nothing starts (delete-nothing), the check stays and the last run's record is kept. One run at a time on a server (delete-running). Up to 500 titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation. Admins only, whoever getDeleteSettings lets delete one title. From API level 52.
          */
         post: operations["startBulkDelete"];
         delete?: never;
@@ -8773,7 +8773,7 @@ export interface components {
             connection: string;
             /** Format: int64 */
             connectionId: number;
-            /** @description Why it was left out, in plain words to follow its name: "it didn't answer", "it refused the API key". Never the app's address; the server's log has the detail. */
+            /** @description Why all its titles were left out, in plain words to follow its name: "it didn't answer", "it refused the API key". Never the app's address; the server's log has the detail. Empty when only some titles failed: those carry their own error in leftOut. */
             error?: string;
             /**
              * Format: int64
@@ -8803,7 +8803,7 @@ export interface components {
             titles: number;
             /**
              * Format: int64
-             * @description Its titles left out because it didn't answer for one of them: they are in leftOut, not counted in titles, and the run doesn't delete them.
+             * @description Its titles left out because the app itself failed (it didn't answer, refused the API key, or its settings couldn't be read): they are in leftOut, not counted in titles, and the run doesn't delete them.
              */
             unreachable?: number;
         };
@@ -8814,6 +8814,8 @@ export interface components {
             keep: boolean;
         };
         BulkDeleteInputBody: {
+            /** @description The check of the preview the admin was shown (previewBulkDelete's check), which the run keeps to. Without it, or once it is used or old, nothing starts (delete-unchecked). */
+            check?: string;
             /** @description Episode IDs, of any shows: grouped by show, one delete a show. */
             episodes?: number[];
             /** @description Movies and shows removed from the app: don't add them again from import lists. */
@@ -8858,9 +8860,30 @@ export interface components {
             /** @enum {string} */
             type: "movie" | "show" | "episodes" | "recording";
         };
+        BulkDeleteLeftOut: {
+            connection?: string;
+            /**
+             * Format: int64
+             * @description When this title alone failed: the app whose call for it failed. Absent when the app itself failed (its apps entry has unreachable and error).
+             */
+            connectionId?: number;
+            /** @description When this title alone failed: why, in plain words to follow the app's name ("it no longer has it", "it had an error"). */
+            error?: string;
+            /**
+             * Format: int64
+             * @description The movie or show.
+             */
+            id?: number;
+            recordingId?: string;
+            title: string;
+            /** @enum {string} */
+            type: "movie" | "show" | "episodes" | "recording";
+        };
         BulkDeletePreview: {
             /** @description Each app that holds some of it. */
             apps: components["schemas"]["BulkDeleteApp"][];
+            /** @description Names this preview for startBulkDelete, which keeps to it. Used once, and good for ten minutes. */
+            check?: string;
             choices: components["schemas"]["BulkDeleteChoices"];
             /**
              * Format: int64
@@ -8879,8 +8902,8 @@ export interface components {
              * @description Files of the titles that go which no app holds. They stay.
              */
             keptFiles: number;
-            /** @description Titles an app that holds them didn't answer for (its unreachable and error say which and why). They stay: the run leaves them out, even if the app answers by then. */
-            leftOut?: components["schemas"]["BulkDeleteTitle"][];
+            /** @description Titles an app that holds them couldn't say what it would do with: every title of an app that failed itself (its unreachable and error say which and why), or one title whose own call failed (its connection and error say). They stay: the run leaves them out, even if the app answers by then. */
+            leftOut?: components["schemas"]["BulkDeleteLeftOut"][];
             /**
              * Format: int64
              * @description The most titles one delete of several takes.

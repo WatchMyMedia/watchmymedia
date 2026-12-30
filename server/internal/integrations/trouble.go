@@ -51,6 +51,29 @@ func Trouble(err error) string {
 	return "something went wrong, and the server’s log says what"
 }
 
+// AppFailed reports whether err is the app itself failing rather than one
+// title's call: it didn't answer, it refused the API key, or its settings
+// couldn't be read. Then nothing it holds can be said or deleted. A title
+// it no longer has, or its error over one title, is that title's alone.
+func AppFailed(err error) bool {
+	if err == nil {
+		return false
+	}
+	if _, ok := errors.AsType[settingsError](err); ok {
+		return true
+	}
+	if e, ok := errors.AsType[*apiclient.Error](err); ok {
+		return e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden
+	}
+	return notAnswering(err)
+}
+
+// settingsError is a failure of the call for an app's settings, which
+// every title's delete needs: where its recycling bin is.
+type settingsError struct{ error }
+
+func (e settingsError) Unwrap() error { return e.error }
+
 // notAnswering reports whether err is the app not answering: nothing at
 // the address, the connection dropped, or no answer in time.
 func notAnswering(err error) bool {

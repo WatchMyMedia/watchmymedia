@@ -3018,7 +3018,7 @@ extension Components {
             public var connection: Swift.String
             /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/connectionId`.
             public var connectionId: Swift.Int64
-            /// Why it was left out, in plain words to follow its name: "it didn't answer", "it refused the API key". Never the app's address; the server's log has the detail.
+            /// Why all its titles were left out, in plain words to follow its name: "it didn't answer", "it refused the API key". Never the app's address; the server's log has the detail. Empty when only some titles failed: those carry their own error in leftOut.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/error`.
             public var error: Swift.String?
@@ -3084,7 +3084,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/titles`.
             public var titles: Swift.Int64
-            /// Its titles left out because it didn't answer for one of them: they are in leftOut, not counted in titles, and the run doesn't delete them.
+            /// Its titles left out because the app itself failed (it didn't answer, refused the API key, or its settings couldn't be read): they are in leftOut, not counted in titles, and the run doesn't delete them.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteApp/unreachable`.
             public var unreachable: Swift.Int64?
@@ -3093,7 +3093,7 @@ extension Components {
             /// - Parameters:
             ///   - connection: The connection's name: Radarr 4K.
             ///   - connectionId:
-            ///   - error: Why it was left out, in plain words to follow its name: "it didn't answer", "it refused the API key". Never the app's address; the server's log has the detail.
+            ///   - error: Why all its titles were left out, in plain words to follow its name: "it didn't answer", "it refused the API key". Never the app's address; the server's log has the detail. Empty when only some titles failed: those carry their own error in leftOut.
             ///   - extra: Files in the folders of the movies and shows that go which the app doesn't list. They go too when the titles are removed from the app.
             ///   - files: Files it lists and deletes.
             ///   - kind:
@@ -3101,7 +3101,7 @@ extension Components {
             ///   - recycleDays: Days the recycling bin keeps files; 0 when it is never emptied.
             ///   - size:
             ///   - titles: Movies and shows it holds files of.
-            ///   - unreachable: Its titles left out because it didn't answer for one of them: they are in leftOut, not counted in titles, and the run doesn't delete them.
+            ///   - unreachable: Its titles left out because the app itself failed (it didn't answer, refused the API key, or its settings couldn't be read): they are in leftOut, not counted in titles, and the run doesn't delete them.
             public init(
                 connection: Swift.String,
                 connectionId: Swift.Int64,
@@ -3170,6 +3170,10 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody`.
         public struct BulkDeleteInputBody: Codable, Hashable, Sendable {
+            /// The check of the preview the admin was shown (previewBulkDelete's check), which the run keeps to. Without it, or once it is used or old, nothing starts (delete-unchecked).
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody/check`.
+            public var check: Swift.String?
             /// Episode IDs, of any shows: grouped by show, one delete a show.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeleteInputBody/episodes`.
@@ -3201,6 +3205,7 @@ extension Components {
             /// Creates a new `BulkDeleteInputBody`.
             ///
             /// - Parameters:
+            ///   - check: The check of the preview the admin was shown (previewBulkDelete's check), which the run keeps to. Without it, or once it is used or old, nothing starts (delete-unchecked).
             ///   - episodes: Episode IDs, of any shows: grouped by show, one delete a show.
             ///   - exclude: Movies and shows removed from the app: don't add them again from import lists.
             ///   - keep: Movies and shows: keep them in Radarr and Sonarr, unmonitored, and delete only the files the app lists. Off removes them from the app with their folders.
@@ -3209,6 +3214,7 @@ extension Components {
             ///   - recordings: Finished Live TV recordings, as deleteLiveTVRecordingFile deletes them.
             ///   - shows: Show IDs: the whole show goes, its episodes listed in episodes with it.
             public init(
+                check: Swift.String? = nil,
                 episodes: [Swift.Int64]? = nil,
                 exclude: Swift.Bool? = nil,
                 keep: Swift.Bool? = nil,
@@ -3217,6 +3223,7 @@ extension Components {
                 recordings: [Swift.String]? = nil,
                 shows: [Swift.Int64]? = nil
             ) {
+                self.check = check
                 self.episodes = episodes
                 self.exclude = exclude
                 self.keep = keep
@@ -3226,6 +3233,7 @@ extension Components {
                 self.shows = shows
             }
             public enum CodingKeys: String, CodingKey {
+                case check
                 case episodes
                 case exclude
                 case keep
@@ -3412,12 +3420,119 @@ extension Components {
                 case _type = "type"
             }
         }
+        /// - Remark: Generated from `#/components/schemas/BulkDeleteLeftOut`.
+        public struct BulkDeleteLeftOut: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteLeftOut/connection`.
+            public var connection: Swift.String?
+            /// When this title alone failed: the app whose call for it failed. Absent when the app itself failed (its apps entry has unreachable and error).
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteLeftOut/connectionId`.
+            public var connectionId: Swift.Int64?
+            /// When this title alone failed: why, in plain words to follow the app's name ("it no longer has it", "it had an error").
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteLeftOut/error`.
+            public var error: Swift.String?
+            /// The movie or show.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteLeftOut/id`.
+            public var id: Swift.Int64?
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteLeftOut/recordingId`.
+            public var recordingId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteLeftOut/title`.
+            public var title: Swift.String
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteLeftOut/type`.
+            @frozen public enum _TypePayload: RawRepresentable, Codable, Hashable, Sendable, CaseIterable {
+                case movie
+                case show
+                case episodes
+                case recording
+                /// A newer server's value, preserved without assigning it a known meaning.
+                case undocumented(Swift.String)
+
+                /// Constructing a known request value still rejects unfamiliar strings.
+                public init?(rawValue: Swift.String) {
+                    switch rawValue {
+                    case "movie": self = .movie
+                    case "show": self = .show
+                    case "episodes": self = .episodes
+                    case "recording": self = .recording
+                    default: return nil
+                    }
+                }
+
+                public var rawValue: Swift.String {
+                    switch self {
+                    case .movie: return "movie"
+                    case .show: return "show"
+                    case .episodes: return "episodes"
+                    case .recording: return "recording"
+                    case .undocumented(let value): return value
+                    }
+                }
+
+                public static var allCases: [Self] {
+                    [.movie, .show, .episodes, .recording]
+                }
+
+                public init(from decoder: any Swift.Decoder) throws {
+                    let value = try decoder.singleValueContainer().decode(Swift.String.self)
+                    self = Self(rawValue: value) ?? .undocumented(value)
+                }
+
+                public func encode(to encoder: any Swift.Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    try container.encode(rawValue)
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/BulkDeleteLeftOut/type`.
+            public var _type: Components.Schemas.BulkDeleteLeftOut._TypePayload
+            /// Creates a new `BulkDeleteLeftOut`.
+            ///
+            /// - Parameters:
+            ///   - connection:
+            ///   - connectionId: When this title alone failed: the app whose call for it failed. Absent when the app itself failed (its apps entry has unreachable and error).
+            ///   - error: When this title alone failed: why, in plain words to follow the app's name ("it no longer has it", "it had an error").
+            ///   - id: The movie or show.
+            ///   - recordingId:
+            ///   - title:
+            ///   - _type:
+            public init(
+                connection: Swift.String? = nil,
+                connectionId: Swift.Int64? = nil,
+                error: Swift.String? = nil,
+                id: Swift.Int64? = nil,
+                recordingId: Swift.String? = nil,
+                title: Swift.String,
+                _type: Components.Schemas.BulkDeleteLeftOut._TypePayload
+            ) {
+                self.connection = connection
+                self.connectionId = connectionId
+                self.error = error
+                self.id = id
+                self.recordingId = recordingId
+                self.title = title
+                self._type = _type
+            }
+            public enum CodingKeys: String, CodingKey {
+                case connection
+                case connectionId
+                case error
+                case id
+                case recordingId
+                case title
+                case _type = "type"
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/BulkDeletePreview`.
         public struct BulkDeletePreview: Codable, Hashable, Sendable {
             /// Each app that holds some of it.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/apps`.
             public var apps: [Components.Schemas.BulkDeleteApp]
+            /// Names this preview for startBulkDelete, which keeps to it. Used once, and good for ten minutes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/check`.
+            public var check: Swift.String?
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/choices`.
             public var choices: Components.Schemas.BulkDeleteChoices
             /// Episodes, of shows not going whole, those of the shows in kept and leftOut among them.
@@ -3436,10 +3551,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/keptFiles`.
             public var keptFiles: Swift.Int64
-            /// Titles an app that holds them didn't answer for (its unreachable and error say which and why). They stay: the run leaves them out, even if the app answers by then.
+            /// Titles an app that holds them couldn't say what it would do with: every title of an app that failed itself (its unreachable and error say which and why), or one title whose own call failed (its connection and error say). They stay: the run leaves them out, even if the app answers by then.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/leftOut`.
-            public var leftOut: [Components.Schemas.BulkDeleteTitle]?
+            public var leftOut: [Components.Schemas.BulkDeleteLeftOut]?
             /// The most titles one delete of several takes.
             ///
             /// - Remark: Generated from `#/components/schemas/BulkDeletePreview/maxSelection`.
@@ -3490,12 +3605,13 @@ extension Components {
             ///
             /// - Parameters:
             ///   - apps: Each app that holds some of it.
+            ///   - check: Names this preview for startBulkDelete, which keeps to it. Used once, and good for ten minutes.
             ///   - choices:
             ///   - episodes: Episodes, of shows not going whole, those of the shows in kept and leftOut among them.
             ///   - files: Files that go, across every app and the recordings.
             ///   - kept: Titles no Radarr or Sonarr manages, with no recordings to delete. They stay.
             ///   - keptFiles: Files of the titles that go which no app holds. They stay.
-            ///   - leftOut: Titles an app that holds them didn't answer for (its unreachable and error say which and why). They stay: the run leaves them out, even if the app answers by then.
+            ///   - leftOut: Titles an app that holds them couldn't say what it would do with: every title of an app that failed itself (its unreachable and error say which and why), or one title whose own call failed (its connection and error say). They stay: the run leaves them out, even if the app answers by then.
             ///   - maxSelection: The most titles one delete of several takes.
             ///   - movies: Movies selected and found, those in kept and leftOut among them: take those away for the movies that go.
             ///   - otherEpisodes:
@@ -3511,12 +3627,13 @@ extension Components {
             ///   - trailers: The movies' trailer files, which go with them.
             public init(
                 apps: [Components.Schemas.BulkDeleteApp],
+                check: Swift.String? = nil,
                 choices: Components.Schemas.BulkDeleteChoices,
                 episodes: Swift.Int64,
                 files: Swift.Int64,
                 kept: [Components.Schemas.BulkDeleteTitle],
                 keptFiles: Swift.Int64,
-                leftOut: [Components.Schemas.BulkDeleteTitle]? = nil,
+                leftOut: [Components.Schemas.BulkDeleteLeftOut]? = nil,
                 maxSelection: Swift.Int64,
                 movies: Swift.Int64,
                 otherEpisodes: [Components.Schemas.BulkOtherEpisode],
@@ -3532,6 +3649,7 @@ extension Components {
                 trailers: Swift.Int64
             ) {
                 self.apps = apps
+                self.check = check
                 self.choices = choices
                 self.episodes = episodes
                 self.files = files
@@ -3554,6 +3672,7 @@ extension Components {
             }
             public enum CodingKeys: String, CodingKey {
                 case apps
+                case check
                 case choices
                 case episodes
                 case files

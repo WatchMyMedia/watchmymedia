@@ -30,13 +30,16 @@ import (
 // what it did is kept for the page that comes back to it, until the next
 // run or a restart.
 //
-// The run keeps to the preview the admin was shown: it deletes only the
-// titles that preview said go, and only from the apps that answered for
-// them. A title an app didn't answer for is left out, with every other
-// title of that app's, since the dialog couldn't say what it would do with
-// them (where its files go, and how much), and so is a title no app
-// manages. What either app says when a call fails goes to the log; the
-// page gets plain words (integrations.Trouble).
+// The run keeps to the preview the admin was shown, named by the check
+// the preview gave: it deletes only the titles that preview said go, and
+// only from the apps that answered for them. When an app itself failed
+// (it didn't answer, refused the key, or its settings couldn't be read),
+// every title of that app's is left out, since the dialog couldn't say
+// what it would do with them (where its files go, and how much). When
+// only one title's call failed (an app that no longer has it), that title
+// alone is left out. A title no app manages stays. What either app says
+// when a call fails goes to the log; the page gets plain words
+// (integrations.Trouble).
 
 // Delete run events: to admins, on any network, as the run moves on and
 // when it ends. getBulkDelete has the detail.
@@ -86,9 +89,10 @@ type BulkDeletePreviewInput struct{ Body BulkDeleteSelection }
 type BulkDeleteInput struct {
 	Body struct {
 		BulkDeleteSelection
-		Keep        bool `json:"keep,omitempty" required:"false" doc:"Movies and shows: keep them in Radarr and Sonarr, unmonitored, and delete only the files the app lists. Off removes them from the app with their folders."`
-		Exclude     bool `json:"exclude,omitempty" required:"false" doc:"Movies and shows removed from the app: don't add them again from import lists."`
-		RecordAgain bool `json:"recordAgain,omitempty" required:"false" doc:"Recordings, and recorded files among the titles: allow them to be recorded again."`
+		Check       string `json:"check,omitempty" required:"false" doc:"The check of the preview the admin was shown (previewBulkDelete's check), which the run keeps to. Without it, or once it is used or old, nothing starts (delete-unchecked)."`
+		Keep        bool   `json:"keep,omitempty" required:"false" doc:"Movies and shows: keep them in Radarr and Sonarr, unmonitored, and delete only the files the app lists. Off removes them from the app with their folders."`
+		Exclude     bool   `json:"exclude,omitempty" required:"false" doc:"Movies and shows removed from the app: don't add them again from import lists."`
+		RecordAgain bool   `json:"recordAgain,omitempty" required:"false" doc:"Recordings, and recorded files among the titles: allow them to be recorded again."`
 	}
 }
 
@@ -103,8 +107,8 @@ type BulkDeleteApp struct {
 	Extra        int    `json:"extra" doc:"Files in the folders of the movies and shows that go which the app doesn't list. They go too when the titles are removed from the app."`
 	RecycleBin   string `json:"recycleBin,omitempty" required:"false" doc:"Where the app moves what it deletes; empty when it deletes for good."`
 	RecycleDays  int    `json:"recycleDays,omitempty" required:"false" doc:"Days the recycling bin keeps files; 0 when it is never emptied."`
-	Unreachable  int    `json:"unreachable,omitempty" required:"false" doc:"Its titles left out because it didn't answer for one of them: they are in leftOut, not counted in titles, and the run doesn't delete them."`
-	Error        string `json:"error,omitempty" required:"false" doc:"Why it was left out, in plain words to follow its name: \"it didn't answer\", \"it refused the API key\". Never the app's address; the server's log has the detail."`
+	Unreachable  int    `json:"unreachable,omitempty" required:"false" doc:"Its titles left out because the app itself failed (it didn't answer, refused the API key, or its settings couldn't be read): they are in leftOut, not counted in titles, and the run doesn't delete them."`
+	Error        string `json:"error,omitempty" required:"false" doc:"Why all its titles were left out, in plain words to follow its name: \"it didn't answer\", \"it refused the API key\". Never the app's address; the server's log has the detail. Empty when only some titles failed: those carry their own error in leftOut."`
 }
 
 // BulkDeleteTitle names a title in a delete of several.
@@ -113,6 +117,15 @@ type BulkDeleteTitle struct {
 	ID          int64  `json:"id,omitempty" required:"false" doc:"The movie or show."`
 	RecordingID string `json:"recordingId,omitempty" required:"false"`
 	Title       string `json:"title"`
+}
+
+// BulkDeleteLeftOut is a title a delete of several leaves out because an
+// app that holds it couldn't say what it would do with it.
+type BulkDeleteLeftOut struct {
+	BulkDeleteTitle
+	ConnectionID int64  `json:"connectionId,omitempty" required:"false" doc:"When this title alone failed: the app whose call for it failed. Absent when the app itself failed (its apps entry has unreachable and error)."`
+	Connection   string `json:"connection,omitempty" required:"false"`
+	Error        string `json:"error,omitempty" required:"false" doc:"When this title alone failed: why, in plain words to follow the app's name (\"it no longer has it\", \"it had an error\")."`
 }
 
 // BulkOtherEpisode is an episode not selected whose file goes with one that is: a file can hold two episodes.
@@ -126,26 +139,27 @@ type BulkOtherEpisode struct {
 // BulkDeletePreview says what deleting a selection would do, read from the
 // apps now.
 type BulkDeletePreview struct {
-	Movies         int                `json:"movies" doc:"Movies selected and found, those in kept and leftOut among them: take those away for the movies that go."`
-	Shows          int                `json:"shows" doc:"Whole shows selected and found, those in kept and leftOut among them."`
-	Episodes       int                `json:"episodes" doc:"Episodes, of shows not going whole, those of the shows in kept and leftOut among them."`
-	Recordings     int                `json:"recordings" doc:"Finished recordings selected, which all go."`
-	Skipped        int                `json:"skipped" doc:"IDs left out: not here, named twice, or a recording not finished."`
-	Files          int                `json:"files" doc:"Files that go, across every app and the recordings."`
-	Size           int64              `json:"size"`
-	Apps           []BulkDeleteApp    `json:"apps" nullable:"false" doc:"Each app that holds some of it."`
-	RecordedFiles  int                `json:"recordedFiles" doc:"Files WatchMyMedia recorded, which the server deletes itself, not to a recycling bin."`
-	RecordedSize   int64              `json:"recordedSize"`
-	Trailers       int                `json:"trailers" doc:"The movies' trailer files, which go with them."`
-	OtherEpisodes  []BulkOtherEpisode `json:"otherEpisodes" nullable:"false"`
-	KeptFiles      int                `json:"keptFiles" doc:"Files of the titles that go which no app holds. They stay."`
-	Kept           []BulkDeleteTitle  `json:"kept" nullable:"false" doc:"Titles no Radarr or Sonarr manages, with no recordings to delete. They stay."`
-	LeftOut        []BulkDeleteTitle  `json:"leftOut,omitempty" required:"false" nullable:"false" doc:"Titles an app that holds them didn't answer for (its unreachable and error say which and why). They stay: the run leaves them out, even if the app answers by then."`
-	Choices        BulkDeleteChoices  `json:"choices"`
-	Seerr          string             `json:"seerr,omitempty" required:"false" doc:"The Seerr that is told, once a movie or show."`
-	Running        bool               `json:"running" doc:"A delete of several is running on the server: another can't start until it ends."`
-	MaxSelection   int                `json:"maxSelection" doc:"The most titles one delete of several takes."`
-	SelectedTitles int                `json:"selectedTitles" doc:"What the run counts to: the movies, shows (a show once, however many of its episodes go) and recordings that go, not those in kept or leftOut."`
+	Movies         int                 `json:"movies" doc:"Movies selected and found, those in kept and leftOut among them: take those away for the movies that go."`
+	Shows          int                 `json:"shows" doc:"Whole shows selected and found, those in kept and leftOut among them."`
+	Episodes       int                 `json:"episodes" doc:"Episodes, of shows not going whole, those of the shows in kept and leftOut among them."`
+	Recordings     int                 `json:"recordings" doc:"Finished recordings selected, which all go."`
+	Skipped        int                 `json:"skipped" doc:"IDs left out: not here, named twice, or a recording not finished."`
+	Files          int                 `json:"files" doc:"Files that go, across every app and the recordings."`
+	Size           int64               `json:"size"`
+	Apps           []BulkDeleteApp     `json:"apps" nullable:"false" doc:"Each app that holds some of it."`
+	RecordedFiles  int                 `json:"recordedFiles" doc:"Files WatchMyMedia recorded, which the server deletes itself, not to a recycling bin."`
+	RecordedSize   int64               `json:"recordedSize"`
+	Trailers       int                 `json:"trailers" doc:"The movies' trailer files, which go with them."`
+	OtherEpisodes  []BulkOtherEpisode  `json:"otherEpisodes" nullable:"false"`
+	KeptFiles      int                 `json:"keptFiles" doc:"Files of the titles that go which no app holds. They stay."`
+	Kept           []BulkDeleteTitle   `json:"kept" nullable:"false" doc:"Titles no Radarr or Sonarr manages, with no recordings to delete. They stay."`
+	LeftOut        []BulkDeleteLeftOut `json:"leftOut,omitempty" required:"false" nullable:"false" doc:"Titles an app that holds them couldn't say what it would do with: every title of an app that failed itself (its unreachable and error say which and why), or one title whose own call failed (its connection and error say). They stay: the run leaves them out, even if the app answers by then."`
+	Choices        BulkDeleteChoices   `json:"choices"`
+	Seerr          string              `json:"seerr,omitempty" required:"false" doc:"The Seerr that is told, once a movie or show."`
+	Running        bool                `json:"running" doc:"A delete of several is running on the server: another can't start until it ends."`
+	MaxSelection   int                 `json:"maxSelection" doc:"The most titles one delete of several takes."`
+	SelectedTitles int                 `json:"selectedTitles" doc:"What the run counts to: the movies, shows (a show once, however many of its episodes go) and recordings that go, not those in kept or leftOut."`
+	Check          string              `json:"check,omitempty" required:"false" doc:"Names this preview for startBulkDelete, which keeps to it. Used once, and good for ten minutes."`
 }
 
 // BulkDeleteChoices are a delete of several's choices at their defaults.
@@ -202,11 +216,13 @@ type bulkDeletes struct {
 }
 
 // checkedSelection is what a preview said of one admin's selection: what
-// goes, and from which apps. A run of the same selection by the same
-// admin deletes that and nothing else.
+// goes, and from which apps. A run that names its token, by the same admin
+// and of the same selection, deletes that and nothing else.
 type checkedSelection struct {
+	token  string
 	user   int64
 	key    string
+	at     time.Time
 	groups map[string]checkedGroup
 }
 
@@ -217,32 +233,60 @@ type checkedGroup struct {
 	apps []int64
 }
 
-// maxChecked bounds the previews kept for the runs that follow them, for
-// every admin together: a dialog previews once when it opens.
-const maxChecked = 32
+// A preview is kept for the run that follows it for checkedFor. Of one
+// admin's selection, the newest checkedSame are kept: a dialog asks again
+// when its window comes back to the front, and each answer has its own
+// check, so a dialog open on another device keeps its own. maxChecked
+// bounds them for every admin together. A check that is gone only asks
+// the dialog to preview again (delete-unchecked).
+const (
+	checkedFor  = 10 * time.Minute
+	checkedSame = 4
+	maxChecked  = 64
+)
 
-// remember keeps a preview for the run that follows it, in place of an
-// earlier one of the same selection.
+// remember keeps a preview for the run that names its token.
 func (b *bulkDeletes) remember(c checkedSelection) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.checked = slices.DeleteFunc(b.checked, func(x checkedSelection) bool { return x.user == c.user && x.key == c.key })
+	b.checked = slices.DeleteFunc(b.checked, func(x checkedSelection) bool { return c.at.Sub(x.at) > checkedFor })
+	// Checks are kept oldest first: drop the oldest of the same selection
+	// past the newest checkedSame-1, to make room for c.
+	same := func(x checkedSelection) bool { return x.user == c.user && x.key == c.key }
+	drop := 0
+	for _, x := range b.checked {
+		if same(x) {
+			drop++
+		}
+	}
+	drop -= checkedSame - 1
+	b.checked = slices.DeleteFunc(b.checked, func(x checkedSelection) bool {
+		if drop > 0 && same(x) {
+			drop--
+			return true
+		}
+		return false
+	})
 	b.checked = append(b.checked, c)
 	if n := len(b.checked) - maxChecked; n > 0 {
 		b.checked = slices.Delete(b.checked, 0, n)
 	}
 }
 
-// takeChecked returns and forgets the preview a run of key by user keeps
-// to. b.mu is held.
-func (b *bulkDeletes) takeChecked(user int64, key string) (checkedSelection, bool) {
-	i := slices.IndexFunc(b.checked, func(x checkedSelection) bool { return x.user == user && x.key == key })
-	if i < 0 {
-		return checkedSelection{}, false
+// findChecked returns the place of the preview a run of key by user names
+// by token, if it is still good. b.mu is held.
+func (b *bulkDeletes) findChecked(token string, user int64, key string, now time.Time) (int, bool) {
+	if token == "" {
+		return 0, false
 	}
-	c := b.checked[i]
-	b.checked = slices.Delete(b.checked, i, i+1)
-	return c, true
+	i := slices.IndexFunc(b.checked, func(x checkedSelection) bool { return x.token == token })
+	if i < 0 {
+		return 0, false
+	}
+	if c := b.checked[i]; c.user != user || c.key != key || now.Sub(c.at) > checkedFor {
+		return 0, false
+	}
+	return i, true
 }
 
 // selectionKey names a selection whatever the order of its IDs.
@@ -514,22 +558,34 @@ func registerBulkDelete(h huma.API, deps Deps) {
 			if err != nil {
 				return nil, err
 			}
-			out := BulkDeletePreview{Skipped: skipped, Apps: []BulkDeleteApp{}, OtherEpisodes: []BulkOtherEpisode{}, Kept: []BulkDeleteTitle{}, LeftOut: []BulkDeleteTitle{},
+			out := BulkDeletePreview{Skipped: skipped, Apps: []BulkDeleteApp{}, OtherEpisodes: []BulkOtherEpisode{}, Kept: []BulkDeleteTitle{}, LeftOut: []BulkDeleteLeftOut{},
 				Running: deps.deletes.running(), MaxSelection: maxSelection}
 			previews := previewDeleteAll(ctx, deps, groups)
-			// An app that didn't answer for one of its titles is left out
-			// for all of them, so the dialog shows no part of it it
-			// couldn't say all of.
+			// An app that failed itself (no answer, a refused key, its
+			// settings unread) is left out for all its titles, so the
+			// dialog shows no part of it it couldn't say all of. A call
+			// that failed for one title, such as for a movie the app no
+			// longer has while the server's list of its titles is behind,
+			// leaves out that title alone.
 			unanswered := map[int64]error{}
-			for _, gp := range previews {
+			for i, gp := range previews {
 				if gp.err != nil {
 					return nil, gp.err
 				}
 				for _, a := range gp.p.Apps {
-					if _, ok := unanswered[a.ConnectionID]; !ok && a.Error != "" {
-						unanswered[a.ConnectionID] = cmp.Or(a.Err, errors.New(a.Error))
+					if a.Error == "" {
+						continue
+					}
+					err := cmp.Or(a.Err, errors.New(a.Error))
+					if !integrations.AppFailed(err) {
+						logBy(ctx, deps.Log, slog.LevelWarn, "delete of several: an app failed for one title, so it is left out", u,
+							"integration", a.Connection, "title", groups[i].title.Title, "err", err)
+						continue
+					}
+					if _, ok := unanswered[a.ConnectionID]; !ok {
+						unanswered[a.ConnectionID] = err
 						logBy(ctx, deps.Log, slog.LevelWarn, "delete of several: an app didn't answer, so its titles are left out", u,
-							"integration", a.Connection, "err", unanswered[a.ConnectionID])
+							"integration", a.Connection, "err", err)
 					}
 				}
 			}
@@ -543,7 +599,7 @@ func registerBulkDelete(h huma.API, deps Deps) {
 				}
 				return &out.Apps[at]
 			}
-			check := checkedSelection{user: u.ID, key: selectionKey(in.Body), groups: map[string]checkedGroup{}}
+			check := checkedSelection{token: rand.Text(), user: u.ID, key: selectionKey(in.Body), at: time.Now(), groups: map[string]checkedGroup{}}
 			for i, gp := range previews {
 				g := groups[i]
 				p := gp.p
@@ -570,12 +626,18 @@ func registerBulkDelete(h huma.API, deps Deps) {
 					continue
 				}
 				if slices.ContainsFunc(p.Apps, func(a integrations.DeleteApp) bool { return unanswered[a.ConnectionID] != nil }) {
-					out.LeftOut = append(out.LeftOut, g.title)
+					out.LeftOut = append(out.LeftOut, BulkDeleteLeftOut{BulkDeleteTitle: g.title})
 					for _, a := range p.Apps {
 						if unanswered[a.ConnectionID] != nil {
 							appOf(a).Unreachable++
 						}
 					}
+					continue
+				}
+				if at := slices.IndexFunc(p.Apps, func(a integrations.DeleteApp) bool { return a.Error != "" }); at >= 0 {
+					a := p.Apps[at]
+					out.LeftOut = append(out.LeftOut, BulkDeleteLeftOut{BulkDeleteTitle: g.title, ConnectionID: a.ConnectionID, Connection: a.Connection,
+						Error: integrations.Trouble(cmp.Or(a.Err, errors.New(a.Error)))})
 					continue
 				}
 				out.SelectedTitles++
@@ -614,13 +676,15 @@ func registerBulkDelete(h huma.API, deps Deps) {
 				}
 			}
 			deps.deletes.remember(check)
+			out.Check = check.token
 			return &BulkDeletePreviewOutput{Body: out}, nil
 		})
 
 	start := op("startBulkDelete", http.MethodPost, "/delete/bulk", "Delete several movies, shows, episodes and recordings in the background",
 		fmt.Sprintf("Answers at once with the run, which takes a movie or a show at a time: each app that holds it unmonitors it and deletes it once, as a single delete does, its open requests close, Seerr is told once, and its folder is scanned once. "+
 			"A show's episodes are one delete. Recordings, and recorded files among the titles, go as they do alone. Progress goes out as delete.progress and the end as delete.finished; getBulkDelete has the detail, kept after the run ends. "+
-			"It keeps to the last previewBulkDelete of the same selection by the same admin: it deletes only the titles that said go, from the apps that answered for each, and leaves out the rest, even if an app answers by then. With no such preview since the server started, nothing starts (delete-unchecked): preview again. "+
+			"It keeps to the preview named by check, which previewBulkDelete gave the same admin for the same selection: it deletes only the titles that said go, from the apps that answered for each, and leaves out the rest, even if an app answers by then. "+
+			"A check is used once and is good for ten minutes; without a good one nothing starts (delete-unchecked): preview again. When the preview let nothing go (every title kept or left out), nothing starts (delete-nothing), the check stays and the last run's record is kept. "+
 			"One run at a time on a server (delete-running). Up to %d titles (selection-too-large). Away from trusted networks requires HTTPS and password confirmation.", maxSelection))
 	start.DefaultStatus = http.StatusAccepted
 	huma.Register(h, start, func(ctx context.Context, in *BulkDeleteInput) (*BulkDeleteRunOutput, error) {
@@ -644,13 +708,14 @@ func registerBulkDelete(h huma.API, deps Deps) {
 			b.mu.Unlock()
 			return nil, problem(http.StatusConflict, deleteRunningType, "A delete of several is running already: wait for it to end, or stop it.")
 		}
-		check, ok := b.takeChecked(u.ID, selectionKey(in.Body.BulkDeleteSelection))
+		at, ok := b.findChecked(in.Body.Check, u.ID, selectionKey(in.Body.BulkDeleteSelection), time.Now())
 		if !ok {
 			b.mu.Unlock()
 			return nil, problem(http.StatusPreconditionRequired, deleteUncheckedType, "These need checking again before they’re deleted. Close this and try again.")
 		}
+		check := b.checked[at]
 		var taken []deleteGroup
-		left := 0
+		left, going := 0, 0
 		for _, g := range groups {
 			c, ok := check.groups[g.key()]
 			if !ok {
@@ -659,7 +724,19 @@ func registerBulkDelete(h huma.API, deps Deps) {
 			}
 			g.kept, g.apps = c.kept, c.apps
 			taken = append(taken, g)
+			if !g.kept {
+				going++
+			}
 		}
+		if going == 0 {
+			// A run of nothing would replace the last run's record and
+			// tell every admin it finished. The check stays: it says the
+			// same thing again.
+			b.mu.Unlock()
+			return nil, problem(http.StatusUnprocessableEntity, deleteNothingType,
+				"None of these can be deleted now, so nothing was started.")
+		}
+		b.checked = slices.Delete(b.checked, at, at+1)
 		run := &BulkDeleteRun{ID: rand.Text(), State: "running", By: u.Name, StartedAt: time.Now().UTC(), Items: make([]BulkDeleteItem, len(taken))}
 		for i, g := range taken {
 			run.Items[i] = BulkDeleteItem{BulkDeleteTitle: g.title, Episodes: g.episodes, State: "waiting"}
