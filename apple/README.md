@@ -295,7 +295,8 @@ xcrun simctl launch <udid> media.watchmy.client -fakes -open 'watchmymedia://sho
 Its player takes these too, on the fakes and in debug builds
 (`TV/Screens/Player/PlayerLaunchArguments.swift`): `-playerSeek 2970000`
 (the Next Episode card), `-playerSubtitle s4`, `-playerStillWatching`,
-`-playerStopped` and `-playerError`, after `-open watchmymedia://play/9101`;
+`-playerStopped` and `-playerError` (both together: the play fails, then an
+admin stops it), after `-open watchmymedia://play/9101`;
 `-playerSlowMotion 20`, in Live TV too, makes what comes and goes over the
 picture take 20 times as long, to press in the middle of it or look at it
 (the Next Episode card slides in from `-playerSeek 2964000`, before the
@@ -1808,7 +1809,10 @@ Debug fake states add `-liveStillWatching`, `-livePauseExpired`, `-liveBusy`,
 `-liveTakeover` (a recording needs the tuner in 2 minutes) or `-liveTakenOver`
 (stopped for a recording). `-liveChanging` holds a change to the next channel
 while it tunes, and `-liveFailedChange` fails it with the old channel playing
-(on Apple TV, `-liveNoSignal` gives the first channel no signal). `-liveGuide`
+(on Apple TV, `-liveNoSignal` gives the first channel no signal,
+`-liveUnanswered` asks Still watching a moment in and stops the channel when
+nobody answers, and `-liveRetryFails` beside `-liveBusy` fails Try again too).
+`-liveGuide`
 opens the guide as Guide does: the player's own on iPhone, the Live TV tab's
 with the channel kept on iPad, and on Apple TV the guide over the picture. On iPhone `-liveChannels` opens
 the Channels panel and `-liveLandscape` turns the phone on its side, as Full

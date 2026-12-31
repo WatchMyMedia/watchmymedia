@@ -99,6 +99,23 @@ final class PlayerTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Playback stopped"].waitUntilGone(timeout: 10), "Back leaves the player")
     }
 
+    /// An admin's stop reaches a player whose stream has just failed: the
+    /// message changes in place, and with it what has focus.
+    @MainActor
+    func testAStopAfterAFailedPlayHasFocusOnBack() {
+        for moves in 0...1 {
+            let app = play(["-playerError", "-playerStopped"])
+            XCTAssertTrue(app.staticTexts["Can’t play this"].waitUntilExists(timeout: 15))
+            XCTAssertTrue(focused(app.buttons["Try again"]))
+            for _ in 0..<moves { app.press(.right, thenWaitForFocusToMove: 2) }
+            XCTAssertTrue(app.staticTexts["Playback stopped"].waitUntilExists(timeout: 10), "the stop message takes its place")
+            XCTAssertTrue(focused(app.buttons["Back"], timeout: 2), "with focus on Back, \(moves) to the right before")
+            remote.press(.select)
+            XCTAssertTrue(app.staticTexts["Playback stopped"].waitUntilGone(timeout: 10), "Back leaves the player")
+            app.terminate()
+        }
+    }
+
     @MainActor
     func testCantPlayOffersTryAgain() {
         let app = play(["-playerError"])

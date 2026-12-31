@@ -187,7 +187,8 @@ private struct TVButtonBody<Outline: InsettableShape>: View {
             .background {
                 if let progress {
                     (focused ? Palette.burgundy.opacity(0.3) : Palette.burgundyEdge.opacity(0.55))
-                        .scaleEffect(x: progress, anchor: .leading)
+                        // Not quite 0: a scale of 0 can't be undone, as drawing sometimes has to.
+                        .scaleEffect(x: max(progress, 0.001), anchor: .leading)
                         .animation(.linear(duration: 0.25), value: progress)
                         .clipShape(outline)
                 }

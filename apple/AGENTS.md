@@ -649,7 +649,9 @@ server, and on iPad in both a regular and a compact width.
     a view that returns while it is still leaving is turned round, so its
     `.task` and `onAppear` don't run again; and a leaving button that is
     disabled takes no press but keeps focus until it is gone, unless what
-    arrives takes it. Neither a `@FocusState` set to nothing nor
+    arrives takes it, by setting a `@FocusState` of its own in `onAppear`
+    (one that two pieces share can already hold the value, and setting it
+    again asks for nothing). Neither a `@FocusState` set to nothing nor
     `UIFocusSystem.requestFocusUpdate(to:)` on the player moved it sooner,
     so a piece leaves in 180 ms at most. `-playerSlowMotion 20` (debug
     builds, on the fakes) makes them 20 times as long, for a test to press

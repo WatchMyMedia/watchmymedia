@@ -10,10 +10,12 @@ import WMMUI
 /// layer's own and starts only when the piece comes or goes, so a countdown
 /// ticking inside it, or anything else in the player, isn't animated.
 ///
-/// A piece takes focus and presses as soon as it starts to arrive, also from
-/// one still on its way out, which is only a picture by then: a press does
-/// nothing there and VoiceOver passes it by. With nothing arriving, tvOS
-/// moves focus back to the player once the leaving one is gone.
+/// A piece asks for focus itself as it appears, with a `@FocusState` of its
+/// own set in `onAppear`: `defaultFocus` alone leaves focus on what is still
+/// on its way out. That way it takes focus and presses as soon as it starts
+/// to arrive. What leaves is only a picture by then: a press does nothing
+/// there and VoiceOver passes it by. With nothing arriving, tvOS moves focus
+/// back to the player once the leaving one is gone.
 struct PlayerPieceLayer<Value, Content: View>: View {
     let piece: PlayerPiece
     let value: Value?

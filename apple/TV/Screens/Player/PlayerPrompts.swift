@@ -31,7 +31,7 @@ struct UpNextCard: View {
                 HStack(spacing: TVPlayerButtonStyle.spacing) {
                     Button(action: onPlay) { Text("\(Image(symbol: .play)) \(prompt.tvButtonLabel)").monospacedDigit() }
                     .accessibilityLabel(prompt.tvButtonLabel)
-                    .buttonStyle(TVPlayerButtonStyle(main: true, height: 72, progress: prompt.countdownProgress))
+                    .buttonStyle(TVPlayerButtonStyle(main: true, height: 72, progress: prompt.countdownMs == nil ? nil : prompt.countdownProgress))
                     .focused($focus, equals: .play)
                     Button("Watch credits", action: onWatchCredits)
                         .buttonStyle(TVPlayerButtonStyle(height: 72))
@@ -104,6 +104,8 @@ struct PlayerEndState: View {
     enum Kind {
         case stopped(message: String, line: String, note: String?)
         case failed(words: TVCantPlay, lower: StreamQuality?, details: String?)
+
+        var isStopped: Bool { if case .stopped = self { true } else { false } }
     }
 
     let kind: Kind
