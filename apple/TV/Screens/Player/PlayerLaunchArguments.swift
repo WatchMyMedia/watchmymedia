@@ -17,6 +17,7 @@ import WMMModel
 ///     -playerTimingShared 600                  a timing an admin saved for everyone
 ///     -playerAutomatic slowed|recovered|failed  Automatic quality note and current step
 ///     -playerPanel episodes|tracks|quality  a tab of the info panel, over the video
+///     -playerSlowMotion 20                      what comes and goes over the picture takes 20 times as long
 @MainActor
 enum PlayerLaunchArguments {
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
@@ -33,6 +34,10 @@ enum PlayerLaunchArguments {
         guard arguments.contains("-fakes") else { return nil }
         return value(after: "-playerPanel").flatMap(PlayerPanelPreview.init(rawValue:))
     }
+
+    /// `-playerSlowMotion 20`: how many times longer the pieces over the
+    /// picture take to come and go, so a test can press while one does.
+    static let slowMotion = arguments.contains("-fakes") ? value(after: "-playerSlowMotion").flatMap(Double.init) ?? 1 : 1
 
     static func wrap(_ controller: any PlaybackController) -> any PlaybackController {
         guard controller is FakePlaybackController, arguments.contains("-playerError") else { return controller }
