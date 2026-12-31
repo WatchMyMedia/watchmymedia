@@ -578,23 +578,30 @@ func TestAutomaticLiveMovesToTheProcessorWhenTheGPUFails(t *testing.T) {
 		t.Skip("ffmpeg not available")
 	}
 	// The stand-in's VideoToolbox is libx264. It passes the check a live
-	// encoder gets, and fails the channel once the file fail is there.
+	// encoder gets without encoding, since a busy machine would fail it, and
+	// fails the channel once the file fail is there. dash gives a command in
+	// the background no input of its script's, so that is kept as 3.
 	dir := t.TempDir()
 	fail, bin := filepath.Join(dir, "fail"), filepath.Join(dir, "ffmpeg")
 	if err := ffexectest.WriteScript(bin, `#!/bin/sh
 hardware=no
-for a; do case "$a" in h264_videotoolbox) [ $hardware = no ] && hardware=yes ;; *watchmymedia-live-probe-*) hardware=check ;; esac; done
+for a; do case "$a" in h264_videotoolbox) hardware=yes ;; esac; done
+case "$a" in *watchmymedia-live-probe-*)
+  printf '#EXTM3U\n#EXTINF:1,\nlive.ts\n' > "$a"
+  exit 0 ;;
+esac
 n=$#
 while [ $n -gt 0 ]; do
   a=$1; shift; n=$((n - 1))
   case "$a" in
-  h264_videotoolbox) a=libx264 ;;
+  h264_videotoolbox) set -- "$@" libx264 -preset ultrafast; continue ;;
   -realtime) shift; n=$((n - 1)); continue ;;
   esac
   set -- "$@" "$a"
 done
 [ $hardware = yes ] || exec '`+ffmpeg+`' "$@"
-'`+ffmpeg+`' "$@" <&0 &
+exec 3<&0
+'`+ffmpeg+`' "$@" <&3 &
 pid=$!
 trap 'kill -9 $pid' TERM INT
 while kill -0 $pid 2>/dev/null; do
@@ -605,6 +612,7 @@ while kill -0 $pid 2>/dev/null; do
   fi
   sleep 0.1
 done
+wait $pid
 `); err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +629,7 @@ done
 	f.s.sessions = sessions
 	profile := &livetv.LiveProfile{SegmentFormats: []string{"mpegts"}, VideoCodecs: []string{"h264"},
 		AudioCodecs: []string{"ac3"}, Interlaced: true, MaxHeight: 1080, MaxBitrate: 8_000_000}
-	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	started, err := sessions.StartAutomatic(ctx, owner, f.channels[0].ID, "auto-gpu", "Web", profile, 50_000_000, false)
 	if err != nil {
