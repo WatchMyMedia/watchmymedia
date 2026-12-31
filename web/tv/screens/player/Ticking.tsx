@@ -1,5 +1,4 @@
 import { Key } from '../../ui/Keys'
-import { Icon } from '../../ui/Icon'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { cueBlocks } from '../../../src/lib/play/cues'
@@ -9,13 +8,15 @@ import { chapterAt, chapterStops, subtitlePx, type Chapter, type Cue, type FileP
 import { platform } from '../../platform/current'
 import { useCaptionScale } from '../../app/captionScale'
 import { useNow } from '../live/clock'
-import { SCRUBBER_ID } from './keys'
+import { Control, RingSpot } from './Control'
+import { SCRUBBER_ID, SKIP_ID } from './keys'
 import { CHAPTER_START, chapterPlayHint, elapsedWords, KEEP_HOLDING, positionText, timeWords } from './labels'
 import { bands, chapterBand, chapterColumn, chapterMarks, percent, pointedMs, scrubberView } from './scrubber'
 import { useSelect } from './select'
+import { Slide } from './Slide'
 
 // The parts of the player that move while it plays: the bar and the time
-// over it, the clock, the Skip button's fill and the subtitles. Each reads only what it draws, so the engine's ticks
+// over it, the clock, Skip's wash and the subtitles. Each reads only what it draws, so the engine's ticks
 // redraw these and nothing else.
 
 type Props = { playback: FilePlayback }
@@ -31,13 +32,13 @@ const progressOf = (s: FilePlaybackState) => ({
 const TRACK_REM = 108
 
 /** The time of day, top right, redrawn each minute. */
-export function WallClock({ className }: { className?: string }) {
+export function WallClock() {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setTimeout(() => setNow(Date.now()), 60_000 - now % 60_000 + 50)
     return () => clearTimeout(timer)
   }, [now])
-  return <span className={className}>{timeOfDay(now)}</span>
+  return <>{timeOfDay(now)}</>
 }
 
 /**
@@ -124,14 +125,14 @@ function SeekPreview({ at, trackRem, chapters, name, thumbnail: tile, targetMs, 
   const style = (column
     ? { left: `${column.leftRem.toFixed(3)}rem`, alignItems: column.align === 'center' ? 'center' : `flex-${column.align}` }
     : { '--at': `${at.toFixed(2)}%` }) as CSSProperties
-  return <div className={`pl-seek${tile ? '' : ' pl-seek--bare'}${column ? ' pl-seek--chapters' : ''}`} style={style} aria-hidden="true">
+  return <Slide how="seek" className={`pl-seek${tile ? '' : ' pl-seek--bare'}${column ? ' pl-seek--chapters' : ''}`} style={style} aria-hidden="true">
     {column && name && <span className="pl-seek__chapter">{name}</span>}
     {tile && <div className="pl-seek__frame" style={{ aspectRatio: `${tile.width} / ${tile.height}`, ...(tile.loaded ? tile.background : {}) }}/>}
     {column
       ? <span className="pl-seek__line"><span className="pl-seek__when">{clock(targetMs)}</span>
         {step && <span className={`tv-tag pl-seek__step${chapterStart ? ' pl-seek__step--chapter' : ''}`}>{step}</span>}</span>
       : <span className="pl-seek__when">{clock(targetMs)}</span>}
-  </div>
+  </Slide>
 }
 
 const seekOf = (s: FilePlaybackState) => ({
@@ -140,9 +141,10 @@ const seekOf = (s: FilePlaybackState) => ({
 })
 
 /**
- * While seeking, under the bar: what OK and Return do, and that holding
- * goes faster. Where a held seek stopped at a chapter's start, OK plays
- * from its start, and holding on goes on.
+ * While seeking, between the time and what is left: what OK and Return do,
+ * and that holding goes faster; the controls stay under the bar, stepped
+ * back. Where a held seek stopped at a chapter's start, OK plays from its
+ * start, and holding on goes on.
  */
 export function SeekHints({ playback }: Props) {
   const p = useSelect(playback, seekOf)
@@ -163,16 +165,16 @@ export function SeekHints({ playback }: Props) {
 
 const skipOf = (s: FilePlaybackState) => s.skip
 
-/** Skip Intro, Recap, Credits or Ad: it takes focus when it comes; in auto-delay a fill runs across it for 3 s. */
+/** Skip Intro, Recap, Credits or Ad: it takes focus when it comes; in auto-delay a wash runs across it for 3 s. */
 export function SkipButton({ playback }: Props) {
   const skip = useSelect(playback, skipOf)
   if (!skip) return null
-  return <div className="pl-skip-host">
-    <button type="button" className="pl-skip" data-focus="skip" onClick={() => playback.skip()}>
-      {skip.progress !== undefined && <span className="pl-skip__fill" style={{ width: `${(skip.progress * 100).toFixed(1)}%` }}/>}
-      <span className="pl-skip__label">{skip.label}<Icon name="skip"/></span>
-    </button>
-  </div>
+  return <Slide how="skip" className="pl-skip">
+    <Control id={SKIP_ID} main end icon="skip" name={skip.label} onPress={() => playback.skip()}>
+      {skip.progress !== undefined && <span className="pc-wash" aria-hidden="true"><i style={{ transform: `scaleX(${skip.progress.toFixed(3)})` }}/></span>}
+    </Control>
+    <RingSpot/>
+  </Slide>
 }
 
 const cuesOf = (s: FilePlaybackState) => ({ cues: s.subtitles.cues, size: s.subtitles.size })
@@ -193,7 +195,7 @@ export function Cues({ playback, raised, beside }: Props & { raised: boolean; be
   const side = beside ? ' pl-cues--beside' : ''
   const blocks = <>
     {top.length > 0 && <CueBlock cues={top} className={`pl-cues pl-cues--top${side}`} style={style}/>}
-    {bottom.length > 0 && <CueBlock cues={bottom} className={`pl-cues${raised && !beside ? ' pl-cues--raised' : ''}${side}`} style={style}/>}
+    {bottom.length > 0 && <CueBlock cues={bottom} className={`pl-cues${raised ? ' pl-cues--raised' : ''}${side}`} style={style}/>}
   </>
   return beside ? createPortal(blocks, document.getElementById('root') ?? document.body) : blocks
 }

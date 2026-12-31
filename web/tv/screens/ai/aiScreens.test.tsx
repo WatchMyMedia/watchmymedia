@@ -246,7 +246,7 @@ describe('questions while watching', () => {
   }
 
   const icon = (o: Partial<Parameters<typeof SceneIcon>[0]> = {}) =>
-    draw(<SceneIcon out={false} iconFocused={false} questionFocused={false} onAsk={() => {}} onIcon={() => {}} {...o}/>)
+    draw(<SceneIcon out={false} questionFocused={false} onAsk={() => {}} onIcon={() => {}} {...o}/>)
 
   it('folds the questions into one icon at the top: the spark alone, named, and the hint under the controls says the same', () => {
     const folded = icon()
@@ -254,7 +254,6 @@ describe('questions while watching', () => {
     expect(folded.words).toBe('')
     expect(folded.html).toContain('aria-label="Ask about this moment"')
     expect(folded.html).toContain('aria-expanded="false"')
-    expect(folded.html).toContain('pl-btn--round')
     expect(folded.html.match(/<svg/g)).toHaveLength(1)
     const up = draw(<SceneUpHint/>)
     expect(up.words).toBe('Ask about this moment')
@@ -274,9 +273,8 @@ describe('questions while watching', () => {
     expect([...focused.html.matchAll(/aria-label="(Down|Return)"/g)].map((m) => m[1])).toEqual(['Down', 'Return'])
   })
 
-  it('LG’s pointer resting on the icon: it widens to hold its name, and the name isn’t drawn twice', () => {
-    const rest = icon({ out: true, iconFocused: true })
-    expect(rest.html).not.toContain('pl-btn--round')
+  it('LG’s pointer resting on the icon: its name is beside it and isn’t drawn twice, and no keys are named', () => {
+    const rest = icon({ out: true })
     expect(rest.words).toBe('Ask about this moment Who is in this scene? What just happened? What have I missed?')
     expect(rest.words).not.toContain('Back to the controls')
   })
