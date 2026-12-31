@@ -43,6 +43,8 @@ type Subtitles struct {
 	// stall is how long a whole-file read may go without reading another
 	// packet before it is stopped; 0 is subtitleStall.
 	stall time.Duration
+	// version runs upToDate's look at the cache once.
+	version sync.Once
 
 	mu     sync.Mutex
 	jobs   map[string]*extraction // by cache key, while running or waiting to run
@@ -123,6 +125,16 @@ func (o output) opts() []string {
 	return nil
 }
 
+// muxer is the format ffmpeg writes the output in. A WebVTT track is
+// written as SubRip, which keeps where each cue is drawn, and made WebVTT
+// here (cuesFromSRT).
+func (o output) muxer() string {
+	if o.format == "webvtt" {
+		return "srt"
+	}
+	return o.format
+}
+
 // Track is an embedded text track and the format a client will ask for.
 type Track struct {
 	Index  int
@@ -190,7 +202,7 @@ func (s *Subtitles) cut(ctx context.Context, videoPath string, streamIndex int, 
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp(s.dir, ".window-*.vtt")
+	f, err := os.CreateTemp(s.dir, ".window-*.srt")
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +217,7 @@ func (s *Subtitles) cut(ctx context.Context, videoPath string, streamIndex int, 
 		}
 	}}
 	args := ffexec.FFmpegArgs("-y", "-copyts", "-start_at_zero", "-ss", ffexec.Seconds(seek/1000), "-i", videoPath,
-		"-map", fmt.Sprintf("0:%d", streamIndex), "-to", ffexec.Seconds(limit/1000), "-flush_packets", "1", "-f", "webvtt", tmp,
+		"-map", fmt.Sprintf("0:%d", streamIndex), "-to", ffexec.Seconds(limit/1000), "-flush_packets", "1", "-f", "srt", tmp,
 		"-map", "0:V:0?", "-map", "0:a:0?", "-c", "copy", "-f", "framecrc", "-")
 	cmd := ffexec.Command(ctx, s.ffmpeg, args...)
 	cmd.Stdout = read
@@ -242,19 +254,13 @@ func (s *Subtitles) cut(ctx context.Context, videoPath string, streamIndex int, 
 	if err != nil {
 		return nil, err
 	}
-	var b strings.Builder
-	b.WriteString("WEBVTT\n\n")
-	for _, c := range parseVTT(data) {
-		if c.end <= from || c.start >= to {
-			continue
+	var in []vttCue
+	for _, c := range cuesFromSRT(data, placesLines(videoPath)) {
+		if c.end > from && c.start < to {
+			in = append(in, c)
 		}
-		b.WriteString(formatVTTTime(c.start) + " --> " + formatVTTTime(c.end))
-		if c.settings != "" {
-			b.WriteString(" " + c.settings)
-		}
-		b.WriteString("\n" + c.text + "\n\n")
 	}
-	return []byte(b.String()), nil
+	return vttFile(in), nil
 }
 
 // stallWatch notices a run that has gone quiet (watchStall).
@@ -425,8 +431,41 @@ func (s *Subtitles) fresh(key, source string) ([]byte, bool) {
 	return b, err == nil
 }
 
+// webVTTVersion names how tracks are made WebVTT. It goes up when a change
+// to that changes what a track's file holds, and the tracks cached before
+// are then converted again when next asked for (upToDate): 2 since a cue
+// the track places at the top of the picture says so.
+const webVTTVersion = "2"
+
+// versionFile, in the cache's folder, holds the webVTTVersion its WebVTT
+// tracks were made at.
+const versionFile = ".webvtt-version"
+
+// upToDate removes the WebVTT tracks a server cached that made them
+// another way, once, before the cache is first read: a cached track is
+// otherwise kept for as long as its source is unchanged. Tracks in other
+// formats stay.
+func (s *Subtitles) upToDate() {
+	s.version.Do(func() {
+		marker := filepath.Join(s.dir, versionFile)
+		if b, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(b)) == webVTTVersion {
+			return
+		}
+		entries, _ := os.ReadDir(s.dir)
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".vtt") {
+				_ = os.Remove(filepath.Join(s.dir, e.Name()))
+			}
+		}
+		if err := os.MkdirAll(s.dir, 0o755); err == nil {
+			_ = os.WriteFile(marker, []byte(webVTTVersion+"\n"), 0o600)
+		}
+	})
+}
+
 // cached reports whether the cached track is there and newer than its source.
 func (s *Subtitles) cached(key, source string) bool {
+	s.upToDate()
 	st, err := os.Stat(filepath.Join(s.dir, key))
 	if err != nil {
 		return false
@@ -579,7 +618,7 @@ func (s *Subtitles) convert(input, charset string, outs []output, low, awaited b
 	tmps := make([]string, len(outs))
 	for i, o := range outs {
 		tmps[i] = filepath.Join(s.dir, "."+o.key+"."+strconv.FormatInt(time.Now().UnixNano(), 36)+".tmp")
-		args = append(append(append(args, "-map", o.mapping), o.opts()...), "-f", o.format, tmps[i])
+		args = append(append(append(args, "-map", o.mapping), o.opts()...), "-f", o.muxer(), tmps[i])
 	}
 	defer func() {
 		for _, t := range tmps {
@@ -612,11 +651,26 @@ func (s *Subtitles) convert(input, charset string, outs []output, low, awaited b
 		} else if st.Size() > maxSubtitleBytes {
 			return fmt.Errorf("subtitle track too large")
 		}
+		if o.format == "webvtt" {
+			if err := srtToVTT(tmps[i], placesLines(input)); err != nil {
+				return err
+			}
+		}
 		if err := os.Rename(tmps[i], filepath.Join(s.dir, o.key)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// srtToVTT makes the SubRip file ffmpeg wrote at path the WebVTT track it
+// is cached as (cuesFromSRT). The file has no reader yet.
+func srtToVTT(path string, places bool) error {
+	data, err := readSubtitle(path)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, vttFile(cuesFromSRT(data, places)), 0o600)
 }
 
 // ShiftSubtitle moves every cue of a WebVTT or ASS track ms earlier, or
@@ -653,6 +707,7 @@ func ShiftSubtitle(data []byte, format string, ms int64) []byte {
 // key names the track; the file is written again only when its content
 // changes, so a session that restarts finds the same file.
 func (s *Subtitles) Shifted(key string, data []byte, format string, timingMs int64) (string, error) {
+	s.upToDate() // now, not once a session is drawing from the file
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return "", err
 	}
