@@ -639,6 +639,21 @@ server, and on iPad in both a regular and a compact width.
     only a swipe up opens it, while a click on Up brought up the transport
     bar instead (tvOS 27.2 simulator), and `XCUIRemote` has no swipe to
     test it with.
+  - What the app draws over Apple TV's playing picture comes and goes in a
+    `PlayerPieceLayer` (`TV/Screens/Player/PlayerPieceLayer.swift`), which
+    is shaped by four things SwiftUI does (tvOS 27.2 simulator):
+    `Transition.animation(_:)` animates only what the transition itself
+    changes, and a leaving view goes at once unless its container has an
+    `.animation(_:value:)`; an environment value set inside a transition
+    doesn't reach the modifiers around the content's outermost container;
+    a view that returns while it is still leaving is turned round, so its
+    `.task` and `onAppear` don't run again; and a leaving button that is
+    disabled takes no press but keeps focus until it is gone, unless what
+    arrives takes it. Neither a `@FocusState` set to nothing nor
+    `UIFocusSystem.requestFocusUpdate(to:)` on the player moved it sooner,
+    so a piece leaves in 180 ms at most. `-playerSlowMotion 20` (debug
+    builds, on the fakes) makes them 20 times as long, for a test to press
+    in the middle of one (`TVUITests/PlayerMotionTests.swift`).
   - tvOS's keyboard screen opens from a button by making a hidden
     `UITextField` that can't take focus first responder (`TVKeyboardScreen`
     in `TV/Components`); Done reaches `textFieldShouldReturn` and

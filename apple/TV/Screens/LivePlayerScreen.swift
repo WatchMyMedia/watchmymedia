@@ -192,28 +192,8 @@ private struct TVLivePlayerContent: View {
                 TVLiveGuideScreen(repository: services.liveTV, extras: extras, overPicture: true)
                     .transition(.opacity)
             }
-            if let problem, previewPanel == nil {
-                problemSheet(problem)
-            } else if model.overlay == .stillWatching {
-                TVSheet(width: 900) {
-                    Text("Are you still watching?").font(.tv(.title3)).foregroundStyle(Palette.text)
-                    Text("Live TV stops in \(model.state.stillWatchingSeconds) seconds so the tuner is free for someone else.")
-                        .font(.tv(.body)).foregroundStyle(Palette.textSecondary)
-                    VStack(spacing: 12) {
-                        TVSheetRow(title: "Keep watching", symbol: .play) { model.answerStillWatching(keepWatching: true) }
-                            .focused($focused, equals: "keep")
-                            .accessibilityLabel("Keep watching")
-                            .accessibilityIdentifier("live-keep-watching")
-                        // Stop, as the film player's prompt names it.
-                        TVSheetRow(title: "Stop", symbol: .stop) { model.answerStillWatching(keepWatching: false) }
-                            .accessibilityLabel("Stop")
-                            .accessibilityIdentifier("live-stop-watching")
-                    }
-                    .padding(.top, 8)
-                    .focusSection()
-                }
-                .defaultFocus($focused, "keep", priority: .userInitiated)
-            }
+            PlayerPieceLayer(.prompt, previewPanel == nil ? problem : nil, content: problemSheet)
+            PlayerPieceLayer(.prompt, stopsIn, content: stillWatchingSheet)
             if let previewPanel, model.overlay == nil || problem != nil {
                 // The fake player has no AVPlayerItem, so AVKit cannot open its
                 // native tabs; and a channel that can't play shows Other
@@ -263,6 +243,33 @@ private struct TVLivePlayerContent: View {
         return banner
     }
 
+    /// The seconds until Live TV stops by itself, while it asks whether anyone is watching.
+    private var stopsIn: Int? {
+        guard model.overlay == .stillWatching, problem == nil || previewPanel != nil else { return nil }
+        return model.state.stillWatchingSeconds
+    }
+
+    private func stillWatchingSheet(seconds: Int) -> some View {
+        TVSheet(width: 900) {
+            Text("Are you still watching?").font(.tv(.title3)).foregroundStyle(Palette.text)
+            Text("Live TV stops in \(seconds) seconds so the tuner is free for someone else.")
+                .font(.tv(.body)).foregroundStyle(Palette.textSecondary)
+            VStack(spacing: 12) {
+                TVSheetRow(title: "Keep watching", symbol: .play, rest: .main) { model.answerStillWatching(keepWatching: true) }
+                    .focused($focused, equals: "keep")
+                    .accessibilityLabel("Keep watching")
+                    .accessibilityIdentifier("live-keep-watching")
+                // Stop, as the film player's prompt names it.
+                TVSheetRow(title: "Stop", symbol: .stop, rest: .bare) { model.answerStillWatching(keepWatching: false) }
+                    .accessibilityLabel("Stop")
+                    .accessibilityIdentifier("live-stop-watching")
+            }
+            .padding(.top, 8)
+            .focusSection()
+        }
+        .defaultFocus($focused, "keep", priority: .userInitiated)
+    }
+
     /// Why the channel can't play, then what can be done, the first focused.
     private func problemSheet(_ problem: TVLiveProblem) -> some View {
         TVSheet {
@@ -272,7 +279,7 @@ private struct TVLivePlayerContent: View {
             Text(problem.why).font(.tv(.body)).foregroundStyle(Palette.textSecondary)
             VStack(spacing: 12) {
                 ForEach(Array(problem.rows.enumerated()), id: \.element.id) { index, row in
-                    TVSheetRow(title: row.title, value: row.value) { perform(row.action) }
+                    TVSheetRow(title: row.title, value: row.value, rest: index == 0 ? .main : .bare) { perform(row.action) }
                         .focused($focused, equals: index == 0 ? "problem-first" : "problem-\(index)")
                         .accessibilityIdentifier(identifier(row.action))
                 }

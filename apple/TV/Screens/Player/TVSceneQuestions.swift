@@ -25,29 +25,34 @@ struct TVSceneQuestionRow: View {
     @State private var cut = RowCut()
     @FocusState private var focus: SceneQuestion?
 
-    /// The black behind the row, from the top of the screen.
-    private static let scrimHeight: CGFloat = 400
-    /// Room in the scrolling row for a focused chip's lift.
+    /// The sparkle, and each question under it.
+    private static let height: CGFloat = 72
+    private static let spacing: CGFloat = 28
+    /// The black behind the row, holding down to the questions' foot: with
+    /// no box of their own, their words read over a white picture by it alone.
+    private static let shade = PlayerTopShade(foot: TVLayout.safeTop + height * 2 + spacing, height: 460)
+    /// Room in the scrolling row for a focused question's lift, and above and below it for its shadow.
     private static let lift: CGFloat = 30
+    private static let shadow: CGFloat = 70
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: Self.spacing) {
             HStack(spacing: 20) {
                 TVQuestionsSparkle()
-                Text(AIWords.sceneRowLabel).font(.tv(.callout)).foregroundStyle(Palette.text).lineLimit(1)
+                Text(AIWords.sceneRowLabel).font(.tv(.callout)).foregroundStyle(Palette.text).lineLimit(1).bareWordsShadow()
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("scene-questions-head")
             questions
         }
+        .slidesWithPiece()
         .padding(.horizontal, TVLayout.gutter)
         .padding(.top, TVLayout.safeTop)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(alignment: .top) {
-            LinearGradient(stops: [.init(color: .black.opacity(0.85), location: 0), .init(color: .black.opacity(0.55), location: 0.48), .init(color: .clear, location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: Self.scrimHeight)
+            Self.shade.gradient
+                .frame(height: Self.shade.height)
                 .ignoresSafeArea()
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -60,20 +65,20 @@ struct TVSceneQuestionRow: View {
         .accessibilityIdentifier("scene-questions")
     }
 
-    /// The questions as chips, then Ask something else…, in a row that
+    /// The questions with no box until focus, then Ask something else…, in a row that
     /// scrolls inside the safe area when it runs past it; a cut end fades.
     private var questions: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 20) {
+            HStack(spacing: TVPlayerButtonStyle.spacing) {
                 ForEach(SceneQuestion.offered, id: \.self) { question in
                     Button { ask(question, nil) } label: { Text(AIWords.question(question)) }
-                        .buttonStyle(TVChipStyle(selected: false, height: 72))
+                        .buttonStyle(TVPlayerButtonStyle(shape: .chip, height: Self.height))
                         .focused($focus, equals: question)
                         .accessibilityIdentifier("scene-question-\(question.rawValue)")
                 }
                 // The microphone inside the words: a focused chip lifts an Image beside them.
                 Button { typing = true } label: { Text("\(Image(systemName: "mic.fill")) \(AIWords.askSomethingElse)") }
-                    .buttonStyle(TVChipStyle(selected: false, height: 72))
+                    .buttonStyle(TVPlayerButtonStyle(shape: .chip, height: Self.height))
                     .focused($focus, equals: .own)
                     .accessibilityLabel(AIWords.askSomethingElse)
                     .accessibilityIdentifier("scene-question-own")
@@ -85,7 +90,7 @@ struct TVSceneQuestionRow: View {
                             .accessibilityHidden(true)
                     }
             }
-            .padding(.vertical, Self.lift)
+            .padding(.vertical, Self.shadow)
         }
         .scrollIndicators(.hidden)
         .contentMargins(.horizontal, Self.lift, for: .scrollContent)
@@ -93,7 +98,7 @@ struct TVSceneQuestionRow: View {
         // On the scroll view's own frame, which reaches past the gutter for the lift.
         .mask { cut.mask(fade: 200) }
         .padding(.horizontal, -Self.lift)
-        .padding(.vertical, -Self.lift)
+        .padding(.vertical, -Self.shadow)
         .focusSection()
     }
 }
@@ -257,6 +262,7 @@ struct TVSceneAnswer: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(hex: 0x141416).opacity(0.97).ignoresSafeArea())
         .overlay(alignment: .leading) { Rectangle().fill(.white.opacity(0.08)).frame(width: 2).ignoresSafeArea() }
+        .slidesWithPiece()
     }
 
     @ViewBuilder private var content: some View {
