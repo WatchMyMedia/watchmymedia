@@ -206,8 +206,8 @@ func (c *Client) discover(ctx context.Context) (Device, Secret, error) {
 // tunerModel says whether a model number is one of SiliconDust's tuners:
 // CONNECT and PRIME (HDHR5-4K, HDHR4-2US, HDHR3-CC), FLEX (HDFX-4K,
 // HDFX-2US), SCRIBE (HDVR-4K-1TB) and EXTEND (HDTC-2US). Only HDHR was
-// accepted at first, so a FLEX, SCRIBE or EXTEND that Channels DVR used
-// without trouble was turned away as not an HDHomeRun. A SERVIO (HHDD-2TB)
+// accepted at first, so a working FLEX, SCRIBE or EXTEND was turned
+// away as not an HDHomeRun. A SERVIO (HHDD-2TB)
 // stores recordings but has no tuners.
 func tunerModel(model string) bool {
 	for _, family := range []string{"HDHR", "HDFX", "HDVR", "HDTC"} {

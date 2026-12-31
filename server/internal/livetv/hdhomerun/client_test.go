@@ -92,7 +92,7 @@ func TestDeviceAndLineup(t *testing.T) {
 }
 
 // Every SiliconDust tuner family is an HDHomeRun, not just the CONNECT's
-// HDHR. A FLEX 4K was turned away as "not a tuner" while Channels DVR used it.
+// HDHR. A working FLEX 4K was turned away as "not a tuner".
 func TestEveryTunerFamily(t *testing.T) {
 	fake := hdhrtest.New(nil)
 	server := httptest.NewServer(fake)

@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// MaxBatch is the most TMDB IDs one lookup sends, as Kometa's client
-// sends them; a lookup of any size counts as one request.
+// MaxBatch is the most TMDB IDs one lookup sends; a lookup of any
+// size counts as one request.
 const MaxBatch = 100
 
 // Score is one source's score for a title, as MDBList sends it.

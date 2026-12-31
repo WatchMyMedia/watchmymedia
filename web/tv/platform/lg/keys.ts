@@ -16,8 +16,8 @@ export const LG_KEY_CODES: Readonly<Record<number, Action>> = {
 export const BACK_KEY = 461
 
 /**
- * webOS repeats a held key about 40 times a second (Kodi's webOS port
- * measured it). The app acts on one repeat every 100 ms, the pace the
+ * webOS repeats a held key about 40 times a second (as reported,
+ * not measured by us). The app acts on one repeat every 100 ms, the pace the
  * Samsung app's rows and held seeking were tuned for.
  */
 export const REPEAT_MS = 100

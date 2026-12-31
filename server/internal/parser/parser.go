@@ -49,7 +49,7 @@ type Guess struct {
 	FileTitle string `json:"fileTitle,omitempty"`
 	FileYear  *int   `json:"fileYear,omitempty"`
 	// IDs written in the show or movie folder name, or a movie's file name,
-	// as Plex, Jellyfin and Kodi read them: "{tmdb-2224}", "[tmdbid-2224]",
+	// in the styles libraries commonly use: "{tmdb-2224}", "[tmdbid-2224]",
 	// "{imdb-tt0115147}", "{tvdb=71256}". They say exactly what the file is.
 	TMDBID     int    `json:"tmdbId,omitempty"`
 	TVDBID     int    `json:"tvdbId,omitempty"`
@@ -161,8 +161,8 @@ type Extra struct {
 var trailerOfRe = regexp.MustCompile(`(?i)^(.*[^ ._-])[ ._-]+trailer$`)
 
 // ParseExtra reports whether the video file at rel, a path relative to the
-// library root, is an extra rather than library content, and whose, as
-// Jellyfin, Plex, Emby and Kodi read trailers:
+// library root, is an extra rather than library content, and whose, by
+// the names trailers commonly have:
 //   - "<movie file name>-trailer.ext" (or ".trailer", "_trailer",
 //     " trailer") next to the movie;
 //   - "trailer.ext" or "movie-trailer.ext" in the movie's own folder;
@@ -442,9 +442,8 @@ func isReleaseName(name string) bool {
 
 // findDate finds an air date in a name. A year first is read as
 // year-month-day ("2024.10.28", "20241028"). A year last can be day first,
-// as Plex and Jellyfin expect ("28.10.2024"), or month first, as Kodi reads
-// it ("10.28.2024"); when both readings are real dates, the day-first one
-// is the date and alt the other. loc is where the date is in the name.
+// ("28.10.2024"), or month first ("10.28.2024"); when both
+// readings are real dates, the day-first one is the date and alt the other. loc is where the date is in the name.
 func findDate(s string) (date, alt string, loc []int) {
 	if m := dateRe.FindStringSubmatchIndex(s); m != nil {
 		y, a, b := s[m[2]:m[3]], s[m[4]:m[5]], s[m[6]:m[7]]
@@ -484,8 +483,8 @@ func validDate(y, m, d string) string {
 	return t.Format("2006-01-02")
 }
 
-// maxEpisodeRange is the longest range a multi-episode name may cover, as
-// in Kodi; "S01E01-E99" is more likely a typo than 99 episodes in a file.
+// maxEpisodeRange is the longest range a multi-episode name may cover:
+// "S01E01-E99" is more likely a typo than 99 episodes in a file.
 const maxEpisodeRange = 50
 
 // expandEpisodes turns the trailing "E02E03" / "-E04" part of a match into

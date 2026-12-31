@@ -84,8 +84,7 @@ type Config struct {
 	TrimStats bool
 }
 
-// DefaultConfig is Tautulli's: plays under two minutes are not kept, and
-// resumed plays are grouped.
+// DefaultConfig keeps no plays under two minutes, and groups resumed plays.
 func DefaultConfig() Config {
 	return Config{MinPlay: 2 * time.Minute, Group: true}
 }

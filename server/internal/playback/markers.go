@@ -57,7 +57,7 @@ func EndMarks(chapters []probe.Chapter, durationMs int64) (credits, storyEnd int
 
 // UpNextAt is when the player should offer the next episode: at the final
 // credits when chapters mark them, otherwise shortly before the end, longer
-// for longer episodes (as Jellyfin does), but never before a post-credits
+// for longer episodes, but never before a post-credits
 // scene ends. 0 means do not offer it, for files under 10 minutes without a
 // credits mark.
 func UpNextAt(creditsMs, storyEndMs, durationMs int64) int64 {
