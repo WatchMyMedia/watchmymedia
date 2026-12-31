@@ -1341,7 +1341,8 @@ picks a channel there. ◀ opens On now, which opens on Last channel when there
 is one; ▶ and the Guide button open the guide over the picture, which keeps
 playing in its top-right corner (focus opens on what that channel has on; OK
 there changes channel and goes full screen, Back gives the full picture
-back); OK shows controls. Menu opens Quality. The remote's Last goes back to
+back); OK shows controls. Menu opens Quality, bringing the controls up under
+it when they were hidden, and closing it hides them again. The remote's Last goes back to
 the channel watched before, Record offers to record what is on (to people
 who may record; in the guide it opens the program's menu), and Guide opens
 the guide over the picture, as it opens Live TV from any other screen. In the file player, Next and Previous play the next and
@@ -1387,7 +1388,7 @@ against `cmd/livetvfixture`.
 | `app` | Application (builds `DataServices` and `PlaybackEngine`, the image loader, which also fetches the media notification's artwork; starts the Cast SDK at the first `ON_START`, `FirstForeground`; WorkManager starts on first use), the one activity for both launchers and its routing of casts and links (`IntentRouter`), the local network question for a device signed in at home and for casts (`LocalNetworkGate`), reminders' alarms (`app/reminders/`), debug builds' StrictMode (`StrictModeChecks`), the process's past exits (`AndroidDiagnostics`), manifest, icons |
 | `core:model` | Domain models and the interfaces everything builds against: `ServerRepository`, `AuthRepository`, `LibraryRepository`, `PreferencesRepository`, `PlaybackController`, `PlaybackGateway`, `LiveRepository`, `LivePlaybackController`, `AppServices`; and the pure helpers both UIs share, so the phone and the TV say the same thing: labels, dates and counts, error messages and `attempt`, play requests, deep links |
 | `core:presentation` | The ViewModels the phone and the TV share, so both pages behave alike (the Apple apps' WMMFeatures models): their state, with what loads as a `Load` (loading, failed or ready), and their one-shot events. Depends only on `core:model`, lifecycle's ViewModel and SavedStateHandle, and coroutines: no Compose, no Android UI |
-| `core:ui` | Brand tokens (`WmmColors`), Inter, the phone Material 3 theme, `LocalAppServices`, shared pieces: `Artwork`, `Badge`, `ProgressStrip`, `WatchedCheck`, `BrandMark`, `WmmIcons`, the loading skeletons' blocks, lines and sheen (`Skeleton.kt`, still with animations off), `SubtitleCues` (both players' text subtitles, in a `CaptionLook`: the person's Subtitle size, `CaptionLook.at`, on top of the phone's system caption settings), `playerKey` (both players' remote and keyboard keys), `SeekThumbnail` and `ScrubberLayout` (both players' seek thumbnails) and `CoilSeekThumbnails` (their tiles), `TrailerPage.kt` (both trailer screens' page for YouTube's player), `PRIVACY_POLICY_URL` |
+| `core:ui` | Brand tokens (`WmmColors`), Inter, the phone Material 3 theme, `LocalAppServices`, shared pieces: `Artwork`, `Badge`, `ProgressStrip`, `WatchedCheck`, `BrandMark`, `WmmIcons`, the loading skeletons' blocks, lines and sheen (`Skeleton.kt`, still with animations off), `rememberReducedMotion` (whether the device's animations are off), `SubtitleCues` (both players' text subtitles, in a `CaptionLook`: the person's Subtitle size, `CaptionLook.at`, on top of the phone's system caption settings), `playerKey` (both players' remote and keyboard keys), `SeekThumbnail` and `ScrubberLayout` (both players' seek thumbnails) and `CoilSeekThumbnails` (their tiles), `TrailerPage.kt` (both trailer screens' page for YouTube's player), `PRIVACY_POLICY_URL` |
 | `core:fake` | In-memory fakes of every interface, with the mockups' sample library and a pretend player (tests, previews, the player harnesses, `-Pfakes=true`) |
 | `core:api` | Client generated from `../api/openapi-3.0.json` |
 | `core:data` | Real repositories: servers (DataStore, mDNS), sign-in and pairing, library, preferences, the server's event stream, playback API calls (`DataServices`) |
@@ -1720,6 +1721,32 @@ minutes of playing a file, before and after a change.
   floats over every screen, like the reminder banner, passes
   `overlay = true`, so it also comes before a page opened after it. A
   `TvDialog` gets Back from its own window.
+- **The TV players' controls**: the file player, Live TV and a channel cast
+  from a phone draw them from one set of parts, in `tv`'s `player` package.
+  - A control (`PlayerControl`, in a `PlayerControls` line) is a picture, a
+    name and under it what it is set to, with no box; the shade over the
+    video gives the contrast. A long value ends in an ellipsis at its own
+    limit, so it never moves the controls after it; where larger text leaves
+    no room, values go before names. TalkBack reads all of it either way.
+    Pause and Play are a picture until they have focus, which names them.
+    What has to be seen without focus (Skip intro, Play now, a prompt's
+    main answer) keeps the burgundy.
+  - The focus ring is drawn once by the line (`ControlRing`) and glides to
+    the next control. Focus itself has already moved: a key pressed in mid
+    glide turns the ring round from where it is.
+  - Quality's choices open in a menu above its control (`QualityMenu`), and
+    a choice leaves it open; a longer list opens a panel at the side. The
+    controls stay up behind either when it was opened from them, faded back
+    with the one it came from tinted: to be seen only, with no focus, no
+    pointer and nothing for TalkBack. The ring is only ever focus.
+  - What comes and goes over the video uses `Revealed` or `Sliding`, with
+    its distance and times from `Slide`. Content on its way out has already
+    left the composition and what fades is a picture of it, so focus never
+    rests on something leaving. Values that animate are read only while
+    drawing, which `PlayerRecompositionTest` holds. With the TV's animations
+    off (`rememberReducedMotion`) nothing slides or glides.
+  - `PlayerHarnessActivity` (debug builds) opens the file player on the fakes
+    at a given place and scene; its notes list the extras.
 - **Pointer remotes** (Google TV's, or a mouse): the app declares
   `android.software.leanback.supports_touch` (a `<property>` in `app`'s
   manifest), which tells Google TV it handles a pointer's moves, clicks and
