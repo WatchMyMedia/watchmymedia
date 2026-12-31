@@ -997,7 +997,9 @@ measured on the GPU says nothing of it. Another machine's failures count
 apart (`failedOn`), and its GPU rests by the same `Rest` (`Resting`). The
 tests' stand-in (`newFailingGPU`) takes Quick Sync's arguments, converts with
 libx264, and fails on cue by the way a run converts; no real GPU's failure
-has been through this.
+has been through this. Live TV has its own way (`Sessions.hardwareFailed`): the
+Automatic session's next outputs encode on the processor, and `tickAutomatic`
+replaces the one that failed, once.
 
 **Workers.** A worker joins with a key (`internal/workers/keys.go`) and a
 name; what an admin sets for it (paused, a limit, allowed to convert on its

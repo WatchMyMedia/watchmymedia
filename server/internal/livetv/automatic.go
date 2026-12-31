@@ -47,19 +47,24 @@ type LiveMeasurement struct {
 type liveAuto struct {
 	adaptive       bool
 	ladderDisabled bool
-	initialBps     int64
-	remote         bool
-	proposals      chan playback.StepChange
-	policy         playback.AutoState
-	source         SourceInfo
-	currentID      string
-	pendingID      string
-	pendingAt      time.Time
-	pendingTo      string
-	preparing      bool
-	nextGen        uint64
-	blockedTo      string
-	blockedAt      time.Time
+	// onProcessor is set once a hardware encoder failed one of the outputs:
+	// the ones after it encode on the processor. replaced says the output
+	// that failed has been given its one replacement.
+	onProcessor bool
+	replaced    bool
+	initialBps  int64
+	remote      bool
+	proposals   chan playback.StepChange
+	policy      playback.AutoState
+	source      SourceInfo
+	currentID   string
+	pendingID   string
+	pendingAt   time.Time
+	pendingTo   string
+	preparing   bool
+	nextGen     uint64
+	blockedTo   string
+	blockedAt   time.Time
 }
 
 func autoActual(quality, mode string) string {
@@ -252,7 +257,7 @@ func (m *Sessions) startAutoOutput(s *session, quality string) (SessionView, err
 
 func (m *Sessions) startAutoOutputKind(s *session, quality, kind string) (SessionView, error) {
 	m.mu.Lock()
-	remote := s.auto.remote
+	remote, onProcessor := s.auto.remote, s.auto.onProcessor
 	m.mu.Unlock()
 	request := "auto-" + newID()
 	child, err := m.startShared(s.ctx, s.owner, s.view.Channel.ID, quality, request, s.view.ClientName,
@@ -280,6 +285,12 @@ func (m *Sessions) startAutoOutputKind(s *session, quality, kind string) (Sessio
 			s.auto.ladderDisabled = true
 			m.mu.Unlock()
 			return m.startAutoOutputKind(s, quality, "")
+		}
+		m.mu.Lock()
+		again := s.auto.onProcessor && !onProcessor && s.ctx.Err() == nil
+		m.mu.Unlock()
+		if again {
+			return m.startAutoOutputKind(s, quality, kind)
 		}
 		return SessionView{}, err
 	}
@@ -311,6 +322,9 @@ func (m *Sessions) prepareAutoOutput(s *session, change playback.StepChange) {
 	current := a.currentID
 	streamBps := a.policy.StreamBps
 	forceReplace := a.ladderDisabled && s.view.Adaptive != nil
+	// An output that failed plays nothing, and may still hold the place its
+	// replacement needs.
+	failed := m.items[current] != nil && m.items[current].view.State == "failed"
 	m.mu.Unlock()
 	quality := autoOutputQuality(change.To)
 	if quality != "1080" && quality != "720" && quality != "480" && quality != "360" {
@@ -321,7 +335,7 @@ func (m *Sessions) prepareAutoOutput(s *session, change playback.StepChange) {
 	stoppedOld := false
 	// A downgrade must still work at a full process or upload budget. Stop
 	// only this viewer's old output, keep the anchor tuner, then retry once.
-	down := forceReplace || playback.StepByID(quality).MaxBitrate < streamBps && change.To != "original"
+	down := forceReplace || failed || playback.StepByID(quality).MaxBitrate < streamBps && change.To != "original"
 	if err != nil && down && (errors.Is(err, playback.ErrTooManySessions) || errors.Is(err, upload.ErrLimit)) && current != "" {
 		m.mu.Lock()
 		if a.currentID == current {
@@ -423,14 +437,22 @@ func (m *Sessions) tickAutomatic(s *session, now time.Time) {
 	}
 	if dead {
 		m.mu.Lock()
-		recover := s.view.Adaptive != nil && !a.ladderDisabled
-		if recover {
+		change := playback.StepChange{From: s.view.ActualQuality}
+		switch {
+		case s.view.Adaptive != nil && !a.ladderDisabled:
 			a.ladderDisabled = true
+			change.To, change.Reason = "720", "adaptive output failed"
+		case a.onProcessor && !a.replaced:
+			a.replaced = true
+			change.To, change.Reason = change.From, "hardware encoder failed"
+		}
+		recover := change.To != ""
+		if recover {
 			a.preparing = true
 		}
 		m.mu.Unlock()
 		if recover {
-			m.prepareAutoOutput(s, playback.StepChange{From: s.view.ActualQuality, To: "720", Reason: "adaptive output failed"})
+			m.prepareAutoOutput(s, change)
 			return
 		}
 		m.fail(s, "output_failed")

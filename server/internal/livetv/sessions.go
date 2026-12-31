@@ -1099,7 +1099,9 @@ func (m *Sessions) run(s *session) {
 	// sound settings choose no encoder and probe none.
 	encoder := "libx264"
 	if !s.producer && plan.Mode == "video" {
-		encoder = selectLiveEncoder(s.ctx, m.opts.FFmpeg, caps, s.profile != nil)
+		if !m.encodesOnProcessor(s) {
+			encoder = selectLiveEncoder(s.ctx, m.opts.FFmpeg, caps, s.profile != nil)
+		}
 		if encoder == "libx264" {
 			reservation.OnProcessor()
 		}
@@ -1178,6 +1180,8 @@ func (m *Sessions) run(s *session) {
 		reason := "encoder_failed"
 		if reader.ended.Load() {
 			reason = "signal_lost"
+		} else if err != nil && s.ctx.Err() == nil && encoder != "libx264" {
+			m.hardwareFailed(s, encoder, err)
 		}
 		_ = body.Close()
 		_ = input.Close()
@@ -1256,6 +1260,37 @@ func (m *Sessions) run(s *session) {
 			}
 		}
 	}
+}
+
+// viewerLocked is the Automatic session s is an output of, else s.
+func (m *Sessions) viewerLocked(s *session) *session {
+	if parent := m.items[s.parentID]; parent != nil {
+		return parent
+	}
+	return s
+}
+
+// hardwareFailed notes that encoder failed s part way: a viewer on
+// Automatic is moved to an output made on the processor (tickAutomatic),
+// and the GPU may rest, as after a film's failure.
+func (m *Sessions) hardwareFailed(s *session, encoder string, err error) {
+	m.mu.Lock()
+	viewer := m.viewerLocked(s)
+	if viewer.auto != nil {
+		viewer.auto.onProcessor = true
+	}
+	id, user := viewer.view.ID, viewer.owner.UserID
+	m.mu.Unlock()
+	m.playback.LiveEncoderFailed(id, user, encoder, err)
+}
+
+// encodesOnProcessor reports whether a hardware encoder already failed the
+// viewer s is for.
+func (m *Sessions) encodesOnProcessor(s *session) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	viewer := m.viewerLocked(s)
+	return viewer.auto != nil && viewer.auto.onProcessor
 }
 
 // Negotiating clients only use hardware after the actual interlaced live HLS

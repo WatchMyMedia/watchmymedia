@@ -6,15 +6,21 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"watchmymedia/server/internal/activity"
+	"watchmymedia/server/internal/ffexec/ffexectest"
 	"watchmymedia/server/internal/livetv"
 	"watchmymedia/server/internal/livetv/hdhomerun"
 	"watchmymedia/server/internal/livetv/hdhomerun/hdhrtest"
+	"watchmymedia/server/internal/logline/linetest"
 	"watchmymedia/server/internal/playback"
 )
 
@@ -556,6 +562,105 @@ func TestAutomaticLiveFailedSwitchAtFullLimitReleasesSource(t *testing.T) {
 	waitFictionalTunerIdle(t, ctx, f.fake)
 	if active, peak, _ := f.fake.Counts(); active != 0 || peak != 1 || pm.Running() != 0 {
 		t.Fatalf("failed replacement leaked tuner/process: %d/%d/%d", active, peak, pm.Running())
+	}
+}
+
+// A GPU that fails part way through a channel moves a viewer on Automatic to
+// an output made on the processor: the same session and quality, the tuner
+// left as it is, and no other place in the limit taken.
+func TestAutomaticLiveMovesToTheProcessorWhenTheGPUFails(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not available")
+	}
+	// The stand-in's VideoToolbox is libx264. It passes the check a live
+	// encoder gets, and fails the channel once the file fail is there.
+	dir := t.TempDir()
+	fail, bin := filepath.Join(dir, "fail"), filepath.Join(dir, "ffmpeg")
+	if err := ffexectest.WriteScript(bin, `#!/bin/sh
+hardware=no
+for a; do case "$a" in h264_videotoolbox) [ $hardware = no ] && hardware=yes ;; *watchmymedia-live-probe-*) hardware=check ;; esac; done
+n=$#
+while [ $n -gt 0 ]; do
+  a=$1; shift; n=$((n - 1))
+  case "$a" in
+  h264_videotoolbox) a=libx264 ;;
+  -realtime) shift; n=$((n - 1)); continue ;;
+  esac
+  set -- "$@" "$a"
+done
+[ $hardware = yes ] || exec '`+ffmpeg+`' "$@"
+'`+ffmpeg+`' "$@" <&0 &
+pid=$!
+trap 'kill -9 $pid' TERM INT
+while kill -0 $pid 2>/dev/null; do
+  if [ -f '`+fail+`' ]; then
+    kill -9 $pid
+    echo "[h264_videotoolbox @ 0x1] Error: cannot create compression session: -12915" >&2
+    exit 1
+  fi
+  sleep 0.1
+done
+`); err != nil {
+		t.Fatal(err)
+	}
+	f := setup(t, hdhrtest.Broadcast("ffmpeg"))
+	log, logged := linetest.New()
+	pm := playback.NewManager(bin, t.TempDir(), playback.Capabilities{Encoders: []string{"libx264", "h264_videotoolbox"}, Encoder: "h264_videotoolbox", HWAccel: "videotoolbox"}, time.Minute, 1, log)
+	t.Cleanup(pm.StopAll)
+	owner := livetv.Owner{UserID: f.actor.UserID, SignInID: "fictional-gpu-viewer", Name: f.actor.Name, Admin: true}
+	sessions := livetv.NewSessions(f.live, pm, livetv.SessionOptions{FFmpeg: bin, Dir: t.TempDir(), ShareSources: true, Log: log,
+		Validate: func(context.Context, string) (livetv.Owner, error) { return owner, nil }})
+	t.Cleanup(sessions.Close)
+	sessions.SetSharedSourceInput(f.s.JoinLive)
+	sessions.SetRecordingInput(f.s.sharing, f.s.LiveInput)
+	f.s.sessions = sessions
+	profile := &livetv.LiveProfile{SegmentFormats: []string{"mpegts"}, VideoCodecs: []string{"h264"},
+		AudioCodecs: []string{"ac3"}, Interlaced: true, MaxHeight: 1080, MaxBitrate: 8_000_000}
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	defer cancel()
+	started, err := sessions.StartAutomatic(ctx, owner, f.channels[0].ID, "auto-gpu", "Web", profile, 50_000_000, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, err := sessions.WaitReady(ctx, owner, started.ID)
+	if err != nil || ready.State != "playing" || ready.Mode != "video" {
+		t.Fatalf("initial output: %+v %v", ready, err)
+	}
+	if err := os.WriteFile(fail, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	view := ready
+	for view.Directive == nil {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("no output replaced the failed one: %+v\n%q", view, logged.Texts())
+		case <-time.After(100 * time.Millisecond):
+		}
+		if view, err = sessions.Status(ctx, owner, started.ID); err != nil || view.State == "failed" {
+			t.Fatalf("the channel ended with its encoder: %+v %v\n%q", view, err, logged.Texts())
+		}
+	}
+	view, err = sessions.HeartbeatAutomatic(ctx, owner, started.ID, false, true,
+		livetv.LiveMeasurement{State: "playing", SwitchGeneration: view.Directive.Generation})
+	if err != nil || view.ID != started.ID || view.OutputGeneration != 2 || view.ActualQuality != ready.ActualQuality || view.State != "playing" {
+		t.Fatalf("after the GPU failed: %+v %v", view, err)
+	}
+	if of := logged.Of("live encoder failed"); len(of) != 1 || of[0].Attr("encoder") != "h264_videotoolbox" {
+		t.Fatalf("logged %q", logged.Texts())
+	}
+	if got := pm.LiveCapabilities(ctx).Encoder; got != "libx264" {
+		t.Fatalf("a channel opened while the GPU rests encodes with %s\n%q", got, logged.Texts())
+	}
+	if active, peak, opens := f.fake.Counts(); active != 1 || peak != 1 || opens != 1 || pm.Running() != 1 {
+		t.Fatalf("the replacement changed resources: tuner %d/%d/%d, %d running", active, peak, opens, pm.Running())
+	}
+	if err := sessions.Stop(owner, started.ID); err != nil {
+		t.Fatal(err)
 	}
 }
 

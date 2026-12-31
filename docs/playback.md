@@ -168,8 +168,9 @@ rests the GPU: for 30 seconds new plays convert on the processor, then twice as 
 it fails again, up to 15 minutes, until it converts a minute of video without failing. After
 three of the longest rests the server tests its encoders again. A file that can't be read counts
 against neither. The server log says what failed, with the encoder and whether the cause was
-the file, the device or not known. A Live TV channel whose encoder fails still ends; one opened
-while the GPU rests converts on the processor.
+the file, the device or not known. A Live TV channel on Automatic moves to the
+processor at the same quality without giving up its tuner. At a fixed quality it ends, and one
+opened while the GPU rests converts on the processor.
 In Settings → Transcoding, choose the backend, then enter its device index and choose
 **Apply GPU**. Leave the field blank to restore the backend default. **Check again** reruns
 the probes; **Probe details** shows their results and failures. New plays use the saved

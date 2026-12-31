@@ -88,6 +88,11 @@ func causeOf(tail, path string) failureCause {
 	if _, err := os.Stat(path); err != nil {
 		return causeSource
 	}
+	return causeSaid(tail)
+}
+
+// causeSaid is what ffmpeg's own words say was at fault.
+func causeSaid(tail string) failureCause {
 	said := strings.ToLower(tail)
 	says := func(m string) bool { return strings.Contains(said, m) }
 	switch {
@@ -540,6 +545,14 @@ func (m *Manager) gpuFailed(key playKey, cause failureCause, encoder string) {
 		m.detectAgain()
 	case rest > 0:
 		m.log.Warn("the GPU rests: new plays convert on the processor meanwhile", "encoder", encoder, "cause", cause.String(), "rest", rest.Round(time.Second))
+	}
+}
+
+// LiveEncoderFailed notes that encoder failed a Live TV session while the
+// broadcast went on, for the GPU to rest as when it fails a film.
+func (m *Manager) LiveEncoderFailed(session string, userID int64, encoder string, err error) {
+	if cause := causeSaid(tailOf(err)); cause != causeSource {
+		m.gpuFailed(playKey{session, userID}, cause, encoder)
 	}
 }
 
