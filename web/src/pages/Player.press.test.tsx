@@ -341,6 +341,15 @@ describe('what the web’s player tells the server’s log', () => {
 describe('a stream the server no longer has', () => {
   const asked = () => server.to('POST', '/api/files/7/playback').map((r) => r.body as Record<string, unknown>)
   const gone = (status = 404) => fails('fragLoadError', true, { response: { code: status } })
+  /** How often the server was asked whether it still has a stream. */
+  const checks = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('.m3u8')).length
+  /** The server takes its time over the next stream; the function returned has it answer. */
+  const held = () => {
+    let answer = () => {}
+    server.on('POST', '/api/files/{id}/playback', () => new Promise((resolve) => { answer = () => resolve({ status: 200, body: { ...decision, sessionId: 's9', url: '/api/playback/s9/master.m3u8' } }) }))
+    return async () => { answer(); await settle() }
+  }
+  const refusedWith = (status: number, detail: string) => server.on('POST', '/api/files/{id}/playback', () => ({ status, body: { title: 'x', status, detail } }))
   /** Each playback decision is another session of the same play. */
   beforeEach(() => {
     let sessions = 0
@@ -470,11 +479,76 @@ describe('a stream the server no longer has', () => {
     expect(asked().map((r) => r.subtitleId)).toEqual([undefined, 's3'])
   })
 
-  it('says why when the server is too busy to give another', async () => {
-    await playing()
-    server.on('POST', '/api/files/{id}/playback', () => ({ status: 503, body: { title: 'Service Unavailable', status: 503, detail: 'Too many conversions are running.' } }))
+  it.each([['the old buffer has played to', 'timeupdate', 108], ['somebody jumped to', 'seeking', 3_000]])('goes on from where %s meanwhile', async (_, says, to) => {
+    await playing(100)
+    const give = held()
+    playlist = 404
+    await fails('fragLoadError', false, { response: { code: 404 } })
+    await settle()
+    expect(asked().at(-1)).toMatchObject({ startMs: 100_000 })
+    video.at.position = to
+    await video.says(says)
+    await give()
+    expect(StandInHls.last.config).toMatchObject({ startPosition: to })
+  })
+
+  it('is asked for where the server started it, when it ends before its first picture', async () => {
+    server.on('POST', '/api/files/{id}/playback', () => ({ status: 200, body: { ...decision, startMs: 600_000, resumeMs: 600_000 } }))
+    video.at.ready = 0
+    await open()
+    const first = asked().length
     await gone()
+    expect(asked()).toHaveLength(first + 1)
+    expect(asked().at(-1)).toMatchObject({ startMs: 600_000 })
+  })
+
+  it('says why when the server is too busy to give another, and goes on saying it', async () => {
+    await playing()
+    refusedWith(503, 'Too many conversions are running.')
+    playlist = 404
+    await gone()
+    await video.says('waiting')
+    for (let n = 0; n < 4; n++) { await pass(6_000); await settle() }
     expect(message()).toBe('Too many conversions are running.')
+    expect(asked()).toHaveLength(2)
+  })
+
+  it('is not what plays once a change somebody chose was refused', async () => {
+    await playing()
+    refusedWith(429, 'Choose a lower quality.')
+    await press(labelled('Quality'))
+    await press(choice('720p'))
+    playlist = 404
+    await video.says('waiting')
+    for (let n = 0; n < 4; n++) { await pass(6_000); await settle() }
+    expect(message()).toBe('Choose a lower quality.')
+    expect(asked()).toHaveLength(2)
+  })
+
+  it('is not asked about once playback has failed, nor while the browser waits for a press', async () => {
+    await playing()
+    await video.says('waiting')
+    await fails('bufferAppendError', true)
+    playlist = 404
+    await pass(60_000)
+    expect(message()).toBe('Playback error: bufferAppendError')
+    expect(checks()).toBe(0)
+    await act(async () => opened?.root.unmount())
+    Object.assign(video.at, { refuses: true, paused: true })
+    await open()
+    await pass(60_000)
+    expect(checks()).toBe(0)
+  })
+
+  it('is not asked about for a start or a seek that takes two seconds', async () => {
+    await open()
+    await pass(1_000)
+    await video.says('playing', 'timeupdate')
+    await pass(20_000)
+    Object.assign(video.at, { position: 3_000, seeking: true })
+    await video.says('seeking', 'waiting')
+    await pass(2_000)
+    expect(checks()).toBe(0)
   })
 
   it.each([401, 403, 500, 503])('is not what %s says', async (status) => {
@@ -494,7 +568,7 @@ describe('a stream the server no longer has', () => {
       await pass(30_000)
       expect(asked()).toHaveLength(1)
       await video.says('waiting')
-      await pass(1_000)
+      await pass(3_000)
       expect(asked()).toHaveLength(2)
       expect(asked()[1]).toMatchObject({ playId: 'play-1', startMs: 1_234_000 })
       expect(file()).toBe('/api/playback/s2/master.m3u8')
@@ -530,8 +604,9 @@ describe('a stream the server no longer has', () => {
     it('is told from a slow connection, which the server is asked about every five seconds', async () => {
       await playing()
       await video.says('waiting')
-      await pass(11_000)
-      expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('.m3u8'))).toHaveLength(2)
+      await pass(2_000)
+      expect(checks()).toBe(0)
+      for (const n of [1, 2]) { await pass(5_000); expect(checks()).toBe(n) }
       expect(asked()).toHaveLength(1)
       expect(message()).toBeUndefined()
     })
@@ -539,15 +614,13 @@ describe('a stream the server no longer has', () => {
     it('is not missed when somebody’s own choice let go of it', async () => {
       await playing()
       await press(labelled('Quality'))
-      let give = () => {}
-      server.on('POST', '/api/files/{id}/playback', () => new Promise((resolve) => { give = () => resolve({ status: 200, body: { ...decision, sessionId: 's9', url: '/api/playback/s9/master.m3u8' } }) }))
+      const give = held()
       await press(choice('720p'))
       playlist = 404
       await video.says('waiting')
       await pass(6_000)
       expect(asked()).toHaveLength(2)
-      give()
-      await settle()
+      await give()
       expect(file()).toBe('/api/playback/s9/master.m3u8')
       expect(asked()).toHaveLength(2)
     })

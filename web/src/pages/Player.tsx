@@ -59,6 +59,8 @@ import { hasFeature } from '../lib/ai/words'
 const VOLUME_KEY = 'wmm.player.volume'
 /** How often the server is asked whether it still has the stream while the picture waits for it. */
 const STREAM_CHECK_MS = 5_000
+/** How long the picture waits before it is asked at all. */
+const STREAM_WAIT_MS = 3_000
 /** A stream failed; gone: the server no longer has it. Says whether playback goes on, with another. */
 type OnFatal = (reason: string, gone: boolean) => boolean
 
@@ -363,10 +365,13 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
         if (!video) return
         // Taking the old stream away pauses the video.
         const stayPaused = opts.restart && video.paused
+        const whole = d.protocol === 'file' || d.playlist === 'vod'
+        // The old stream's buffer played on while the server got this one ready, and the viewer may have jumped.
+        if (opts.restart && whole) from = posRef.current
         posRef.current = from
         stream.current = d.protocol === 'hls' ? { url: d.url, onFatal } : undefined
+        streamCheckAt.current = performance.now() + STREAM_CHECK_MS
         const src = token ? withToken(d.url, token) : d.url
-        const whole = d.protocol === 'file' || d.playlist === 'vod'
         meter.asked(performance.now())
         hlsRef.current?.destroy()
         hlsRef.current = null
@@ -437,7 +442,10 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
         setError(null)
         const upgrade = !!(prev?.auto && o.switchGeneration && o.switchTarget && higherStep(prev.auto.step, o.switchTarget))
         try {
-          if (prev?.sessionId && !upgrade) void stopPlayback(prev.sessionId)
+          if (prev?.sessionId && !upgrade) {
+            stream.current = undefined
+            void stopPlayback(prev.sessionId)
+          }
           const selection = subtitleWork.intent.request()
           const sub = o.subtitleId ?? selection.subtitleId
           const subTrack = prev?.subtitles.find((s) => s.id === sub)
@@ -463,7 +471,11 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             if (d.sessionId && d.sessionId !== installedSession.current) void stopPlayback(d.sessionId)
             return
           }
-          const stop = (reason: string) => { setError(reason); return false }
+          const stop = (reason: string) => {
+            stream.current = undefined
+            setError(reason)
+            return false
+          }
           const restore = () => {
             const pending = pendingSwitch.current
             if (!pending || pending.generation !== o.switchGeneration || !active.current || sequence !== loadSequence.current) return
@@ -733,6 +745,10 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       events.current?.playing(meter.startupMs)
       report('playing')
     }
+    // Most waits are over before the server need be asked about the stream.
+    const waits = () => {
+      if (stateRef.current !== 'buffering') streamCheckAt.current = Math.max(streamCheckAt.current, performance.now() + STREAM_WAIT_MS)
+    }
     const onWaiting = () => {
       // A moment's wait at a hole in the buffer is not a stall of the link.
       if (!waitingAtJoint(video.buffered, video.currentTime) && meter.waiting(performance.now()) && autoRef.current && atFloor.current && !floorNoted.current) {
@@ -740,10 +756,12 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
         setNote('Your connection is too slow to play this smoothly.')
       }
       events.current?.waiting()
+      waits()
       report('buffering')
     }
     const onSeeking = () => {
       meter.excuse()
+      waits()
       // The time itself is told only once the seek has landed, and one into a stream that is gone never does.
       if (video.readyState) posRef.current = offset + video.currentTime
     }
@@ -779,8 +797,9 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
     const tick = window.setInterval(() => {
       const now = performance.now()
       if (stateRef.current === 'playing') restarts.playing(now)
-      // Safari doesn't say that it waits for a seek.
-      if ((stateRef.current === 'buffering' || video.seeking) && stream.current && now >= streamCheckAt.current) void checkStream()
+      // Safari doesn't say that it waits for a seek. A video the browser won't start by itself waits for the viewer, not the stream.
+      const waiting = video.seeking || (stateRef.current === 'buffering' && !video.paused)
+      if (waiting && stream.current && now >= streamCheckAt.current) void checkStream()
       void beat(stateRef.current)
     }, 1000)
     video.addEventListener('timeupdate', onTime)

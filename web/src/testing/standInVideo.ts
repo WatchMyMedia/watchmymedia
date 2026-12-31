@@ -13,7 +13,7 @@ export class StandInHls {
   bandwidthEstimate = 8_000_000
   private listeners: [string, Listener][] = []
   private video?: HTMLVideoElement
-  constructor() { StandInHls.last = this }
+  constructor(readonly config?: unknown) { StandInHls.last = this }
   on(event: string, listener: Listener) { this.listeners.push([event, listener]) }
   off(event: string, listener: Listener) { this.listeners = this.listeners.filter(([on, l]) => on !== event || l !== listener) }
   tell(event: string, data: object = {}) { for (const [on, listener] of this.listeners) if (on === event) listener(event, data as never) }

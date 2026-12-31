@@ -863,8 +863,8 @@ the user asks in this conversation; see Authority in the root file.
 - **A stream can end at the server part way through a film** (its conversion
   moved to a machine whose video can't follow on): everything of it answers
   404, and the player asks for the same play again at its place, twice at
-  most until it has played on for a minute (`src/lib/play/restarts.ts`, for
-  the web, the TV app and the receiver). Don't wait for the player's error to
+  most, and twice more once it plays a minute or longer after the last
+  (`src/lib/play/restarts.ts`, for the web, the TV app and the receiver). Don't wait for the player's error to
   notice. hls.js asks for a refused piece six more times over half a minute,
   and Safari's own player for good, with no `error` event and, in a seek, no
   `waiting` either. So the web asks the server for the stream's playlist when

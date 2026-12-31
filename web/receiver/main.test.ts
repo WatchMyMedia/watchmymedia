@@ -45,6 +45,10 @@ let sent: Sent[]
 let prefs: Record<string, unknown>
 /** What the server answers for a stream's playlist. */
 let playlist: number
+/** What the server keeps waiting for: an answer about a stream's playlist, or a playback decision. */
+let held: { playlist?: Promise<void>; playback?: Promise<void> }
+/** Why the server refuses a playback decision, when it does. */
+let refusal: string | undefined
 /** More in each playback decision. */
 let more: Record<string, unknown>
 let windowListeners: Map<string, (() => void)[]>
@@ -58,10 +62,15 @@ async function serve(input: Request | string, init?: RequestInit): Promise<Respo
   const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
   const playback = url.pathname.match(/^\/api\/files\/(\d+)\/playback$/)
   if (playback) {
+    await held.playback
+    if (refusal) return new Response(JSON.stringify({ detail: refusal }), { status: 503, headers: { 'Content-Type': 'application/problem+json' } })
     const id = Number(playback[1])
     return json({ ...episode(id, id < 9 ? id + 1 : undefined), ...more })
   }
-  if (url.pathname.endsWith('.m3u8')) return new Response(null, { status: playlist })
+  if (url.pathname.endsWith('.m3u8')) {
+    await held.playlist
+    return new Response(null, { status: playlist })
+  }
   switch (`${req.method} ${url.pathname}`) {
     case 'GET /api/server': return json({ id: SERVER.id, apiLevel: 45 })
     case 'GET /api/me/preferences': return json(prefs)
@@ -128,6 +137,8 @@ async function castFile(fileId = 7, quality?: string) {
 beforeEach(async () => {
   vi.useFakeTimers()
   playlist = 200
+  held = {}
+  refusal = undefined
   more = {}
   prefs = { autoplayNext: true, skip: {}, subtitles: { mode: 'off', languages: ['en'] }, audio: { languages: ['en'] } }
   await startReceiver()
@@ -397,14 +408,78 @@ describe('a stream the server no longer has', () => {
     expect(sent.filter((r) => r.body?.state === 'stopped')).toHaveLength(1)
   })
 
-  it('stays paused', async () => {
+  it('stays paused, though the player is idle for a moment before it says the stream ended', async () => {
     await castFile()
     player().pause()
     playlist = 404
     await failsAt(100)
+    await vi.advanceTimersByTimeAsync(1_000)
+    player().state = 'IDLE'
     await failsAt(100)
     expect(playbackAsked(7)).toHaveLength(3)
     expect(player().state).toBe('PAUSED')
+  })
+
+  /** Keeps the server from answering; the function returned lets it, and what follows happen. */
+  function hold(what: 'playlist' | 'playback') {
+    let answer = () => {}
+    held[what] = new Promise((resolve) => { answer = resolve })
+    return async () => { held[what] = undefined; answer(); await settle() }
+  }
+
+  it('shows it is loading while the server is asked, and goes on where somebody jumped to meanwhile', async () => {
+    await castFile()
+    playlist = 404
+    const said = hold('playlist')
+    await failsAt(100)
+    expect(shown()).toMatchObject({ phase: 'loading' })
+    const give = hold('playback')
+    await said()
+    expect(playbackAsked(7).at(-1)?.body).toMatchObject({ startMs: 100_000, audioIndex: 0 })
+    context.command({ type: 'seek', positionMs: 1_500_000 })
+    await give()
+    expect(player().time).toBe(1_500)
+  })
+
+  it('leaves the quality somebody is changing to alone', async () => {
+    await castFile(7, 'original')
+    player().time = 100
+    await vi.advanceTimersByTimeAsync(1_000)
+    const give = hold('playback')
+    context.command({ type: 'quality', id: '720' })
+    await settle()
+    playlist = 404
+    player().fail()
+    await settle()
+    await give()
+    expect(playbackAsked(7).map((r) => r.body?.quality)).toEqual(['original', '720'])
+    expect(shown()).toMatchObject({ phase: 'playing', quality: '720' })
+  })
+
+  it('ends the play, with the server’s words, when the server refuses another', async () => {
+    await castFile()
+    playlist = 404
+    refusal = 'Too many conversions are running.'
+    await failsAt(100)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(shown()).toMatchObject({ phase: 'error', error: 'Too many conversions are running.' })
+    expect(sent.filter((r) => r.body?.state === 'stopped').map((r) => r.body?.positionMs)).toEqual([100_000])
+  })
+
+  // An idle player may say nothing of a stop.
+  it.each(['playlist', 'playback'] as const)('stays stopped by somebody while the server is asked for its %s', async (what) => {
+    await castFile()
+    playlist = 404
+    const give = hold(what)
+    await failsAt(100)
+    player().stop = () => {}
+    context.command({ type: 'stillWatching', keep: false })
+    expect(shown()).toMatchObject({ phase: 'idle' })
+    await give()
+    expect(playbackAsked(7)).toHaveLength(what === 'playlist' ? 1 : 2)
+    expect(loadedFiles()).toHaveLength(1)
+    expect(shown()).toMatchObject({ phase: 'idle' })
+    expect(sent.filter((r) => r.body?.state === 'stopped')).toHaveLength(1)
   })
 
   it('keeps the sound and the subtitles chosen', async () => {
