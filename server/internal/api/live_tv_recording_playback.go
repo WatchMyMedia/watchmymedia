@@ -133,14 +133,15 @@ func registerRecordingPlayback(h huma.API, deps Deps) {
 				request, why = withPreferredAudio(request, info, prefs.Audio.Languages)
 			}
 		}
-		d := playback.Decide(info, ".ts", request, nil, deps.Playback.Capabilities())
+		d := playback.Decide(info, ".ts", request, nil, deps.Playback.CapabilitiesFor(request.PlayID, u.ID))
 		if why != "" {
 			d.Reasons = append(d.Reasons, why)
 		}
 		d.Protocol, d.Playlist, d.MimeType = "hls", "event", "application/vnd.apple.mpegurl"
-		// A play goes on only while this person has a session of it: an ID
+		// A play goes on only while this person has a session of it, or had
+		// one that ended to start again another way: an ID
 		// that is somebody else's, or nobody's, begins another.
-		if d.PlayID = request.PlayID; !deps.Playback.HasPlay(d.PlayID, u.ID) {
+		if d.PlayID = request.PlayID; !deps.Playback.HasPlay(d.PlayID, u.ID) && !deps.Playback.RecoversPlay(d.PlayID, u.ID) {
 			d.PlayID = playback.NewPlayID()
 		}
 		d.DurationMs = available

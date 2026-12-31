@@ -63,6 +63,13 @@ type Capabilities struct {
 	// result (Speed4K 0). Only the conversion limit reads it
 	// (measuredConversions); admins see it in the test's diagnostic.
 	speed1080 float64
+	// processor1080 is the processor's 1080p test on a machine with a
+	// hardware encoder: what it can take when the GPU fails its plays
+	// (Manager.processorLimit). 0 until it has run.
+	processor1080 float64
+	// gpuFailed is why capabilities without the GPU stand in for a
+	// machine's own (onProcessor): the reason the play shows.
+	gpuFailed string
 	// placement is the machine other than this server that a play decided
 	// with these capabilities runs on (Placement.Capabilities); nil for
 	// this server's own.
@@ -71,6 +78,10 @@ type Capabilities struct {
 
 // AudioFilters says which of the optional sound filters ffmpeg lacks.
 func (c Capabilities) AudioFilters() AudioFilters { return c.audio }
+
+// OffGPU reports whether c leaves out a GPU the machine has, which failed
+// or rests.
+func (c Capabilities) OffGPU() bool { return c.gpuFailed != "" }
 
 // CPUToneMap reports whether ffmpeg has the filters that map HDR to SDR on
 // the CPU (ToneMapFilters).

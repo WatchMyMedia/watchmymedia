@@ -237,7 +237,8 @@ func (e *eventState) startRun(caller context.Context) error {
 			return err
 		}
 	}
-	cmd := ffexec.Command(runCtx, e.m.ffmpeg, args...)
+	cmdCtx, kill := context.WithCancel(runCtx) // follow stops ffmpeg alone
+	cmd := ffexec.Command(cmdCtx, e.m.ffmpeg, args...)
 	cmd.Stdout = &progressWriter{s: e.s}
 	cmd.Dir = e.s.Dir
 	var pipe io.WriteCloser
@@ -247,6 +248,7 @@ func (e *eventState) startRun(caller context.Context) error {
 			_ = input.Close()
 			e.appendDone()
 			release()
+			kill()
 			cancel()
 			return err
 		}
@@ -261,6 +263,7 @@ func (e *eventState) startRun(caller context.Context) error {
 		}
 		e.appendDone()
 		release()
+		kill()
 		cancel()
 		return e.stoppedOr(fmt.Errorf("start ffmpeg: %w", err))
 	}
@@ -279,7 +282,7 @@ func (e *eventState) startRun(caller context.Context) error {
 	if e.m.log.Enabled(runCtx, slog.LevelDebug) {
 		e.m.log.Debug("ffmpeg event run", "session", e.s.ID, "from_ms", spec.StartMs, "args", strings.Join(args, " "))
 	}
-	go e.wait(runCtx, cmd, input, copied, release, cancel, done, startMs)
+	go e.wait(runCtx, cmd, kill, input, copied, release, cancel, done, startMs)
 	return nil
 }
 
@@ -314,8 +317,12 @@ func (e *eventState) runBounds(ctx context.Context, preparedMs int64) (fromUs, r
 	return next, 0, -1
 }
 
-func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, input io.ReadCloser, copied <-chan struct{}, release func(), cancel context.CancelFunc, done chan struct{}, startMs int64) {
+func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, kill context.CancelFunc, input io.ReadCloser, copied <-chan struct{}, release func(), cancel context.CancelFunc, done chan struct{}, startMs int64) {
+	exited, followed := make(chan struct{}), make(chan error, 1)
+	go func() { followed <- e.follow(exited, kill) }()
 	err := cmd.Wait()
+	close(exited)
+	stall := <-followed
 	if input != nil {
 		_ = input.Close()
 		<-copied
@@ -341,6 +348,20 @@ func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, input io.Read
 			e.compactPlaylist()
 		}
 	}
+	// Before e.mu: it looks at the disk.
+	restarts := false
+	if err != nil && runCtx.Err() == nil {
+		if stall != nil {
+			err = stall
+		} else {
+			err = &runFailure{err, causeOf(tailOf(err), e.spec.Path)}
+		}
+		cause := faultOf(err)
+		e.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", e.s.ID, "encoder", e.s.Encoder, "cause", cause.String(), "err", err)
+		if restarts = e.recovered(err); restarts {
+			err = fmt.Errorf("%w: %w", ErrStopped, err)
+		}
+	}
 	e.mu.Lock()
 	e.active.Store(false)
 	if e.runDone == done {
@@ -362,11 +383,11 @@ func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, input io.Read
 	}
 	final, failed := e.final, e.s.err != nil
 	e.mu.Unlock()
-	if err != nil && runCtx.Err() == nil {
-		e.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", e.s.ID, "err", err)
-	}
 	close(done)
 	cancel()
+	if restarts {
+		e.m.Stop(e.s.ID)
+	}
 	if final {
 		if !failed {
 			if finishErr := e.finishPlaylist(); finishErr != nil {

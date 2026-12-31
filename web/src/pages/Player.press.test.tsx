@@ -9,6 +9,9 @@ vi.mock('hls.js', async (original) => ({ ...(await original<object>()), default:
 // Which picture and sound a browser takes is asked of the real one.
 vi.mock('../lib/capabilities', async (original) => ({ ...(await original<object>()), buildProfile: async () => ({}) }))
 
+const safari = vi.hoisted(() => ({ on: false }))
+vi.mock('../lib/airplay', async (original) => ({ ...(await original<object>()), prefersNativeHls: () => safari.on, mediaToken: async () => 'media' }))
+
 type Event = Record<string, unknown> & { kind: string }
 type Report = { state?: string; positionMs: number; events?: Event[] }
 
@@ -25,6 +28,8 @@ let server: ReturnType<typeof fakeServer>
 let reports: Report[]
 let opened: Drawn | undefined
 let answers: (report: Report) => Response
+/** What the server answers when it is asked for a stream's playlist. */
+let playlist: number
 const ok = (more: object = {}) => Response.json({ completed: false, positionMs: 0, durationMs: 0, updatedAt: '', ...more })
 const events = () => reports.flatMap((r) => r.events ?? []).map(({ agoMs, ...e }) => { expect(agoMs).toBeGreaterThanOrEqual(0); return e as Event })
 
@@ -34,7 +39,10 @@ beforeEach(() => {
   video = standInVideo()
   reports = []
   answers = () => ok({ wants: ['events'] })
+  safari.on = false
+  playlist = 200
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (String(url).endsWith('.m3u8')) return new Response(null, { status: playlist })
     if (!String(url).endsWith('/progress')) return Response.json({})
     const report = JSON.parse(String(init.body)) as Report
     reports.push(report)
@@ -327,5 +335,321 @@ describe('what the web’s player tells the server’s log', () => {
     await press(choice('French', '[aria-labelledby="player-subs"]'))
     await pass(11_000)
     expect(events()).toEqual([{ kind: 'track', track: 'subtitles', to: expect.stringMatching(/^English/) }, { kind: 'track', track: 'subtitles', to: expect.stringMatching(/^French/) }])
+  })
+})
+
+describe('a stream the server no longer has', () => {
+  const asked = () => server.to('POST', '/api/files/7/playback').map((r) => r.body as Record<string, unknown>)
+  const gone = (status = 404) => fails('fragLoadError', true, { response: { code: status } })
+  /** How often the server was asked whether it still has a stream. */
+  const checks = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('.m3u8')).length
+  /** The server takes its time over the next stream; the function returned has it answer. */
+  const held = () => {
+    let answer = () => {}
+    server.on('POST', '/api/files/{id}/playback', () => new Promise((resolve) => { answer = () => resolve({ status: 200, body: { ...decision, sessionId: 's9', url: '/api/playback/s9/master.m3u8' } }) }))
+    return async () => { answer(); await settle() }
+  }
+  const refusedWith = (status: number, detail: string) => server.on('POST', '/api/files/{id}/playback', () => ({ status, body: { title: 'x', status, detail } }))
+  /** Each playback decision is another session of the same play. */
+  beforeEach(() => {
+    let sessions = 0
+    server.on('POST', '/api/files/{id}/playback', ({ body }) => {
+      const id = `s${++sessions}`
+      return { status: 200, body: { ...decision, sessionId: id, url: `/api/playback/${id}/master.m3u8`, subtitleId: (body as { subtitleId?: string }).subtitleId } }
+    })
+  })
+
+  it.each([404, 410])('is asked for again in the same play, at its place (%s)', async (status) => {
+    await playing(1_234)
+    const old = StandInHls.last
+    await gone(status)
+    expect(asked()).toHaveLength(2)
+    expect(asked()[1]).toMatchObject({ playId: 'play-1', startMs: 1_234_000 })
+    expect(StandInHls.last).not.toBe(old)
+    expect(video.at.paused).toBe(false)
+    expect(message()).toBeUndefined()
+    await video.says('playing')
+    await pass(11_000)
+    expect(events()).toContainEqual({ kind: 'error', code: 'fragLoadError', message: 'fragLoadError said', positionMs: 1_234_000, recovered: true })
+  })
+
+  it('is asked for twice, not a third time, and again once it has played for a minute', async () => {
+    await playing(100)
+    for (let n = 2; n <= 3; n++) { await gone(); expect(asked()).toHaveLength(n) }
+    await video.says('playing')
+    await pass(61_000)
+    for (let n = 4; n <= 5; n++) { await gone(); expect(asked()).toHaveLength(n) }
+    expect(message()).toBeUndefined()
+    await gone()
+    expect(asked()).toHaveLength(5)
+    expect(message()).toBe('Playback error: fragLoadError')
+  })
+
+  it('keeps its place when the next one ends before its first picture', async () => {
+    await playing(1_234)
+    video.at.ready = 0
+    await gone()
+    // The video between two streams.
+    video.at.position = 0
+    await video.says('timeupdate')
+    await gone()
+    expect(asked().map((r) => r.startMs)).toEqual([undefined, 1_234_000, 1_234_000])
+  })
+
+  it('is asked for where a jump went, though the jump never landed', async () => {
+    await playing(100)
+    await key(document.body, 'ArrowRight')
+    await video.says('seeking', 'waiting')
+    await gone()
+    expect(asked()[1]).toMatchObject({ startMs: 110_000 })
+  })
+
+  it('is asked for at the first piece refused, which hls.js would try again for half a minute', async () => {
+    const refused = () => fails('fragLoadError', false, { response: { code: 404 } })
+    await playing(100)
+    // A piece a slow conversion hasn't made yet is refused too: the server still has the stream.
+    await refused()
+    await settle()
+    expect(asked()).toHaveLength(1)
+    playlist = 404
+    const old = StandInHls.last
+    await refused()
+    await settle()
+    expect(asked()).toHaveLength(2)
+    expect(asked()[1]).toMatchObject({ playId: 'play-1', startMs: 100_000 })
+    // What hls.js says of the old one later is of no interest.
+    await act(async () => old.tell('ERROR', { fatal: true, details: 'fragLoadError', response: { code: 404 } }))
+    expect(asked()).toHaveLength(2)
+    playlist = 200
+    await video.says('playing')
+    await pass(11_000)
+    expect(events().filter((e) => e.kind === 'error')).toEqual([{ kind: 'error', code: 'fragLoadError', message: 'fragLoadError said', positionMs: 100_000, recovered: true }])
+  })
+
+  it('goes back to the stream a step up replaced, and asks again when that one is gone too', async () => {
+    let step = '720'
+    server.on('POST', '/api/files/{id}/playback', () => ({ status: 200, body: { ...decision, sessionId: `s${asked().length}`, url: `/api/playback/s${asked().length}/master.m3u8`, auto: { step } } }))
+    await playing()
+    step = '1080'
+    next({ directive: { action: 'quality', quality: '1080', generation: 1, message: 'Raised to 1080p.' } })
+    await pass(11_000)
+    expect(asked()).toHaveLength(2)
+    playlist = 404
+    await video.says('waiting')
+    await pass(6_000)
+    expect(document.body.textContent).toContain('Still playing at 720p')
+    expect(asked()).toHaveLength(2)
+    await pass(6_000)
+    expect(asked()).toHaveLength(3)
+    expect(asked()[2]).not.toHaveProperty('switchGeneration')
+  })
+
+  it('stays paused, and plays when somebody presses play', async () => {
+    await playing(50)
+    video.at.paused = true
+    await video.says('pause')
+    await gone()
+    await gone()
+    expect(asked()).toHaveLength(3)
+    expect(video.at.paused).toBe(true)
+    await press(labelled('Play'))
+    expect(video.at.paused).toBe(false)
+  })
+
+  it('keeps the sound, the subtitles and the quality chosen', async () => {
+    await playing()
+    await press(labelled('Audio'))
+    await press(choice('French'))
+    await press(choice('EnglishFull'))
+    await press(labelled('Quality'))
+    await press(choice('720p'))
+    await video.says('playing')
+    await gone()
+    expect(asked().at(-1)).toMatchObject({ audioIndex: 2, subtitleId: 's3', quality: '720' })
+    await press(choice('Off', '[aria-labelledby="player-subs"]'))
+    await gone()
+    expect(asked().at(-1)).toMatchObject({ audioIndex: 2, subtitleMode: 'off', quality: '720' })
+    expect(asked().at(-1)).not.toHaveProperty('subtitleId')
+  })
+
+  it('keeps the subtitles the server started with', async () => {
+    server.on('POST', '/api/files/{id}/playback', () => ({ status: 200, body: { ...decision, subtitleId: 's3' } }))
+    await playing()
+    await gone()
+    expect(asked().map((r) => r.subtitleId)).toEqual([undefined, 's3'])
+  })
+
+  it.each([['the old buffer has played to', 'timeupdate', 108], ['somebody jumped to', 'seeking', 3_000]])('goes on from where %s meanwhile', async (_, says, to) => {
+    await playing(100)
+    const give = held()
+    playlist = 404
+    await fails('fragLoadError', false, { response: { code: 404 } })
+    await settle()
+    expect(asked().at(-1)).toMatchObject({ startMs: 100_000 })
+    video.at.position = to
+    await video.says(says)
+    await give()
+    expect(StandInHls.last.config).toMatchObject({ startPosition: to })
+  })
+
+  it('is asked for where the server started it, when it ends before its first picture', async () => {
+    server.on('POST', '/api/files/{id}/playback', () => ({ status: 200, body: { ...decision, startMs: 600_000, resumeMs: 600_000 } }))
+    video.at.ready = 0
+    await open()
+    const first = asked().length
+    await gone()
+    expect(asked()).toHaveLength(first + 1)
+    expect(asked().at(-1)).toMatchObject({ startMs: 600_000 })
+  })
+
+  it('says why when the server is too busy to give another, and goes on saying it', async () => {
+    await playing()
+    refusedWith(503, 'Too many conversions are running.')
+    playlist = 404
+    await gone()
+    await video.says('waiting')
+    for (let n = 0; n < 4; n++) { await pass(6_000); await settle() }
+    expect(message()).toBe('Too many conversions are running.')
+    expect(asked()).toHaveLength(2)
+  })
+
+  it('is not what plays once a change somebody chose was refused', async () => {
+    await playing()
+    refusedWith(429, 'Choose a lower quality.')
+    await press(labelled('Quality'))
+    await press(choice('720p'))
+    playlist = 404
+    await video.says('waiting')
+    for (let n = 0; n < 4; n++) { await pass(6_000); await settle() }
+    expect(message()).toBe('Choose a lower quality.')
+    expect(asked()).toHaveLength(2)
+  })
+
+  it('is not asked about once playback has failed, nor while the browser waits for a press', async () => {
+    await playing()
+    await video.says('waiting')
+    await fails('bufferAppendError', true)
+    playlist = 404
+    await pass(60_000)
+    expect(message()).toBe('Playback error: bufferAppendError')
+    expect(checks()).toBe(0)
+    await act(async () => opened?.root.unmount())
+    Object.assign(video.at, { refuses: true, paused: true })
+    await open()
+    await pass(60_000)
+    expect(checks()).toBe(0)
+  })
+
+  it('is not asked about for a start or a seek that takes two seconds', async () => {
+    await open()
+    await pass(1_000)
+    await video.says('playing', 'timeupdate')
+    await pass(20_000)
+    Object.assign(video.at, { position: 3_000, seeking: true })
+    await video.says('seeking', 'waiting')
+    await pass(2_000)
+    expect(checks()).toBe(0)
+  })
+
+  it.each([401, 403, 500, 503])('is not what %s says', async (status) => {
+    await playing()
+    await gone(status)
+    expect(asked()).toHaveLength(1)
+    expect(message()).toBe('Playback error: fragLoadError')
+  })
+
+  describe('in Safari, which only waits for it', () => {
+    const file = () => new URL(video.at.source, 'http://wmm.test').pathname
+    beforeEach(() => { safari.on = true })
+
+    it('is found out by asking the server, and asked for again at its place', async () => {
+      await playing(1_234)
+      playlist = 404
+      await pass(30_000)
+      expect(asked()).toHaveLength(1)
+      await video.says('waiting')
+      await pass(3_000)
+      expect(asked()).toHaveLength(2)
+      expect(asked()[1]).toMatchObject({ playId: 'play-1', startMs: 1_234_000 })
+      expect(file()).toBe('/api/playback/s2/master.m3u8')
+      playlist = 200
+      await video.says('loadedmetadata', 'playing')
+      expect(video.at.position).toBe(1_234)
+      await pass(11_000)
+      expect(events()).toContainEqual({ kind: 'error', code: 'fragLoadError', message: 'HTTP 410', positionMs: 1_234_000, recovered: true })
+    })
+
+    it('is found out in a seek, of which it says nothing more, and stays paused', async () => {
+      await playing()
+      video.at.paused = true
+      await video.says('pause')
+      playlist = 404
+      Object.assign(video.at, { position: 330, seeking: true })
+      await video.says('seeking')
+      await pass(5_000)
+      expect(asked()).toHaveLength(2)
+      expect(asked()[1]).toMatchObject({ startMs: 330_000 })
+      expect(video.at.paused).toBe(true)
+    })
+
+    it('stops with the message of other browsers after the second', async () => {
+      await playing()
+      playlist = 404
+      await video.says('waiting')
+      for (let n = 0; n < 4; n++) { await pass(6_000); await settle() }
+      expect(asked()).toHaveLength(3)
+      expect(message()).toBe('Playback error: fragLoadError')
+    })
+
+    it('is told from a slow connection, which the server is asked about every five seconds', async () => {
+      await playing()
+      await video.says('waiting')
+      await pass(2_000)
+      expect(checks()).toBe(0)
+      for (const n of [1, 2]) { await pass(5_000); expect(checks()).toBe(n) }
+      expect(asked()).toHaveLength(1)
+      expect(message()).toBeUndefined()
+    })
+
+    it('is not missed when somebody’s own choice let go of it', async () => {
+      await playing()
+      await press(labelled('Quality'))
+      const give = held()
+      await press(choice('720p'))
+      playlist = 404
+      await video.says('waiting')
+      await pass(6_000)
+      expect(asked()).toHaveLength(2)
+      await give()
+      expect(file()).toBe('/api/playback/s9/master.m3u8')
+      expect(asked()).toHaveLength(2)
+    })
+
+    it('is asked about when the video fails, and only a stream that is gone comes back', async () => {
+      for (const status of [200, 404]) {
+        playlist = status
+        const p = await playing()
+        const before = asked().length
+        video.at.error = { code: 3, message: 'Media failed to decode' } as MediaError
+        await video.says('error')
+        await settle()
+        expect(asked()).toHaveLength(before + (status === 404 ? 1 : 0))
+        await video.says('playing')
+        await act(async () => p.root.unmount())
+        await settle()
+        expect(events().find((e) => e.kind === 'error')).toMatchObject({ code: 'MEDIA_ERR_DECODE', recovered: status === 404 })
+      }
+    })
+
+    it('is left alone once an admin stopped the play', async () => {
+      await playing()
+      await video.says('waiting')
+      next({ directive: { action: 'stop', message: 'Dinner' } })
+      await pass(31_000)
+      playlist = 404
+      await pass(31_000)
+      expect(asked()).toHaveLength(1)
+      expect(message()).toBeUndefined()
+    })
   })
 })

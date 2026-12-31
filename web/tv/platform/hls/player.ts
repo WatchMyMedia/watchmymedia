@@ -176,7 +176,8 @@ export class HlsPlayer implements Player {
         this.hls = hls
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (generation !== this.generation) return
-          if (!data.fatal) { this.retries(hls, data); return }
+          // 410: the server has ended the stream, and asking for the piece again, as hls.js would for half a minute, is no use.
+          if (!data.fatal && data.response?.code !== 410) { this.retries(hls, data); return }
           if (this.active) { this.fail(hlsFailure(data)); return }
           failure = hlsFailure(data)
           this.video.dispatchEvent(new Event('error'))

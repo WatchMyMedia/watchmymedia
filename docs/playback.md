@@ -156,8 +156,24 @@ has one device, so it takes no `transcode.device`. In Docker, pass `/dev/mpp_ser
 `/dev/rga`, `/dev/dma_heap`, `/dev/dri` and, for HDR, `/dev/mali0` with `--device`; when
 MPP can't start, Probe details name them and the security options it needs. As with
 every hardware encoder, a choice that fails its test leaves new plays on software until
-it passes, and a play whose hardware conversion fails before anything is sent starts
-again in software. Nothing here has run on a real Rockchip board yet.
+it passes. Nothing here has run on a real Rockchip board yet.
+
+**When a GPU fails during a film**, the server tries the same way once more while the player
+goes on with what it holds, so a single failure is seldom seen. If it fails again, the server
+decodes and scales on the processor and keeps only the encoding on the GPU; if that fails
+twice too, or was how the play converted already, the stream ends and the app starts the play
+again at its place on the processor, at up to 1080p in SDR. The play stays there. A GPU that
+gets nowhere for 20 seconds has the play moved to the processor at once. A play whose
+playlist grows as it is converted can't go on with another run's video, so it ends and starts
+again at the first failure too. A play the GPU failed for good also rests it, when ffmpeg puts
+the failure down to the GPU or its driver, or when two different files fail within a minute: for 30 seconds new plays convert on the processor, then twice as long each time
+it fails again, up to 15 minutes, until it converts a minute of video without failing. After
+three of the longest rests the server tests its encoders again. A file that can't be read, or a
+full disk, counts against neither. The server log says what failed, with the encoder and whether the cause was
+the file, the device or not known. A Live TV channel on Automatic moves to the
+processor at the same quality without giving up its tuner. At a fixed quality it ends, and one
+opened while the GPU rests converts on the processor. Both need room there: plays and channels
+the GPU can't take are limited to what the processor keeps up with.
 In Settings → Transcoding, choose the backend, then enter its device index and choose
 **Apply GPU**. Leave the field blank to restore the backend default. **Check again** reruns
 the probes; **Probe details** shows their results and failures. New plays use the saved
@@ -205,7 +221,9 @@ converts no 4K, such as a smaller Rockchip board's, is timed converting 1080p in
 one conversion for every 32 frames a second, from 1 to 8. Without a hardware encoder the
 processor is timed converting 1080p once nothing is playing, after detection: one
 conversion for every 40 frames a second, from 1 to 8; until then, and where nothing could be measured, it
-is 8. The processor's test runs again when ffmpeg, the number of processors or the
+is 8. With one, the processor is timed the same way, and that sets how many plays a failing GPU
+may leave to it (2 until it has been timed): the next is refused as busy rather than slowing
+the others. The processor's test runs again when ffmpeg, the number of processors or the
 container's CPU limit changes. It is an estimate from one pipeline's speed: a number set
 in `config.yaml` (or `WATCHMYMEDIA_TRANSCODE_MAX_SESSIONS`) replaces it. A play converted on
 a [transcoding worker](workers.md) counts against that worker's own limit, set from its own

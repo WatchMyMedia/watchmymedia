@@ -301,16 +301,16 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	}
 	sidecars := playback.SidecarsFor(deps.Sidecars, row.Path)
 	playback.MarkStart(ctx, "sidecars")
+	user, signedIn := auth.UserFrom(ctx)
 	var caps playback.Capabilities
 	if deps.Playback != nil {
-		caps = deps.Playback.Capabilities()
+		caps = deps.Playback.CapabilitiesFor(in.Body.PlayID, user.ID)
 	}
 	playback.MarkStart(ctx, "encoders")
 	// The person's preferences: their sound settings apply to every play
 	// of theirs; their audio languages to a request that names no track,
 	// and their subtitle preferences only to players that ask for them
 	// (subtitleMode auto).
-	user, signedIn := auth.UserFrom(ctx)
 	preferences := defaultTrackPreferences()
 	var soundSaved time.Time
 	if signedIn {
@@ -367,7 +367,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 			}
 			return playback.Fidelity(there)
 		}
-		place, err := deps.Playback.PlaceConversion(ctx, rank)
+		place, err := deps.Playback.PlaceConversion(ctx, originalRequest.PlayID, user.ID, rank)
 		switch {
 		case errors.Is(err, playback.ErrTooManySessions):
 			// Only other machines convert, and none can take it now.
@@ -537,8 +537,10 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 		}
 		d.SessionID = s.ID
 		encoder = s.Encoder
+		if adaptive == nil {
+			d.Video = s.Video // another encoder's, when the first failed
+		}
 		if s.Fallback != "" {
-			d.Video = s.Video
 			d.Reasons = append(d.Reasons, s.Fallback)
 		}
 		d.URL = fmt.Sprintf("%s/playback/%s/%s", Prefix, s.ID, playback.PlaylistName)
@@ -991,7 +993,7 @@ func serveVOD(w http.ResponseWriter, r *http.Request, s *playback.Session, name 
 		http.NotFound(w, r)
 		return
 	case errors.Is(err, playback.ErrStopped):
-		http.Error(w, "playback session not found", http.StatusNotFound)
+		sessionGone(w)
 		return
 	case errors.Is(err, playback.ErrTooManySessions), errors.Is(err, playback.ErrRenditionBusy), errors.Is(err, playback.ErrLadderNotReady):
 		w.Header().Set("Retry-After", "5")
@@ -1043,7 +1045,7 @@ func serveSegment(deps Deps) http.HandlerFunc {
 		// A play of a file the person may no longer have stops when their
 		// limits change; its media is refused here all the same.
 		if !ok || s.Download || !ownsSession(r.Context(), s) || (s.FileID != 0 && !fileSeenByID(r.Context(), deps, s.FileID)) {
-			http.Error(w, "playback session not found", http.StatusNotFound)
+			sessionGone(w)
 			return
 		}
 		s.Touch()
@@ -1086,7 +1088,7 @@ func serveSegment(deps Deps) http.HandlerFunc {
 			}
 			if name == playback.PlaylistName {
 				if err := s.Err(); err != nil {
-					http.Error(w, "playback failed: "+err.Error(), http.StatusInternalServerError)
+					sessionFailed(w, err)
 					return
 				}
 				b, err := s.EventPlaylist()
@@ -1111,7 +1113,7 @@ func serveSegment(deps Deps) http.HandlerFunc {
 				return
 			}
 			if err := s.Err(); err != nil {
-				http.Error(w, "playback failed: "+err.Error(), http.StatusInternalServerError)
+				sessionFailed(w, err)
 				return
 			}
 			if s.Finished() || time.Now().After(deadline) {
@@ -1125,6 +1127,23 @@ func serveSegment(deps Deps) http.HandlerFunc {
 			}
 		}
 	}
+}
+
+// sessionGone answers for a session that has ended, or never was. A player
+// asks for its play again at once: with 404, which a piece that isn't made
+// yet gets too, Apple's asks for the same piece again for half a minute.
+func sessionGone(w http.ResponseWriter) {
+	http.Error(w, "playback session not found", http.StatusGone)
+}
+
+// sessionFailed answers for an event session whose ffmpeg failed, or that
+// ended for its play to start again.
+func sessionFailed(w http.ResponseWriter, err error) {
+	if errors.Is(err, playback.ErrStopped) {
+		sessionGone(w)
+		return
+	}
+	http.Error(w, "playback failed: "+err.Error(), http.StatusInternalServerError)
 }
 
 // serveShared serves immutable media with delete sharing on Windows, so an

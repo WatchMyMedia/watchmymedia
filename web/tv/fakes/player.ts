@@ -13,9 +13,11 @@ import { effects, withTiming } from './dialogue'
 //
 // ?fakes=player adds the rest of the player's states: Automatic lowers the
 // quality after 20 s, The Paper Kite is stopped by an administrator after
-// 15 s, Copperline's episode can't start, and Still watching's clock runs a
-// thousand times fast (screens/player/playerSession.ts), so it asks at the
-// next episode after a few quiet seconds.
+// 15 s, Dead Reckoning Bay's first conversion (the one Automatic lowers it
+// to) ends at the server after 10 s and the app starts another, Copperline's
+// episode can't start, and Still watching's clock runs a thousand times fast
+// (screens/player/playerSession.ts), so it asks at the next episode after a
+// few quiet seconds.
 
 type Decision = components['schemas']['Decision']
 type DecisionRequest = components['schemas']['Request']
@@ -148,6 +150,8 @@ function vtt(name: string, durationMs: number): string {
 
 /** How long each stream address the fakes handed out runs, for the simulated player; a growing recording's grows. */
 const lengths = new Map<string, () => number>()
+/** How much of a stream plays before the server no longer has it, by address. */
+const endings = new Map<string, number>()
 
 const PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0C1A22"/><stop offset=".44" stop-color="#1B3542"/><stop offset=".46" stop-color="#0A1216"/><stop offset="1" stop-color="#06090B"/></linearGradient><radialGradient id="s" cx=".6" cy=".44" r=".4"><stop offset="0" stop-color="#FFCD78" stop-opacity=".22"/><stop offset="1" stop-color="#FFCD78" stop-opacity="0"/></radialGradient></defs><rect width="1920" height="1080" fill="url(#g)"/><rect width="1920" height="1080" fill="url(#s)"/></svg>')}`
 
@@ -160,6 +164,7 @@ const PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www
 export class PreviewPlayer extends FakePlayer {
   private length?: () => number
   private live = false
+  private leftMs = Infinity
 
   constructor(plane?: HTMLVideoElement) {
     super()
@@ -171,6 +176,8 @@ export class PreviewPlayer extends FakePlayer {
   private tick(ms: number) {
     if (this.live && this.window) this.window = { startMs: this.window.startMs, endMs: this.window.endMs + ms }
     if (this.state !== 'playing') return
+    this.leftMs -= ms
+    if (this.leftMs <= 0) { this.emit({ state: 'error', failure: { code: 'HLS_fragLoadError', kind: 'network', httpStatus: 404 } }); return }
     const end = this.length?.()
     const next = this.positionMs + ms
     if (end !== undefined && !this.live && next >= end) { this.emit({ positionMs: end, state: 'ended' }); return }
@@ -181,6 +188,7 @@ export class PreviewPlayer extends FakePlayer {
     let path = url
     try { path = new URL(url).pathname } catch { /* kept as it is */ }
     this.length = lengths.get(path)
+    this.leftMs = endings.get(path) ?? Infinity
     this.live = !!options.live
     if (this.live) this.window = { startMs: 0, endMs: 60 * MIN }
     await super.open(url, options)
@@ -291,6 +299,7 @@ export function registerPlayer(server: FakeServer, mode = '') {
     const request = body as DecisionRequest | undefined
     const d = fileDecision(fileOf(id), request)
     qualities.set(d.playId, request?.quality ?? 'auto')
+    if (mode === 'player' && id === 1102 && d.sessionId && !endings.size) endings.set(d.url, 10_000)
     return d
   })
   server.route('PUT', '/api/files/:id/progress', ({ params, body }) => {

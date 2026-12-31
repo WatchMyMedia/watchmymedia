@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -161,18 +162,32 @@ func (m *Manager) DetectInBackground(pref, cacheFile string) {
 // its context; changing preference cancels obsolete probes and cannot publish
 // their results. A browser disconnect does not abandon a committed preference.
 func (m *Manager) DetectOnDeviceInBackground(pref string, device *int, cacheFile string) {
-	m.detectInBackground(pref, device, cacheFile, true)
+	m.detectInBackground(pref, device, cacheFile, detectCached)
 }
 
-func (m *Manager) detectInBackground(pref string, device *int, cacheFile string, useCache bool) {
+// detectMode is what a detection leaves in place until it finishes.
+type detectMode int
+
+const (
+	detectCached detectMode = iota // the cached result of the last one
+	detectNew                      // nothing: the preference has changed
+	detectAnew                     // everything, a GPU's rest included
+)
+
+func (m *Manager) detectInBackground(pref string, device *int, cacheFile string, mode detectMode) {
 	m.capsMu.Lock()
 	if m.ctx.Err() != nil {
 		m.capsMu.Unlock()
 		return
 	}
 	gen := m.newDetectionLocked()
-	m.caps = defaultCaps(m.ffmpeg)
-	m.capsReady = make(chan struct{})
+	m.capsPref, m.capsDevice = pref, hwdevice.Index(device)
+	last := m.caps
+	if mode != detectAnew {
+		m.recovery.gpu.Clear()
+		m.caps = defaultCaps(m.ffmpeg)
+		m.capsReady = make(chan struct{})
+	}
 	if cacheFile != "" {
 		m.capsFile = cacheFile
 	}
@@ -196,7 +211,7 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 		defer cancel()
 		key := capsKeyForDevice(ctx, m.ffmpeg, pref, device)
 		var before Capabilities
-		if useCache {
+		if mode == detectCached {
 			if c, ok := loadCaps(file, key); ok && m.setCaps(gen, c) {
 				before = c
 				m.logCaps("transcoder (from last detection; detecting again)", c)
@@ -217,42 +232,63 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 			return
 		}
 		m.noteUnreachable(&c, before)
-		// The processor's last test, kept for the same ffmpeg and the same
-		// share of the processor, stands, and measureSoftware doesn't run
-		// it again; its diagnostic comes with it, so admins still see it.
-		if c.HWAccel == "software" && before.HWAccel == "software" && before.speed1080 > 0 {
-			c.speed1080 = before.speed1080
-			c.Diagnostics = append(slices.Clone(c.Diagnostics), speedDiagnostics(before.Diagnostics)...)
-		}
+		c.keepProcessorSpeed(before, last)
 		if !m.setCaps(gen, c) {
 			return
+		}
+		if mode == detectAnew {
+			m.recovery.gpu.Clear()
 		}
 		m.logCaps("transcoder", c)
 		storeCaps(file, key, c)
 		if measured, ok := m.measureSoftware(ctx, c); ok && m.setCaps(gen, measured) {
-			m.log.Info("transcoder speed on the processor", "speed_1080p", measured.speed1080, "conversions", m.Limit())
+			m.log.Info("transcoder speed on the processor", "speed_1080p", max(measured.speed1080, measured.processor1080), "conversions", m.cpuLimit.Load())
 			storeCaps(file, key, measured)
 		}
 	}()
 }
 
+// keepProcessorSpeed gives a detection's result the processor's speed from
+// the one before it: the cached one, kept for the same ffmpeg and the same
+// share of the processor, or for a GPU's machine also the last of this
+// process. measureSoftware then doesn't run its test again. Its diagnostic
+// comes with it, so admins still see it.
+func (c *Capabilities) keepProcessorSpeed(cached, last Capabilities) {
+	switch {
+	case c.HWAccel != "software":
+		c.processor1080 = cmp.Or(cached.processor1080, last.processor1080)
+	case cached.HWAccel == "software" && cached.speed1080 > 0:
+		c.speed1080 = cached.speed1080
+		c.Diagnostics = append(slices.Clone(c.Diagnostics), speedDiagnostics(cached.Diagnostics)...)
+	}
+}
+
 // measureSoftware runs the processor's test (measureSoftwareSpeed) after a
-// detection that found no hardware encoder, when the conversion limit
-// follows the measured speed (transcode.max_sessions 0), and returns c with
-// its result. The test waits until no conversion, remux, download or Live
+// detection, when the conversion limit follows the measured speed
+// (transcode.max_sessions 0), and returns c with its result: what sets the
+// limit where there is no hardware encoder, and how many plays the
+// processor takes from a GPU that fails where there is one
+// (processorLimit). A machine that converts for a server gives a failing
+// GPU's plays back to it, so there only the first counts. The test waits until no conversion, remux, download or Live
 // TV stream is running or starting, and starts again after one interrupts
 // it; plays never wait for it, since detection has published c already. ok
 // is false when it didn't run to the end. It doesn't run when c carries a
 // speed kept for the same key: the test takes every core for up to 5 s,
 // which a small machine would otherwise spend at every start.
 func (m *Manager) measureSoftware(ctx context.Context, c Capabilities) (Capabilities, bool) {
-	if !m.autoLimit || c.HWAccel != "software" || !slices.Contains(c.Encoders, "libx264") || c.speed1080 > 0 {
+	software := c.HWAccel == "software"
+	if !m.autoLimit || !slices.Contains(c.Encoders, "libx264") || (software && c.speed1080 > 0) || (!software && (c.processor1080 > 0 || m.forServer)) {
 		return c, false
 	}
 	gate := bgwork.Gate{Busy: func() bool { return m.Running() > 0 }}
 	fps, diagnostics, err := measureSoftwareSpeed(ctx, gate, m.ffmpeg, m.log, probeRunner(m.ffmpeg, false))
 	if err != nil {
 		return c, false
+	}
+	if !software {
+		// Its diagnostics are about an encoder the machine doesn't use.
+		c.processor1080 = fps
+		return c, fps > 0
 	}
 	c.Diagnostics = append(slices.Clone(c.Diagnostics), diagnostics...)
 	if fps > 0 {
@@ -274,7 +310,18 @@ func speedDiagnostics(d []HardwareDiagnostic) []HardwareDiagnostic {
 
 // SetHardwarePreferenceInBackground is used after the preference is committed.
 func (m *Manager) SetHardwarePreferenceInBackground(pref string, device *int) {
-	m.detectInBackground(pref, device, "", false)
+	m.detectInBackground(pref, device, "", detectNew)
+}
+
+// detectAgain looks again at what the server converts with, with the
+// preference it last did: a GPU that keeps failing may have gone. Nobody
+// waits for it: the GPU rests, and plays convert on the processor, until it
+// is done.
+func (m *Manager) detectAgain() {
+	m.capsMu.Lock()
+	pref, device := m.capsPref, m.capsDevice
+	m.capsMu.Unlock()
+	m.detectInBackground(pref, device, "", detectAnew)
 }
 
 // SetPreference preserves the existing default-adapter entry point.
@@ -396,16 +443,17 @@ type capsForm struct {
 	TenBitOnCPU bool                 `json:"tenBitOnCPU,omitempty"`
 	Audio       AudioFilters         `json:"audioFilters"`
 	Speed1080   float64              `json:"speed1080,omitempty"`
+	Processor   float64              `json:"processor1080,omitempty"`
 	Diagnostics []HardwareDiagnostic `json:"diagnostics,omitempty"`
 }
 
 func formOf(c Capabilities) capsForm {
-	return capsForm{Caps: c, ZScale: c.zscale, GPUToneMap: c.gpuToneMap, DoviStrip: c.doviStrip, TenBitOnCPU: c.tenBitOnCPU, Audio: c.audio, Speed1080: c.speed1080, Diagnostics: c.Diagnostics}
+	return capsForm{Caps: c, ZScale: c.zscale, GPUToneMap: c.gpuToneMap, DoviStrip: c.doviStrip, TenBitOnCPU: c.tenBitOnCPU, Audio: c.audio, Speed1080: c.speed1080, Processor: c.processor1080, Diagnostics: c.Diagnostics}
 }
 
 func (f capsForm) capabilities() Capabilities {
 	c := f.Caps
-	c.zscale, c.gpuToneMap, c.doviStrip, c.tenBitOnCPU, c.audio, c.speed1080 = f.ZScale, f.GPUToneMap, f.DoviStrip, f.TenBitOnCPU, f.Audio, f.Speed1080
+	c.zscale, c.gpuToneMap, c.doviStrip, c.tenBitOnCPU, c.audio, c.speed1080, c.processor1080 = f.ZScale, f.GPUToneMap, f.DoviStrip, f.TenBitOnCPU, f.Audio, f.Speed1080, f.Processor
 	c.Diagnostics = f.Diagnostics
 	if c.Encoders == nil {
 		c.Encoders = []string{}

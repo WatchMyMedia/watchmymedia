@@ -7,6 +7,7 @@ import { liveQuality, liveViewingPrompt, nextLiveChannel } from '../src/lib/live
 import { LiveTVController } from '../src/lib/liveTVController'
 import { AUTO, QUALITIES, applyQuality, qualityById } from '../src/lib/quality'
 import { TransferMeter, higherStep, switchGeneration } from '../src/lib/play/recovery'
+import { Restarts, askStreamGone } from '../src/lib/play/restarts'
 import { receiverBuffering } from './buffering'
 import { interceptSeek, rememberedPosition, seekStaysInPlayer } from './seeking'
 import { castRecoveryAvailable, recordCastTransfer, recordLiveCastTransfer } from './recovery'
@@ -97,6 +98,10 @@ type Play = {
   movedTimings: Map<string, number>
   /** Stalls and startup for the heartbeats, across the play's reloads. */
   meter: StallMeter
+  /** Asked for again by itself, across the play's reloads. */
+  restarts: Restarts
+  /** The viewer has it paused, as last seen: after an error CAF only says it is idle. */
+  paused: boolean
   /** Set once this stream first played: from then on Shaka's estimate is measured, not its default. */
   sampled: boolean
   transfer: TransferMeter
@@ -124,6 +129,8 @@ let pendingReload: { previous: Play; generation: number; target: string; message
 let restoring: Play | null = null
 let suppressFailedLoadEnd = false
 let loadSequence = 0
+/** The load being got ready, while the one before may still play; 0 when none is. */
+let preparing = 0
 class StaleLoad extends Error {}
 const bases = new Map<string, string>()
 /** Each server's apiLevel, from the same probe. */
@@ -271,6 +278,9 @@ async function prepare(req: framework.messages.LoadRequestData, sequence: number
   const cont = continuing?.fileId === load.fileId ? continuing : null
   continuing = null
   const prev = play
+  // Another load came, or the play this one goes on with was stopped.
+  const wasOver = prev?.over
+  const stale = () => sequence !== loadSequence || !!(cont && prev && !wasOver && (prev.over || prev.adminStopped))
   if (!cont) pendingReload = null
   if (prev && !cont) endPlay(prev, 'stopped')
   if (live) stopLive(live)
@@ -278,7 +288,7 @@ async function prepare(req: framework.messages.LoadRequestData, sequence: number
   phase = 'loading'
   errorText = stopMessage = playerError = undefined
   const base = await pickServer(load.server)
-  if (sequence !== loadSequence) throw new StaleLoad()
+  if (stale()) throw new StaleLoad()
   const api = castClient(base, credential)
   title = metaTitle(req) ?? title
   broadcast()
@@ -288,9 +298,9 @@ async function prepare(req: framework.messages.LoadRequestData, sequence: number
   let fromMs = cont ? cont.fromMs : (load.startMs ?? undefined)
   const meter = cont && prev ? prev.meter : new StallMeter()
   meter.asked(Date.now())
-  if (sequence !== loadSequence) throw new StaleLoad()
+  if (stale()) throw new StaleLoad()
   let d = restore?.decision ?? await decide(api, fileLoad, { startMs: fromMs, playId: cont?.playId, burnIn: subTrack?.burnInOnly, switchGeneration: cont?.generation, adaptiveDisabled: cont?.adaptiveDisabled })
-  if (sequence !== loadSequence) {
+  if (stale()) {
     if (!restore && d.sessionId) void api.DELETE('/api/playback/{session}', { params: { path: { session: d.sessionId } } }).catch(() => undefined)
     throw new StaleLoad()
   }
@@ -302,12 +312,14 @@ async function prepare(req: framework.messages.LoadRequestData, sequence: number
     fromMs = resume.fromMs
     if (resume.again) {
       d = await decide(api, fileLoad, { startMs: fromMs, playId: d.playId })
-      if (sequence !== loadSequence) {
+      if (stale()) {
         if (d.sessionId) void api.DELETE('/api/playback/{session}', { params: { path: { session: d.sessionId } } }).catch(() => undefined)
         throw new StaleLoad()
       }
     }
   }
+  // The viewer may have jumped since, or the old stream played on.
+  if (cont && prev && wholeTitle(prev.decision) && wholeTitle(d)) fromMs = Math.floor(prev.lastPositionS * 1000)
   const sub = startingSubtitle(load, d, levels.get(load.server.id) ?? 0)
   const offset = timelineOffset(d)
   const media = req.media
@@ -384,6 +396,8 @@ async function prepare(req: framework.messages.LoadRequestData, sequence: number
     trackIds,
     movedTimings: cont && prev ? prev.movedTimings : new Map(),
     meter,
+    restarts: cont && prev ? prev.restarts : new Restarts(),
+    paused: !req.autoplay,
     sampled: false,
     transfer: new TransferMeter(),
     recovery: castRecoveryAvailable(levels.get(load.server.id) ?? 0) && qualityById(load.quality, levels.get(load.server.id)).id === AUTO,
@@ -419,7 +433,8 @@ function reload(change: Partial<Pick<LoadData, 'audioIndex' | 'subtitleId' | 'su
   meta.title = play.title
   if (play.subtitle) meta.subtitle = play.subtitle
   req.media.metadata = meta
-  req.autoplay = pm.getPlayerState() !== M.PlayerState.PAUSED
+  const state = pm.getPlayerState()
+  req.autoplay = state === M.PlayerState.IDLE ? !play.paused : state !== M.PlayerState.PAUSED
   void pm.load(req).catch(() => { if (pendingReload?.generation === qualitySwitch?.generation) failReload() })
 }
 
@@ -616,8 +631,21 @@ function stopByAdmin(message?: string) {
   play.adminStopped = true
   stopMessage = message ?? ''
   phase = 'stopped'
-  pm.stop()
+  stopPlayer(play)
   broadcast()
+}
+
+/** Stops the player and the play. An idle player has nothing to stop, and may not say that it did. */
+function stopPlayer(p: Play) {
+  const idle = pm.getPlayerState() === M.PlayerState.IDLE
+  pm.stop()
+  if (idle && play === p) playStopped(p)
+}
+
+function playStopped(p: Play) {
+  endPlay(p, 'stopped')
+  if (!p.adminStopped) phase = 'idle'
+  play = null
 }
 
 /** The episode after this one is done: report it finished. */
@@ -662,7 +690,7 @@ function skipNow() {
     advance(false)
   } else {
     finish(p)
-    pm.stop()
+    stopPlayer(p)
   }
 }
 
@@ -691,7 +719,7 @@ function seekFile(target: number, byViewer: boolean) {
   target = Math.max(0, Math.min(target, durationS() || target))
   noteSeek(target, byViewer)
   const local = target - p.offset
-  if (seekStaysInPlayer(local, p.offset, wholeTitle(p), pm.getDurationSec())) {
+  if (seekStaysInPlayer(local, p.offset, wholeTitle(p.decision), pm.getDurationSec())) {
     ownSeek = local
     pm.seek(local)
   } else reload({}, target * 1000)
@@ -699,7 +727,7 @@ function seekFile(target: number, byViewer: boolean) {
 
 /** The player time of a seek this page made, which reaches the SEEK interceptor too. */
 let ownSeek: number | undefined
-const wholeTitle = (p: Play) => p.decision.protocol === 'file' || p.decision.playlist === 'vod'
+const wholeTitle = (d: Decision) => d.protocol === 'file' || d.playlist === 'vod'
 
 // Every half second: Skip, the Next Episode countdown, heartbeats, state.
 window.setInterval(() => {
@@ -707,7 +735,10 @@ window.setInterval(() => {
   if (!p || phase !== 'playing') return
   const now = Date.now()
   const state = pm.getPlayerState()
-  const paused = state === M.PlayerState.PAUSED
+  // Between a stream's end and the word of it the player is idle, paused or not.
+  if (state !== M.PlayerState.IDLE) p.paused = state === M.PlayerState.PAUSED
+  const paused = p.paused
+  if (state === M.PlayerState.PLAYING) p.restarts.playing(now)
   const time = filePositionS()
   const showNext = nextCardShowing({ hasNext: !!p.decision.nextEpisode, upNextMs: p.decision.upNextMs, time, ended: p.ended, creditsDismissed: p.creditsDismissed, askingStill: p.askingStill })
   const autoplay = prefs?.autoplayNext ?? true
@@ -1216,7 +1247,7 @@ pm.setMessageInterceptor(M.MessageType.LOAD, async (req) => {
   // Cast moving to the queued next episode by itself, at this one's end:
   // refused before it counts as a load, so the play and its countdown go on.
   if (!load && castsQueuedEpisode(req)) return drop<typeof req>()
-  const sequence = ++loadSequence
+  const sequence = preparing = ++loadSequence
   try {
     if (load?.liveOutput) return prepareLiveOutput(req, load.liveOutput)
     senderName = load?.sender?.name ?? senderName
@@ -1240,10 +1271,13 @@ pm.setMessageInterceptor(M.MessageType.LOAD, async (req) => {
     } else {
       errorText = e instanceof Error ? e.message : String(e)
     }
+    if (play) endPlay(play, 'stopped')
     play = null
     if (live && load?.live) stopLive(live)
     broadcast()
     return new M.ErrorData(M.ErrorType.LOAD_FAILED)
+  } finally {
+    if (preparing === sequence) preparing = 0
   }
 })
 
@@ -1280,7 +1314,7 @@ pm.setMessageInterceptor(M.MessageType.SEEK, (req) => {
     ownSeek = undefined
     return req
   }
-  const plan = interceptSeek(req.currentTime, p.offset, wholeTitle(p), pm.getDurationSec())
+  const plan = interceptSeek(req.currentTime, p.offset, wholeTitle(p.decision), pm.getDurationSec())
   if (!plan) return req
   noteSeek(plan.fileS, true)
   if (!plan.reload) return req
@@ -1501,14 +1535,14 @@ pm.addEventListener(cast.framework.events.EventType.MEDIA_FINISHED, (e) => {
   }
   const p = play
   if (!p) return
-  if (reason === 'ERROR' && suppressFailedLoadEnd) return
+  // The load being got ready takes the failed stream's place.
+  if (reason === 'ERROR' && (suppressFailedLoadEnd || preparing)) return
   if (reason === 'ERROR' && failReload()) {
     broadcast()
     return
   }
-  if (reason === 'ERROR' && p.decision.adaptive && !p.adaptiveDisabled) {
-    p.adaptiveDisabled = true
-    reload({}, filePositionMs())
+  if (reason === 'ERROR') {
+    void streamFailed(p)
     return
   }
   if (reason === 'END_OF_STREAM') {
@@ -1522,14 +1556,43 @@ pm.addEventListener(cast.framework.events.EventType.MEDIA_FINISHED, (e) => {
       phase = 'ended'
       endPlay(p, 'stopped')
     }
-  } else if (reason === 'STOPPED' || reason === 'ERROR') {
-    endPlay(p, 'stopped')
-    if (!p.adminStopped) phase = reason === 'ERROR' ? 'error' : 'idle'
-    if (reason === 'ERROR') errorText = `The TV could not play this stream${playerError ? ` (error ${playerError})` : ''}.`
-    play = null
+  } else if (reason === 'STOPPED') {
+    playStopped(p)
   }
   broadcast()
 })
+
+/**
+ * CAF gave up on the play's stream. One the server no longer has is asked for
+ * again at its place; one it still has is tried as a single output, when it
+ * was a family. Otherwise the play ends here. CAF's error says what happened
+ * in codes that differ between devices, so the server is asked.
+ */
+async function streamFailed(p: Play) {
+  const sequence = loadSequence
+  const hls = p.decision.protocol === 'hls' && !p.adminStopped
+  if (hls) {
+    phase = 'loading'
+    broadcast()
+  }
+  const gone = hls && (await askStreamGone(withToken(p.base, p.decision.url, p.credential.token)))
+  // Something else was cast, or the play was stopped, while asking.
+  if (play !== p || p.over || p.adminStopped || sequence !== loadSequence) return
+  if (gone && p.restarts.take(Date.now())) {
+    reload({ audioIndex: p.audioIndex ?? null })
+    return
+  }
+  if (!gone && p.decision.adaptive && !p.adaptiveDisabled) {
+    p.adaptiveDisabled = true
+    reload({})
+    return
+  }
+  endPlay(p, 'stopped')
+  if (!p.adminStopped) phase = 'error'
+  errorText = `The TV could not play this stream${playerError ? ` (error ${playerError})` : ''}.`
+  play = null
+  broadcast()
+}
 
 // Why the player failed, for the message: CAF's detailed error code, and the
 // player library's own code when it passes one on.
@@ -1686,7 +1749,7 @@ ctx.addCustomMessageListener(NAMESPACE, (event) => {
     case 'stillWatching':
       p.askingStill = false
       if (msg.keep) advance(false)
-      else pm.stop()
+      else stopPlayer(p)
       break
     case 'audio':
       chooseAudio(p, msg.index)

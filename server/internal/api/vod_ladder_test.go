@@ -106,7 +106,7 @@ func TestPrivateVODLadderRoutesAuthorizeEachVariant(t *testing.T) {
 				t.Fatalf("owner audio -> %d: %s", status, body)
 			}
 			audio.RawQuery = "access_token=" + url.QueryEscape(otherToken)
-			if status, _ := get(audio.String()); status != http.StatusNotFound {
+			if status, _ := get(audio.String()); status != http.StatusGone {
 				t.Fatalf("another user fetched audio: %d", status)
 			}
 		}
@@ -123,7 +123,7 @@ func TestPrivateVODLadderRoutesAuthorizeEachVariant(t *testing.T) {
 			t.Fatalf("owner variant %s -> %d: %s", variant.Path, status, body)
 		}
 		variant.RawQuery = "access_token=" + url.QueryEscape(otherToken)
-		if status, _ := get(variant.String()); status != http.StatusNotFound {
+		if status, _ := get(variant.String()); status != http.StatusGone {
 			t.Fatalf("another user fetched %s: %d", variant.Path, status)
 		}
 	}

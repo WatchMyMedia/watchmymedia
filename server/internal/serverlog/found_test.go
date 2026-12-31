@@ -299,7 +299,7 @@ func TestRulesReadWhatIsLogged(t *testing.T) {
 	}
 	for name, where := range map[string][]string{
 		"CodePartFailed": {
-			"playback/vod.go launchLocked", "playback/vod.go refreshLocked", "playback/vod.go warnNotReady", "playback/package_sound.go indexSoundLocked",
+			"playback/vod.go launchLocked", "playback/vod.go refreshRun", "playback/vod.go refreshLocked", "playback/vod.go warnNotReady", "playback/package_sound.go indexSoundLocked",
 			"playback/event.go wait", "playback/event.go wait", "playback/event.go resumeRun",
 			"livetv/sessions.go fail", "livetv/sessions.go run", "livetv/sessions.go run",
 		},

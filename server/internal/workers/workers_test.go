@@ -317,7 +317,7 @@ func placedSpec(t *testing.T, m *playback.Manager, path string, info *probe.Medi
 	rank := func(c playback.Capabilities) int {
 		return playback.Fidelity(playback.Decide(info, filepath.Ext(path), req, nil, c))
 	}
-	place, err := m.PlaceConversion(context.Background(), rank)
+	place, err := m.PlaceConversion(context.Background(), "", 0, rank)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -721,5 +721,34 @@ func TestWorkerReads(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A worker whose GPU can't start a play costs the play its place there and
+// nothing more: it starts on this server, and new plays go elsewhere while
+// that GPU rests, unless only workers may convert.
+func TestWorkerWhoseGPUFails(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	t.Parallel()
+	bin := wrapFFmpeg(t, ffmpeg, `for a; do
+  if [ "$a" = h264_qsv ]; then echo "[h264_qsv @ 0x1] Error initializing an internal MFX session: device failed (-17)" >&2; exit 1; fi
+done`)
+	p := newServer(t, ffmpeg, softwareCaps(ffmpeg))
+	p.join(t, bin, playback.Capabilities{Encoders: []string{"h264_qsv", "libx264"}, Encoder: "h264_qsv", HWAccel: "qsv", MaxHeight: 1080}, nil)
+	path := clip(t, ffmpeg, 12)
+	info := probeClip(t, ffprobe, path)
+	s, _ := start(t, p.m, path, info, playback.Request{Profile: convertTo})
+	if s.Encoder != "libx264" || s.Machine() != "" || !strings.Contains(s.Fallback, "h264_qsv failed") {
+		t.Errorf("it converts with %s on %q, saying %q", s.Encoder, s.Machine(), s.Fallback)
+	}
+	flat := func(playback.Capabilities) int { return 0 }
+	if got, err := p.placeWith(t, flat, true); got != "" || err != nil {
+		t.Errorf("the next play while the GPU rests: %q, %v", got, err)
+	}
+	if err := p.srv.SetPlacement(context.Background(), WorkersOnly); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.placeWith(t, flat, true); got != "attic" || err != nil {
+		t.Errorf("with workers only: %q, %v", got, err)
 	}
 }
