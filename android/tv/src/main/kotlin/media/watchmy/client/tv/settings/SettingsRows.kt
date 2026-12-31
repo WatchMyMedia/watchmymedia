@@ -192,7 +192,7 @@ private val NoteFill = Color(0xFF1D160C)
 private val NoteRim = Color(0xFF7A4A12)
 
 /** Settings' [FocusMemory], which every [SettingRow] registers with. */
-// Internal to Settings, like Cards' LocalCardRowFocus: it saves passing the memory to each of its two dozen rows.
+// Internal to Settings: it saves passing the memory to each of its two dozen rows.
 @Suppress("ComposeCompositionLocalUsage")
 internal val LocalSettingsFocus = staticCompositionLocalOf<FocusMemory?> { null }
 

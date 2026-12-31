@@ -39,6 +39,17 @@ export function stepRows(index: number, total: number, rows: number, columns = C
   return Math.max(0, Math.min(total - 1, index + rows * columns))
 }
 
+/**
+ * The position bar's thumb with `row` at the top of the view: how much of the
+ * bar it takes, and how far down it is as a share of its own height, which is
+ * what a transform's percentage means. Both are percentages.
+ */
+export function thumb(row: number, rows: number): { height: number; down: number } {
+  const height = Math.max(6, 200 / rows)
+  const top = (Math.min(row, rows - 2) / rows) * 100
+  return { height, down: (top / height) * 100 }
+}
+
 /** Whether ▶ from `index` goes to the A–Z strip: from the last column, or the last title. */
 export function toStrip(index: number, total: number, columns = COLUMNS): boolean {
   return index % columns === columns - 1 || index === total - 1

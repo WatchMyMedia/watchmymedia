@@ -235,8 +235,6 @@ type vodState struct {
 	// stepped is set once the frames moved to the processor part way
 	// (recoverLocked): a run's init segment must then match the first's.
 	stepped bool
-	// waiting counts the requests waiting for a segment (waitChain).
-	waiting int
 	// gaveUp is the segments no way of converting could make.
 	gaveUp *gaveUp
 	// noStart holds the keyframes, µs, that a run of copied video cannot
@@ -258,6 +256,9 @@ type vodState struct {
 	// changed is closed, and replaced, whenever there is something new for
 	// requests waiting on it: pieces, the init segment, a run ending.
 	changed chan struct{}
+	// waits holds the requests waiting for a segment, the latest to come
+	// last (waitChain).
+	waits []*chainWait
 	// joined holds the last segments served, newest first.
 	joined []joinedSegment
 	// pkg serves a copied play's segments from its file, when it can read
@@ -1645,21 +1646,26 @@ func validateRenditionFragment(b []byte) error {
 	return nil
 }
 
+// chainWait is one request's wait for a segment.
+type chainWait struct {
+	// restarted is set once it has started a run, which would do no better
+	// a second time.
+	restarted bool
+	// waiting is set while it is in vodState.waits.
+	waiting bool
+}
+
 // waitChain waits until the pieces of segment k are there, starting or
 // moving ffmpeg as needed, and returns them pinned: unpin them once read.
 func (v *vodState) waitChain(ctx context.Context, k int) ([]*vodPiece, error) {
 	deadline := time.NewTimer(vodWait)
 	defer deadline.Stop()
-	restarted, waits := false, false
+	w := &chainWait{}
+	defer v.stopWaiting(w)
 	for {
-		chain, wake, err := v.tryChain(k, &restarted)
+		chain, wake, err := v.tryChain(k, w)
 		if chain != nil || err != nil {
 			return chain, err
-		}
-		if !waits {
-			waits = true
-			v.countWaiting(1)
-			defer v.countWaiting(-1)
 		}
 		select {
 		case <-wake:
@@ -1674,22 +1680,30 @@ func (v *vodState) waitChain(ctx context.Context, k int) ([]*vodPiece, error) {
 	}
 }
 
-// countWaiting adds n to the requests waiting for a segment.
-func (v *vodState) countWaiting(n int) {
+// stopWaiting ends w's wait. If it was the latest, the one before it has
+// its turn.
+func (v *vodState) stopWaiting(w *chainWait) {
+	if !w.waiting {
+		return
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.waiting += n
+	i := slices.Index(v.waits, w)
+	v.waits = slices.Delete(v.waits, i, i+1)
+	if i > 0 && i == len(v.waits) {
+		v.notifyLocked()
+	}
 }
 
 // tryChain returns segment k's pieces, pinned, when they are all there;
 // else it makes sure a run is on its way to them and returns what to wait on.
-func (v *vodState) tryChain(k int, restarted *bool) ([]*vodPiece, <-chan struct{}, error) {
+func (v *vodState) tryChain(k int, w *chainWait) ([]*vodPiece, <-chan struct{}, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.tryChainLocked(k, restarted)
+	return v.tryChainLocked(k, w)
 }
 
-func (v *vodState) tryChainLocked(k int, restarted *bool) ([]*vodPiece, <-chan struct{}, error) {
+func (v *vodState) tryChainLocked(k int, w *chainWait) ([]*vodPiece, <-chan struct{}, error) {
 	chain, ok := v.chainLocked(k)
 	if r := v.run; !ok && r != nil && r.finished() {
 		// A run's watcher indexes its last pieces once it sees the run
@@ -1722,10 +1736,22 @@ func (v *vodState) tryChainLocked(k int, restarted *bool) ([]*vodPiece, <-chan s
 	if err := v.gaveUpLocked(k); err != nil {
 		return nil, nil, err
 	}
+	if !w.waiting {
+		w.waiting = true
+		v.waits = append(v.waits, w)
+	} else if r != nil && w != v.waits[len(v.waits)-1] {
+		// A later request says where the player is now, and only it moves
+		// the run. Two far apart each moved it back otherwise, woken by the
+		// other's start, until both timed out (2026-12-31): an app hangs up
+		// on what it asked for before a skip, but a proxy may not pass that
+		// on. What this one started is gone when its turn comes.
+		w.restarted = false
+		return nil, v.waitLocked(), nil
+	}
 	// A run that has ended, or gone on past this segment, without making
 	// it will not make it by waiting.
 	if r != nil && (r.finished() || (r.seg <= k && r.passed(v.bounds[k+1]))) {
-		if (r.seg == k && !r.trimmed) || *restarted {
+		if (r.seg == k && !r.trimmed) || w.restarted {
 			// It started here and went past this segment without making
 			// it: another run would do the same.
 			v.m.log.Warn("playback run went past a segment without making it", "session", v.s.ID, "run", r.n, "segment", k, "pieces", r.listed, "reached_ms", r.reached/1000)
@@ -1739,7 +1765,7 @@ func (v *vodState) tryChainLocked(k int, restarted *bool) ([]*vodPiece, <-chan s
 	}
 	err := v.ensureLocked(k)
 	if v.run != r {
-		*restarted = true
+		w.restarted = true
 	}
 	if err != nil {
 		return nil, nil, err
