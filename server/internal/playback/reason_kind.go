@@ -39,6 +39,7 @@ var reasonShapes = []struct{ shape, kind string }{
 	{"client cannot decode", ReasonAudioFormat},
 	{"*audio channels exceed", ReasonAudioChannels},
 	{"PCM audio is copied only", ReasonAudioFormat},
+	{"TrueHD audio is copied only", ReasonAudioFormat},
 	{"*frames can be larger than players take", ReasonAudioFormat},
 	{"subtitle burn-in", ReasonSubtitles},
 	{"selected audio track requires a remux", ReasonAudioTrack},

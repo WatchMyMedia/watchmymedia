@@ -882,7 +882,9 @@ ffmpeg's E-AC-3 and AC-3 encoders stop at 5.1 (from 7.1 it downmixes to 5.1
 without asking) and AC-3 at 640 kbps (asked for 768k, it writes 640k). PCM in
 fMP4 is written as `ipcm`, which the players don't read, and ExoPlayer reads
 no `in24` or `fl32` PCM in MOV (what ffmpeg writes for 24-bit), so PCM is
-copied only in direct play of Matroska. FLAC keeps a 24-bit source's depth
+copied only in direct play of Matroska. TrueHD is copied only in direct play:
+ffmpeg refuses it in fMP4 without `-strict -2`, and ExoPlayer doesn't group its
+frames there as it does from Matroska, so its clock would run away. FLAC keeps a 24-bit source's depth
 with no `-sample_fmt`, downmixed or not. ffmpeg's experimental TrueHD encoder
 writes 5.1 at most, so 7.1 test sources are PCM or FLAC. `-ac 3` on a 3.0 AC-3
 source gives AAC 2.1; 4, 5 and 6 channels map cleanly. Declared bandwidth for
