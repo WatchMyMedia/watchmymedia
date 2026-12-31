@@ -17,7 +17,9 @@ cd android
 CI also runs `coverageReport` (no threshold), `assembleDebug` and an unsigned
 `:app:assembleRelease`, so R8 runs on every pull request, and validates the
 Gradle wrapper. It leaves out `lintVitalRelease`, since `lintDebug` has run the
-same checks; local and tagged release builds keep it. A screen change is also run on an emulator, on
+same checks; local and tagged release builds keep it. It also runs
+`:baselineprofile:checkBenchmarkReleaseDuplicateClasses`, for the checksums
+of that module's libraries (below). A screen change is also run on an emulator, on
 the fakes and against a fixture or throwaway server, and the PR says which.
 Lint warnings that were already on `main` are not yours to fix in passing.
 
@@ -239,10 +241,17 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   `make android-verify-metadata` and commit the file with the change, after
   reading its diff: only the versions you changed, and what they bring,
   should move. Don't hand-edit the components, and never rewrite the file
-  over a checksum mismatch: find out why the download changed.
+  over a checksum mismatch: find out why the download changed. Gradle
+  doesn't read the file again when it reuses a configuration cache entry, so
+  after an edit to that file alone add `--no-configuration-cache` to see
+  whether a build still passes.
 - **Dependabot's Gradle pull requests** fail the `android` job with
-  "Dependency verification failed", naming the new version's POM, because
-  Dependabot can't update the metadata. To fix one:
+  "Dependency verification failed", naming the new version's POM or
+  `.module`, because Dependabot can't update the metadata. That holds for
+  the libraries only `:baselineprofile` uses as well: nothing else in the job
+  reads them, so it runs that module's `checkBenchmarkReleaseDuplicateClasses`,
+  which does. Before it did, pull request 484 (Wire 7.2.2, 31 December 2026)
+  passed with no checksums. To fix one:
   1. Check its branch out in a worktree
      (`git worktree add <path> -B <branch> origin/<branch>`). A worktree has
      no `android/local.properties`: copy yours in, or set `ANDROID_HOME`.
