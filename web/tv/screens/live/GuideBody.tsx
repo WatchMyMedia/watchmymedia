@@ -83,7 +83,7 @@ function PictureStrip({ hero, channel, back }: { hero: PictureHero; channel: { n
 /** The guide over the picture's own header: Back for the pointer, Guide, then the guide's buttons. */
 function OverHeader({ onBack, children }: { onBack(): void; children: ReactNode }) {
   return <nav className="live-tabs live-tabs--over" aria-label="Guide">
-    <button type="button" className="lp-btn lp-btn--round live-tabs__back tv-pointer-only" aria-label="Back to the picture" tabIndex={-1} onClick={onBack}><Icon name="chev-left"/><Tip place="below">Back to the picture</Tip></button>
+    <button type="button" className="live-tabs__back tv-pointer-only" aria-label="Back to the picture" tabIndex={-1} onClick={onBack}><Icon name="chev-left"/><Tip place="below">Back to the picture</Tip></button>
     <h2 className="live-tabs__title">Guide</h2>
     {children}
   </nav>

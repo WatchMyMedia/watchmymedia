@@ -1,15 +1,21 @@
 import { Key } from '../../ui/Keys'
-import { Icon, Tip } from '../../ui/Icon'
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { Icon } from '../../ui/Icon'
+import { useEffect, useState, type CSSProperties } from 'react'
 import type { LiveChannel, LiveQuality } from '../../../src/api/liveTV'
 import { nowAndNext, panelPicture, progress, timeRange } from '../../../src/lib/liveGuide'
 import type { LivePlaybackState } from '../../player'
 import { useKeys } from '../../app/hooks'
+import type { KeyInput } from '../../app/keys'
+import { platform } from '../../platform/current'
 import { Button } from '../../ui/Button'
-import { showNote } from '../../ui/notes'
+import { Option } from '../../ui/Overlays'
 import { Row } from '../../ui/Row'
 import { placeholderTone } from '../../ui/tones'
 import { VScroll } from '../../ui/VScroll'
+import { Control, PointerBack, RingSpot } from '../player/Control'
+import { ControlMenu } from '../player/ControlMenu'
+import { Prompt } from '../player/Prompt'
+import { Slide } from '../player/Slide'
 import { ProgrammeArt } from './ChannelArt'
 import { useNow } from './clock'
 import type { LiveProblem, ProblemAction } from './liveProblems'
@@ -21,8 +27,9 @@ import { OnNowCardButton } from './OnNowRow'
 
 // The Live TV player's parts, drawn to the couch: the banner that leads
 // with the programme, how long is left and what is next; the controls a
-// press on OK brings up; On now from the left; Quality from the right; and
-// the problems as dialogs over the picture or a page of their own.
+// press on OK brings up, drawn as the library player's are; On now from the
+// left; Quality's menu over its control; and the problems as dialogs over
+// the picture or a page of their own.
 
 const ms = (iso: string) => Date.parse(iso)
 
@@ -39,9 +46,9 @@ function Badge({ state, tuning }: { state: Pick<LivePlaybackState, 'paused' | 'b
   </span>
 }
 
-/** The clock, top right inside the safe area. */
-export function TopClock({ now }: { now: number }) {
-  return <p className="lp-clock" aria-hidden="true">{clockWords(now)}</p>
+/** The clock, top right inside the safe area. It comes and goes `withControls`, or is there with the banner. */
+export function TopClock({ now, withControls }: { now: number; withControls: boolean }) {
+  return <Slide as="p" how={withControls ? 'clock' : undefined} className="lp-clock" aria-hidden="true">{clockWords(now)}</Slide>
 }
 
 /**
@@ -81,6 +88,9 @@ export function ChannelBanner({ channel, state, now, listings, tuning, stayOn }:
   </section>
 }
 
+/** Quality's focus id, which its menu opens from and goes back to. */
+export const QUALITY_ID = 'live/quality'
+
 export type ControlsProps = {
   state: LivePlaybackState
   channel: LiveChannel
@@ -91,6 +101,8 @@ export type ControlsProps = {
   /** A recording takes this tuner soon, and this person may stop it: Don't record it shows. */
   takeoverCancel: boolean
   quality: string
+  /** Quality's menu is open over them: the rest steps back. */
+  qualityOpen: boolean
   onToggle(): void
   onLive(): void
   onRecord(): void
@@ -110,8 +122,9 @@ export type ControlsProps = {
 /**
  * The controls, on OK: the channel and programme at the top left; at the
  * foot Live (or where the picture is), what is left and next over the
- * programme's bar, then Pause, Go live (dimmed while live), Record, and On
- * now, Guide and Quality; one line says what the keys do with them hidden.
+ * programme's bar, then Pause, Go live with where the picture is (dimmed
+ * while live), Record with until when, and On now, Guide and Quality; one
+ * line says what the keys do with them hidden.
  */
 export function Controls(p: ControlsProps) {
   const { state, channel, now, listings } = p
@@ -119,12 +132,12 @@ export function Controls(p: ControlsProps) {
   const atLive = !state.behind && !state.paused
   const line = [channel.name, listings && on ? timeRange(ms(on.start), ms(on.end), ' – ') : undefined].filter(Boolean).join(' · ')
   return <>
-    <header className="lp-head">
-      <button type="button" className="lp-btn lp-btn--round lp-head__back tv-pointer-only" aria-label="Back" tabIndex={-1} onClick={p.onBack}><Icon name="chev-left"/><Tip place="below">Back</Tip></button>
+    <Slide as="header" how="title" className="lp-head">
+      {platform.pointer && <PointerBack onPress={p.onBack}/>}
       <ChannelChip number={channel.number}/>
       <div className="lp-head__text"><h1 className="lp-head__title">{listings && on ? on.title : channel.name}</h1>{line && <p className="lp-head__line">{line}</p>}</div>
-    </header>
-    <section className="lp-foot" aria-label="Live controls">
+    </Slide>
+    <Slide as="section" how="foot" className={`lp-foot${p.qualityOpen ? ' lp-foot--back' : ''}`} aria-label="Live controls">
       <div className="lp-foot__line">
         <Badge state={state} tuning={false}/>
         {listings && on && <span className="lp-foot__left"><b>{leftWords(ms(on.end), now)}</b>{nextWords(next) && <span>{nextWords(next)}</span>}</span>}
@@ -133,21 +146,21 @@ export function Controls(p: ControlsProps) {
         <i className="lp-bar__got" style={{ width: `${listings && on ? progress(on, now) : 100}%` }}/>
         <i className="lp-bar__knob" style={{ left: `${listings && on ? progress(on, now) : 100}%` }}/>
       </div>
-      <div className="lp-row" data-group="live-controls">
-        <button type="button" className="lp-btn lp-btn--big" data-focus="live/play" data-autofocus aria-label={state.paused ? 'Play' : 'Pause'} onClick={p.onToggle}>
-          <Icon name={state.paused ? 'play' : 'pause'}/>
-        </button>
-        <button type="button" className="lp-btn" data-focus="live/golive" aria-disabled={atLive || undefined} onClick={atLive ? () => showNote(AT_LIVE_NOTE, 'info') : p.onLive}><Icon name="next"/>Go live</button>
-        {p.canRecord && <button type="button" className="lp-btn" data-focus="live/record" onClick={p.onRecord}><span className="lp-dot"/>Record</button>}
-        {p.takeoverCancel && <button type="button" className="lp-btn" data-focus="live/cancel" onClick={p.onCancelTakeover}>Don’t record it</button>}
-        <span className="lp-row__fill"/>
-        {p.onGoTo && <button type="button" className="lp-btn" data-focus="live/goto" onClick={p.onGoTo}><Icon name="keypad"/>Go to channel</button>}
-        <button type="button" className="lp-btn" data-focus="live/onnow" onClick={p.onOnNow}><Icon name="list"/>On now</button>
-        {p.onGuide && <button type="button" className="lp-btn" data-focus="live/guide" onClick={p.onGuide}><Icon name="guide"/>Guide</button>}
-        <button type="button" className="lp-btn" data-focus="live/quality" onClick={p.onQuality}><Icon name="sliders"/>Quality<small>{p.quality}</small></button>
+      <div className={`pc-row${p.qualityOpen ? ' pc-row--back' : ''}`} data-group="live-controls" data-row data-wheel-rows>
+        <Control id="live/play" look="disc" main icon={state.paused ? 'play' : 'pause'} label={state.paused ? 'Play' : 'Pause'} autoFocus onPress={p.onToggle}/>
+        <Control id="live/golive" icon="next" name="Go live" value={atLive ? 'You’re live' : liveBadge({ tuning: false, paused: state.paused, behind: state.behind }).words}
+          disabled={atLive} why={AT_LIVE_NOTE} onPress={p.onLive}/>
+        {p.canRecord && <Control id="live/record" icon="record" name="Record" value={on ? `Until ${clockWords(ms(on.end))}` : undefined} onPress={p.onRecord}/>}
+        {p.takeoverCancel && <Control id="live/cancel" name="Don’t record it" onPress={p.onCancelTakeover}/>}
+        <span className="pc-row__fill"/>
+        {p.onGoTo && <Control id="live/goto" icon="keypad" name="Go to channel" onPress={p.onGoTo}/>}
+        <Control id="live/onnow" icon="list" name="On now" onPress={p.onOnNow}/>
+        {p.onGuide && <Control id="live/guide" icon="guide" name="Guide" onPress={p.onGuide}/>}
+        <Control id={QUALITY_ID} icon="sliders" name="Quality" value={p.quality} open={p.qualityOpen} onPress={p.onQuality}/>
+        <RingSpot/>
       </div>
       <p className="lp-note">{p.note}</p>
-    </section>
+    </Slide>
   </>
 }
 
@@ -165,7 +178,7 @@ export function OnNowPanel({ channels, current, last, listings, now, onWatch, on
   // On the channel being watched, OK closes the panel as ▶ and Back do.
   const closes = !focusedChannel || focusedChannel.id === current
   const lastOn = last && listings ? nowAndNext(last, now).now : undefined
-  return <aside className="tv-panel tv-panel--left lp-onnow" aria-label={listings ? 'On now' : 'Channels'} onFocus={(e) => setFocused((e.target as HTMLElement).dataset?.focus)}>
+  return <Slide as="aside" how="panelLeft" className="tv-panel tv-panel--left lp-onnow" aria-label={listings ? 'On now' : 'Channels'} onFocus={(e) => setFocused((e.target as HTMLElement).dataset?.focus)}>
     <div className="lp-onnow__head"><h2 className="tv-panel__title">{listings ? 'On now' : 'Channels'}</h2>{favourites && <p className="tv-panel__sub">Favorites first</p>}</div>
     <div className="tv-panel__body">
       <VScroll className="lp-onnow__list" pad={24}>
@@ -194,52 +207,30 @@ export function OnNowPanel({ channels, current, last, listings, now, onWatch, on
     </div>
     <p className="lp-hints tv-panel__foot" aria-hidden="true">{closes ? <span><Key k="ok"/><Key k="right"/><Key k="back"/>Close</span>
       : <><span><Key k="ok"/>Watch {focusedChannel.number}</span><span><Key k="right"/><Key k="back"/>Close</span></>}</p>
-  </aside>
+  </Slide>
 }
 
-/** Quality, from the right: Automatic and the fixed steps, kept for this TV; a fixed one tunes again at live. */
-export function QualityPanel({ state, onPick }: { state: LivePlaybackState; onPick(q: LiveQuality): void }) {
-  return <aside className="tv-panel lp-quality" aria-label="Quality">
-    <h2 className="tv-panel__title">Quality</h2>
-    <p className="tv-panel__sub">Automatic follows your connection without stopping the picture. A fixed quality tunes {state.channel?.number ?? 'the channel'} again, at live.</p>
-    <div className="tv-panel__body">
-      {qualityOptions(state.qualities, state.autoStep).map((q) => <button key={q.id} type="button" role="menuitemradio" aria-checked={q.id === state.quality} className="tv-option" data-focus={`quality/${q.id}`}
-        data-autofocus={q.id === state.quality || undefined} onClick={() => onPick(q.id)}>
-        <span className={`tv-radio${q.id === state.quality ? ' tv-radio--on' : ''}`} aria-hidden="true"/>
-        <span className="tv-option__text"><span className="tv-option__label">{q.label}</span>{q.detail && <span className="tv-option__detail">{q.detail}</span>}</span>
-      </button>)}
-    </div>
-    <p className="lp-panel-foot tv-panel__foot">Your choice is kept for this TV. Other devices keep their own.</p>
-  </aside>
-}
-
-/** A dialog over the picture: a title, why, what to do, and its buttons with the first focused. */
-function LiveDialog({ title, why, what, children }: { title: string; why: ReactNode; what?: ReactNode; children: ReactNode }) {
-  return <div className="lp-dialog-host">
-    <section role="alertdialog" aria-label={title} className="tv-dialog lp-dialog">
-      <h2 className="tv-dialog__title">{title}</h2>
-      <p className="tv-lede">{why}</p>
-      {what && <p className="tv-note">{what}</p>}
-      <div className="tv-dialog__actions">{children}</div>
-    </section>
-  </div>
+/** Quality's menu, over its control: Automatic and the fixed steps, kept for this TV. A choice closes it, as a fixed one tunes again at live. */
+export function QualityMenu({ state, onPick, onClose, onKey }: { state: LivePlaybackState; onPick(q: LiveQuality): void; onClose(): void; onKey(input: KeyInput): boolean }) {
+  return <ControlMenu title="Quality" of={QUALITY_ID} onClose={onClose} onKey={onKey} foot="Your choice is kept for this TV. Other devices keep their own."
+    sub={`Automatic follows your connection without stopping the picture. A fixed quality tunes ${state.channel?.number ?? 'the channel'} again, at live.`}>
+    {qualityOptions(state.qualities, state.autoStep).map((q) => <Option key={q.id} id={`quality/${q.id}`} label={q.label} detail={q.detail} checked={q.id === state.quality} mark="tick" onPress={() => onPick(q.id)}/>)}
+  </ControlMenu>
 }
 
 /** Still watching?, with the minute before the tuner is given back. Focus stays on Keep watching. */
 export function StillWatching({ channel, onKeep, onStop }: { channel?: LiveChannel; onKeep(): void; onStop(): void }) {
   const [asked] = useState(() => Date.now())
   const now = useNow(1000)
-  return <LiveDialog title={channel ? `Still watching ${channel.number}?` : 'Still watching?'} why="Nothing has been pressed for 4 hours."
-    what={<>Live TV stops in <b>{stillWatchingWords(PROMPT_GRACE_S - (now - asked) / 1000)}</b> so the tuner is free for someone else.</>}>
-    <Button id="prompt/keep" variant="primary" autoFocus onPress={onKeep}>Keep watching</Button><Button id="prompt/stop" onPress={onStop}>Stop</Button>
-  </LiveDialog>
+  return <Prompt title={channel ? `Still watching ${channel.number}?` : 'Still watching?'} why="Nothing has been pressed for 4 hours."
+    what={<>Live TV stops in <b>{stillWatchingWords(PROMPT_GRACE_S - (now - asked) / 1000)}</b> so the tuner is free for someone else.</>}
+    actions={[{ id: 'prompt/keep', label: 'Keep watching', onPress: onKeep }, { id: 'prompt/stop', label: 'Stop', onPress: onStop }]}/>
 }
 
 /** A problem as a dialog over the picture: the tuner was given back, or every tuner is busy. */
 export function ProblemDialog({ problem, onAction }: { problem: LiveProblem; onAction(a: ProblemAction): void }) {
-  return <LiveDialog title={problem.title} why={problem.body} what={problem.adminNote}>
-    {problem.actions.map((a, i) => <Button key={a.id} id={`problem/${a.id}`} variant={i === 0 ? 'primary' : 'ghost'} autoFocus={i === 0} onPress={() => onAction(a.id)}>{a.label}</Button>)}
-  </LiveDialog>
+  return <Prompt title={problem.title} why={problem.body} what={problem.adminNote}
+    actions={problem.actions.map((a) => ({ id: `problem/${a.id}`, label: a.label, onPress: () => onAction(a.id) }))}/>
 }
 
 /**
@@ -248,11 +239,11 @@ export function ProblemDialog({ problem, onAction }: { problem: LiveProblem; onA
  * Return does), On now, and trying the new channel again.
  */
 export function ChangeFailedDialog({ problem, back, number, onBack, onOnNow, onRetry }: { problem: LiveProblem; back: string; number?: string; onBack(): void; onOnNow(): void; onRetry(): void }) {
-  return <LiveDialog title={problem.title} why={problem.body} what={problem.adminNote}>
-    <Button id="problem/back-to" variant="primary" autoFocus onPress={onBack}>{`Back to ${back}`}</Button>
-    <Button id="problem/onnow" onPress={onOnNow}>On now</Button>
-    <Button id="problem/retry" onPress={onRetry}>{number ? `Try ${number} again` : 'Try again'}</Button>
-  </LiveDialog>
+  return <Prompt title={problem.title} why={problem.body} what={problem.adminNote} actions={[
+    { id: 'problem/back-to', label: `Back to ${back}`, onPress: onBack },
+    { id: 'problem/onnow', label: 'On now', onPress: onOnNow },
+    { id: 'problem/retry', label: number ? `Try ${number} again` : 'Try again', onPress: onRetry },
+  ]}/>
 }
 
 /** "Still showing 4.1 NFLD": what the dimmed picture is while the new channel tunes. */
@@ -265,11 +256,11 @@ export function StillShowing({ label }: { label: string }) {
  * free, and what can be watched meanwhile, from its start.
  */
 export function BusyDialog({ why, what, watchTitle, onWatch, onRecordings, onBack }: { why: string; what: string; watchTitle: string; onWatch(): void; onRecordings(): void; onBack(): void }) {
-  return <LiveDialog title="All tuners are in use" why={why} what={what}>
-    <Button id="problem/watch" variant="primary" autoFocus onPress={onWatch}>{`Watch ${watchTitle}`}</Button>
-    <Button id="problem/recordings" onPress={onRecordings}>Recordings</Button>
-    <Button id="problem/back" onPress={onBack}>Go back</Button>
-  </LiveDialog>
+  return <Prompt title="All tuners are in use" why={why} what={what} actions={[
+    { id: 'problem/watch', label: `Watch ${watchTitle}`, onPress: onWatch },
+    { id: 'problem/recordings', label: 'Recordings', onPress: onRecordings },
+    { id: 'problem/back', label: 'Go back', onPress: onBack },
+  ]}/>
 }
 
 /** Why the channel can't play, what to do, and other channels on now where another may work. */
