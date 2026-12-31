@@ -795,7 +795,7 @@ func (v *vodState) stalledLocked(r *vodRun, now time.Time) bool {
 	if at := v.s.outMs.Load(); at != r.movedTo || r.movedAt.IsZero() {
 		r.movedTo, r.movedAt = at, now
 	}
-	return v.waiting > 0 && now.Sub(r.movedAt) >= v.m.stallAfter
+	return len(v.waits) > 0 && now.Sub(r.movedAt) >= v.m.stallAfter
 }
 
 // stalled is the failure of a run that got nowhere for that long.

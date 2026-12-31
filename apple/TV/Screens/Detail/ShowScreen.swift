@@ -104,7 +104,7 @@ private struct ShowPageView: View {
                         chose = true
                         self.panel = nil
                     })
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .slidesIn(from: .trailing)
                 }
             }
             .animation(.easeOut(duration: 0.25), value: panel)
