@@ -258,7 +258,10 @@ export function RemotePlayer({ fileId, start, title, back, onLocal }: Props) {
  * tracks, and on a server at API level 35 the person's sound settings and
  * the subtitle timing. A sound change saves the setting and has the TV play
  * on with it from where it is; a timing moves the TV's cues at once and is
- * saved for the person, as in the player.
+ * saved for the person, as in the player. The TV doesn't say which version
+ * of a track it plays, nor whether its timing can be fixed: the server takes
+ * a timing to be for the version it last gave the person, which the TV asked
+ * for as them, and Fix timing is left to the player.
  */
 function RemoteTracks({ state, fileId, device, newer }: { state: StateMessage; fileId: number; device: string; newer: boolean }) {
   const auth = useAuth()

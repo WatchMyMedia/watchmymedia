@@ -39,9 +39,11 @@ import { InfoPanel, PlayerMoreMenu, PlayerSheet, SoundSection, TimingSection, Tr
 import { CueLayer } from '../components/PlayerCues'
 import { useCues, usePictureBox, useSubtitleTiming } from '../components/usePlayerCues'
 import { useSoundChange } from '../components/useSoundChange'
+import { useTimingFix } from '../components/useTimingFix'
 import { useMediaSession } from '../components/useMediaSession'
 import { SEEK_STEP, filmNowPlaying } from '../lib/mediaSession'
 import { subtitleTimingSaver } from '../api/subtitleTiming'
+import { trackVersion } from '../lib/play/subtitleTiming'
 import { soundAndSubtitlesOn } from '../lib/sound'
 import { subtitleSizeOf } from '../lib/subtitleSize'
 import { useAuth } from '../authContext'
@@ -215,6 +217,8 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   }, [error, meter])
   const transferMeter = useRef(new TransferMeter())
   const pendingSwitch = useRef<{ generation: number; previous: Decision; restore: () => void; message: string } | null>(null)
+  // Tracks the decision holds at a version the server no longer serves, whose new one only another decision can give.
+  const olderTracks = useRef(new Set<string>())
   const failedGeneration = useRef<number | undefined>(undefined)
   const acceptedGeneration = useRef<number | undefined>(undefined)
   const acceptedMessage = useRef('')
@@ -453,6 +457,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
           // No explicit start: ask for none, so the server starts where this
           // user resumes.
           const resuming = o.resume !== false && start === undefined && from === 0
+          olderTracks.current.clear()
           const d = await startPlayback(fileId, {
             startMs: resuming ? undefined : Math.floor(from * 1000),
             audioIndex: o.audioIndex ?? audioIndex,
@@ -485,7 +490,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             installedSession.current = prev?.sessionId
             if (d.sessionId && d.sessionId !== prev?.sessionId) void stopPlayback(d.sessionId)
             if (prev) {
-              setDecision(prev)
+              setDecision(pending.previous)
               setNote(`Still playing at ${stepName(prev.auto?.step)}. Quality will retry later.`)
               events.current?.quality(d.auto?.step, prev.auto?.step, 'the new stream failed')
               try { install(prev, from, '', (reason, gone) => (gone && restart.current()) || stop(reason)) }
@@ -564,7 +569,8 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const [timingSaver] = useState(() => subtitleTimingSaver())
   // Burned-in subtitles take a saved timing from the server: play on from here with it.
   const replayHere = useCallback(() => void latestLoad.current(posRef.current, { resume: false }), [])
-  const timing = useSubtitleTiming(timingSaver, !!auth.user?.isAdmin && auth.adminAllowed, replayHere)
+  const admin = !!auth.user?.isAdmin && auth.adminAllowed
+  const timing = useSubtitleTiming(timingSaver, admin, replayHere)
 
   useEffect(() => {
     restart.current = () => {
@@ -891,10 +897,36 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   }, [decision, subtitleId, ass, nativeVod, textTracks, nativeFull, pip, burnedIn])
 
   // The timing of the subtitles on now, from the decision; changes move the
-  // cues at once and are saved for the person.
+  // cues at once and are saved for the person, on the version of the track
+  // these cues are.
   useEffect(() => {
-    timing.control.track(newer && subtitle && !recordingId ? { fileId, trackId: subtitle.id } : undefined, subtitle, burnedIn)
+    timing.control.track(newer && subtitle && !recordingId ? { fileId, trackId: subtitle.id, v: trackVersion(subtitle.url) } : undefined, subtitle, burnedIn)
   }, [timing.control, newer, subtitle, recordingId, fileId, burnedIn])
+  // Fix timing and Use original timing change which version of a track the
+  // server serves. The new one's cues and timing take the old one's place
+  // while the video plays on. Where the cues come with the stream, another
+  // decision brings them: burned in, moved to an event playlist's start
+  // (which the reply's address isn't), or drawn by the browser from the
+  // playlist's renditions; and so when a decision asked before the change
+  // is still on its way. A track no longer on doesn't restart the video:
+  // it is asked for when it is next picked.
+  const showVersion = async (track: SubtitleTrack) => {
+    if (!active.current || ownerScope !== authScope()) return
+    const was = decision?.subtitles.find((s) => s.id === track.id)
+    if (!decision || !was || (trackVersion(was.url) === trackVersion(track.url) && !!was.timingFixed === !!track.timingFixed)) return
+    const shown = track.id === subtitleId
+    const now: SubtitleTrack = { ...was, url: track.url, timingMs: track.timingMs, timingShared: track.timingShared, timingFixed: track.timingFixed }
+    if (shown) events.current?.track('subtitles', subtitleWords(now))
+    if (loading.current || decision.playlist === 'event' || (shown && (burnedIn || (nativeVod && (nativeFull || pip || airplay.active))))) {
+      if (shown) await latestLoad.current(posRef.current, { subtitleId: track.id, resume: false })
+      else olderTracks.current.add(track.id)
+      return
+    }
+    const swap = (d: Decision): Decision => ({ ...d, subtitles: d.subtitles.map((s) => (s.id === track.id ? now : s)) })
+    setDecision((d) => d && swap(d))
+    if (pendingSwitch.current) pendingSwitch.current.previous = swap(pendingSwitch.current.previous)
+  }
+  const timingFix = useTimingFix({ fileId, settle: () => timing.control.settle(), show: showVersion })
   const timingMs = burnedIn ? 0 : timing.view.ms
   useEffect(() => ass.setTiming(styledAss ? timingMs : 0), [ass, styledAss, timingMs])
   const cues = useCues(videoRef, cueUrl, timingMs)
@@ -923,8 +955,8 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       keepForShow(id ? { kind: 'subtitle', language: decision.subtitles.find((s) => s.id === id)?.language } : { kind: 'off' })
       const t = decision.subtitles.find((s) => s.id === id)
       events.current?.track('subtitles', t && subtitleWords(t))
-      // Image subtitles need a burn-in session; text ones switch instantly.
-      if (t?.burnInOnly || decision.burnIn || loading.current) void load(time, { subtitleId: id })
+      // Image subtitles need a burn-in session, and one whose timing was fixed since a new decision; text ones switch instantly.
+      if (t?.burnInOnly || decision.burnIn || loading.current || olderTracks.current.has(id)) void load(time, { subtitleId: id })
     }
     if (!value.startsWith('online:')) return pick(value)
     const r = online.data?.results.find((x) => x.id === value.slice('online:'.length))
@@ -1411,7 +1443,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             note={subNote}
             sound={newer && <SoundSection sound={sound.sound} change={sound.change} onPick={sound.pick} onRetry={sound.retry} />}
             timing={newer && subtitle && !recordingId && (
-              <TimingSection view={timing.view} onStep={(by) => timing.control.step(by)} onReset={() => timing.control.reset()} onShare={() => timing.control.share()} onRetry={() => timing.control.retry()} />
+              <TimingSection view={timing.view} fix={admin && subtitle.canFixTiming ? { fixed: !!subtitle.timingFixed, state: timingFix.stateOf(subtitle.id), onFix: () => timingFix.fix(subtitle.id), onOriginal: () => timingFix.original(subtitle.id) } : undefined} onStep={(by) => timing.control.step(by)} onReset={() => timing.control.reset()} onShare={() => timing.control.share()} onRetry={() => timing.control.retry()} />
             )}
           />
         </PlayerSheet>

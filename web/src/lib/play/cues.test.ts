@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CueSchedule, cueBlocks, cueTime } from './cues'
+import { CueSchedule, CueTracks, cueBlocks, cueTime, trackKey } from './cues'
 import type { Cue } from './vtt'
 
 const cue = (id: number, startMs: number, endMs: number): Cue => ({ id, startMs, endMs, lines: [`cue ${id}`], top: false })
@@ -59,5 +59,25 @@ describe('subtitle timing in the lookup', () => {
     const foot = cue(6, 0, 1)
     expect(cueBlocks([top, foot])).toEqual({ top: [top], bottom: [foot] })
     expect(cueBlocks([foot]).top).toEqual([])
+  })
+})
+
+describe('a track’s cues, kept by its address', () => {
+  it('fetches each version once, as the server addressed it, with the token added after', async () => {
+    const asked: string[] = []
+    const line = (words: string) => `WEBVTT\n\n00:01.000 --> 00:02.000\n${words}\n`
+    const t = new CueTracks(async (url) => { asked.push(url); return line(url.includes('v=3') ? 'fixed' : 'as it came') }, () => {}, () => {})
+    const at = (url: string, token = 'a') => t.at(url, (u) => `${u}&access_token=${token}`, 1500).cues.map((c) => c.lines[0])
+    const settle = () => new Promise((r) => setTimeout(r, 0))
+    at('/x1.vtt?v=0')
+    await settle()
+    expect(at('/x1.vtt?v=0')).toEqual(['as it came'])
+    // Another version is another file, never read from the first one's cues; a renewed token is the same one.
+    expect(at('/x1.vtt?v=3')).toEqual([])
+    await settle()
+    expect(at('/x1.vtt?v=3', 'b')).toEqual(['fixed'])
+    expect(at('/x1.vtt?v=0', 'b')).toEqual(['as it came'])
+    expect(asked).toEqual(['/x1.vtt?v=0&access_token=a', '/x1.vtt?v=3&access_token=a'])
+    expect(trackKey('/x1.vtt?v=3&shift=5000#t=1')).toBe('/x1.vtt?v=3&shift=5000')
   })
 })

@@ -2,11 +2,11 @@ import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { useAuth } from '../../../authContext'
-import { Button, Card, Field, ItemRow, LoadingRows, Message, Pill, Section, fieldInput, type PillTone } from '../../../components/settings/Frame'
+import { Button, Card, Field, ItemRow, LoadingRows, Message, Pill, SaveNote, Section, Switch, fieldInput, type PillTone } from '../../../components/settings/Frame'
 import { ConfirmDialog, LeaveCheck } from '../../../components/settings/Dialogs'
 import { FlowFrame } from '../../../components/settings/Flow'
 import { useTaskEnd } from '../../../components/settings/useFlowOrigin'
-import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
+import { errorText, refusalText, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { adminAwayWording } from '../../../lib/adminAway'
 import { sameValue } from '../../../lib/drafts'
 import { languageName } from '../../../lib/format'
@@ -51,27 +51,61 @@ export function SubtitleService() {
 
 /**
  * For the household, on Audio & subtitles for an admin let in: the
- * household's languages, which people with none of their own play with.
- * Nothing on a server that keeps none.
+ * household's languages, which people with none of their own play with, and
+ * whether the server fixes subtitles' timing. Each is left out on a server
+ * that doesn't have it, and so is the section when neither is there.
  */
 export function ForTheHousehold() {
   const auth = useAuth()
   const allowed = !!auth.user?.isAdmin && auth.adminAllowed
   const settings = useQuery({ ...settingsQuery, enabled: allowed })
   const go = useGo()
-  if (!allowed || !householdLanguagesOf(settings.data)) return null
+  const keepsLanguages = !!householdLanguagesOf(settings.data)
+  const fixTiming = settings.data?.subtitles?.fixTiming
+  if (!allowed || (!keepsLanguages && fixTiming === undefined)) return null
   const languages = householdList(settings.data)
   return (
     <Section title="For the household">
       <Card>
-        <ItemRow
-          setting="household-languages"
-          title="Languages for the household"
-          detail={householdDetail(languages)}
-          control={<Button small variant={languages.length ? 'secondary' : 'primary'} onClick={() => go(householdHref)}>{languages.length ? 'Change' : 'Choose'}</Button>}
-        />
+        {keepsLanguages && (
+          <ItemRow
+            setting="household-languages"
+            title="Languages for the household"
+            detail={householdDetail(languages)}
+            control={<Button small variant={languages.length ? 'secondary' : 'primary'} onClick={() => go(householdHref)}>{languages.length ? 'Change' : 'Choose'}</Button>}
+          />
+        )}
+        {fixTiming !== undefined && <FixTiming on={fixTiming} />}
       </Card>
     </Section>
+  )
+}
+
+const FIX_TIMING = 'Fix subtitle timing'
+
+/** Fix subtitle timing (API level 54): the server shows a subtitle from outside the video in step when its own timing is off. Saved at once. */
+function FixTiming({ on }: { on: boolean }) {
+  const save = useUpdateSettings()
+  const note = useInstantSave<boolean>()
+  const turn = (next: boolean) => note.run(
+    () => save.mutateAsync({ subtitles: { fixTiming: next } }),
+    next ? 'Each subtitle is checked the next time its video is played.' : 'Subtitles show with the timing they came with.',
+    { value: next, why: (error) => ({ message: `Not saved. ${error instanceof TypeError ? 'The server didn’t answer.' : refusalText(error)}`, now: `It’s still ${on ? 'on' : 'off'}.` }) },
+  )
+  return (
+    <ItemRow
+      setting="fix-subtitle-timing"
+      title={FIX_TIMING}
+      detail={(
+        <SaveNote
+          state={note.state}
+          idle={on
+            ? 'When a subtitle runs early, late or too fast for a video, the server shows it in step. Your subtitle files aren’t changed.'
+            : 'Off. Subtitles show with the timing they came with. You can still move one by hand in the player.'}
+        />
+      )}
+      control={<Switch label={FIX_TIMING} checked={note.shown(on)} disabled={note.state.status === 'saving'} onChange={(next) => void turn(next)} />}
+    />
   )
 }
 

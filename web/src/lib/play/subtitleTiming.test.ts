@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { SubtitleTiming, TIMING_SETTLE_MS, clampTiming, timingWords, type SavedTiming, type TimingTarget } from './subtitleTiming'
+import { SubtitleTiming, TIMING_SETTLE_MS, clampTiming, timingWords, trackVersion, type SavedTiming, type TimingTarget } from './subtitleTiming'
 
 /** Timers the test moves by hand. */
 function fakeTimers() {
@@ -51,6 +51,23 @@ describe('timing words', () => {
     expect(clampTiming(61_000)).toBe(60_000)
     expect(clampTiming(-70_000)).toBe(-60_000)
     expect(Object.is(clampTiming(-20), 0)).toBe(true)
+  })
+})
+
+describe('a track’s version', () => {
+  it('is the v of its address, wherever it stands in the query', () => {
+    expect(trackVersion('/api/files/7/subtitles/x1.vtt?v=4')).toBe('4')
+    expect(trackVersion('/api/files/7/subtitles/x1.vtt?v=4&shift=5000')).toBe('4')
+    expect(trackVersion('/api/files/7/subtitles/x1.ass?shift=5000&v=12')).toBe('12')
+    expect(trackVersion('/api/files/7/subtitles/x1.vtt?v=0')).toBe('0')
+  })
+
+  it('is absent where the address has none: an older server, or a track with no address', () => {
+    expect(trackVersion('/api/files/7/subtitles/x1.vtt')).toBeUndefined()
+    expect(trackVersion('/api/files/7/subtitles/x1.vtt?shift=5000')).toBeUndefined()
+    expect(trackVersion('/api/files/7/subtitles/x1.vtt?rev=4')).toBeUndefined()
+    expect(trackVersion('/api/files/7/subtitles/x1.vtt?v=4b')).toBeUndefined()
+    expect(trackVersion(undefined)).toBeUndefined()
   })
 })
 
@@ -174,6 +191,62 @@ describe('subtitle timing', () => {
     t.track({ fileId: 7, trackId: 's3' }, { timingMs: 300 })
     expect(calls).toMatchObject([{ kind: 'save', target: track, ms: -100 }])
     expect(t.view()).toMatchObject({ ms: 300, status: 'idle' })
+  })
+
+  it('is another timing on another version of the track, and a change still waiting is saved for the version it was made on', async () => {
+    const { t, calls } = setUp()
+    t.track({ ...track, v: '0' }, { timingMs: 400 })
+    t.step(1)
+    // The server's corrected copy: the old cues' 0.5 s would move it out of step.
+    t.track({ ...track, v: '3' }, { timingMs: 0 })
+    expect(calls).toMatchObject([{ kind: 'save', target: { ...track, v: '0' }, ms: 500 }])
+    expect(t.view()).toMatchObject({ ms: 0, status: 'idle' })
+    // Its answer is about the old version, which isn't on any more.
+    calls[0].resolve({ timingMs: 500, timingShared: true })
+    await flush()
+    expect(t.view()).toMatchObject({ ms: 0, status: 'idle', setForEveryone: false })
+  })
+
+  it('settles a waiting change by saving it now, and says so once it is saved', async () => {
+    const { t, calls } = setUp()
+    t.track(track, {})
+    t.step(1)
+    const settled = vi.fn()
+    void t.settle().then(settled)
+    expect(calls).toMatchObject([{ kind: 'save', target: track, ms: 100 }])
+    await flush()
+    expect(settled).not.toHaveBeenCalled()
+    calls[0].resolve({ timingMs: 100, timingShared: false })
+    await flush()
+    expect(settled).toHaveBeenCalledWith(true)
+  })
+
+  it('settles by waiting for a save already on its way, and at once with nothing to save', async () => {
+    const { t, calls } = setUp()
+    t.track(track, { timingMs: 300 })
+    expect(await t.settle()).toBe(true)
+    expect(calls).toHaveLength(0)
+    t.reset()
+    const settled = vi.fn()
+    void t.settle().then(settled)
+    await flush()
+    expect(settled).not.toHaveBeenCalled()
+    calls[0].resolve({ timingMs: 0, timingShared: false })
+    await flush()
+    expect(settled).toHaveBeenCalledWith(true)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('isn’t settled by a save that fails, and tries what failed again the next time', async () => {
+    const { t, calls } = setUp()
+    t.track(track, { timingMs: 300 })
+    t.reset()
+    calls[0].reject(new Error('offline'))
+    await flush()
+    const first = t.settle()
+    calls[1].reject(new Error('offline'))
+    expect(await first).toBe(false)
+    expect(calls.map((c) => c.kind)).toEqual(['reset', 'reset'])
   })
 
   it('does nothing without a track', () => {
