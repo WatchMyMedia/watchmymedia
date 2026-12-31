@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.fake.FakeData
 import media.watchmy.client.model.AudioOption
+import media.watchmy.client.model.GrowingRecording
 import media.watchmy.client.model.PlaybackProgress
 import media.watchmy.client.model.PlayerStatus
 import media.watchmy.client.model.PlayerUiState
@@ -83,6 +84,36 @@ class PlayerRecompositionTest {
         assertEquals(0, runs["PlayerChrome"])
         assertEquals(0, runs["TitleBlock"])
         assertEquals(0, runs["TransportRow"])
+    }
+
+    @Test fun `Go live counts by the second, and nothing beside it is composed for it`() {
+        val progress = MutableStateFlow(PlaybackProgress(60_000, 120_000))
+        compose.setContent {
+            val p = progress.collectAsState()
+            val focus = remember {
+                ChromeFocus(null, FocusRequester(), FocusRequester(), PickerSection.entries.associateWith { FocusRequester() })
+            }
+            Box(Modifier.fillMaxSize()) {
+                PlayerChrome(
+                    state.copy(status = PlayerStatus.Paused, growing = GrowingRecording(0, 3_600_000)),
+                    positionMs = { p.value.positionMs }, progress = { p.value }, focus = focus, actions = actions,
+                )
+            }
+        }
+        compose.onNodeWithText("1:00 behind").assertExists()
+        runs.clear()
+
+        // Two seconds more recorded while it is paused.
+        repeat(TICKS) { tick ->
+            progress.value = PlaybackProgress(60_000, 120_000 + (tick + 1) * 250L)
+            compose.waitForIdle()
+        }
+
+        compose.onNodeWithText("1:02 behind").assertExists()
+        assertEquals(2, runs["GoLive"])
+        assertEquals(2, runs["PlayerControl"])
+        assertEquals(0, runs["TransportRow"])
+        assertEquals(0, runs["PlayerChrome"])
     }
 
     @Test fun `a held seek recomposes the scrubber row and the seek thumbnail's time, and nothing else`() {

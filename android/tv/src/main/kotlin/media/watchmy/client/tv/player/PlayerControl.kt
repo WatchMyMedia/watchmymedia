@@ -131,9 +131,10 @@ internal class PlayerControlsScope internal constructor(internal val ring: Contr
 /**
  * The player's controls in a line, [spacing] apart, with one focus shape
  * between them. They take the room they need; one marked `atEnd` goes to
- * the far end. Where the line is too long for the screen (the TV's larger
- * text sizes), controls drop their values, the last first, and keep their
- * names.
+ * the far end, with all the room the others leave. Where the line is too
+ * long for the screen (the TV's larger text sizes, a long title), that one's
+ * value is cut short first, as nothing beside it moves for it; then the
+ * others drop their values, the last first. Names stay.
  */
 @Composable
 internal fun PlayerControls(
@@ -158,7 +159,7 @@ internal fun PlayerControls(
  * after the name. [nameWithFocus] is for Pause: the picture alone until it
  * has focus, with the name's room kept so nothing beside it moves.
  * [atEnd] puts the picture after the words and the control at the line's far
- * end. [open] marks the control whose menu or panel is open, in a tint: the
+ * end, where its value has all the room there is. [open] marks the control whose menu or panel is open, in a tint: the
  * ring is only ever focus. [fill] (0 to 1) runs a gold wash across it, for
  * Skip's own countdown.
  */
@@ -277,12 +278,14 @@ private fun ControlWords(name: String, value: String?, lit: Boolean, shadow: Boo
 
 private val NameStyle: TextStyle = playerText(26, FontWeight.SemiBold)
 private val ShortNameStyle: TextStyle = playerText(24, FontWeight.SemiBold)
-private val ValueStyle: TextStyle = TvType.Caption.copy(fontWeight = FontWeight.Medium)
+/** Digits all as wide as each other: a value that counts (how far behind live) would push the controls after it to and fro. */
+private val ValueStyle: TextStyle = TvType.Caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
 
 /**
  * A name over a value of [maxValue] at most. Its widest is what either needs
  * and its narrowest the name's: given less than the value wants, the value
- * isn't drawn (TalkBack still reads it) and the name takes the middle.
+ * isn't drawn (TalkBack still reads it) and the name takes the middle. At the
+ * line's far end ([atEnd]) it is drawn in the room there is, with an ellipsis.
  */
 @Immutable
 private class WordsLayout(private val maxValue: Dp, private val atEnd: Boolean) : MeasurePolicy {
@@ -294,7 +297,7 @@ private class WordsLayout(private val maxValue: Dp, private val atEnd: Boolean) 
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val name = measurables[0].measure(Constraints(maxWidth = constraints.maxWidth))
         val value = measurables.getOrNull(1)?.let {
-            val width = wanted(it)
+            val width = if (atEnd) minOf(wanted(it), constraints.maxWidth) else wanted(it)
             if (width <= constraints.maxWidth) it.measure(Constraints(maxWidth = width)) else null
         }
         val width = constraints.constrainWidth(maxOf(name.width, value?.width ?: 0))
@@ -322,12 +325,13 @@ private class ControlsLine(private val spacing: Dp) : MeasurePolicy {
         val gaps = gap * (measurables.size - 1).coerceAtLeast(0)
         if (constraints.hasBoundedWidth) {
             var over = widths.sum() + gaps - constraints.maxWidth
-            var i = widths.lastIndex
-            while (over > 0 && i >= 0) {
-                val least = measurables[i].minIntrinsicWidth(Constraints.Infinity)
-                over -= widths[i] - least
-                widths[i] = least
-                i--
+            // The one at the far end gives up only what is asked of it; any other its whole value.
+            for (i in measurables.indices.sortedByDescending { if (measurables[it].layoutId === AtEnd) Int.MAX_VALUE else it }) {
+                if (over <= 0) break
+                val spare = widths[i] - measurables[i].minIntrinsicWidth(Constraints.Infinity)
+                val given = if (measurables[i].layoutId === AtEnd) minOf(over, spare) else spare
+                widths[i] -= given
+                over -= given
             }
         }
         var room = if (constraints.hasBoundedWidth) constraints.maxWidth - gaps else Constraints.Infinity

@@ -87,7 +87,7 @@ class ControlsAccessibilityTest {
         compose.onNode(hasContentDescription("Channel up, 4.2") and hasClickAction()).assertIsEnabled()
     }
 
-    @Test fun `controls too many for the screen drop their values from the end, and keep every name`() {
+    @Test fun `controls too many for the screen cut the far one's value short, then drop the others' from the end, and keep every name`() {
         var room by mutableStateOf<Dp?>(null)
         compose.setContent {
             TvTheme {
@@ -108,9 +108,18 @@ class ControlsAccessibilityTest {
 
         // Just short of what the three want, with the 8 between each two of them.
         val wanted = listOf("first", "second", "last").sumOf { bounds(it).width.toDouble() } / (compose.onRoot().fetchSemanticsNode().boundsInRoot.width / 1920f) + 16
-        room = (wanted - 2).dp
+        fun width(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.width
+        val spare = width("S03 E08 · Squall Line, the second part") - width("Next episode")
+        val second = bounds("second").left
+        room = (wanted - spare / 2).dp
         compose.waitForIdle()
-        assertEquals(listOf(true, true, false), values())
+        assertEquals("all are there, the far one's in the room left", listOf(true, true, true), values())
+        assertEquals(spare / 2, width("S03 E08 · Squall Line, the second part") - width("Next episode"), 2f)
+        assertEquals("nothing before it moved", second, bounds("second").left, 0f)
+
+        room = (wanted - spare - 10).dp
+        compose.waitForIdle()
+        assertEquals(listOf(true, false, true), values())
         assertTrue(listOf("Episodes", "Audio & subtitles", "Next episode").all(::shown))
         compose.onNode(hasText("Next episode") and hasText("S03 E08 · Squall Line, the second part") and hasClickAction()).assertExists()
         assertEquals("the last one stays at the end", bounds("row").right, bounds("last").right, 1f)

@@ -102,6 +102,7 @@ import media.watchmy.client.tv.player.PlayerControls
 import media.watchmy.client.tv.player.ProblemButton
 import media.watchmy.client.tv.player.PromptControls
 import media.watchmy.client.tv.player.PromptInset
+import media.watchmy.client.tv.player.behindLabel
 import media.watchmy.client.tv.player.controlsGroup
 import media.watchmy.client.tv.player.rememberControlsStand
 import media.watchmy.client.ui.LocalAppServices
@@ -120,19 +121,8 @@ internal fun LiveFakeBackdrop(channel: LiveChannel, modifier: Modifier = Modifie
     }
 }
 
-/** The dark under the banner and the controls, so their words read over any picture: deep enough to the top of the banner, which has no box either. */
-internal val LiveChromeShade = Brush.verticalGradient(0f to Color.Transparent, .42f to Color.Black.copy(alpha = .6f), .88f to Color.Black.copy(alpha = .94f), 1f to Color.Black.copy(alpha = .94f))
-internal val LiveChromeShadeHeight = 600.dp
-
 /** "0:31 behind live": how far a paused or rewound channel is behind what is on now. */
-internal fun behindLiveLabel(behindMs: Long?): String {
-    if (behindMs == null || behindMs < 1_000) return "Behind live"
-    val seconds = behindMs / 1_000
-    val hours = seconds / 3_600
-    val minutes = seconds % 3_600 / 60
-    val rest = (seconds % 60).toString().padStart(2, '0')
-    return if (hours > 0) "$hours:${minutes.toString().padStart(2, '0')}:$rest behind live" else "$minutes:$rest behind live"
-}
+internal fun behindLiveLabel(behindMs: Long?): String = "${behindLabel(behindMs)} live"
 
 /**
  * The channel's banner, along the foot of the screen at every change and
@@ -168,7 +158,7 @@ internal fun LiveChannelBanner(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(channel.number, style = TvType.Title, color = WmmColors.Text, maxLines = 1)
-                Text(channel.name, style = TvType.CardTitle, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(channel.name, style = TvType.CardTitle, color = TvPalette.OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 when {
                     tuning -> TuningTag(Modifier.padding(start = 8.dp))
                     state.status == PlayerStatus.Paused -> PlainTag("Paused", Modifier.padding(start = 8.dp))
@@ -180,7 +170,7 @@ internal fun LiveChannelBanner(
                 Text(
                     buildAnnotatedString {
                         append(on.title)
-                        on.episodeLine()?.let { line -> withStyle(SpanStyle(color = WmmColors.TextSoft, fontWeight = FontWeight.Medium)) { append(" · $line") } }
+                        on.episodeLine()?.let { line -> withStyle(SpanStyle(color = TvPalette.OnVideo, fontWeight = FontWeight.Medium)) { append(" · $line") } }
                     },
                     style = TvType.Heading, color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -191,20 +181,20 @@ internal fun LiveChannelBanner(
                         append(" · ${format.span(on.startMs, on.endMs)}")
                         next?.let { append(" · next: ${it.title} at ${format.time(it.startMs)}") }
                     },
-                    style = TvType.Body, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = TvType.Body, color = TvPalette.OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             } else {
-                Text("No listings for this channel", style = TvType.Body, color = WmmColors.TextSoft)
+                Text("No listings for this channel", style = TvType.Body, color = TvPalette.OnVideo)
             }
             if (state.status == PlayerStatus.Paused && cast == null) {
                 val pause = state.session?.pauseRemainingSeconds ?: 300
                 Text(
                     "The tuner is given back in ${pause / 60}:${(pause % 60).toString().padStart(2, '0')} if this stays paused. Play goes live if it has been.",
-                    style = TvType.Second, color = TvPalette.Muted,
+                    style = TvType.Second, color = TvPalette.OnVideo,
                 )
             }
             // Cast Connect: the TV keeps Up, Down and OK; the rest is on the phone.
-            if (cast != null) HintBar(listOf(KeyHint(RemoteKey.UpDown, "Change channel"), KeyHint(RemoteKey.Ok, "Controls")))
+            if (cast != null) HintBar(listOf(KeyHint(RemoteKey.UpDown, "Change channel"), KeyHint(RemoteKey.Ok, "Controls")), onVideo = true)
         }
         cast?.let { CastFromBox(it.name) }
         if (!controls && cast == null) {
@@ -213,7 +203,7 @@ internal fun LiveChannelBanner(
                 KeyHint(RemoteKey.Right, "Guide").takeIf { listings },
                 KeyHint(RemoteKey.Ok, "Controls"),
             )
-            HintBar(hints, vertical = true)
+            HintBar(hints, vertical = true, onVideo = true)
         }
     }
 }
@@ -228,7 +218,7 @@ internal fun PlainTag(text: String, modifier: Modifier = Modifier, gold: Boolean
         text,
         modifier = modifier.border(2.dp, if (gold) WmmColors.Accent else TvPalette.Line3, RoundedCornerShape(8.dp)).heightIn(min = 38.dp).padding(horizontal = 10.dp, vertical = 3.dp),
         style = TvType.Caption.copy(fontWeight = FontWeight.Bold),
-        color = if (gold) WmmColors.Accent else WmmColors.TextSoft,
+        color = if (gold) WmmColors.Accent else TvPalette.OnVideo,
         maxLines = 1,
     )
 }
@@ -290,7 +280,7 @@ internal fun LiveControls(
         PlayerControl(if (paused) "Play" else "Pause", onToggle, Modifier.focusRequester(playFocus), icon = if (paused) WmmIcons.Play else WmmIcons.Pause, nameWithFocus = true)
         PlayerControl(
             "Go live", onLive, enabled = !state.atLiveEdge, icon = WmmIcons.GoLive,
-            value = if (state.atLiveEdge) "You’re live" else behindLiveLabel(behindMs).removeSuffix(" live"),
+            value = if (state.atLiveEdge) "You’re live" else behindLabel(behindMs),
         )
         if (cast) {
             val previous = nextLiveChannel(channels, current.id, -1)

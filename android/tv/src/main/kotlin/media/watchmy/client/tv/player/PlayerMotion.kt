@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -195,12 +194,6 @@ private class LastSize : MeasurePolicy {
 
 /** Rises [by] into its place with [reveal], for the words of something that fades in around them. */
 internal fun Modifier.rising(reveal: Reveal, by: Dp = 24.dp): Modifier = graphicsLayer { translationY = by.toPx() * reveal.away }
-
-/** A wash of [brush] that fades where it is with [reveal]; a shade never slides. */
-@Composable
-internal fun Shade(reveal: Reveal, brush: Brush, modifier: Modifier = Modifier) {
-    if (reveal.drawn) Box(modifier.drawBehind { drawRect(brush, alpha = reveal.progress) })
-}
 
 /** The dark over the whole picture, [level] of it, under what is drawn over the video: behind a panel, and under a prompt. */
 @Composable

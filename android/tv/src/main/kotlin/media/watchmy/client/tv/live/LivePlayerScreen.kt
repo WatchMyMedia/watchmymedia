@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,6 +86,7 @@ import media.watchmy.client.tv.player.ScreenDim
 import media.watchmy.client.tv.player.Shade
 import media.watchmy.client.tv.player.Slide
 import media.watchmy.client.tv.player.Sliding
+import media.watchmy.client.tv.player.VideoShade
 import media.watchmy.client.tv.player.rememberPlayerShellState
 import media.watchmy.client.tv.player.rememberReveal
 import media.watchmy.client.tv.player.rising
@@ -515,16 +514,19 @@ private fun LivePlayerContent(
         val choosing = open && panel == LivePanel.Quality
         val clear = open && (panel == null || choosing)
         ScreenDim(if (onNowOpen) TvPalette.Dim.alpha else if (clear && leaving != null) TUNING_DIM else 0f)
+        val chrome = clear && (banner || controls || leaving != null)
+        val top = rememberReveal(chrome, Slide.Title)
+        // For the clock, and what is still showing while another channel tunes.
+        Shade(top, VideoShade.Title, Modifier.align(Alignment.TopCenter))
         if (clear && leaving != null) {
             Text(
-                "Still showing ${leaving.number} ${leaving.name}", style = TvType.Caption, color = WmmColors.TextSoft,
+                "Still showing ${leaving.number} ${leaving.name}", style = TvType.Caption, color = TvPalette.OnVideo,
                 modifier = Modifier.padding(start = SafeX, top = SafeY).semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-        val chrome = clear && (banner || controls || leaving != null)
         val foot = rememberReveal(chrome, Slide.Controls)
-        Shade(foot, LiveChromeShade, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(LiveChromeShadeHeight))
-        Revealed(rememberReveal(chrome, Slide.Title), Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) { TvClock() } }
+        Shade(foot, VideoShade.Live, Modifier.align(Alignment.BottomCenter))
+        Revealed(top, Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) { TvClock() } }
         Revealed(foot, Modifier.align(Alignment.BottomStart)) {
             LiveChannelBanner(
                 state, shown, controls, listings = listings, now = now, format = format, cast = cast, behindMs = behindMs,

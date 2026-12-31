@@ -215,7 +215,7 @@ internal fun TuningTag(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CircularProgressIndicator(Modifier.size(26.dp), color = WmmColors.Accent, trackColor = Color.White.copy(alpha = .25f), strokeWidth = 4.dp)
-        Text("Tuning", style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = WmmColors.TextSoft, maxLines = 1)
+        Text("Tuning", style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = TvPalette.OnVideo, maxLines = 1)
     }
 }
 

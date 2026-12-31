@@ -150,7 +150,7 @@ internal fun SceneQuestions(
                 color = WmmColors.Text,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-            focused -> HintBar(listOf(KeyHint(RemoteKey.Ok, "Ask. The picture pauses while you read."), KeyHint(RemoteKey.Back, "Back to the controls")))
+            focused -> HintBar(listOf(KeyHint(RemoteKey.Ok, "Ask. The picture pauses while you read."), KeyHint(RemoteKey.Back, "Back to the controls")), onVideo = true)
         }
     }
 }
@@ -390,5 +390,5 @@ internal fun SceneTypePanel(field: TextFieldState, firstKey: FocusRequester, onA
 /** Under what is playing while the answer is open: where the picture paused. */
 @Composable
 internal fun PausedAt(words: String, modifier: Modifier = Modifier) {
-    Text(words, style = TvType.Second, color = WmmColors.TextSoft, modifier = modifier.heightIn(min = 40.dp))
+    Text(words, style = TvType.Second, color = TvPalette.OnVideo, modifier = modifier.heightIn(min = 40.dp))
 }

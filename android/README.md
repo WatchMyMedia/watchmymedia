@@ -1724,13 +1724,18 @@ minutes of playing a file, before and after a change.
 - **The TV players' controls**: the file player, Live TV and a channel cast
   from a phone draw them from one set of parts, in `tv`'s `player` package.
   - A control (`PlayerControl`, in a `PlayerControls` line) is a picture, a
-    name and under it what it is set to, with no box; the shade over the
-    video gives the contrast. A long value ends in an ellipsis at its own
-    limit, so it never moves the controls after it; where larger text leaves
-    no room, values go before names. TalkBack reads all of it either way.
+    name and under it what it is set to, with no box. A long value ends in
+    an ellipsis at its own limit, so it never moves the controls after it;
+    the one at the far end has all the room the others leave. Where larger
+    text leaves none, values go before names. TalkBack reads all of it
+    either way.
     Pause and Play are a picture until they have focus, which names them.
     What has to be seen without focus (Skip intro, Play now, a prompt's
     main answer) keeps the burgundy.
+  - The shades (`VideoShade`) give the words over the video their contrast,
+    and `VideoContrastTest` holds each at 4.5:1 or better over a white
+    picture. Quiet words on the video take `TvPalette.OnVideo`, not the
+    greys that are meant for the app's own ground.
   - The focus ring is drawn once by the line (`ControlRing`) and glides to
     the next control. Focus itself has already moved: a key pressed in mid
     glide turns the ring round from where it is.

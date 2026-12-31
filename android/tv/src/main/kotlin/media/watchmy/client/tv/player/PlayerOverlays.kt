@@ -71,8 +71,8 @@ internal fun SkipButton(prompt: SkipPrompt, onClick: () -> Unit, modifier: Modif
 
 /**
  * Up next, at the credits: the next episode's still, the countdown, which
- * episode, how long it is and when it would end if it played now, with Play
- * now (focused) and Watch credits. It sits at the foot of the screen, inside
+ * episode, how long it is and when it would end if it played now, whether it
+ * is the season's last, with Play now (focused) and Watch credits. It sits at the foot of the screen, inside
  * the safe area.
  */
 @Composable
@@ -116,9 +116,11 @@ internal fun NextEpisodeCard(
             val line = listOfNotNull(
                 next.runtimeMs?.let { formatDuration(it) },
                 next.runtimeMs?.let { wouldEndAt(it, now, format) },
-                "Season finale".takeIf { next.seasonFinale },
             ).joinToString(" · ")
-            if (line.isNotEmpty()) Text(line, style = TvType.Second, color = WmmColors.TextSoft, maxLines = 1)
+            // A line of its own for the finale: the three together are wider than the card, and larger text needs two for the first.
+            for (words in listOfNotNull(line.ifEmpty { null }, "Season finale".takeIf { next.seasonFinale })) {
+                Text(words, style = TvType.Second, color = WmmColors.TextSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             PlayerControls(Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp), spacing = 20.dp) {
                 PlayerControl("Play now", onPlayNow, Modifier.focusRequester(playFocus), icon = WmmIcons.Play, style = ControlStyle.Primary)
                 PlayerControl("Watch credits", onWatchCredits)

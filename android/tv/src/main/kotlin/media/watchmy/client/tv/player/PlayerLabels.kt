@@ -7,6 +7,7 @@ import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.SubtitleEntry
 import media.watchmy.client.model.SubtitleOption
 import media.watchmy.client.model.SubtitleSource
+import media.watchmy.client.model.formatClock
 import media.watchmy.client.model.mbps
 import media.watchmy.client.model.splitLabel
 import media.watchmy.client.model.subtitleEntries
@@ -37,6 +38,9 @@ internal fun playbackSummary(tracks: PlayerTracks): String = when (tracks.mode) 
     PlaybackMode.AudioTranscode -> "Sound converted"
     PlaybackMode.Transcode -> "Video converted"
 }
+
+/** Go live's value, "0:31 behind": how far a paused or rewound play is behind what is on, or being recorded, now. */
+internal fun behindLabel(behindMs: Long?): String = if (behindMs == null || behindMs < 1_000) "Behind" else "${formatClock(behindMs)} behind"
 
 internal fun qualitySummary(quality: StreamQuality): String = when (quality) {
     StreamQuality.Auto -> "Automatic"

@@ -698,7 +698,7 @@ private fun PlayerContent(
             // An answer has the questions of its own, and a prompt is about something else.
             questions = questionsRow.takeIf { overlay != Overlay.Scene && !prompt },
             asking = questionsOpen,
-            shown = ChromeShown(title = chromeVisible || overlay != Overlay.None, controls = controlsUp, foot = controlsUp || overlay == Overlay.UpNext),
+            shown = ChromeShown(title = chromeVisible || overlay != Overlay.None, controls = controlsUp, foot = controlsUp || overlay == Overlay.UpNext || overlay == Overlay.Scene),
             opened = opened,
             titleEnd = if (overlay == Overlay.Scene) WidePanelWidth + 48.dp else SafeX,
         )

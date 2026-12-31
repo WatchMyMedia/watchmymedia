@@ -1,7 +1,13 @@
 package media.watchmy.client.tv.player
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -19,24 +25,33 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextLayoutResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.StandardTestDispatcher
 import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.fake.FakePlaybackController
 import media.watchmy.client.fake.fakeLatencyMs
+import media.watchmy.client.model.GROWING_EDGE_MARGIN_MS
 import media.watchmy.client.model.PlayRequest
+import media.watchmy.client.model.PlaybackMode
+import media.watchmy.client.model.PlaybackProgress
+import media.watchmy.client.model.PlayerStatus
+import media.watchmy.client.model.PlayerUiState
 import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.tv.TvTheme
 import media.watchmy.client.tv.turnAnimationsOff
 import media.watchmy.client.ui.ProvideAppServices
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * What opens from the player's controls and how it goes: Quality's menu from
@@ -54,17 +69,17 @@ class PlayerControlsTest {
         fakeLatencyMs = 0
     }
 
-    /** Harbor Lights at 10:00, playing, with focus on Pause. */
-    private fun play(): FakePlaybackController {
+    /** Harbor Lights at 10:00 (or [request], [from] another place), playing, with focus on Pause. */
+    private fun play(request: PlayRequest = PlayRequest(9101, title = ""), from: Long = 600_000): FakePlaybackController {
         val player = FakePlaybackController(CoroutineScope(StandardTestDispatcher()))
         compose.setContent {
             ProvideAppServices(FakeAppServices(tv = true)) {
-                TvTheme { PlayerScreen(PlayRequest(9101, startMs = 600_000, title = ""), onExit = {}, controller = player) }
+                TvTheme { PlayerScreen(request.copy(startMs = from), onExit = {}, controller = player) }
             }
         }
         compose.runOnIdle {
             player.play()
-            player.seekTo(600_000)
+            player.seekTo(from)
         }
         compose.waitForIdle()
         press(Key.DirectionDown)
@@ -214,6 +229,80 @@ class PlayerControlsTest {
         back()
         compose.onNode(hasText("Close") and hasClickAction()).assertDoesNotExist()
         assertEquals("Playback info Playing as it is", focused())
+    }
+
+    @Test fun `Go live is one press from Pause on a recording still being made, and gives focus back to it once the play has caught up`() {
+        val player = play(PlayRequest(9101, title = "", recordingId = "7"), from = 180_000)
+        assertEquals("Pause", focused())
+        press(Key.DirectionRight)
+        assertEquals("how far behind what has recorded it is", "Go live 20:00 behind", focused())
+
+        press(Key.DirectionCenter)
+        val now = player.progress.value
+        assertEquals("just before what has recorded so far", now.durationMs - GROWING_EDGE_MARGIN_MS, now.positionMs)
+        assertEquals("Pause", focused())
+        compose.onNodeWithText("Go live").assertDoesNotExist()
+        press(Key.DirectionRight)
+        assertTrue(focused(), focused().startsWith("Audio & subtitles"))
+
+        // Behind again, it is back in its place, and focus stays where it was.
+        compose.runOnIdle { player.seekTo(now.durationMs - 90_000) }
+        compose.waitForIdle()
+        assertTrue(focused(), focused().startsWith("Audio & subtitles"))
+        press(Key.DirectionLeft)
+        assertEquals("Go live 1:30 behind", focused())
+    }
+
+    @Test fun `a file that isn't being recorded has no Go live`() {
+        play()
+        compose.onNodeWithText("Go live").assertDoesNotExist()
+    }
+
+    /** What a line of words on the screen was laid out as. */
+    private fun laidOut(words: String): TextLayoutResult {
+        val found = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(found)
+        return found.first()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `the next episode's whole title fits in the room at the end of the row`() {
+        play(PlayRequest(19335, title = ""))
+        compose.onNode(hasText("Episodes") and hasClickAction()).assertExists()
+        assertFalse(laidOut("S03 E08 · Squall Line").hasVisualOverflow)
+        assertFalse(laidOut("Automatic").hasVisualOverflow)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `the longest values of Quality and Playback info fit whole`() {
+        val state = PlayerUiState(
+            status = PlayerStatus.Playing, title = "Harbor Lights", durationMs = 3_120_000, mode = PlaybackMode.Transcode,
+            quality = StreamQuality.Auto, autoStep = StreamQuality.FullHd,
+        )
+        compose.setContent {
+            MockupScale {
+                Box(Modifier.fillMaxSize()) {
+                    PlayerChrome(
+                        state, positionMs = { 0 }, progress = { PlaybackProgress(0, state.durationMs) },
+                        focus = remember { ChromeFocus(null, FocusRequester(), FocusRequester(), PickerSection.entries.associateWith { FocusRequester() }) },
+                        actions = remember { ChromeActions({}, {}, {}, {}) },
+                    )
+                }
+            }
+        }
+        assertFalse(laidOut("Auto · 1080p").hasVisualOverflow)
+        assertFalse(laidOut("Video converted").hasVisualOverflow)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `with the TV's largest text every control keeps its name and its place in the row`() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        play(PlayRequest(19335, title = ""))
+        val names = listOf("Episodes", "Audio & subtitles", "Quality", "Playback info", "Next episode")
+        names.forEach { assertFalse("$it is cut", laidOut(it).hasVisualOverflow) }
+        val places = names.map { compose.onNode(hasText(it) and hasClickAction()).fetchSemanticsNode().boundsInRoot }
+        places.zipWithNext { a, b -> assertTrue("$a runs into $b", a.right < b.left) }
+        assertTrue("the last one is inside the safe area: ${places.last()}", places.last().right <= MOCKUP_WIDTH - 96)
     }
 
     @Test fun `Pause says its name aloud with focus and without`() {
