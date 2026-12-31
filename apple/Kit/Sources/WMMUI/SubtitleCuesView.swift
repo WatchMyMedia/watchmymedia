@@ -65,7 +65,8 @@ public struct CaptionStyle: Equatable, Sendable {
 
 /// Text subtitles over the video: the cues on screen now, bottom centred,
 /// a backing behind each line, `bottomPadding` up from the bottom (the
-/// player lifts them clear of its controls, animated). Image subtitles
+/// player lifts them clear of its controls, animated). A cue placed at the
+/// top of the picture is drawn there, `topPadding` down. Image subtitles
 /// never reach here: the server burns them in. A line two cues share shows
 /// once, as on Android (android/core/ui/.../SubtitleCues.kt). The text is
 /// the player's base size × the system's caption size × the person's
@@ -73,14 +74,16 @@ public struct CaptionStyle: Equatable, Sendable {
 public struct SubtitleCuesView: View {
     let cues: [SubtitleCue]
     let bottomPadding: CGFloat
+    let topPadding: CGFloat
     let sidePadding: CGFloat
     let baseSize: CGFloat
     let size: SubtitleSize
     @State private var style = CaptionStyle.system()
 
-    public init(cues: [SubtitleCue], bottomPadding: CGFloat = 24, sidePadding: CGFloat = 48, baseSize: CGFloat = 20, size: SubtitleSize = .normal) {
+    public init(cues: [SubtitleCue], bottomPadding: CGFloat = 24, topPadding: CGFloat = 24, sidePadding: CGFloat = 48, baseSize: CGFloat = 20, size: SubtitleSize = .normal) {
         self.cues = cues
         self.bottomPadding = bottomPadding
+        self.topPadding = topPadding
         self.sidePadding = sidePadding
         self.baseSize = baseSize
         self.size = size
@@ -103,9 +106,28 @@ public struct SubtitleCuesView: View {
     }
 
     public var body: some View {
+        ZStack {
+            stack(Self.lines(cues.filter(\.top)))
+                .padding(.top, topPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            stack(Self.lines(cues.filter { !$0.top }))
+                .padding(.bottom, bottomPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
+        .padding(.horizontal, sidePadding)
+        .animation(.easeOut(duration: 0.2), value: bottomPadding)
+        .animation(.easeOut(duration: 0.2), value: topPadding)
+        .animation(.easeOut(duration: 0.2), value: size)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .onReceive(NotificationCenter.default.publisher(for: CaptionStyle.changed)) { _ in
+            style = .system()
+        }
+    }
+
+    private func stack(_ lines: [String]) -> some View {
         let size = Self.cueSize(base: baseSize, caption: style.scale, size: self.size)
-        let lines = Self.lines(cues)
-        VStack(spacing: size * 0.14) {
+        return VStack(spacing: size * 0.14) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .font(.system(size: size, weight: .medium))
@@ -117,16 +139,6 @@ public struct SubtitleCuesView: View {
                     .background(style.background, in: RoundedRectangle(cornerRadius: size * 0.14))
                     .background(style.window, in: RoundedRectangle(cornerRadius: size * 0.14))
             }
-        }
-        .padding(.horizontal, sidePadding)
-        .padding(.bottom, bottomPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .animation(.easeOut(duration: 0.2), value: bottomPadding)
-        .animation(.easeOut(duration: 0.2), value: self.size)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
-        .onReceive(NotificationCenter.default.publisher(for: CaptionStyle.changed)) { _ in
-            style = .system()
         }
     }
 }

@@ -1411,6 +1411,18 @@ checks the real AVPlayer starts on its Spanish track:
 swift test --filter AudioLanguageAVPlayerIntegrationTests` in `apple/Kit`. It
 signs in as the fixture's viewer and saves their audio languages.
 
+### Where a subtitle line is drawn
+
+A subtitle line is drawn at the bottom of the picture, except one its author
+placed at the top, clear of words the picture has at the bottom. The server
+passes the place on as the cue's `line:` setting; `WebVTT` reads it into
+`SubtitleCue.top`, by the web app's rule, and `SubtitleCuesView` draws the cue
+at the top: below the controls' top bar while it shows on iPhone and iPad, and
+below Automatic's note about the quality on every device. A server from before
+it kept the place sends none, and every line is at the bottom. On the fakes,
+`-open watchmymedia://play/9101 -playerSubtitle s4 -playerSeek 111000` shows
+one at 1:54.
+
 ### Subtitles the device writes
 
 On iOS and tvOS 27 the system's player can write English subtitles from the

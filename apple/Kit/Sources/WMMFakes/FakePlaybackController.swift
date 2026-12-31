@@ -32,6 +32,7 @@ public final class FakePlaybackController: PlaybackController {
     private let sampleCues = [
         SubtitleCue(startMs: 50_000, endMs: 53_000, text: "The channel markers were moved."),
         SubtitleCue(startMs: 54_000, endMs: 58_000, text: "Then someone wanted\nthe ferry on the bar."),
+        SubtitleCue(startMs: 114_000, endMs: 120_000, text: "The harbor is closed.\nGo home.", top: true),
     ]
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var creditsDismissed = false
@@ -161,7 +162,7 @@ public final class FakePlaybackController: PlaybackController {
         let timing = state.timing.flatMap { $0.burnedIn ? nil : $0.timingMs } ?? 0
         state.cues = state.selectedSubtitle == nil || state.timing?.burnedIn == true ? [] : sampleCues
             .filter { pos - timing >= $0.startMs && pos - timing < $0.endMs }
-            .map { SubtitleCue(startMs: $0.startMs + timing, endMs: $0.endMs + timing, text: $0.text) }
+            .map { $0.moved(byMs: timing) }
         if let nextEpisode = state.nextEpisode, !creditsDismissed, pos >= credits.startMs {
             let previous = state.upNext?.countdownMs ?? upNextCountdownMs
             let countdown = state.status == .playing ? max(previous - Int(Double(tickMs) * speed), 0) : previous

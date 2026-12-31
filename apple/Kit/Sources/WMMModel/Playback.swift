@@ -372,11 +372,23 @@ public struct SubtitleCue: Hashable, Sendable {
     public var endMs: Int
     /// Plain text; lines separated by "\n".
     public var text: String
+    /// Drawn at the top of the picture: the subtitle's author moved it
+    /// there, clear of words the picture has at the bottom.
+    public var top: Bool
 
-    public init(startMs: Int, endMs: Int, text: String) {
+    public init(startMs: Int, endMs: Int, text: String, top: Bool = false) {
         self.startMs = startMs
         self.endMs = endMs
         self.text = text
+        self.top = top
+    }
+
+    /// The cue `ms` later, or earlier for a negative `ms`.
+    public func moved(byMs ms: Int) -> SubtitleCue {
+        var cue = self
+        cue.startMs += ms
+        cue.endMs += ms
+        return cue
     }
 }
 
