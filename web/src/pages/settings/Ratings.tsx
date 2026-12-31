@@ -6,9 +6,11 @@ import { settingsQuery, useUpdateSettings } from '../../api/settings'
 import { Dialog } from '../../components/Dialog'
 import { DoneTick, Icon, IconButton } from '../../components/Icon'
 import { ScoresLine } from '../../components/Marks'
-import { ConfirmDialog, LeaveCheck } from '../../components/settings/Dialogs'
+import { ConfirmDialog } from '../../components/settings/Dialogs'
 import { MdblistKeyPill } from '../../components/settings/MdblistKeyPill'
-import { Button, Card, Field, HubPage, ItemRow, LoadingRows, Message, NextStep, SaveBar, SaveNote, Section, Switch, fieldInput } from '../../components/settings/Frame'
+import { Button, Card, Field, HubPage, ItemRow, LoadingRows, Message, NextStep, SaveNote, Section, Switch, fieldInput } from '../../components/settings/Frame'
+import { Changed, SavedLine } from '../../components/settings/SaveBar'
+import { useDraft } from '../../components/settings/drafts'
 import { errorText, useGo, useInstantSave, useSettingsPage } from '../../components/settings/hooks'
 import { useNow } from '../../components/useNow'
 import { mdblistKeyState, mdblistSaveError } from '../../lib/listsSettings'
@@ -42,8 +44,7 @@ type Overview = components['schemas']['RatingsOverview']
  * Settings › Server › Ratings: the MDBList key, shared with Lists; Fetch
  * review scores, off until an admin turns it on with Turn on review scores,
  * which gets the key first where there is none; how fetching is going; and
- * the scores movie and show pages show, in order, a draft kept with the save
- * bar.
+ * the scores movie and show pages show, in order, a draft.
  */
 export function RatingsSettings() {
   const page = useSettingsPage()
@@ -208,7 +209,7 @@ function MdblistKeyDialog({ replacing, onClose, onSaved }: { replacing: boolean;
 function FetchSection({ s, state, overview, now }: { s: Settings; state: RatingsState; overview?: Overview; now: number }) {
   const go = useGo()
   const update = useUpdateSettings()
-  const note = useInstantSave()
+  const note = useInstantSave<boolean>()
   const on = !!s.ratingsEnabled
   return (
     <Section title="Review scores" setting="ratings-fetch">
@@ -217,7 +218,7 @@ function FetchSection({ s, state, overview, now }: { s: Settings; state: Ratings
           title="Fetch review scores"
           detail="When this is on, the server sends MDBList the TMDB id of every movie and show in your libraries, and again as scores go stale, so MDBList can see what your libraries hold. Nothing about who watches what is sent."
           control={on
-            ? <Switch label="Fetch review scores" checked={on} disabled={note.state.status === 'saving'} onChange={(next) => { const save = fetchingSave(next); void note.run(() => update.mutateAsync(save.body), save.saved) }} />
+            ? <Switch label="Fetch review scores" checked={note.shown(on)} disabled={note.state.status === 'saving'} onChange={(next) => { const save = fetchingSave(next); void note.run(() => update.mutateAsync(save.body), save.saved, { value: next }) }} />
             // Just turned off here, the button takes the switch's focus.
             : <Button small autoFocus={note.state.status === 'saved'} onClick={() => go(turnOnHref)}>Turn on…</Button>}
         >
@@ -240,18 +241,27 @@ function FetchSection({ s, state, overview, now }: { s: Settings; state: Ratings
   )
 }
 
-/** The scores to show, ticked and in order, with how many titles have each and a preview of a movie page's line; Save keeps the order. */
+/** The scores to show, ticked and in order, with how many titles have each and a preview of a movie page's line: a draft. */
 function SourcesSection({ s, state, overview }: { s: Settings; state: RatingsState; overview: UseQueryResult<Overview> }) {
   const update = useUpdateSettings()
   const sources = overview.data?.sources ?? []
   const saved = savedOrder(s, sources)
-  const [draft, setDraft] = useState<string[] | null>(null)
+  const [edited, setEdited] = useState<string[] | null>(null)
   const [said, setSaid] = useState('')
-  const [note, setNote] = useState('')
-  const order = draft ?? saved
-  const dirty = !!draft && !sameOrder(draft, saved)
+  const order = edited ?? saved
+  const dirty = !!edited && !sameOrder(edited, saved)
+  const change = orderSave(order)
+  const draft = useDraft({
+    name: 'Scores to show',
+    dirty,
+    save: async () => { await update.mutateAsync(change.body); setEdited(null) },
+    discard: () => setEdited(null),
+    saved: change.saved,
+  })
   const { chosen, others } = sourceRows(sources, order)
   const fetching = state === 'fetching'
+  // Held still while it saves: a tick or a move made under the save would be dropped when the save lands.
+  const busy = update.isPending
   // After a move, focus stays on the arrow that moved the source, or the other one at either end.
   const list = useRef<HTMLDivElement>(null)
   const refocus = useRef<{ source: string; dir: 'up' | 'down' } | null>(null)
@@ -265,26 +275,15 @@ function SourcesSection({ s, state, overview }: { s: Settings; state: RatingsSta
     ;(want && !want.disabled ? want : other)?.focus()
   }, [order])
 
-  const change = (next: string[]) => {
-    setDraft(next)
-    setNote('')
-    update.reset()
-  }
   const move = (source: string, label: string, by: -1 | 1) => {
     refocus.current = { source, dir: by < 0 ? 'up' : 'down' }
     const next = moveSource(order, source, by)
-    change(next)
+    setEdited(next)
     setSaid(movedWords(label, next.indexOf(source), next.length))
-  }
-  const save = () => {
-    const { body, saved } = orderSave(order)
-    update.mutate(body, { onSuccess: () => { setDraft(null); setNote(saved) } })
   }
 
   return (
-    <Section title="Scores to show, in this order" setting="ratings-sources" aside={<span className="text-[13px] text-dim">For everyone on this server</span>}>
-      <LeaveCheck when={dirty} what="The order of the review scores isn’t saved." />
-      <SaveBar dirty={dirty} saving={update.isPending} error={update.isError ? errorText(update.error) : undefined} onDiscard={() => { setDraft(null); update.reset() }} onSave={save} />
+    <Section title={<>Scores to show, in this order <Changed when={dirty} /></>} setting="ratings-sources" aside={<span className="text-[13px] text-dim">For everyone on this server</span>}>
       {overview.isPending ? (
         <LoadingRows rows={4} />
       ) : overview.isError ? (
@@ -296,11 +295,11 @@ function SourcesSection({ s, state, overview }: { s: Settings; state: RatingsSta
           <div ref={list}>
             {chosen.map((src, i) => (
               <div key={src.source} data-source={src.source} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-2.5">
-                <SourceName label={src.label} detail={sourceDetail(src)} checked disabled={chosen.length === 1} onChange={() => change(chooseSource(order, src.source, false))} />
+                <SourceName label={src.label} detail={sourceDetail(src)} checked disabled={busy || chosen.length === 1} onChange={() => setEdited(chooseSource(order, src.source, false))} />
                 <span className="text-sm text-neutral-300 tabular-nums">{coverageWords(src.titles, fetching)}</span>
                 <span className="flex gap-2">
-                  <IconButton data-dir="up" icon="arrow-up" size={16} tip="below-end" label={`Move ${src.label} up`} disabled={i === 0} onClick={() => move(src.source, src.label, -1)} className={square} />
-                  <IconButton data-dir="down" icon="arrow-down" size={16} tip="below-end" label={`Move ${src.label} down`} disabled={i === chosen.length - 1} onClick={() => move(src.source, src.label, 1)} className={square} />
+                  <IconButton data-dir="up" icon="arrow-up" size={16} tip="below-end" label={`Move ${src.label} up`} disabled={busy || i === 0} onClick={() => move(src.source, src.label, -1)} className={square} />
+                  <IconButton data-dir="down" icon="arrow-down" size={16} tip="below-end" label={`Move ${src.label} down`} disabled={busy || i === chosen.length - 1} onClick={() => move(src.source, src.label, 1)} className={square} />
                 </span>
               </div>
             ))}
@@ -309,7 +308,7 @@ function SourcesSection({ s, state, overview }: { s: Settings; state: RatingsSta
                 <h4 className="px-5 pt-2.5 pb-1 text-xs font-semibold tracking-[.06em] text-dim uppercase">Not shown</h4>
                 {others.map((src) => (
                   <div key={src.source} data-source={src.source} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-1.5">
-                    <SourceName label={src.label} detail={sourceDetail(src)} checked={false} onChange={() => change(chooseSource(order, src.source, true))} />
+                    <SourceName label={src.label} detail={sourceDetail(src)} checked={false} disabled={busy} onChange={() => setEdited(chooseSource(order, src.source, true))} />
                     <span className="text-sm text-neutral-300 tabular-nums sm:mr-[100px]">{coverageWords(src.titles, fetching)}</span>
                   </div>
                 ))}
@@ -324,7 +323,7 @@ function SourcesSection({ s, state, overview }: { s: Settings; state: RatingsSta
         </Card>
       )}
       <p className="sr-only" aria-live="polite">{said}</p>
-      {note && !dirty && <p role="status" className="settings-fade mt-3 text-sm text-emerald-300"><DoneTick />{note}</p>}
+      <SavedLine draft={draft} className="mt-3" />
     </Section>
   )
 }

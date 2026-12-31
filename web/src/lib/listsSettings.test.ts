@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mdblistKeyState, mdblistSaveError, missingRowId, rowsSaveError } from './listsSettings'
+import { mdblistKeyState, mdblistSaveError, missingRow, missingRowId } from './listsSettings'
 
 const words = (e: unknown) => (e instanceof Error ? `${e.message}.` : 'Something went wrong.')
 const refusal = (status: number, message: string) => Object.assign(new Error(message), { status })
@@ -10,17 +10,20 @@ describe('default rows', () => {
     expect(missingRowId('row "list:12" is placed twice')).toBeUndefined()
   })
 
-  it('takes a deleted list out of the draft and says so', () => {
+  it('names a deleted list for the save bar and under the rows', () => {
     const rows = [{ id: 'continue', title: 'Continue watching' }, { id: 'list:12', title: 'Staff picks' }]
-    expect(rowsSaveError(refusal(422, 'this screen has no row "list:12"'), rows, words)).toEqual({
+    expect(missingRow(refusal(422, 'this screen has no row "list:12"'), rows)).toEqual({
+      why: '“Staff picks” no longer exists.',
       title: 'Couldn’t save: “Staff picks” no longer exists',
-      body: 'That list was deleted while you were here. It’s been taken out of the draft. Save again.',
-      drop: 'list:12',
+      body: 'That list was deleted while you were here. It’s been taken out of the draft.',
     })
+    expect(missingRow(refusal(422, 'this screen has no row "list:12"'), [])?.why).toBe('“a row” no longer exists.')
   })
 
-  it('keeps the draft for any other refusal', () => {
-    expect(rowsSaveError(refusal(500, 'database is locked'), [], words)).toEqual({ title: 'Couldn’t save the default rows', body: 'database is locked. The draft is still here.' })
+  it('leaves any other refusal to the save bar', () => {
+    expect(missingRow(refusal(500, 'database is locked'), [])).toBeNull()
+    expect(missingRow(refusal(422, 'row "list:12" is placed twice'), [])).toBeNull()
+    expect(missingRow(new TypeError('Failed to fetch'), [])).toBeNull()
   })
 })
 

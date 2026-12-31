@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useAuth } from '../../authContext'
 import { sentence } from '../../lib/format'
@@ -43,31 +43,47 @@ export function useAway() {
   return { away, minutes, confirmed: minutes > 0 }
 }
 
-export type SaveState = { status: 'idle' | 'saving' | 'saved' | 'failed'; message?: string }
+/** How a choice that saves at once is going. `value` is what was chosen, while it saves. */
+export type SaveState<T = unknown> = { status: 'idle' | 'saving' | 'saved' | 'failed'; message?: ReactNode; value?: T }
+
+/** `value` is what the control shows while it saves; `why` words a refusal, where the server's own words won't do. */
+type SaveOptions<T> = { value?: T; why?: (error: unknown) => string }
+
+const IDLE: SaveState<never> = { status: 'idle' }
 
 /**
- * A choice that saves at once and reports in its own row: Saving…,
- * then ✓ Saved with what it did, or why it failed and that the control is
- * back where it was. Cancelling the password dialog says nothing.
+ * Choices that save at once, each reporting in its own row (`SaveNote`), by
+ * its key: only that row waits. It says Saving… and shows the new value, then
+ * ✓ Saved with what it did, or why it failed, with the control back where it
+ * was. Canceling the password dialog says nothing.
  */
-export function useInstantSave() {
-  const [state, setState] = useState<SaveState>({ status: 'idle' })
-  const timer = useRef(0)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-  const run = useCallback(async (save: () => Promise<unknown>, saved?: string) => {
-    window.clearTimeout(timer.current)
-    setState({ status: 'saving' })
+export function useInstantSaves<T = unknown>() {
+  const [rows, setRows] = useState<Partial<Record<string, SaveState<T>>>>({})
+  const set = useCallback((key: string, state: SaveState<T>) => setRows((r) => ({ ...r, [key]: state })), [])
+  const run = useCallback(async (key: string, save: () => Promise<unknown>, saved?: ReactNode, { value, why = errorText }: SaveOptions<T> = {}) => {
+    set(key, { status: 'saving', value })
     try {
       await save()
-      setState({ status: 'saved', message: saved })
+      set(key, { status: 'saved', message: saved })
       return true
     } catch (error) {
-      setState(visibleConfirmationError(error) ? { status: 'failed', message: errorText(error) } : { status: 'idle' })
+      set(key, visibleConfirmationError(error) ? { status: 'failed', message: why(error) } : IDLE)
       return false
     }
-  }, [])
-  const reset = useCallback(() => setState({ status: 'idle' }), [])
-  return { state, run, reset }
+  }, [set])
+  const reset = useCallback((key: string) => set(key, IDLE), [set])
+  /** What the row's control shows: the choice being saved, else what is saved. */
+  const shown = <S,>(key: string, saved: S): S | T => rows[key]?.status === 'saving' ? rows[key].value ?? saved : saved
+  return { rows, run, reset, shown }
+}
+
+/** One row of `useInstantSaves`, with no key to name. */
+export function useInstantSave<T = unknown>() {
+  const all = useInstantSaves<T>()
+  const { run: runRow, reset: resetRow } = all
+  const run = useCallback((save: () => Promise<unknown>, saved?: ReactNode, options?: SaveOptions<T>) => runRow('row', save, saved, options), [runRow])
+  const reset = useCallback(() => resetRow('row'), [resetRow])
+  return { state: all.rows.row ?? IDLE, run, reset, shown: <S,>(saved: S) => all.shown('row', saved) }
 }
 
 /** The server's words for a refusal, or a fallback that says nothing changed. */
@@ -79,6 +95,16 @@ export function errorText(error: unknown, fallback = 'Something went wrong, and 
     return error.message && !error.message.startsWith('Request failed with status') ? sentence(error.message) : fallback
   }
   return error instanceof Error && error.message ? sentence(error.message) : fallback
+}
+
+/**
+ * The same for the save bar. Its "Not saved" already says nothing changed,
+ * and it can stand beside a draft that did save, so these words don't say
+ * that nothing was changed.
+ */
+export function refusalText(error: unknown) {
+  if (error instanceof TypeError) return 'The server didn’t answer. Check the connection and try again.'
+  return errorText(error, 'Something went wrong. Try again.')
 }
 
 /** Moves focus to an element when it appears: a step's heading when the step

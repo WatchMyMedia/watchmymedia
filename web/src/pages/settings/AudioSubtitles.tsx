@@ -1,15 +1,17 @@
-import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { preferencesQuery, serverQuery, useUpdatePreferences } from '../../api/queries'
-import { Button, Card, Choice, HubPage, ItemRow, LoadingRows, Message, Pill, SaveBar, Section } from '../../components/settings/Frame'
-import { LeaveCheck } from '../../components/settings/Dialogs'
-import { errorText, useSettingsPage } from '../../components/settings/hooks'
+import { Button, Card, Choice, HubPage, ItemRow, LoadingRows, Message, Section } from '../../components/settings/Frame'
+import { Changed } from '../../components/settings/SaveBar'
+import { useDraft } from '../../components/settings/drafts'
+import { useSettingsPage } from '../../components/settings/hooks'
+import { sameValue } from '../../lib/drafts'
 import { draftOf, EMPTY_AUDIO_TEXT, emptySubtitleText, foreignAudioTurnedOn, joinPatches, languagePatch, soundSizeOf, soundSizePatch, subtitleChoices, type LanguageDraft, type SoundSizeDraft } from '../../lib/languagePreferences'
 import { SOUND_LEVELS, SOUND_NOTE, SOUND_ROWS, soundAndSubtitlesOn, type SoundLevel, type SoundSetting } from '../../lib/sound'
 import { PREVIEW_LINE, SIZE_KEEPS, SUBTITLE_SCALE, SUBTITLE_SIZES, subtitleSizeLabel, type SubtitleSize } from '../../lib/subtitleSize'
 import { settingsCrumbs } from '../../lib/settingsRoutes'
 import { suggestedSubtitleLanguage } from '../../lib/subtitleIntent'
-import { automaticReason, languageLede, languageSaveError, type Notice } from '../../lib/youSettings'
+import { automaticReason, languageLede } from '../../lib/youSettings'
 import { LanguageList } from './you/LanguageList'
 import { FallbackLanguagesFlow, ForTheHousehold, OpenSubtitlesFlow, SubtitleService } from './you/SubtitleService'
 import { HouseholdLanguagesFlow } from './you/HouseholdLanguages'
@@ -21,7 +23,7 @@ import { yourLanguagesLine } from '../../lib/setupRules'
  * Settings › You › Audio & subtitles:
  * the person's audio and subtitle languages,
  * how subtitles start and Automatic download, which depend on each other and
- * so are one draft with the save bar; on a server at API level 35 the sound
+ * so are one draft; on a server at API level 35 the sound
  * (Boost dialogue, Reduce loud sounds) and the subtitle size join the same
  * draft, so the page keeps one way of saving. Then, for admins, the server
  * subtitle service, with its one-step tasks at their own addresses. The
@@ -43,8 +45,8 @@ function AudioSubtitlesHub() {
   const update = useUpdatePreferences()
   const [draft, setDraft] = useState<LanguageDraft | null>(null)
   const [extra, setExtra] = useState<SoundSizeDraft | null>(null)
-  const [saved, setSaved] = useState<'first' | 'plain' | null>(null)
-  const [error, setError] = useState<Notice | null>(null)
+  // Set by the one save that did more than was asked, until something is changed again.
+  const [startsNow, setStartsNow] = useState(false)
   // Someone playing with the household's languages sees them as the household's until Choose my own.
   const [choosing, setChoosing] = useState(false)
   const [flash, clearFlash] = useFlash('subtitles')
@@ -56,32 +58,34 @@ function AudioSubtitlesHub() {
   const dirty = !!patch
   const following = !!(query.data?.audio?.languagesFromHousehold || query.data?.subtitles?.languagesFromHousehold)
 
-  const save = () => {
-    if (!savedDraft || !patch) return
-    setError(null)
-    update.mutate(patch, {
-      onSuccess: (after) => {
-        setDraft(null)
-        setExtra(null)
-        // A list saved empty is the household's again, and drawn as theirs.
-        setChoosing(false)
-        setSaved(foreignAudioTurnedOn(savedDraft, patch, after) ? 'first' : 'plain')
-        clearFlash()
-      },
-      onError: (e) => setError(languageSaveError(e, errorText(e))),
-    })
-  }
-  const edited = () => { setSaved(null); setError(null) }
+  const edited = () => setStartsNow(false)
+  // Back to what is saved. A list saved empty is the household's again, and drawn as theirs.
+  const drop = () => { setDraft(null); setExtra(null); setChoosing(false) }
+  useDraft({
+    name: 'Audio & subtitles',
+    dirty,
+    discard: drop,
+    saved: 'Your choices follow your account on every device.',
+    save: async () => {
+      if (!savedDraft || !patch) return
+      edited()
+      // A refusal is the bar's to say, with Try again beside it; the draft stays as it is.
+      const after = await update.mutateAsync(patch)
+      drop()
+      clearFlash()
+      if (!foreignAudioTurnedOn(savedDraft, patch, after)) return
+      setStartsNow(true)
+      return { said: 'Subtitles now start when the audio isn’t in your languages.', read: true }
+    },
+  })
 
   const banner = (
     <>
-      {error && <Message tone="err" title={error.title} focus>{error.body}</Message>}
-      {saved === 'first' && (
+      {startsNow && (
         <Message tone="ok" title="Saved for your account">
           Subtitles now start when the audio isn’t in your languages, because you hadn’t chosen when they start. You can change this under Start subtitles.
         </Message>
       )}
-      {saved === 'plain' && <Message tone="ok" title="Saved for your account">Your choices follow your account on every device.</Message>}
       {flash && (
         <Message tone={flash.tone ?? 'ok'} title={flash.title} actions={flash.back && <HrefLink href={flash.back.href} className="inline-flex min-h-[36px] items-center rounded-md border border-line-2 px-3 text-sm text-neutral-100 hover:bg-surface-2">{flash.back.label}</HrefLink>}>
           {flash.body}
@@ -92,8 +96,6 @@ function AudioSubtitlesHub() {
 
   return (
     <>
-      <SaveBar dirty={dirty} saving={update.isPending} onDiscard={() => { setDraft(null); setExtra(null); setError(null); setChoosing(false) }} onSave={save} />
-      <LeaveCheck when={dirty} what="Your audio and subtitle choices aren’t saved." />
       <HubPage
         crumbs={crumbs}
         title="Audio & subtitles"
@@ -158,7 +160,6 @@ function YourLanguages({ saved, draft: d, disabled, onEdit, extra, household, ke
   const edit = (patch: Partial<LanguageDraft>) => onEdit({ ...d, ...patch })
   const reason = automaticReason(d)
   const suggestion = suggestedSubtitleLanguage(navigator.languages)
-  const changed = <Pill tone="now">Changed</Pill>
   if (household) {
     return (
       <>
@@ -167,15 +168,15 @@ function YourLanguages({ saved, draft: d, disabled, onEdit, extra, household, ke
             <ItemRow setting="subtitle-languages" title="Your languages" detail={household.line} control={<Button small onClick={household.choose} disabled={disabled}>Choose my own</Button>} />
           </Card>
         </Section>
-        {extra && <SoundSection extra={extra} disabled={disabled} changed={changed} />}
-        <StartSubtitles d={d} saved={saved} disabled={disabled} edit={edit} reason={reason} changed={changed} />
-        {extra && <SizeSection extra={extra} disabled={disabled} changed={changed} />}
+        {extra && <SoundSection extra={extra} disabled={disabled} />}
+        <StartSubtitles d={d} saved={saved} disabled={disabled} edit={edit} reason={reason} />
+        {extra && <SizeSection extra={extra} disabled={disabled} />}
       </>
     )
   }
   return (
     <>
-      <Section title="Audio languages" setting="audio-languages">
+      <Section title={<>Audio languages <Changed when={!sameValue(d.audio, saved.audio)} /></>} setting="audio-languages">
         {keepHousehold && (
           <p className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-neutral-400">
             These start as the household’s. Change them to make them your own.
@@ -187,26 +188,26 @@ function YourLanguages({ saved, draft: d, disabled, onEdit, extra, household, ke
           suggestion={suggestion}
           hint="Videos start in the first of these they have, otherwise the file’s default. Commentary and audio description are never chosen for you." />
       </Section>
-      {extra && <SoundSection extra={extra} disabled={disabled} changed={changed} />}
-      <Section title="Subtitle languages" setting="subtitle-languages">
+      {extra && <SoundSection extra={extra} disabled={disabled} />}
+      <Section title={<>Subtitle languages <Changed when={!sameValue(d.subtitles, saved.subtitles)} /></>} setting="subtitle-languages">
         <LanguageList kind="subtitle" addLabel="Add a subtitle language" languages={d.subtitles} saved={saved.subtitles} disabled={disabled} onChange={(subtitles) => edit({ subtitles })}
           empty={emptySubtitleText(d)}
           hint="If your language isn’t listed, enter its code, such as pt-BR." />
       </Section>
-      <StartSubtitles d={d} saved={saved} disabled={disabled} edit={edit} reason={reason} changed={changed} />
-      {extra && <SizeSection extra={extra} disabled={disabled} changed={changed} />}
+      <StartSubtitles d={d} saved={saved} disabled={disabled} edit={edit} reason={reason} />
+      {extra && <SizeSection extra={extra} disabled={disabled} />}
     </>
   )
 }
 
-function StartSubtitles({ d, saved, disabled, edit, reason, changed }: { d: LanguageDraft; saved: LanguageDraft; disabled: boolean; edit: (patch: Partial<LanguageDraft>) => void; reason: string | null; changed: ReactNode }) {
+function StartSubtitles({ d, saved, disabled, edit, reason }: { d: LanguageDraft; saved: LanguageDraft; disabled: boolean; edit: (patch: Partial<LanguageDraft>) => void; reason: string | null }) {
   return (
       <Section title="Start subtitles" setting="start-subtitles">
         <fieldset className="border-0 p-0">
           <legend className="sr-only">Start subtitles</legend>
           {subtitleChoices.map((c) => (
             <Choice key={c.id} name="subtitle-start" value={c.id} checked={d.choice === c.id} disabled={disabled} onChange={() => edit({ choice: c.id })}
-              title={<span className="inline-flex flex-wrap items-center gap-2">{c.label}{d.choice === c.id && saved.choice !== c.id && changed}</span>}>
+              title={<>{c.label} <Changed when={d.choice === c.id && saved.choice !== c.id} /></>}>
               {c.line}
             </Choice>
           ))}
@@ -214,7 +215,7 @@ function StartSubtitles({ d, saved, disabled, edit, reason, changed }: { d: Lang
         <div className="mt-2.5" data-setting="automatic-download">
           <Choice type="checkbox" name="automatic-download" checked={d.automaticDownload} disabled={disabled || !!reason} reason={reason}
             onChange={(automaticDownload) => edit({ automaticDownload })}
-            title={<span className="inline-flex flex-wrap items-center gap-2">Automatic download{d.automaticDownload !== saved.automaticDownload && changed}</span>}>
+            title={<>Automatic download <Changed when={d.automaticDownload !== saved.automaticDownload} /></>}>
             When subtitles would start and no subtitle in the file matches, look online for one made for this exact video in your first subtitle language. Uses the server’s daily allowance.
           </Choice>
         </div>
@@ -227,7 +228,7 @@ function StartSubtitles({ d, saved, disabled, edit, reason, changed }: { d: Lang
 const SOUND_ANCHORS: Record<SoundSetting, string> = { dialogueBoost: 'boost-dialogue', reduceLoudSounds: 'reduce-loud-sounds' }
 
 /** Off, Medium or High for one sound setting, under its name on a phone and beside it from sm up. */
-function SoundSection({ extra, disabled, changed }: { extra: Extra; disabled: boolean; changed: ReactNode }) {
+function SoundSection({ extra, disabled }: { extra: Extra; disabled: boolean }) {
   const set = (id: SoundSetting, level: SoundLevel) => extra.onEdit({ ...extra.draft, sound: { ...extra.draft.sound, [id]: level } })
   return (
     <Section title="Sound">
@@ -237,7 +238,7 @@ function SoundSection({ extra, disabled, changed }: { extra: Extra; disabled: bo
             <div className="min-w-0 flex-[1_1_15rem]">
               <h4 id={`sound-${row.id}`} className="flex flex-wrap items-center gap-2 font-medium">
                 {row.label}
-                {extra.draft.sound[row.id] !== extra.saved.sound[row.id] && changed}
+                <Changed when={extra.draft.sound[row.id] !== extra.saved.sound[row.id]} />
               </h4>
               <p id={`sound-${row.id}-help`} className="mt-0.5 text-sm text-neutral-400">{row.help}</p>
             </div>
@@ -258,15 +259,14 @@ function SoundSection({ extra, disabled, changed }: { extra: Extra; disabled: bo
 }
 
 /** The four sizes with a preview of a cue at the one chosen, drawn as the player draws it. */
-function SizeSection({ extra, disabled, changed }: { extra: Extra; disabled: boolean; changed: ReactNode }) {
+function SizeSection({ extra, disabled }: { extra: Extra; disabled: boolean }) {
   const size = extra.draft.size
   return (
-    <Section title={<span id="subtitle-size">Subtitle size</span>} setting="subtitle-size">
+    <Section title={<><span id="subtitle-size">Subtitle size</span> <Changed when={size !== extra.saved.size} /></>} setting="subtitle-size">
       <Card padded>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
+        <div className="flex">
           <Segmented label="subtitle-size" describedBy="subtitle-size-help" options={SUBTITLE_SIZES} value={size} disabled={disabled}
             onPick={(next: SubtitleSize) => extra.onEdit({ ...extra.draft, size: next })} className="max-sm:w-full" />
-          {size !== extra.saved.size && changed}
         </div>
         <SizePreview size={size} />
         <p id="subtitle-size-help" className="mt-2.5 text-sm text-neutral-400">

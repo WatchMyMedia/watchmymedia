@@ -1,13 +1,14 @@
-import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { preferencesQuery, useUpdatePreferences } from '../../api/queries'
-import { Button, Card, HubPage, LoadingRows, Message, Section, Switch } from '../../components/settings/Frame'
+import { Button, Card, HubPage, LoadingRows, Message, SaveNote, Section, Switch } from '../../components/settings/Frame'
+import { errorText, useInstantSave, useInstantSaves } from '../../components/settings/hooks'
 import { useGuideExtras } from '../../components/liveTV/useGuideExtras'
 import { LEAD_OPTIONS, leadMinutes } from '../../lib/liveReminders'
 import { settingsCrumbs } from '../../lib/settingsRoutes'
-import { SKIP_KINDS, SKIP_MODES, choiceSaveError, playbackLede, skipModeLabel, skipModeOf, skipSavedLine } from '../../lib/youSettings'
-import { selectInput, useRowSave, type RowSave } from './you/hooks'
-import { RowNote } from './you/RowNote'
+import { SKIP_KINDS, SKIP_MODES, choiceSaveError, playbackLede, skipModeOf, skipSavedLine } from '../../lib/youSettings'
+import { ChoiceRow } from './you/ChoiceRow'
+
+const why = (e: unknown) => choiceSaveError(e, errorText(e))
 
 /**
  * Settings › You › Playback: how this
@@ -20,7 +21,8 @@ export function PlaybackSettings() {
   // Reminders come with listings at API level 15, for someone who may watch Live TV.
   const reminders = useGuideExtras()
   const update = useUpdatePreferences()
-  const { rows, run } = useRowSave<string | boolean | number>()
+  const choices = useInstantSaves<string>()
+  const autoplay = useInstantSave<boolean>()
   const p = prefs.data
   const crumbs = settingsCrumbs('playback')
 
@@ -39,21 +41,19 @@ export function PlaybackSettings() {
   }
 
   const skip = (kind: string, mode: string) => {
-    const before = skipModeLabel(skipModeOf(p.skip, kind))
-    void run(`skip-${kind}`, mode, () => update.mutateAsync({ skip: { [kind]: mode } }), skipSavedLine(kind, mode), (e) => choiceSaveError(e, before))
+    void choices.run(`skip-${kind}`, () => update.mutateAsync({ skip: { [kind]: mode } }), skipSavedLine(kind, mode), { value: mode, why })
   }
-  const autoplay = (on: boolean) => {
-    const before = p.autoplayNext ? 'on' : 'off'
-    void run('autoplay', on, () => update.mutateAsync({ autoplayNext: on }),
+  const playNext = (on: boolean) => {
+    void autoplay.run(() => update.mutateAsync({ autoplayNext: on }),
       on ? 'The next episode now plays by itself, on every device.' : 'The Next Episode card now waits for you, on every device.',
-      (e) => choiceSaveError(e, before))
+      { value: on, why })
   }
   const lead = leadMinutes(p.liveTVReminderMinutes)
   const leadLabel = (m: number) => LEAD_OPTIONS.find((o) => o.minutes === m)?.label ?? `${m} minutes before`
-  const remind = (minutes: number) => {
-    void run('reminder', minutes, () => update.mutateAsync({ liveTVReminderMinutes: minutes }), `Reminders now come ${leadLabel(minutes).toLowerCase()}, on every device.`, (e) => choiceSaveError(e, leadLabel(lead)))
+  const remind = (value: string) => {
+    const minutes = Number(value)
+    void choices.run('reminder', () => update.mutateAsync({ liveTVReminderMinutes: minutes }), `Reminders now come ${leadLabel(minutes).toLowerCase()}, on every device.`, { value, why })
   }
-  const shown = <T,>(key: string, saved: T): T => (rows[key]?.status === 'saving' ? (rows[key].value as T) : saved)
 
   return (
     <HubPage
@@ -75,8 +75,8 @@ export function PlaybackSettings() {
       <Section title="Skipping">
         <Card>
           {SKIP_KINDS.map((k) => (
-            <ChoiceRow key={k.kind} setting={`skip-${k.kind}`} label={k.label} hint={k.hint} state={rows[`skip-${k.kind}`]}
-              value={shown(`skip-${k.kind}`, skipModeOf(p.skip, k.kind))}
+            <ChoiceRow key={k.kind} setting={`skip-${k.kind}`} label={k.label} hint={k.hint} state={choices.rows[`skip-${k.kind}`]}
+              value={choices.shown(`skip-${k.kind}`, skipModeOf(p.skip, k.kind))}
               options={SKIP_MODES.map((m) => ({ value: m.value, label: m.label }))}
               onChange={(v) => skip(k.kind, v)} />
           ))}
@@ -88,48 +88,23 @@ export function PlaybackSettings() {
             <div className="min-w-0 flex-1 basis-60">
               <h4 className="font-medium">Play the next episode by itself</h4>
               <div className="mt-0.5 text-sm text-neutral-400">
-                <RowNote state={rows.autoplay} idle="The Next Episode card counts down 10 seconds from the credits. Off, it waits for you." />
+                <SaveNote state={autoplay.state} idle="The Next Episode card counts down 10 seconds from the credits. Off, it waits for you." />
               </div>
             </div>
-            <Switch label="Play the next episode by itself" checked={shown('autoplay', p.autoplayNext)} disabled={rows.autoplay?.status === 'saving'} onChange={autoplay} />
+            <Switch label="Play the next episode by itself" checked={autoplay.shown(p.autoplayNext)} disabled={autoplay.state.status === 'saving'} onChange={playNext} />
           </div>
         </Card>
       </Section>
       {reminders && (
         <Section title="Live TV reminders">
           <Card>
-            <ChoiceRow setting="reminders" label="Remind me" hint="Before a program you asked to be reminded of. Shows while WatchMyMedia is open in a tab." state={rows.reminder}
-              value={String(shown('reminder', lead))}
+            <ChoiceRow setting="reminders" label="Remind me" hint="Before a program you asked to be reminded of. Shows while WatchMyMedia is open in a tab." state={choices.rows.reminder}
+              value={choices.shown('reminder', String(lead))}
               options={LEAD_OPTIONS.map((o) => ({ value: String(o.minutes), label: o.label }))}
-              onChange={(v) => remind(Number(v))} />
+              onChange={remind} />
           </Card>
         </Section>
       )}
     </HubPage>
-  )
-}
-
-/** A choice from a list that saves at once, with its result in the row. */
-function ChoiceRow({ setting, label, hint, value, options, onChange, state }: {
-  /** Its anchor for Search settings. */
-  setting: string
-  label: string
-  hint: string
-  value: string
-  options: { value: string; label: string }[]
-  onChange: (value: string) => void
-  state?: RowSave<unknown>
-}) {
-  const id = useId()
-  return (
-    <div data-setting={setting} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
-      <div className="min-w-0 flex-1 basis-56">
-        <label htmlFor={id} className="font-medium">{label}</label>
-        <div id={`${id}-note`} className="mt-0.5 text-sm text-neutral-400"><RowNote state={state} idle={hint} /></div>
-      </div>
-      <select id={id} aria-describedby={`${id}-note`} value={value} disabled={state?.status === 'saving'} onChange={(e) => onChange(e.target.value)} className={selectInput}>
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-    </div>
   )
 }

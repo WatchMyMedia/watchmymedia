@@ -152,29 +152,23 @@ function ConnectionRow({ c, checklist }: { c: Integration; checklist: CheckItem[
 function Approval() {
   const settings = useQuery(requestSettingsQuery)
   const update = useUpdateRequestSettings()
-  const save = useInstantSave()
-  // The choice shows as made while it saves and the server's value is read again.
-  const [pending, setPending] = useState<'admins' | 'everyone' | null>(null)
-  const [last, setLast] = useState<'admins' | 'everyone'>('admins')
+  const save = useInstantSave<'admins' | 'everyone'>()
   if (settings.isPending) return <LoadingRows rows={1} />
   if (settings.isError) {
     return <Message tone="err" title="Couldn’t read who needs approval" actions={<Button small onClick={() => void settings.refetch()}>Try again</Button>}>{errorText(settings.error)}</Message>
   }
-  const value = pending ?? settings.data.approval
+  const value = save.shown(settings.data.approval)
+  const inbox = <HrefLink href={settingsHref('inbox')} className="underline">Inbox</HrefLink>
   const choose = (v: 'admins' | 'everyone') => {
     if (v === value) return
-    setPending(v)
-    void save
-      .run(async () => {
-        await update.mutateAsync(v)
-        await settings.refetch()
-      })
-      .then((ok) => {
-        if (ok) setLast(v)
-        setPending(null)
-      })
+    void save.run(async () => {
+      await update.mutateAsync(v)
+      // The choice shows as made until the server's value is read again.
+      await settings.refetch({ cancelRefetch: false })
+    }, v === 'everyone'
+      ? <>Requests already waiting in the {inbox} still wait there.</>
+      : <>From now on, requests from people who aren’t admins wait in the {inbox}.</>, { value: v })
   }
-  const saved = save.state.status === 'saved'
   return (
     <Card padded>
       <fieldset>
@@ -188,20 +182,7 @@ function Approval() {
           </Choice>
         </div>
       </fieldset>
-      <div className="mt-3 min-h-5">
-        {saved ? (
-          <span role="status" className="settings-fade text-sm text-emerald-300">
-            <DoneTick />Saved.{' '}
-            {last === 'everyone' ? (
-              <>Requests already waiting in the <HrefLink href={settingsHref('inbox')} className="underline">Inbox</HrefLink> still wait there.</>
-            ) : (
-              <>From now on, requests from people who aren’t admins wait in the <HrefLink href={settingsHref('inbox')} className="underline">Inbox</HrefLink>.</>
-            )}
-          </span>
-        ) : (
-          <SaveNote state={save.state} />
-        )}
-      </div>
+      <div className="mt-3 min-h-5"><SaveNote state={save.state} /></div>
     </Card>
   )
 }

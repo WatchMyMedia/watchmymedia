@@ -22,7 +22,7 @@ export function fetchingSave(on: boolean): RatingsSave {
   }
 }
 
-/** Save, on the Unsaved changes bar: the scores shown, in this order. */
+/** Scores to show, saved from the save bar: the scores shown, in this order. */
 export function orderSave(order: readonly string[]): RatingsSave {
   return {
     body: { ratingsSources: [...order] },

@@ -395,9 +395,30 @@ the user asks in this conversation; see Authority in the root file.
   sidebar); a tab's component reads it with `useSettingsPage()` and keeps its
   screens in `src/pages/settings/<tab>/`. Build them from
   `src/components/settings/` (`HubPage`, `FlowFrame`, `ConfirmDialog`,
-  `SaveBar`, `LeaveCheck`, …) and the step rules in `src/lib/flowSteps.ts`.
-  A switch or a choice saves at once and says so in its row; typed fields are
-  drafts with the save bar. A button whose request asks for the password away
+  `LeaveCheck`, …) and the step rules in `src/lib/flowSteps.ts`.
+  Saving is drawn once, so it reads the same on every page. A switch or a
+  choice saves at once and says so in its row, through `useInstantSave` (one
+  row) or `useInstantSaves` (several, by key) and `SaveNote`, with the
+  control showing the new value while it saves (`shown`). Typed fields, and
+  choices that depend on each other, are a draft: the page calls `useDraft`
+  (`src/components/settings/drafts.ts`) with the draft's name, whether it
+  differs from what is saved, and how to save and discard it, and draws no
+  bar, leave check or key handling of its own. `SaveBarHost`, mounted once in
+  `SettingsLayout`, draws one bar at the foot of the window for every open
+  draft: what is unsaved, Saving…, Saved and what that did, or Not saved, why
+  and the fix; it asks before leaving and saves on Ctrl+S or ⌘S. A control
+  that differs from what is saved carries `Changed`, the thing saved keeps
+  `SavedLine`, and a one-line field saves on Enter with `saveOnEnter`. The
+  bar says a refusal, once: a page that has more to add draws its `Message`
+  with `quiet`, and draws none that only repeats it. A draft's controls are
+  `readOnly` or `disabled` while it saves, so nothing changed under the save
+  is dropped when it lands. What a save left to say goes with its page. A
+  task's footer, a dialog, and a field with its own button beside it keep
+  their buttons, and a task keeps `LeaveCheck`. What the bar says in each
+  state is in `src/lib/saveBar.ts`. The bar's code stays out of the first
+  download: `Layout.tsx` holds only an empty place for it.
+  `src/components/settings/saving.test.ts` fails when a page draws a bar of
+  its own. A button whose request asks for the password away
   from home is `guarded`, so it carries a lock there, and its call goes
   through `withConfirm`. Settings › Security lists those actions from
   `ASKS_PASSWORD_AWAY` in `src/lib/securitySettings.ts`, each line naming the

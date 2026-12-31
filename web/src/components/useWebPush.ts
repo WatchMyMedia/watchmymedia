@@ -105,7 +105,7 @@ export function useWebPush({ enabled, permission }: { enabled: boolean; permissi
     }
     setHere({ read: true })
     forget(id)
-    setTask({ kind: 'idle' })
+    setTask({ kind: 'turnedOff' })
   }, [current?.id, forget])
 
   /** Remove in the list: this browser's own is turned off here too. */

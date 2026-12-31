@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { settingsQuery, useUpdateSettings } from '../../../api/settings'
-import { visibleConfirmationError } from '../../../api/withConfirm'
 import { Button, Card, HubPage, ItemRow, LoadingRows, Message, Pill, SaveNote, Section, Switch } from '../../../components/settings/Frame'
 import { errorText, useAway, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { ASKS_PASSWORD_AWAY, checksUsed, protectionHref, remoteAdminRefusal, whereYouAre } from '../../../lib/securitySettings'
@@ -143,7 +142,7 @@ function SignInProtection() {
 function RemoteAdmin() {
   const settings = useQuery(settingsQuery)
   const update = useUpdateSettings()
-  const save = useInstantSave()
+  const save = useInstantSave<boolean>()
   const { away } = useAway()
   const [turningOff, setTurningOff] = useState(false)
   const value = settings.data!.remoteAdmin
@@ -164,18 +163,12 @@ function RemoteAdmin() {
         </>}
         control={
           <Switch
-            checked={enabled}
+            checked={save.shown(enabled)}
             label="Let admins change server settings from anywhere, over HTTPS"
             disabled={value.fromConfig || offAway || save.state.status === 'saving' || update.isPending}
             onChange={(on) => {
               if (!on) return setTurningOff(true)
-              void save.run(async () => {
-                try {
-                  await update.mutateAsync({ remoteAdmin: true })
-                } catch (error) {
-                  throw visibleConfirmationError(error) ? new Error(remoteAdminRefusal(error)) : error
-                }
-              }, 'Admins can now change server settings away from home, over HTTPS.')
+              void save.run(() => update.mutateAsync({ remoteAdmin: true }), 'Admins can now change server settings away from home, over HTTPS.', { value: true, why: remoteAdminRefusal })
             }}
           />
         }
@@ -199,7 +192,8 @@ function RemoteAdmin() {
           <p className="mt-3 text-neutral-400">One entry lasts 10 minutes on this browser. Each of these actions taken away from home is written to the server’s log.</p>
         </div>
       )}
-      {turningOff && <TurnOffRemoteAdminDialog away={away} onClose={() => setTurningOff(false)} />}
+      {/* Off is asked in the dialog, which does the saving; the row then says so as it does for on. */}
+      {turningOff && <TurnOffRemoteAdminDialog away={away} onClose={() => setTurningOff(false)} onDone={() => { setTurningOff(false); void save.run(async () => {}) }} />}
     </Card>
   )
 }

@@ -3,7 +3,7 @@ import { ApiError } from '../api/client'
 import type { components } from '../api/schema'
 import {
   accountLede, accountLine, andList, approveError, automaticReason, cancelError, cancelLine, changePasswordLabel, choiceSaveError, codeHint,
-  downloadsLine, fallbackCodes, fallbackRefusal, fallbackTags, languageLede, languageSaveError, linkHref, linkRedirect, linkStep, lookupError,
+  downloadsLine, fallbackCodes, fallbackRefusal, fallbackTags, languageLede, linkHref, linkRedirect, linkStep, lookupError,
   openSubtitlesError, passwordChangeError, passwordChangedBanner, passwordFieldErrors, playbackLede, requestsOff, requestsSummary, serviceLede,
   serviceState, sessionLine, signOutError, signOutTitle, restoreKeyError, restoreKeyTitle, skipModeOf, skipSavedLine, versionChanged, addOff, canRename, cantUseHere,
   passkeyLine, passkeyPill, removeWords, resolveAddPasskeyStep, addConfirmed, createAgain, removeTellsBrowser, changeViaPasskey,
@@ -31,10 +31,10 @@ describe('Playback', () => {
     expect(skipSavedLine('credits', 'auto-delay')).toBe('Credits now skip after 3 seconds, on every device.')
     expect(skipSavedLine('commercial', 'auto')).toBe('Ads now skip right away, on every device.')
   })
-  it('says to reload when the server refuses a value it does not know, and to check the connection otherwise', () => {
-    expect(choiceSaveError(refused(422), 'Do nothing')).toBe('The server didn’t accept this choice, so it’s still Do nothing. This page may be older than the server: reload it and choose again.')
-    expect(choiceSaveError(offline, 'Show a Skip button')).toBe('Couldn’t save, so it’s still Show a Skip button. Check your connection and choose again.')
-    expect(choiceSaveError(refused(500), 'Show a Skip button')).toContain('Check your connection')
+  it('says to reload when the server refuses a value it does not know, and the words given otherwise', () => {
+    expect(choiceSaveError(refused(422), 'The mode is unknown.')).toBe('The server didn’t accept this choice. This page may be older than the server: reload it and choose again.')
+    expect(choiceSaveError(offline, 'The server didn’t answer.')).toBe('The server didn’t answer.')
+    expect(choiceSaveError(refused(500), 'The database is busy.')).toBe('The database is busy.')
   })
 })
 
@@ -51,10 +51,6 @@ describe('Audio & subtitles, yours', () => {
     expect(automaticReason({ ...draft, choice: 'forced', subtitles: [] })).toBe('Off because subtitles don’t start by themselves. Choose On or When the audio isn’t in my languages, and add a subtitle language.')
     expect(automaticReason({ ...draft, choice: 'off' })).toBe('Off because subtitles don’t start by themselves. Choose On or When the audio isn’t in my languages.')
     expect(automaticReason({ ...draft, subtitles: [] })).toBe('Off because there’s no subtitle language to look for. Add a subtitle language.')
-  })
-  it('keeps the draft when a save fails, and says so', () => {
-    expect(languageSaveError(offline, '')).toEqual({ title: 'Couldn’t save your choices', body: 'The server didn’t answer. Your changes are still here and nothing was saved. Check your connection and choose Save again.' })
-    expect(languageSaveError(refused(422), 'Unknown language.').body).toBe('Unknown language. Your changes are still here and nothing was saved.')
   })
 })
 

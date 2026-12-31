@@ -127,23 +127,25 @@ export function WhereConvertedSection({ hub, server, problem }: { hub: WorkersHu
 /** Which machine takes a play: saved when chosen, confirmed in its row. */
 export function PlacementSection({ hub }: { hub: WorkersHub }) {
   const qc = useQueryClient()
-  const save = useInstantSave()
-  const [chosen, setChosen] = useState<Placement | null>(null)
-  const shown = chosen ?? hub.placement
-  const choose = async (p: Placement) => {
+  const save = useInstantSave<Placement>()
+  const shown = save.shown(hub.placement)
+  const choose = (p: Placement) => {
     if (p === shown) return
-    setChosen(p)
-    await save.run(() => inWords(() => setWorkerPlacement(p)), placementSaved(p))
-    // Read back what the server keeps: the new choice, or the old one when it was refused.
-    await invalidateWorkers(qc)
-    setChosen(null)
+    void save.run(async () => {
+      try {
+        await inWords(() => setWorkerPlacement(p))
+      } finally {
+        // Read back what the server keeps: the new choice, or the old one when it was refused.
+        await invalidateWorkers(qc)
+      }
+    }, placementSaved(p), { value: p })
   }
   return (
     <Section title="Which machine takes a play" setting="worker-placement">
       <fieldset>
         <legend className="sr-only">Which machine takes a play</legend>
         {PLACEMENTS.map((p) => (
-          <Choice key={p.value} name="worker-placement" value={p.value} checked={shown === p.value} onChange={() => void choose(p.value)} title={p.title}
+          <Choice key={p.value} name="worker-placement" value={p.value} checked={shown === p.value} onChange={() => choose(p.value)} title={p.title}
             disabled={hub.placementFromConfig || save.state.status === 'saving'} reason={hub.placementFromConfig ? PLACEMENT_CONFIGURED : undefined}>
             {p.detail}
           </Choice>

@@ -6,8 +6,10 @@ import { settingsQuery, updateStatusQuery, useCheckForUpdates, useUpdateSettings
 import type { components } from '../../../api/schema'
 import { visibleConfirmationError } from '../../../api/withConfirm'
 import { CommandLine } from '../../../components/CommandLine'
-import { ConfirmDialog, LeaveCheck } from '../../../components/settings/Dialogs'
-import { Button, Card, Field, GuardedCaption, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, SaveBar, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
+import { ConfirmDialog } from '../../../components/settings/Dialogs'
+import { Button, Card, Field, GuardedCaption, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
+import { Changed, SavedLine } from '../../../components/settings/SaveBar'
+import { dismissSaved, saveOnEnter, useDraft } from '../../../components/settings/drafts'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { formatBytes, formatDate, relativeTime } from '../../../lib/format'
 import { generalLede, generalNextStep, removeKeyWords, serverNameError, tmdbDoneLine } from '../../../lib/generalSettings'
@@ -15,7 +17,6 @@ import { ADDRESS_MISTAKE, addressNote, isHomeOnly, pageOrigin, readAddress, type
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
 import { dockerUpdateSteps, packageUpdateSteps, updateDownload } from '../../../lib/updates'
 import { clearNotice, peekNotice } from './notice'
-import { DoneTick } from '../../../components/Icon'
 
 type Settings = components['schemas']['Settings']
 
@@ -59,31 +60,33 @@ export function GeneralHub() {
 /** The server's name: a typed field, so a draft with the save bar. */
 function ServerNameSection({ s }: { s: Settings }) {
   const update = useUpdateSettings()
-  const [draft, setDraft] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
-  const value = draft ?? s.serverName
-  const dirty = draft !== null && draft.trim() !== s.serverName
+  const [typed, setTyped] = useState<string | null>(null)
+  const value = typed ?? s.serverName
+  const dirty = typed !== null && typed.trim() !== s.serverName
   const mistake = serverNameError(value)
-  const save = () => {
-    if (mistake) return
-    update.mutate({ serverName: value.trim() }, { onSuccess: () => { setDraft(null); setSaved(true) } })
-  }
+  const draft = useDraft({
+    name: 'Server name',
+    dirty,
+    invalid: mistake && 'Fix the name first.',
+    save: async () => { await update.mutateAsync({ serverName: value.trim() }); setTyped(null) },
+    discard: () => setTyped(null),
+    saved: 'The apps on your network see the new name within a minute.',
+  })
   return (
     <Section title="Server name" setting="server-name">
-      <LeaveCheck when={dirty} what="The server name you typed isn’t saved." />
-      <SaveBar dirty={dirty} saving={update.isPending} onDiscard={() => { setDraft(null); update.reset() }} onSave={save}
-        error={update.isError && visibleConfirmationError(update.error) ? errorText(update.error) : undefined} />
       <Card padded>
         <div className="max-w-md">
-          <Field label="Name" hint="What the apps call this server when they find it on your network. Empty uses the computer’s name. Up to 63 characters." error={mistake}>
-            {(p) => <input {...p} value={value} maxLength={63} placeholder={s.serverNameDefault} onChange={(e) => { setSaved(false); setDraft(e.target.value) }} className={fieldInput} />}
+          <Field label={<>Name <Changed when={dirty} /></>} hint="What the apps call this server when they find it on your network. Empty uses the computer’s name. Up to 63 characters." error={mistake}>
+            {(p) => <input {...p} value={value} maxLength={63} placeholder={s.serverNameDefault} readOnly={update.isPending} onChange={(e) => setTyped(e.target.value)} onKeyDown={saveOnEnter} className={fieldInput} />}
           </Field>
         </div>
-        {saved && !dirty && <p role="status" className="settings-fade mt-2 text-sm text-emerald-300"><DoneTick />Saved. The apps on your network see the new name within a minute.</p>}
+        <SavedLine draft={draft} />
       </Card>
     </Section>
   )
 }
+
+const LINKS_USE_IT = 'The links you send people use it.'
 
 /**
  * The address that reaches the server from anywhere, which the links people
@@ -92,44 +95,60 @@ function ServerNameSection({ s }: { s: Settings }) {
  */
 function AwayAddressSection({ s }: { s: Settings }) {
   const update = useUpdateSettings()
-  const [draft, setDraft] = useState<string | null>(null)
+  const once = useInstantSave()
+  const [typed, setTyped] = useState<string | null>(null)
   // A mistake is said on leaving the field or saving, not while it is half typed.
   const [checked, setChecked] = useState(false)
-  const [saved, setSaved] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const kept = s.outsideAddress ?? ''
   const here = pageOrigin()
-  const value = draft ?? typedForm(kept)
+  const value = typed ?? typedForm(kept)
   const address = readAddress(value)
-  const dirty = draft !== null && address !== kept
+  const dirty = typed !== null && address !== kept
+  const mistake = checked && address === undefined
   const note = addressNote(address, here)
   const offer = !kept && !value.trim() && here.startsWith('https://') && !isHomeOnly(here)
+  const discard = () => { setTyped(null); setChecked(false) }
   // Both buttons that save go once it is saved, so focus goes to the field they filled in.
-  const save = (outsideAddress: string) => update.mutate({ outsideAddress }, { onSuccess: () => { setDraft(null); setChecked(false); setSaved(true); field.current?.focus() } })
+  const keep = async (outsideAddress: string) => { await update.mutateAsync({ outsideAddress }); discard(); field.current?.focus() }
+  const draft = useDraft({
+    name: 'Address for people away from home',
+    dirty,
+    invalid: mistake && 'Fix the address first.',
+    guarded: true,
+    saveLabel: 'Save address',
+    save: async () => {
+      setChecked(true)
+      if (address === undefined) return false
+      await keep(address)
+      return { said: address ? LINKS_USE_IT : 'The links you send people use the address you’re at when you make them.' }
+    },
+    discard,
+  })
   return (
-    <Section title="Address for people away from home" setting="away-address">
-      <LeaveCheck when={dirty} what="The address you typed isn’t saved." />
-      <SaveBar dirty={dirty} saving={update.isPending} guarded saveLabel="Save address" onDiscard={() => { setDraft(null); setChecked(false); update.reset() }}
-        onSave={() => { setChecked(true); if (address !== undefined) save(address) }}
-        error={update.isError && visibleConfirmationError(update.error) ? errorText(update.error) : undefined} />
+    <Section title={<>Address for people away from home <Changed when={dirty} /></>} setting="away-address">
       <Card padded>
         <div className="max-w-md">
           <Field label={<span className="sr-only">Address for people away from home</span>}
             hint="The address that reaches this server from anywhere. The links you send people use it. Leave it empty if nobody watches from outside your home."
-            error={checked && address === undefined ? ADDRESS_MISTAKE : undefined}>
+            error={mistake ? ADDRESS_MISTAKE : undefined}>
             {(p) => <input {...p} ref={field} type="text" inputMode="url" value={value} maxLength={2048} placeholder="tv.example.net" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-              onChange={(e) => { setSaved(false); setChecked(false); setDraft(e.target.value) }} onBlur={() => setChecked(true)} className={fieldInput} />}
+              readOnly={update.isPending} onChange={(e) => { once.reset(); setChecked(false); setTyped(e.target.value) }} onKeyDown={saveOnEnter} onBlur={() => setChecked(true)} className={fieldInput} />}
           </Field>
         </div>
         <div role="status">
           {note && <p className={`mt-2 text-sm ${note.tone === 'ok' ? 'text-emerald-300' : 'text-warn'}`}>{note.text}</p>}
-          {saved && !dirty && <p className="settings-fade mt-2 text-sm text-emerald-300"><DoneTick />Saved. {kept ? 'The links you send people use it.' : 'The links you send people use the address you’re at when you make them.'}</p>}
         </div>
-        {offer && (
+        {/* The one press says how it went in its own row, in place of what the last typed save did. */}
+        {once.state.status === 'idle' && <SavedLine draft={draft} />}
+        {(offer || once.state.status !== 'idle') && (
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-neutral-300">
-            <span className="[overflow-wrap:anywhere]">You’re at {typedForm(here)} now.</span>
-            <Button small guarded busy={update.isPending} busyLabel="Saving…" onClick={() => save(here)}>Use this address</Button>
-            <GuardedCaption />
+            {offer && <>
+              <span className="[overflow-wrap:anywhere]">You’re at {typedForm(here)} now.</span>
+              <Button small guarded disabled={once.state.status === 'saving'} onClick={() => { dismissSaved(); void once.run(() => keep(here), LINKS_USE_IT) }}>Use this address</Button>
+              <GuardedCaption />
+            </>}
+            <SaveNote state={once.state} />
           </div>
         )}
       </Card>
@@ -179,7 +198,7 @@ function TmdbSection({ s, onRemoved }: { s: Settings; onRemoved: (line: string) 
 
 function TrailersSection({ s }: { s: Settings }) {
   const update = useUpdateSettings()
-  const save = useInstantSave()
+  const save = useInstantSave<boolean>()
   const on = s.trailersYouTube !== false
   return (
     <Section title="Trailers" setting="trailers">
@@ -189,8 +208,8 @@ function TrailersSection({ s }: { s: Settings }) {
           detail={save.state.status === 'idle'
             ? 'Movie pages offer the trailer TMDB lists, played in YouTube’s player. Google sees the viewer’s address while one plays. Trailer files in your movie folders play either way.'
             : <SaveNote state={save.state} />}
-          control={<Switch label="Trailers from YouTube" checked={on} disabled={save.state.status === 'saving'}
-            onChange={(next) => void save.run(() => update.mutateAsync({ trailersYouTube: next }), next ? 'Trailers are looked up every 6 hours and play from YouTube.' : 'Movie pages no longer offer YouTube trailers. Trailer files still play.')} />}
+          control={<Switch label="Trailers from YouTube" checked={save.shown(on)} disabled={save.state.status === 'saving'}
+            onChange={(next) => void save.run(() => update.mutateAsync({ trailersYouTube: next }), next ? 'Trailers are looked up every 6 hours and play from YouTube.' : 'Movie pages no longer offer YouTube trailers. Trailer files still play.', { value: next })} />}
         />
       </Card>
     </Section>

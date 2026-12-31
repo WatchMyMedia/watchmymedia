@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { myPlexSendingQuery, useSaveMyPlexSending } from '../../api/plexSending'
 import { useAuth } from '../../authContext'
@@ -61,17 +60,12 @@ function NotForYou() {
 function MySending({ mine }: { mine: MySending }) {
   const auth = useAuth()
   const save = useSaveMyPlexSending()
-  const note = useInstantSave()
-  const now = useClock(30_000)
   // The switch moves as soon as it is pressed, and back if the save is refused.
-  const [want, setWant] = useState<boolean | null>(null)
-  const on = want ?? mine.on
+  const note = useInstantSave<boolean>()
+  const now = useClock(30_000)
+  const on = note.shown(mine.on)
   const server = mine.server || 'Plex'
-  const toggle = (value: boolean) => {
-    const waiting = mine.waiting
-    setWant(value)
-    void note.run(() => save.mutateAsync(value), mySavedLine(value, waiting, server)).then(() => setWant(null))
-  }
+  const toggle = (value: boolean) => void note.run(() => save.mutateAsync(value), mySavedLine(value, mine.waiting, server), { value })
   const banner = myBanner(mine)
   const week = mine.lastWeek
   const nothingYet = !week.sent && !mine.waiting && !mine.recent.length

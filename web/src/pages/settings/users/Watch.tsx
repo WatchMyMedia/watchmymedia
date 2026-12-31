@@ -166,18 +166,16 @@ function CopyFrom({ person, others, folders }: { person: Person; others: readonl
 /** The Live TV switch, beside the household's: saves at once, and asks for the password away from home. */
 function LiveTVRow({ person, version }: { person: Person; version: number }) {
   const qc = useQueryClient()
-  const save = useInstantSave()
+  const save = useInstantSave<boolean>()
   const state = useQuery(userLimitsQuery(person.id))
-  const [pending, setPending] = useState<boolean | null>(null)
-  const [refusal, setRefusal] = useState<string | null>(null)
-  const on = pending ?? state.data?.limits?.liveTv ?? true
+  const on = save.shown(state.data?.limits?.liveTv ?? true)
   const name = person.name
   return (
     <ItemRow
       title="Live TV"
       detail={<>
         <span className="block">{on ? `${name} can watch channels.` : `${name} can’t watch channels.`} Recordings are titles like any other, so the folders, quality and rating above decide them.</span>
-        {refusal ? <span role="alert" className="text-sm text-red-300">{refusal}</span> : <SaveNote state={save.state} />}
+        <SaveNote state={save.state} />
       </>}
       control={
         <Switch
@@ -187,19 +185,15 @@ function LiveTVRow({ person, version }: { person: Person; version: number }) {
           onChange={(next) => {
             const limits = state.data?.limits
             if (!limits) return
-            setPending(next)
-            setRefusal(null)
-            void save
-              .run(async () => {
-                try {
-                  await withConfirm(() => saveUserLimits(person.id, { ...draftBody(draftFrom(limits)), liveTv: next, version }), 'change what this person can watch')
-                } catch (error) {
-                  if (visibleConfirmationError(error)) setRefusal(`${limitsRefusal(error, name, 'save', 'as before').title}. Live TV is back as it was.`)
-                  throw error
-                }
-                invalidateLimits(qc, person.id)
-              }, next ? `${name} can watch Live TV now.` : `${name} can’t watch Live TV now. Anything ${name} was watching on it stops.`)
-              .finally(() => setPending(null))
+            void save.run(async () => {
+              await withConfirm(() => saveUserLimits(person.id, { ...draftBody(draftFrom(limits)), liveTv: next, version }), 'change what this person can watch')
+              invalidateLimits(qc, person.id)
+              // Asked for again just now; the switch stands as chosen until they are here.
+              await state.refetch({ cancelRefetch: false })
+            }, next ? `${name} can watch Live TV now.` : `${name} can’t watch Live TV now. Anything ${name} was watching on it stops.`, {
+              value: next,
+              why: (error) => `${limitsRefusal(error, name, 'save', 'as before').title}.`,
+            })
           }}
         />
       }

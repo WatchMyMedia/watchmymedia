@@ -235,12 +235,12 @@ export function uploadSaveError(error: unknown, words: (e: unknown) => string): 
   return { conflict: false, message: words(error) }
 }
 
-/** The banner on the page after Save: what changed and what happens next, in a sentence. */
+/** What a saved limit does, in a sentence, to follow "Saved.". */
 export function uploadSavedLine(bps: number, enforce: boolean): string {
-  if (bps <= 0) return enforce ? 'Saved. There is no limit, so nothing is paced.' : 'Saved. There is no limit; the server only measures what remote streams use.'
+  if (bps <= 0) return enforce ? 'There is no limit, so nothing is paced.' : 'There is no limit; the server only measures what remote streams use.'
   return enforce
-    ? `Saved. Remote streams now share ${mbps(bps)}, paced to fit, from the next segment on.`
-    : `Saved. The server measures remote streams against ${mbps(bps)} but doesn’t limit them.`
+    ? `Remote streams now share ${mbps(bps)}, paced to fit, from the next segment on.`
+    : `The server measures remote streams against ${mbps(bps)} but doesn’t limit them.`
 }
 
 // ---------------------------------------------------------------- seek thumbnails

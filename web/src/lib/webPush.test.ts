@@ -139,6 +139,12 @@ describe('the row', () => {
     expect(row({ on: true, device: iPhoneApp }).note?.text).toBe('On. This iPhone gets new episodes even when WatchMyMedia is closed.')
   })
 
+  it('says it is off once it is turned off here, and why when it couldn’t be', () => {
+    expect(row({ task: { kind: 'turnedOff' } })).toEqual({ checked: false, busy: false, disabled: false, dim: false, note: { tone: 'ok', text: 'Off. This browser gets new episodes only while WatchMyMedia is open.' } })
+    expect(row({ task: { kind: 'turnedOff' }, newEpisodes: false }).note?.text).toBe('Turn on New episodes first.')
+    expect(row({ task: { kind: 'offFailed' }, on: true })).toMatchObject({ checked: true, note: { tone: 'err', text: 'Couldn’t turn this off, so it’s still on. Check your connection and try again.' } })
+  })
+
   it('stays off after Block, blocked, without New episodes, on http and outside the Home Screen', () => {
     expect(row({ task: { kind: 'refused' }, permission: 'denied' })).toEqual({ checked: false, busy: false, disabled: true, dim: false, note: { tone: 'warn', text: REFUSED_LINE } })
     expect(row({ task: { kind: 'refused' }, permission: 'granted' })).toEqual({ checked: false, busy: false, disabled: false, dim: false })
@@ -154,7 +160,6 @@ describe('the row', () => {
       checked: false, busy: false, disabled: false, dim: false,
       note: { tone: 'err', retry: true, text: 'Couldn’t turn this on: your server couldn’t reach Google’s push service. Nothing was changed, and new episodes still show while WatchMyMedia is open.' },
     })
-    expect(row({ task: { kind: 'offFailed' }, on: true })).toMatchObject({ checked: true, note: { tone: 'err' } })
   })
 
   it('waits for the browser and the server before it says anything', () => {

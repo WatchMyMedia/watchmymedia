@@ -63,15 +63,15 @@ function useSaveActivity() {
 
 function MinPlayRow({ a }: { a: ActivitySettings }) {
   const save = useSaveActivity()
-  const note = useInstantSave()
+  const note = useInstantSave<number>()
   return (
     <ItemRow
       setting="keep-plays"
       title="Keep plays longer than"
-      detail={note.state.status === 'idle' ? 'Shorter plays that weren’t finished aren’t kept.' : <SaveNote state={note.state} />}
+      detail={<SaveNote state={note.state} idle="Shorter plays that weren’t finished aren’t kept." />}
       control={
-        <select aria-label="Keep plays longer than" value={a.minPlaySeconds} disabled={note.state.status === 'saving'} className={`${fieldInput} min-w-[9rem]`}
-          onChange={(e) => { const v = Number(e.target.value); void note.run(() => save(a, { minPlaySeconds: v }), v === 0 ? 'Every play is kept.' : 'Shorter unfinished plays aren’t kept from now on.') }}>
+        <select aria-label="Keep plays longer than" value={note.shown(a.minPlaySeconds)} disabled={note.state.status === 'saving'} className={`${fieldInput} min-w-[9rem]`}
+          onChange={(e) => { const v = Number(e.target.value); void note.run(() => save(a, { minPlaySeconds: v }), v === 0 ? 'Every play is kept.' : 'Shorter unfinished plays aren’t kept from now on.', { value: v }) }}>
           {minPlayOptions(a.minPlaySeconds).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       }
@@ -82,25 +82,26 @@ function MinPlayRow({ a }: { a: ActivitySettings }) {
 /** Keep history for: a longer limit saves at once; a shorter one warns with the count first. */
 function RetentionRow({ a }: { a: ActivitySettings }) {
   const save = useSaveActivity()
-  const note = useInstantSave()
+  const note = useInstantSave<number>()
   const qc = useQueryClient()
   const [asking, setAsking] = useState<{ days: number; plays?: number } | null>(null)
-  const [counting, setCounting] = useState(false)
+  // The shorter limit whose plays are being counted: shown as chosen meanwhile.
+  const [counting, setCounting] = useState<number | null>(null)
   const commit = (days: number) => {
     setAsking(null)
-    void note.run(() => save(a, { retentionDays: days }), retentionSaved(days))
+    void note.run(() => save(a, { retentionDays: days }), retentionSaved(days), { value: days })
   }
   const choose = async (days: number) => {
     note.reset()
     if (!isShortening(a.retentionDays, days)) { commit(days); return }
-    setCounting(true)
+    setCounting(days)
     let plays: number | undefined
     try {
       plays = (await qc.fetchQuery(playsOlderThanQuery(days))).plays
     } catch {
       plays = undefined
     }
-    setCounting(false)
+    setCounting(null)
     if (plays === 0) commit(days)
     else setAsking({ days, plays })
   }
@@ -108,9 +109,9 @@ function RetentionRow({ a }: { a: ActivitySettings }) {
     <ItemRow
       setting="keep-history"
       title="Keep history for"
-      detail={counting ? 'Counting the plays this would remove…' : note.state.status === 'idle' ? retentionLine(a.retentionDays) : <SaveNote state={note.state} />}
+      detail={counting === null ? <SaveNote state={note.state} idle={retentionLine(a.retentionDays)} /> : 'Counting the plays this would remove…'}
       control={
-        <select aria-label="Keep history for" value={asking?.days ?? a.retentionDays} disabled={note.state.status === 'saving' || counting} className={`${fieldInput} min-w-[9rem]`}
+        <select aria-label="Keep history for" value={asking?.days ?? counting ?? note.shown(a.retentionDays)} disabled={note.state.status === 'saving' || counting !== null} className={`${fieldInput} min-w-[9rem]`}
           onChange={(e) => void choose(Number(e.target.value))}>
           {retentionOptions(a.retentionDays).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
@@ -130,13 +131,13 @@ function RetentionRow({ a }: { a: ActivitySettings }) {
 
 function SwitchRow({ a, field, setting, title, detail, on, off }: { a: ActivitySettings; field: 'groupPlays' | 'trimStats' | 'household'; setting: string; title: string; detail: string; on: string; off: string }) {
   const save = useSaveActivity()
-  const note = useInstantSave()
+  const note = useInstantSave<boolean>()
   return (
     <ItemRow
       setting={setting}
       title={title}
-      detail={note.state.status === 'idle' ? detail : <SaveNote state={note.state} />}
-      control={<Switch label={title} checked={a[field]} disabled={note.state.status === 'saving'} onChange={(next) => void note.run(() => save(a, { [field]: next }), next ? on : off)} />}
+      detail={<SaveNote state={note.state} idle={detail} />}
+      control={<Switch label={title} checked={note.shown(a[field])} disabled={note.state.status === 'saving'} onChange={(next) => void note.run(() => save(a, { [field]: next }), next ? on : off, { value: next })} />}
     />
   )
 }

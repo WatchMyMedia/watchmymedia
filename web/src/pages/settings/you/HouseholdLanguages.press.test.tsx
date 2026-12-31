@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { draw, fakeServer, person, press } from '../../../testing/press'
+import { SaveBarHost } from '../../../components/settings/SaveBar'
 import { AudioSubtitlesSettings } from '../AudioSubtitles'
 import { HouseholdLanguageList } from './HouseholdLanguages'
 
@@ -145,9 +146,11 @@ describe('Languages for the household', () => {
 })
 
 describe('Audio & subtitles', () => {
+  const page = (auth = person(true)) => draw(<><AudioSubtitlesSettings /><SaveBarHost /></>, { path: '/settings/subtitles', auth })
+
   it('shows someone with none of their own the household’s, under Yours, with Choose my own', async () => {
     stand()
-    const d = await draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles' })
+    const d = await page()
     expect(d.words()).toContain('YoursYour languagesThe household’s: English, then Spanish.Choose my own')
     expect(document.querySelector('[data-setting="audio-languages"]')).not.toBeNull()
     expect(d.maybeButton('Add an audio language')).toBeUndefined()
@@ -158,7 +161,7 @@ describe('Audio & subtitles', () => {
 
   it('saving anything else sends only that, so the household’s never become their own', async () => {
     const s = stand()
-    const d = await draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles' })
+    const d = await page()
     await press(document.querySelector('input[name="subtitle-start"][value="on"]')!)
     await press(d.button('Save'))
     expect(s.to('PUT', '/api/me/preferences').map((r) => r.body)).toEqual([{ subtitles: { mode: 'on', foreignAudio: false } }])
@@ -166,7 +169,7 @@ describe('Audio & subtitles', () => {
 
   it('starts Choose my own from the household’s, and Keep the household’s goes back without saving', async () => {
     const s = stand()
-    const d = await draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles' })
+    const d = await page()
     await press(d.button('Choose my own'))
     expect(d.words()).toContain('These start as the household’s. Change them to make them your own.')
     await press(d.button('Keep the household’s'))
@@ -185,7 +188,7 @@ describe('Audio & subtitles', () => {
 
   it('says an emptied list of one’s own plays with the household’s, and shows it so once saved', async () => {
     const s = stand({ prefsFromHousehold: false })
-    const d = await draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles' })
+    const d = await page()
     await press(named('Remove English'))
     await press(named('Remove Spanish'))
     expect(d.words()).toContain('None of your own, so the household’s are used, or each file’s own audio where it has none.')
@@ -197,17 +200,17 @@ describe('Audio & subtitles', () => {
 
   it('shows someone with their own languages their lists, as before', async () => {
     stand({ prefsFromHousehold: false })
-    const d = await draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles' })
+    const d = await page()
     expect(d.words()).not.toContain('Your languages')
     expect(d.words()).toContain('Audio languages')
   })
 
   it('gives an admin the household’s row For the household, and says OpenSubtitles fetches in its languages', async () => {
     stand()
-    const d = await draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles' })
+    const d = await page()
     expect(d.words()).toContain('For the householdLanguages for the householdEnglish, then Spanish. For people added from now on, and anyone who hasn’t chosen their own.Change')
     expect(d.words()).toContain('Fetches subtitles a title doesn’t have, in the household’s languages.')
-    const member = await draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles', auth: person(false) })
+    const member = await page(person(false))
     expect(member.words()).not.toContain('For the household')
   })
 })

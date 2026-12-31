@@ -7,9 +7,10 @@ import { DoneTick, Icon } from '../../components/Icon'
 import { askForNewEpisodes, newEpisodesChanged, useNotifyPermission, useNotifySwitch, usePerson } from '../../components/newEpisodeHooks'
 import { useGuideExtras } from '../../components/liveTV/useGuideExtras'
 import { Poster } from '../../components/Poster'
-import { Button, Card, HubPage, Message, Pill, Section, Switch } from '../../components/settings/Frame'
+import { Button, Card, HubPage, Message, Pill, SaveNote, Section, Switch } from '../../components/settings/Frame'
+import { useInstantSave } from '../../components/settings/hooks'
 import { useWebPush } from '../../components/useWebPush'
-import { browserState, followLine, setNotifySwitch, stopFailLine, type BrowserState } from '../../lib/newEpisodes'
+import { browserState, followLine, notifySwitch, setNotifySwitch, stopFailLine, type BrowserState } from '../../lib/newEpisodes'
 import { settingsCrumbs } from '../../lib/settingsRoutes'
 import {
   AWAY_GUIDE, browserLine, canWebPush, hereNoun, homeScreenWords, httpWords, pushDescription, pushRow, removedLine, removeFailLine, removeName, type PushNote,
@@ -34,7 +35,7 @@ export function NotificationsSettings() {
   return (
     <HubPage crumbs={settingsCrumbs('notifications')} title="Notifications" lede="The shows you follow are the same on every device. Each device has its own switch.">
       <Section title={`On this ${noun}`} setting="new-episodes">
-        <ThisBrowser push={pushLevel ? push : undefined} homeScreen={push.place === 'homeScreen' ? push.device : undefined} permission={permission} />
+        <ThisBrowser noun={noun} push={pushLevel ? push : undefined} homeScreen={push.place === 'homeScreen' ? push.device : undefined} permission={permission} />
       </Section>
       {pushLevel && <PushBrowsers push={push} />}
       <Section title="Shows you follow" setting="shows-you-follow">
@@ -74,9 +75,10 @@ type WebPush = ReturnType<typeof useWebPush>
  * browser hasn't been asked, a line offers to ask, and another says the
  * notices come only while a tab is open.
  */
-function ThisBrowser({ push, homeScreen, permission }: { push?: WebPush; homeScreen?: WebPush['device']; permission: NotificationPermission | 'unsupported' }) {
+function ThisBrowser({ noun, push, homeScreen, permission }: { noun: string; push?: WebPush; homeScreen?: WebPush['device']; permission: NotificationPermission | 'unsupported' }) {
   const person = usePerson()
   const on = useNotifySwitch(person)
+  const note = useInstantSave()
   const [asking, setAsking] = useState(false)
   const state = browserState(permission, typeof window !== 'undefined' && window.isSecureContext)
   const why = stateWords[state]
@@ -87,6 +89,12 @@ function ThisBrowser({ push, homeScreen, permission }: { push?: WebPush; homeScr
   const change = (next: boolean) => {
     if (!person) return
     setNotifySwitch(person, next)
+    // It is kept in this browser, which can be set to keep nothing for a site.
+    const kept = notifySwitch(person) === next
+    void note.run(async () => {
+      if (!kept) throw new Error(`This ${noun} keeps nothing for this site, so the choice can’t be saved.`)
+    }, next ? `New episodes are on, on this ${noun}.` : `New episodes are off on this ${noun}. Your other devices each have their own switch.`)
+    if (!kept) return
     newEpisodesChanged()
     if (!next && push?.on) void push.turnOff()
     if (next && state === 'ask' && !push) ask()
@@ -98,7 +106,7 @@ function ThisBrowser({ push, homeScreen, permission }: { push?: WebPush; homeScr
         <div className={`flex items-center gap-4 px-5 py-3.5 ${state === 'http' ? 'opacity-55' : ''}`}>
           <div className="min-w-0 flex-1">
             <h4 className="font-medium">New episodes</h4>
-            <p className="mt-0.5 text-sm text-neutral-400">A notification when a show you follow gets a new episode</p>
+            <p className="mt-0.5 text-sm text-neutral-400"><SaveNote state={note.state} idle="A notification when a show you follow gets a new episode" /></p>
           </div>
           <Switch label="New episodes" checked={state !== 'http' && on} disabled={state === 'http' || asking || !person} onChange={change} />
         </div>

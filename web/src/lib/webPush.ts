@@ -159,6 +159,7 @@ export type PushTask =
   | { kind: 'asking' }
   | { kind: 'turning' }
   | { kind: 'turningOff' }
+  | { kind: 'turnedOff' }
   | { kind: 'refused' }
   | { kind: 'failed'; why: PushFailure }
   | { kind: 'offFailed' }
@@ -179,6 +180,11 @@ export function waitingLine(d: PushDevice): string {
 export function onLine(d: PushDevice): string {
   const noun = hereNoun(d)
   return noun === 'browser' ? 'On. This browser gets new episodes even when it’s closed.' : `On. This ${noun} gets new episodes even when WatchMyMedia is closed.`
+}
+
+/** Just turned off here. */
+export function offLine(d: PushDevice): string {
+  return `Off. This ${hereNoun(d)} gets new episodes only while WatchMyMedia is open.`
 }
 
 const STILL_OPEN = 'Nothing was changed, and new episodes still show while WatchMyMedia is open.'
@@ -224,11 +230,11 @@ export function pushRow(o: {
   if (o.permission === 'denied') return off({ tone: 'warn', text: 'Allow notifications for this site first.' })
   if (!o.newEpisodes) return off({ tone: 'warn', text: 'Turn on New episodes first.' })
   if (o.task.kind === 'failed') return { checked: false, busy: false, disabled: false, dim: false, note: { tone: 'err', text: failureLine(o.task.why, o.device, o.owner), retry: true } }
-  if (o.task.kind === 'offFailed') return { checked: true, busy: false, disabled: false, dim: false, note: { tone: 'err', text: 'Couldn’t turn this off. Check your connection and try again.' } }
+  if (o.task.kind === 'offFailed') return { checked: true, busy: false, disabled: false, dim: false, note: { tone: 'err', text: 'Couldn’t turn this off, so it’s still on. Check your connection and try again.' } }
   if (!o.known) return { checked: false, busy: false, disabled: true, dim: false }
   return o.on
     ? { checked: true, busy: false, disabled: false, dim: false, note: { tone: 'ok', text: onLine(o.device) } }
-    : { checked: false, busy: false, disabled: false, dim: false }
+    : { checked: false, busy: false, disabled: false, dim: false, note: o.task.kind === 'turnedOff' ? { tone: 'ok', text: offLine(o.device) } : undefined }
 }
 
 // ─── The list of browsers ──────────────────────────────────────────────────

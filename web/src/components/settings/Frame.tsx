@@ -317,14 +317,16 @@ const messageLook: Record<MessageTone, { box: string; title: string }> = {
  * do, with the fix as a button. Refusals are alerts; reports are statuses.
  * `focus` moves focus to it when it appears, and not again when the page
  * around it is drawn again: typing in a field under a refusal stays there.
+ * `quiet` is for the rest of a refusal the save bar has already announced:
+ * seen, but not announced a second time, and the focus stays on the bar.
  */
-export function Message({ tone = 'info', title, children, actions, focus, className = '' }: { tone?: MessageTone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; focus?: boolean; className?: string }) {
+export function Message({ tone = 'info', title, children, actions, focus, quiet, className = '' }: { tone?: MessageTone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; focus?: boolean; quiet?: boolean; className?: string }) {
   const look = messageLook[tone]
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { if (focus) box.current?.focus() }, [focus])
   return (
     <div
-      role={tone === 'err' ? 'alert' : 'status'}
+      role={quiet ? undefined : tone === 'err' ? 'alert' : 'status'}
       tabIndex={focus ? -1 : undefined}
       ref={box}
       className={`settings-fade rounded-[10px] border px-4 py-3 text-sm outline-none ${look.box} ${className}`}
@@ -336,10 +338,10 @@ export function Message({ tone = 'info', title, children, actions, focus, classN
   )
 }
 
-/** A choice's result in its own row: Saving…, Saved with a tick, or why it failed. */
-export function SaveNote({ state, idle }: { state: SaveState; idle?: ReactNode }) {
+/** A choice's result in its own row: Saving…, Saved with a tick, or why it failed. `idle` is the row's words the rest of the time. */
+export function SaveNote({ state = { status: 'idle' }, idle }: { state?: SaveState; idle?: ReactNode }) {
   if (state.status === 'saving') return <span role="status" className="inline-flex items-center gap-1.5 text-sm text-neutral-400"><Spinner />Saving…</span>
-  if (state.status === 'saved') return <span role="status" className="settings-fade text-sm text-emerald-300"><DoneTick />Saved.{state.message ? ` ${state.message}` : ''}</span>
+  if (state.status === 'saved') return <span role="status" className="settings-fade text-sm text-emerald-300"><DoneTick />Saved.{state.message ? <> {state.message}</> : ''}</span>
   if (state.status === 'failed') return <span role="alert" className="settings-fade text-sm text-red-300">{state.message ?? 'Couldn’t save.'} It’s back as it was.</span>
   return idle ? <span className="text-sm text-neutral-400">{idle}</span> : null
 }
@@ -418,27 +420,6 @@ export function Switch({ checked, onChange, disabled, label, busy, describedBy, 
         <span aria-hidden="true" className={`inline-block h-5 w-5 rounded-full bg-neutral-100 shadow transition-transform motion-reduce:transition-none ${checked ? 'translate-x-[22px] bg-black' : 'translate-x-[2px]'}`} />
       )}
     </button>
-  )
-}
-
-/**
- * The save bar: appears with a draft's first change and holds Discard
- * and Save. Sticks to the top of the page.
- */
-export function SaveBar({ dirty, saving, onDiscard, onSave, guarded, error, saveLabel = 'Save' }: { dirty: boolean; saving?: boolean; onDiscard: () => void; onSave: () => void; guarded?: boolean; error?: ReactNode; saveLabel?: string }) {
-  const { away, confirmed } = useAway()
-  if (!dirty) return null
-  return (
-    <div role="region" aria-label="Unsaved changes" className="settings-fade sticky top-14 z-20 -mx-1 mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-neutral-100 px-4 py-2 text-sm text-black shadow-lg">
-      <b className="font-semibold">Unsaved changes</b>
-      {error && <span role="alert" className="text-red-800">{error}</span>}
-      <span className="flex-1" />
-      <button type="button" disabled={saving} onClick={onDiscard} className="min-h-[36px] rounded-md border border-neutral-400 bg-white px-3 disabled:opacity-50">Discard</button>
-      <button type="button" disabled={saving} onClick={onSave} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-brand bg-brand px-3 font-semibold text-white disabled:opacity-60">
-        {saving ? <Spinner /> : guarded && away && !confirmed && <LockIcon />}
-        {saving ? 'Saving…' : saveLabel}
-      </button>
-    </div>
   )
 }
 

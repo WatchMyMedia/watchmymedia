@@ -1,30 +1,23 @@
 import type { RowLayoutEntry } from './rowLayout'
 
-// Settings › Server › Lists: default rows are
-// a draft with the save bar, and a save refused for a row that no longer
-// exists takes that row out of the draft.
+// Settings › Server › Lists: default rows are a draft, and a save refused for
+// a row that no longer exists takes that row out of the draft.
 
 /** The row a 422 names: `this screen has no row "list:12"`. */
 export function missingRowId(message: string): string | undefined {
   return /has no row "([^"]+)"/.exec(message)?.[1]
 }
 
-export type ListsSaveError = { title: string; body: string; drop?: string }
+/** `why` for the save bar; `title` and `body` for the message under the rows. */
+export type MissingRow = { why: string; title: string; body: string }
 
-/** Why Save was refused, worded for the page, and the row to drop from the draft when it is gone. */
-export function rowsSaveError(error: unknown, rows: readonly Pick<RowLayoutEntry, 'id' | 'title'>[], words: (e: unknown) => string): ListsSaveError {
+/** A save refused because a list among the rows was deleted meanwhile. Null for any other refusal, which the save bar words by itself. */
+export function missingRow(error: unknown, rows: readonly Pick<RowLayoutEntry, 'id' | 'title'>[]): MissingRow | null {
   const status = error && typeof error === 'object' && 'status' in error ? (error as { status: number }).status : 0
-  const message = error instanceof Error ? error.message : ''
-  const id = status === 422 ? missingRowId(message) : undefined
-  const row = id ? rows.find((r) => r.id === id) : undefined
-  if (id) {
-    return {
-      title: `Couldn’t save: “${row?.title ?? 'a row'}” no longer exists`,
-      body: 'That list was deleted while you were here. It’s been taken out of the draft. Save again.',
-      drop: id,
-    }
-  }
-  return { title: 'Couldn’t save the default rows', body: `${words(error).replace(/\.$/, '')}. The draft is still here.` }
+  const id = status === 422 && error instanceof Error ? missingRowId(error.message) : undefined
+  if (!id) return null
+  const gone = `“${rows.find((r) => r.id === id)?.title ?? 'a row'}” no longer exists`
+  return { why: `${gone}.`, title: `Couldn’t save: ${gone}`, body: 'That list was deleted while you were here. It’s been taken out of the draft.' }
 }
 
 /**

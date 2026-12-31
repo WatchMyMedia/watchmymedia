@@ -19,6 +19,7 @@ import { AppPrompt } from './components/GetApp'
 import { CONNECT_PATH } from './lib/connectLink'
 import { appPrompt, showsGetAppMenu } from './lib/getApp'
 import { ToastHost } from './components/Toast'
+import { SAVE_BAR_SLOT } from './components/settings/saveBarSlot'
 import { PasskeySuggestion } from './components/PasskeySuggestion'
 import { SeeAsBar, SeeAsNoPlay } from './components/SeeAsBar'
 import { setSeeAs, useSeeAs } from './components/seeAs'
@@ -119,6 +120,8 @@ function Shell() {
       </main>
       {/* Casting's bar sits on the foot bar at phone width, and at the foot of the window above that. */}
       <div className="sticky bottom-0 z-30">
+        {/* Settings draws its save bar here, so it floats above whatever else is at the foot and the page ends above it. */}
+        <div id={SAVE_BAR_SLOT} />
         {chrome.foot && <CastBar docked />}
         {chrome.foot && <FootBar sections={sections} />}
       </div>

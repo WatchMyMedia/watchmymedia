@@ -45,17 +45,11 @@ function Tuner({ source }: { source: LiveSource }) {
   const channels = sourceChannels(settings.data?.channels ?? [], source.id)
   const use = tunerUse(source, sessions, recordings)
   const pill = tunerPill(source, use.inUse)
-  const toggle = useInstantSave()
-  const [pending, setPending] = useState<boolean | null>(null)
+  const toggle = useInstantSave<boolean>()
+  const enable = useLiveMutation((enabled: boolean) => updateLiveSource(source, { enabled }))
   const [refresh, setRefresh] = useState<{ status: 'idle' | 'busy' | 'done' | 'failed'; summary?: string; error?: Wording }>({ status: 'idle' })
   const [removing, setRemoving] = useState(false)
 
-  const flip = async (enabled: boolean) => {
-    setPending(enabled)
-    await toggle.run(() => updateLiveSource(source, { enabled }), tunerSwitchNote(enabled))
-    setPending(null)
-    void client.invalidateQueries({ queryKey: ['live-tv'] })
-  }
   const runRefresh = async () => {
     const before = channels
     setRefresh({ status: 'busy' })
@@ -74,7 +68,6 @@ function Tuner({ source }: { source: LiveSource }) {
   const channelLine = refresh.status === 'done'
     ? <span className="text-emerald-300"><DoneTick size={13} />Refreshed just now · {refresh.summary}</span>
     : `${channels.length} ${channels.length === 1 ? 'channel' : 'channels'} · ${source.refreshedAt ? `read ${relativeTime(source.refreshedAt)}` : 'not read yet'}`
-  const checked = pending ?? source.enabled
 
   return (
     <HubPage crumbs={settingsCrumbs('live-tv', { label: source.name })} title={source.name}
@@ -83,7 +76,7 @@ function Tuner({ source }: { source: LiveSource }) {
       help={<><h4>Refreshing channels</h4><p>Refresh reads the tuner’s existing channel list. To find new channels, run a channel scan in the HDHomeRun app first.</p></>}>
       <Card>
         <ItemRow title="Use this tuner" detail="Off: its channels can’t be watched or recorded, and anyone watching stops."
-          control={<Switch checked={checked} disabled={toggle.state.status === 'saving'} onChange={(on) => void flip(on)} label="Use this tuner" />}>
+          control={<Switch checked={toggle.shown(source.enabled)} disabled={toggle.state.status === 'saving'} onChange={(on) => void toggle.run(() => enable.mutateAsync(on), tunerSwitchNote(on), { value: on })} label="Use this tuner" />}>
           <div className="mt-1"><SaveNote state={toggle.state} /></div>
         </ItemRow>
         <ItemRow title="Channels" detail={refresh.status === 'busy' ? <span className="inline-flex items-center gap-2"><Spinner />Reading the tuner’s channel list…</span> : channelLine}

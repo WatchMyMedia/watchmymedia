@@ -165,8 +165,8 @@ describe('remote upload limit', () => {
     expect(uploadSaveError(Object.assign(new Error('Too big.'), { status: 422 }), words)).toEqual({ conflict: false, message: 'Too big.' })
   })
 
-  it('ends with a banner that says what changed', () => {
-    expect(uploadSavedLine(35_000_000, true)).toBe('Saved. Remote streams now share 35 Mbps, paced to fit, from the next segment on.')
+  it('says what a saved limit does', () => {
+    expect(uploadSavedLine(35_000_000, true)).toBe('Remote streams now share 35 Mbps, paced to fit, from the next segment on.')
     expect(uploadSavedLine(35_000_000, false)).toContain('doesn’t limit them')
   })
 })
