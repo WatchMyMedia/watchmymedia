@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, type ReactNode } from 'react'
+import { useEffectEvent, useLayoutEffect, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { LayerContext, useBack, useFocus, useKeys } from '../app/hooks'
 import { Button, type ButtonProps } from './Button'
@@ -19,17 +19,19 @@ function useModalFocus(returnFocus?: () => boolean) {
   }, [focus])
 }
 
-function Modal({ children, onClose, className, returnFocus }: {
+function Modal({ children, onClose, className, returnFocus, hostRef }: {
   children: ReactNode
   onClose(): void
   className: string
+  /** The outermost element it draws, for a screen that slides it in and out. */
+  hostRef?: Ref<HTMLDivElement>
   /** Where focus goes when this closes, when that isn't the screen: return true once it is there. */
   returnFocus?: () => boolean
 }) {
   useModalFocus(returnFocus)
   useBack(() => { onClose(); return true }, true, 'modal')
   return createPortal(<LayerContext.Provider value="modal">
-    <div className={`tv-scrim ${className}`} data-scope="modal">{children}</div>
+    <div ref={hostRef} className={`tv-scrim ${className}`} data-scope="modal">{children}</div>
   </LayerContext.Provider>, document.getElementById('root') ?? document.body)
 }
 
@@ -71,7 +73,7 @@ export function Dialog({ icon, title, children, actions, onCancel, narrow, foot 
  * when it runs past the panel (`ReadArea`), so actions in `foot` stay in
  * view under long words.
  */
-export function SidePanel({ title, sub, above, children, foot, onClose, className, side = 'right', wide, bodyKey, busy }: {
+export function SidePanel({ title, sub, above, children, foot, onClose, className, side = 'right', wide, bodyKey, busy, hostRef, hostClass = '' }: {
   title: string
   /** The line under the title (the movie's name, "Kept for this TV"). */
   sub?: ReactNode
@@ -88,8 +90,11 @@ export function SidePanel({ title, sub, above, children, foot, onClose, classNam
   bodyKey?: string | number
   /** The body is waiting for what it will hold. */
   busy?: boolean
+  /** The element round the panel, which dims the screen: for the player, which slides its panels and dims the picture itself. */
+  hostRef?: Ref<HTMLDivElement>
+  hostClass?: string
 }) {
-  return <Modal onClose={onClose} className="">
+  return <Modal onClose={onClose} className={hostClass} hostRef={hostRef}>
     <aside role="dialog" aria-modal="true" aria-label={title} className={`tv-panel${side === 'left' ? ' tv-panel--left' : ''}${wide ? ' tv-panel--wide' : ''}${className ? ` ${className}` : ''}`}>
       <h2 className="tv-panel__title">{title}</h2>
       {sub && <p className="tv-panel__sub">{sub}</p>}
