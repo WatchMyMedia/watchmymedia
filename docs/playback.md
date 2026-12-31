@@ -430,6 +430,14 @@ person's too, and each app draws its subtitles at it; subtitles drawn with their
 text subtitles themselves, sized against the picture; Safari's own full screen on an iPhone,
 and picture in picture, show the browser's subtitles instead, without the size or timing.
 
+Subtitles are drawn at the bottom of the picture, but for a line its author placed at the top:
+subtitle files move a line there when the bottom already holds words, such as a sign or the
+film's own subtitles for a scene in another language. The server keeps that place when it
+converts a track and passes it on with the line, for the app to draw the line at the top. Text
+tracks converted by a server from before it kept the place are converted again the first time
+each is played after the update, which for a track inside a large file on a slow drive can
+take a few minutes; a play that is converted or remuxed doesn't wait for it.
+
 On iPhone, iPad and Apple TV, Apple's player can make English subtitles from what is said. It
 does so only from a playlist that lists the stream's variants, and takes audio whose language
 that playlist doesn't name for English. So the playlists the server gives those apps, for

@@ -122,7 +122,7 @@ func TestEmbeddedWindowStopsAfterTheWindow(t *testing.T) {
 	// the seek (5 s) to 45 s, file time, then "reads" a long quiet stretch.
 	script := `#!/bin/sh
 while [ $# -gt 0 ]; do
-  if [ "$1" = "-f" ] && [ "$2" = "webvtt" ]; then printf 'WEBVTT\n\n00:21.000 --> 00:23.000\nInside\n\n00:44.000 --> 00:45.000\nPast\n' > "$3"; fi
+  if [ "$1" = "-f" ] && [ "$2" = "srt" ]; then printf '1\n00:00:21,000 --> 00:00:23,000\nInside\n\n2\n00:00:44,000 --> 00:00:45,000\nPast\n\n' > "$3"; fi
   shift
 done
 echo '#tb 0: 1/1000'

@@ -1,12 +1,14 @@
 package playback
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,7 +33,7 @@ func slowFFmpeg(t *testing.T, delay string) (bin, runs string) {
 echo run >> "` + runs + `"
 sleep ` + delay + `
 while [ $# -gt 0 ]; do
-  if [ "$1" = "-f" ]; then shift; shift; [ "$1" = "-" ] || printf 'WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n' > "$1"; fi
+  if [ "$1" = "-f" ]; then shift; shift; [ "$1" = "-" ] || printf '1\n00:00:01,000 --> 00:00:02,000\nHi\n\n' > "$1"; fi
   shift
 done
 `
@@ -126,8 +128,9 @@ func TestStartLooksAtTheCacheAgain(t *testing.T) {
 	}
 	subs := NewSubtitles(bin, filepath.Join(t.TempDir(), "subs"))
 	key := embeddedKey(1, 2, "webvtt")
-	if err := os.MkdirAll(subs.dir, 0o755); err != nil {
-		t.Fatal(err)
+	// The caller looked first, and found nothing.
+	if subs.cached(key, video) {
+		t.Fatal("cached before any run")
 	}
 	// As a run that finished just now leaves it.
 	if err := os.WriteFile(filepath.Join(subs.dir, key), []byte("WEBVTT\n"), 0o600); err != nil {
@@ -160,7 +163,7 @@ func TestVideoReadsRunAtLowPriority(t *testing.T) {
 	script := `#!/bin/sh
 ps -o nice= -p $$ | tr -d ' ' >> "` + niceness + `"
 while [ $# -gt 0 ]; do
-  if [ "$1" = "-f" ]; then shift; shift; [ "$1" = "-" ] || printf 'WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n' > "$1"; fi
+  if [ "$1" = "-f" ]; then shift; shift; [ "$1" = "-" ] || printf '1\n00:00:01,000 --> 00:00:02,000\nHi\n\n' > "$1"; fi
   shift
 done
 `
@@ -279,5 +282,204 @@ func TestBurnInTrack(t *testing.T) {
 	}
 	if after, _ := os.Stat(path); !after.ModTime().Equal(before.ModTime()) {
 		t.Error("the track was extracted again")
+	}
+}
+
+// placedSRT has a line at the bottom, two the subtitle's author moved to the
+// top of the picture, one in a colour and one told to stay at the bottom.
+const placedSRT = "1\n00:00:01,000 --> 00:00:03,000\nAt the bottom\n\n" +
+	"2\n00:00:04,000 --> 00:00:06,000\n{\\an8}Moved to the top\nover two lines\n\n" +
+	"3\n00:00:07,000 --> 00:00:09,000\n<i>{\\an8}In italics at the top</i>\n\n" +
+	"4\n00:00:10,000 --> 00:00:12,000\n<font color=\"#ffff00\">In yellow</font> and <b>bold</b>\n\n" +
+	"5\n00:00:13,000 --> 00:00:15,000\n{\\an2}Told to stay at the bottom\n"
+
+// placedCues is what placedSRT's cues come out as: time, setting and text.
+var placedCues = []string{
+	"00:00:01.000 00:00:03.000 [] At the bottom",
+	"00:00:04.000 00:00:06.000 [line:0] Moved to the top\nover two lines",
+	"00:00:07.000 00:00:09.000 [line:0] <i>In italics at the top</i>",
+	"00:00:10.000 00:00:12.000 [] In yellow and <b>bold</b>",
+	"00:00:13.000 00:00:15.000 [] Told to stay at the bottom",
+}
+
+func cuesWithSettings(data []byte) []string {
+	var out []string
+	for _, c := range parseVTT(data) {
+		out = append(out, formatVTTTime(c.start)+" "+formatVTTTime(c.end)+" ["+c.settings+"] "+c.text)
+	}
+	return out
+}
+
+// A line the subtitle's author moved to the top of the picture, clear of
+// words the picture has at the bottom, stays at the top: in a subtitle file
+// beside the video, in a track inside it, and in a window cut from it. The
+// words themselves are what ffmpeg's own WebVTT has.
+func TestTopCuesKeepTheirPlace(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	dir := t.TempDir()
+	srt := filepath.Join(dir, "movie.en.srt")
+	if err := os.WriteFile(srt, []byte(placedSRT), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	video := filepath.Join(dir, "movie.mkv")
+	if b, err := exec.Command(ffmpeg, "-v", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=20",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=20",
+		"-i", srt, "-map", "0:v", "-map", "1:a", "-map", "2:s",
+		"-c:v", "mpeg4", "-q:v", "5", "-g", "48", "-c:a", "aac", "-c:s", "srt", video).CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg sample: %v\n%s", err, b)
+	}
+	subs := NewSubtitles(ffmpeg, filepath.Join(dir, "subs"))
+	t.Cleanup(subs.Close)
+
+	beside, err := subs.Sidecar(context.Background(), 1, 0, Sidecar{Path: srt, Codec: "subrip"}, "webvtt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cuesWithSettings(beside); !slices.Equal(got, placedCues) {
+		t.Errorf("the file beside the video:\n%q\nwant\n%q", got, placedCues)
+	}
+	if !strings.HasPrefix(string(beside), "WEBVTT\n\n") || strings.Contains(string(beside), `{\an`) || strings.Contains(string(beside), "<font") {
+		t.Errorf("the file beside the video:\n%s", beside)
+	}
+
+	// Cut before the whole track is cached, as a play's first segments are.
+	cut, whole, err := subs.EmbeddedWindow(context.Background(), 2, video, 2, 0, 20_000_000)
+	if err != nil || whole {
+		t.Fatalf("window: whole %v, %v", whole, err)
+	}
+	if got := cuesWithSettings(cut); !slices.Equal(got, placedCues) {
+		t.Errorf("the window cut:\n%q\nwant\n%q", got, placedCues)
+	}
+	inside, err := subs.Embedded(context.Background(), 2, video, 2, "webvtt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cuesWithSettings(inside); !slices.Equal(got, placedCues) {
+		t.Errorf("the track inside the video:\n%q\nwant\n%q", got, placedCues)
+	}
+
+	// ffmpeg's own WebVTT has the same times and words, and no places.
+	own, err := exec.Command(ffmpeg, "-v", "error", "-i", srt, "-f", "webvtt", "-").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cueTimes(beside), cueTimes(own); !slices.Equal(got, want) {
+		t.Errorf("cues:\n%q\nffmpeg's own:\n%q", got, want)
+	}
+	if strings.Contains(string(own), "line:") {
+		t.Errorf("ffmpeg's WebVTT now says where cues go; the conversion through SubRip may no longer be needed:\n%s", own)
+	}
+}
+
+// An MP4's text track has one alignment for all its lines, within a box of
+// its own. Zeros there, which some muxers write, are the top of the box, and
+// ffmpeg marks every line as at the top of the picture: they stay at the
+// bottom, in the whole track and in a window cut from it.
+func TestMP4TracksPlaceNoLine(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	dir := t.TempDir()
+	srt := filepath.Join(dir, "movie.srt")
+	if err := os.WriteFile(srt, []byte("1\n00:00:01,000 --> 00:00:03,000\nFirst\n\n2\n00:00:04,000 --> 00:00:06,000\nSecond\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	video := filepath.Join(dir, "movie.mp4")
+	if b, err := exec.Command(ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=10",
+		"-i", srt, "-map", "0:v", "-map", "1:s", "-c:v", "mpeg4", "-c:s", "mov_text", video).CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg sample: %v\n%s", err, b)
+	}
+	file, err := os.ReadFile(video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The sample entry: its name, 8 bytes every entry has, 4 of display
+	// flags, then the horizontal and vertical alignment.
+	at := bytes.Index(file, []byte("tx3g"))
+	if at < 0 {
+		t.Fatal("no text track in the sample")
+	}
+	file[at+16], file[at+17] = 0, 0
+	if err := os.WriteFile(video, file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(ffmpeg, "-v", "error", "-i", video, "-map", "0:1", "-f", "srt", "-").Output(); err != nil || strings.Count(string(out), `{\an7}`) != 2 {
+		t.Fatalf("ffmpeg no longer marks the lines, %v:\n%s", err, out)
+	}
+	subs := NewSubtitles(ffmpeg, filepath.Join(dir, "subs"))
+	t.Cleanup(subs.Close)
+	want := []string{"00:00:01.000 00:00:03.000 [] First", "00:00:04.000 00:00:06.000 [] Second"}
+	cut, whole, err := subs.EmbeddedWindow(context.Background(), 1, video, 1, 0, 10_000_000)
+	if err != nil || whole {
+		t.Fatalf("window: whole %v, %v", whole, err)
+	}
+	if got := cuesWithSettings(cut); !slices.Equal(got, want) {
+		t.Errorf("the window cut: %q, want %q", got, want)
+	}
+	track, err := subs.Embedded(context.Background(), 1, video, 1, "webvtt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cuesWithSettings(track); !slices.Equal(got, want) {
+		t.Errorf("the track: %q, want %q", got, want)
+	}
+}
+
+// WebVTT tracks cached by a server that made them another way are converted
+// again; tracks in other formats stay, and it happens once.
+func TestOlderWebVTTCacheIsDropped(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "subs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	video := filepath.Join(t.TempDir(), "v.mkv")
+	if err := os.WriteFile(video, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	there := func(name string) bool {
+		_, err := os.Stat(filepath.Join(dir, name))
+		return err == nil
+	}
+	for _, name := range []string{"1-s2.vtt", "1-x0.vtt", "d4.vtt", "1-x0.t2000.vtt", "1-s2.ass", "1-s2.mks"} {
+		write(name)
+	}
+	subs := NewSubtitles("ffmpeg", dir)
+	if subs.cached("1-s2.vtt", video) || there("1-s2.vtt") || there("1-x0.vtt") || there("d4.vtt") || there("1-x0.t2000.vtt") {
+		t.Error("a WebVTT track made the older way is still cached")
+	}
+	if !subs.cached("1-s2.ass", video) || !there("1-s2.mks") {
+		t.Error("tracks in other formats were dropped too")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, versionFile)); err != nil || strings.TrimSpace(string(b)) != webVTTVersion {
+		t.Errorf("the cache's version: %q, %v", b, err)
+	}
+
+	// What is cached from then on stays, for this server and the next start.
+	write("1-s2.vtt")
+	if !subs.cached("1-s2.vtt", video) || !NewSubtitles("ffmpeg", dir).cached("1-s2.vtt", video) {
+		t.Error("a track cached since was dropped")
+	}
+
+	// Another version's cache goes; a folder not there yet is made current.
+	if err := os.WriteFile(filepath.Join(dir, versionFile), []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if NewSubtitles("ffmpeg", dir).cached("1-s2.vtt", video) {
+		t.Error("another version's track is still cached")
+	}
+	fresh := filepath.Join(t.TempDir(), "none-yet")
+	if NewSubtitles("ffmpeg", fresh).cached("1-s2.vtt", video) {
+		t.Error("a track in a folder that isn't there")
+	}
+	if b, err := os.ReadFile(filepath.Join(fresh, versionFile)); err != nil || strings.TrimSpace(string(b)) != webVTTVersion {
+		t.Errorf("a new cache's version: %q, %v", b, err)
 	}
 }

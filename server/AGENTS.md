@@ -1287,6 +1287,26 @@ minute, not after a set time: under the background policy on a busy Mac a
 1 GB episode took over the 90 s it once had, was killed, and started again
 from the beginning for each request (2026-12-02).
 
+**Where a cue is drawn.** A subtitle's author moves a line to the top of
+the picture (`{\an8}`) when the bottom already holds words, such as the
+film's own subtitles for a scene in another language. ffmpeg's WebVTT writer
+drops that and its SubRip writer keeps it, so a WebVTT track is written by
+ffmpeg as SubRip (`output.muxer`) and made WebVTT here (`cuesFromSRT` in
+`internal/playback/webvtt.go`): a cue placed along the top gets the setting
+`line:0`, which the cached track, a window cut and the VOD segments all
+carry, and which the apps that draw cues read. Before, every such line was
+drawn at the bottom, over the words it was moved clear of (2026-12-30).
+`TestTopCuesKeepTheirPlace` holds the words to ffmpeg's own WebVTT and fails
+if that starts to say where cues go. An MP4 or MOV track has one alignment
+for all its lines, which some muxers leave at zero and ffmpeg then marks as
+the top on every line, so no line of theirs is placed (`placesLines`,
+`TestMP4TracksPlaceNoLine`). A stand-in ffmpeg in a test writes
+SubRip for a WebVTT output. A cached track is kept for as long as its source
+is unchanged, so a change to what a WebVTT track's file holds raises
+`webVTTVersion`: the cache's WebVTT tracks are then removed once, before it
+is first read (`Subtitles.upToDate`), and converted again as they are asked
+for.
+
 **Event sessions of copied video.** ffmpeg starts copied video at the
 keyframe at or before an input `-ss`, while converted audio starts on the
 dot, and `-t` stops copied video at the first packet decoded at or after the
