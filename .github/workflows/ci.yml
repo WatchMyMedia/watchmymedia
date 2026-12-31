@@ -1031,9 +1031,13 @@ jobs:
           log-accepted-android-sdk-licenses: false
       # lintVitalRelease is left out: lintDebug has just run the same checks
       # on the same sources. Release builds on a tag and locally keep it.
+      # Nothing else here reads what the :baselineprofile module uses, so a
+      # library only it has could be missing from verification-metadata.xml
+      # and still pass (Wire 7.2.2, 2026-12-31). Its check for duplicate
+      # classes reads every one of them, in seconds and without the app.
       - name: Test, lint and build
         env:
-          TASKS: ${{ needs.changes.outputs.android-short == 'true' && 'testDebugUnitTest assembleDebug' || 'testDebugUnitTest coverageReport lintDebug assembleDebug :app:assembleRelease -x lintVitalRelease' }}
+          TASKS: ${{ needs.changes.outputs.android-short == 'true' && 'testDebugUnitTest assembleDebug' || 'testDebugUnitTest coverageReport lintDebug assembleDebug :app:assembleRelease :baselineprofile:checkBenchmarkReleaseDuplicateClasses -x lintVitalRelease' }}
         run: ./gradlew $TASKS --continue --console=plain
       # The committed baseline and startup profiles go stale quietly as screens
       # are renamed: this fails when many of their rules name app classes
