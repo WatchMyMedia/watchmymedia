@@ -294,7 +294,8 @@ nothing in progress on Lakeside, so Cabin's Continue watching arrives 2.5 s
 late above where Home opened; `?fakes=onerow` has one row alone; `?fakes=longtitle` starts Continue watching
 with a title too long for one line, and
 `?fakes=homeloading` never answers for Home; `?fakes=player` makes the player step down in Automatic, stop
-one play for the administrator, fail another and ask Still watching early;
+one play for the administrator, end one's conversion part way (it starts
+again at its place), fail another and ask Still watching early;
 `?fakes=nolistings` and `?fakes=notv` give Live TV without listings and
 without access, and `?fakes=notuner` one whose channels can't play; `?fakes=savefail` refuses every change to the account's
 settings, `?fakes=nosettings` doesn't answer for them, and `?fakes=seerr`
