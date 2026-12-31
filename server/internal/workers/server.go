@@ -308,18 +308,23 @@ func (s *Server) Place(_ context.Context, play playback.Play) (*playback.Placeme
 	if how == ServerFirst && play.From == nil && play.Here != nil && play.Here() {
 		return nil, nil
 	}
-	if wk := s.bestLocked(play); wk != nil {
+	if wk := s.bestLocked(play, false); wk != nil {
 		return s.holdLocked(wk), nil
 	}
 	if how == WorkersOnly {
+		// One whose GPU rests may still take it, which a refusal can't.
+		if wk := s.bestLocked(play, true); wk != nil {
+			return s.holdLocked(wk), nil
+		}
 		return nil, fmt.Errorf("%w: no worker can take the play", playback.ErrTooManySessions)
 	}
 	return nil, nil
 }
 
 // bestLocked is the worker that takes play best, nil when none can. Each
-// kind of worker is ranked once.
-func (s *Server) bestLocked(play playback.Play) *worker {
+// kind of worker is ranked once. One whose GPU rests counts only with
+// resting set.
+func (s *Server) bestLocked(play playback.Play, resting bool) *worker {
 	ranks := map[playback.Kind]int{}
 	rank := func(wk *worker) int {
 		if play.Rank == nil {
@@ -336,7 +341,7 @@ func (s *Server) bestLocked(play playback.Play) *worker {
 	var best *worker
 	bestRank := 0
 	for _, wk := range s.workers {
-		if wk == play.From || !wk.takesPlaysLocked() {
+		if wk == play.From || slices.Contains(play.Avoid, playback.Machine(wk)) || !wk.takesPlaysLocked() || (!resting && wk.rest.Resting()) {
 			continue
 		}
 		r := rank(wk)
@@ -402,6 +407,7 @@ type worker struct {
 	// some, its requests for orders being held, the timer that takes it as
 	// gone, and what is closed then.
 	caps     playback.Capabilities
+	rest     playback.Rest // its GPU's failures, under a lock of its own
 	ownMax   int
 	limit    int
 	settings workerSettings
@@ -446,6 +452,10 @@ func (wk *worker) Leaving() (leave, must bool) {
 	}
 	return wk.state() != StateReady, false
 }
+
+// Rest is the record of its GPU's failures: while it rests, no new play is
+// placed on it.
+func (wk *worker) Rest() *playback.Rest { return &wk.rest }
 
 // free is how many more plays it may take.
 func (wk *worker) free() int { return wk.limit - wk.used }

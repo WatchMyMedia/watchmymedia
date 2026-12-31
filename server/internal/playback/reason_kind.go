@@ -58,7 +58,7 @@ var reasonNotes = []string{
 	"loud sounds not reduced",
 	"sound settings not applied",
 	"the server cannot convert Dolby Vision",
-	" failed, so the transcode runs in software",
+	soInSoftware,
 }
 
 // ReasonKind is the kind of a reason Decide (or a play's start) wrote, ""

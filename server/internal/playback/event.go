@@ -341,6 +341,16 @@ func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, input io.Read
 			e.compactPlaylist()
 		}
 	}
+	// Before e.mu: it looks at the disk.
+	restarts := false
+	if err != nil && runCtx.Err() == nil {
+		cause := causeOf(tailOf(err), e.spec.Path)
+		err = &runFailure{err, cause}
+		e.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", e.s.ID, "encoder", e.s.Encoder, "cause", cause.String(), "err", err)
+		if restarts = e.recovered(err); restarts {
+			err = fmt.Errorf("%w: %w", ErrStopped, err)
+		}
+	}
 	e.mu.Lock()
 	e.active.Store(false)
 	if e.runDone == done {
@@ -362,11 +372,11 @@ func (e *eventState) wait(runCtx context.Context, cmd *ffexec.Cmd, input io.Read
 	}
 	final, failed := e.final, e.s.err != nil
 	e.mu.Unlock()
-	if err != nil && runCtx.Err() == nil {
-		e.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", e.s.ID, "err", err)
-	}
 	close(done)
 	cancel()
+	if restarts {
+		e.m.Stop(e.s.ID)
+	}
 	if final {
 		if !failed {
 			if finishErr := e.finishPlaylist(); finishErr != nil {

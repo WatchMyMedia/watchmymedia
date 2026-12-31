@@ -975,6 +975,30 @@ no path, and the machine builds the arguments with its own capabilities
 (`MarshalCapabilities`) and files. A new `Spec` field that `ffmpegArgs`
 reads goes in that form too; `TestJobWire` fails until it does.
 
+**When a conversion fails part way** (`internal/playback/recovery.go`). A failed
+run of a play that converts its video goes through `vodState.recoverLocked`,
+called where a request finds the run failed (`tryChainLocked`): it answers
+nil for the request to go on waiting for another run, `ErrStopped` when the
+session ended for the play to start again, or the error. Two tries each: as
+decided, with the frames off the GPU (`Capabilities.framesOff`), on the
+processor (`Capabilities.onProcessor`). Going to the processor always ends the
+session, as its codec, size or range may differ from what the master
+promised; moving the frames ends it only if the init segment then differs
+(`vodState.stepped`). What failed is kept by play ID and person
+(`Manager.recovery`, in memory, bounded), so decide a play with
+`Manager.CapabilitiesFor`, never `Capabilities`, or the play is given back
+the encoder that failed it. An event play always ends to start again
+(`eventState.recovered`). Only `deviceMessages` rest the GPU at one failure:
+add ffmpeg's words there only when they name the device, its session or its
+frames, since a wrong entry takes a working GPU from every new play.
+`runFailure` carries the cause with the error (`faultOf`). Plays the GPU
+failed have the processor's own limit (`processorFullLocked`), as one
+measured on the GPU says nothing of it. Another machine's failures count
+apart (`failedOn`), and its GPU rests by the same `Rest` (`Resting`). The
+tests' stand-in (`newFailingGPU`) takes Quick Sync's arguments, converts with
+libx264, and fails on cue by the way a run converts; no real GPU's failure
+has been through this.
+
 **Workers.** A worker joins with a key (`internal/workers/keys.go`) and a
 name; what an admin sets for it (paused, a limit, allowed to convert on its
 processor) is kept by that name in `workers`, so a machine that takes its

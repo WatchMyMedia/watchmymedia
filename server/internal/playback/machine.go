@@ -177,11 +177,12 @@ func retarget(spec Spec, caps Capabilities) Spec {
 func (v *vodState) moveLocked(must bool) error {
 	from := v.machine
 	fromKind := v.m.capsFor(v.spec).Kind()
-	here := v.m.currentCaps()
+	here := v.m.recovered(v.m.currentCaps(), v.s.key())
 	spec := v.spec
 	takes := func(c Capabilities) bool { return canRun(spec, c) && (must || c.Kind() == fromKind) }
 	canHere := takes(here)
-	play := Play{From: from, Here: func() bool { return canHere && v.m.conversionFree() },
+	h, _ := v.m.recovery.of(v.s.key())
+	play := Play{From: from, Avoid: h.avoid, Here: func() bool { return canHere && v.m.conversionFree() },
 		Rank: func(c Capabilities) int {
 			switch {
 			case !takes(c):
@@ -221,8 +222,10 @@ func (v *vodState) moveLocked(must bool) error {
 		v.machine, caps = place.machine, place.caps
 	}
 	v.spec = retarget(v.spec, caps)
+	v.s.setEncoder(v.spec.Video.Encoder)
 	v.m.mu.Lock()
 	v.s.elsewhere = place != nil
+	v.s.landed = caps.gpuFailed != ""
 	v.m.mu.Unlock()
 	v.s.setMachine(v.machine)
 	old.end()
@@ -271,6 +274,8 @@ type Play struct {
 	Here func() bool
 	// From is the machine the play leaves, nil for a new play.
 	From Machine
+	// Avoid are machines that failed the play before.
+	Avoid []Machine
 }
 
 // SetPlacer sets what places plays that convert their video (nil: all run
@@ -278,8 +283,10 @@ type Play struct {
 func (m *Manager) SetPlacer(p Placer) { m.placer = p }
 
 // PlaceConversion asks where a VOD play that converts its video is to run:
-// nil for this server, always when no Placer is set. rank is Play.Rank. A
-// play placed elsewhere is decided with the Placement's capabilities, and
+// nil for this server, always when no Placer is set. playID and userID are
+// the play it continues ("" for a new one): it isn't given back to a
+// machine that failed it, and this server doesn't count as able to take it
+// where its GPU failed it or rests. rank is Play.Rank. A play placed elsewhere is decided with the Placement's capabilities, and
 // the session Start makes from that decision runs on its machine. Release
 // the Placement once Start has returned (defer it): the session holds the
 // place while it lasts, and a play that never started gives it back. An
@@ -288,11 +295,14 @@ func (m *Manager) SetPlacer(p Placer) { m.placer = p }
 // Ask only for a play that converts its video into a VOD playlist: not for
 // a copy, a remux, sound alone, a download, a file still being written, a
 // shared rendition or Live TV, which all run here.
-func (m *Manager) PlaceConversion(ctx context.Context, rank func(Capabilities) int) (*Placement, error) {
+func (m *Manager) PlaceConversion(ctx context.Context, playID string, userID int64, rank func(Capabilities) int) (*Placement, error) {
 	if m.placer == nil {
 		return nil, nil
 	}
-	return m.placer.Place(ctx, Play{Rank: rank, Here: m.conversionFree})
+	key := playKey{playID, userID}
+	h, _ := m.recovery.of(key)
+	here := func() bool { return m.recovered(m.currentCaps(), key).gpuFailed == "" && m.conversionFree() }
+	return m.placer.Place(ctx, Play{Rank: rank, Here: here, Avoid: h.avoid})
 }
 
 // conversionFree reports whether this server's conversion limit has room.

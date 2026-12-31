@@ -171,6 +171,8 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 		return
 	}
 	gen := m.newDetectionLocked()
+	m.capsPref, m.capsDevice = pref, hwdevice.Index(device)
+	m.recovery.gpu.Clear()
 	m.caps = defaultCaps(m.ffmpeg)
 	m.capsReady = make(chan struct{})
 	if cacheFile != "" {
@@ -224,35 +226,47 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 			c.speed1080 = before.speed1080
 			c.Diagnostics = append(slices.Clone(c.Diagnostics), speedDiagnostics(before.Diagnostics)...)
 		}
+		if c.HWAccel != "software" {
+			c.processor1080 = before.processor1080
+		}
 		if !m.setCaps(gen, c) {
 			return
 		}
 		m.logCaps("transcoder", c)
 		storeCaps(file, key, c)
 		if measured, ok := m.measureSoftware(ctx, c); ok && m.setCaps(gen, measured) {
-			m.log.Info("transcoder speed on the processor", "speed_1080p", measured.speed1080, "conversions", m.Limit())
+			m.log.Info("transcoder speed on the processor", "speed_1080p", max(measured.speed1080, measured.processor1080), "conversions", m.cpuLimit.Load())
 			storeCaps(file, key, measured)
 		}
 	}()
 }
 
 // measureSoftware runs the processor's test (measureSoftwareSpeed) after a
-// detection that found no hardware encoder, when the conversion limit
-// follows the measured speed (transcode.max_sessions 0), and returns c with
-// its result. The test waits until no conversion, remux, download or Live
+// detection, when the conversion limit follows the measured speed
+// (transcode.max_sessions 0), and returns c with its result: what sets the
+// limit where there is no hardware encoder, and how many plays the
+// processor takes from a GPU that fails where there is one
+// (processorLimit). A machine that converts for a server gives a failing
+// GPU's plays back to it, so there only the first counts. The test waits until no conversion, remux, download or Live
 // TV stream is running or starting, and starts again after one interrupts
 // it; plays never wait for it, since detection has published c already. ok
 // is false when it didn't run to the end. It doesn't run when c carries a
 // speed kept for the same key: the test takes every core for up to 5 s,
 // which a small machine would otherwise spend at every start.
 func (m *Manager) measureSoftware(ctx context.Context, c Capabilities) (Capabilities, bool) {
-	if !m.autoLimit || c.HWAccel != "software" || !slices.Contains(c.Encoders, "libx264") || c.speed1080 > 0 {
+	software := c.HWAccel == "software"
+	if !m.autoLimit || !slices.Contains(c.Encoders, "libx264") || (software && c.speed1080 > 0) || (!software && (c.processor1080 > 0 || m.forServer)) {
 		return c, false
 	}
 	gate := bgwork.Gate{Busy: func() bool { return m.Running() > 0 }}
 	fps, diagnostics, err := measureSoftwareSpeed(ctx, gate, m.ffmpeg, m.log, probeRunner(m.ffmpeg, false))
 	if err != nil {
 		return c, false
+	}
+	if !software {
+		// Its diagnostics are about an encoder the machine doesn't use.
+		c.processor1080 = fps
+		return c, fps > 0
 	}
 	c.Diagnostics = append(slices.Clone(c.Diagnostics), diagnostics...)
 	if fps > 0 {
@@ -274,6 +288,15 @@ func speedDiagnostics(d []HardwareDiagnostic) []HardwareDiagnostic {
 
 // SetHardwarePreferenceInBackground is used after the preference is committed.
 func (m *Manager) SetHardwarePreferenceInBackground(pref string, device *int) {
+	m.detectInBackground(pref, device, "", false)
+}
+
+// detectAgain looks again at what the server converts with, with the
+// preference it last did: a GPU that keeps failing may have gone.
+func (m *Manager) detectAgain() {
+	m.capsMu.Lock()
+	pref, device := m.capsPref, m.capsDevice
+	m.capsMu.Unlock()
 	m.detectInBackground(pref, device, "", false)
 }
 
@@ -396,16 +419,17 @@ type capsForm struct {
 	TenBitOnCPU bool                 `json:"tenBitOnCPU,omitempty"`
 	Audio       AudioFilters         `json:"audioFilters"`
 	Speed1080   float64              `json:"speed1080,omitempty"`
+	Processor   float64              `json:"processor1080,omitempty"`
 	Diagnostics []HardwareDiagnostic `json:"diagnostics,omitempty"`
 }
 
 func formOf(c Capabilities) capsForm {
-	return capsForm{Caps: c, ZScale: c.zscale, GPUToneMap: c.gpuToneMap, DoviStrip: c.doviStrip, TenBitOnCPU: c.tenBitOnCPU, Audio: c.audio, Speed1080: c.speed1080, Diagnostics: c.Diagnostics}
+	return capsForm{Caps: c, ZScale: c.zscale, GPUToneMap: c.gpuToneMap, DoviStrip: c.doviStrip, TenBitOnCPU: c.tenBitOnCPU, Audio: c.audio, Speed1080: c.speed1080, Processor: c.processor1080, Diagnostics: c.Diagnostics}
 }
 
 func (f capsForm) capabilities() Capabilities {
 	c := f.Caps
-	c.zscale, c.gpuToneMap, c.doviStrip, c.tenBitOnCPU, c.audio, c.speed1080 = f.ZScale, f.GPUToneMap, f.DoviStrip, f.TenBitOnCPU, f.Audio, f.Speed1080
+	c.zscale, c.gpuToneMap, c.doviStrip, c.tenBitOnCPU, c.audio, c.speed1080, c.processor1080 = f.ZScale, f.GPUToneMap, f.DoviStrip, f.TenBitOnCPU, f.Audio, f.Speed1080, f.Processor
 	c.Diagnostics = f.Diagnostics
 	if c.Encoders == nil {
 		c.Encoders = []string{}

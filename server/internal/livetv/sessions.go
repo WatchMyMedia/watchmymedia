@@ -995,6 +995,7 @@ func (m *Sessions) run(s *session) {
 			return
 		}
 		defer rung.Release()
+		rung.OnProcessor() // family.args
 	}
 	timing.Mark("process_slot")
 	if !s.producer && !m.startAllowed(s) {
@@ -1062,7 +1063,7 @@ func (m *Sessions) run(s *session) {
 	}
 	var caps playback.Capabilities
 	if plan.Mode == "video" || family != nil || s.effects.On() {
-		caps = m.playback.CapabilitiesContext(s.ctx)
+		caps = m.playback.LiveCapabilities(s.ctx)
 		if s.ctx.Err() != nil {
 			return
 		}
@@ -1083,6 +1084,9 @@ func (m *Sessions) run(s *session) {
 	if family == nil && plan.Mode != "video" {
 		reservation.Copies()
 	}
+	if family != nil {
+		reservation.OnProcessor()
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		m.fail(s, "storage_error")
 		return
@@ -1096,6 +1100,9 @@ func (m *Sessions) run(s *session) {
 	encoder := "libx264"
 	if !s.producer && plan.Mode == "video" {
 		encoder = selectLiveEncoder(s.ctx, m.opts.FFmpeg, caps, s.profile != nil)
+		if encoder == "libx264" {
+			reservation.OnProcessor()
+		}
 	}
 	timing.Mark("encoders")
 	step := playback.StepByID(s.view.Quality)

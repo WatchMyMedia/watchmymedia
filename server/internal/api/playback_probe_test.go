@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +95,26 @@ func TestStartErrorReplies(t *testing.T) {
 		}
 		if se, ok := errors.AsType[huma.StatusError](err); !ok || se.GetStatus() != c.status || retry != c.retry {
 			t.Errorf("%v: %v, Retry-After %q", c.err, err, retry)
+		}
+	}
+}
+
+// An event session that ended for its play to start again answers as one
+// that has gone, which the apps start again from; any other failure is the
+// server's.
+func TestFailedSessionReplies(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		err    error
+		status int
+	}{
+		{fmt.Errorf("%w: ffmpeg exited", playback.ErrStopped), http.StatusNotFound},
+		{errors.New("ffmpeg exited"), http.StatusInternalServerError},
+	} {
+		w := httptest.NewRecorder()
+		sessionFailed(w, c.err)
+		if w.Code != c.status {
+			t.Errorf("%v: %d, want %d", c.err, w.Code, c.status)
 		}
 	}
 }

@@ -231,7 +231,7 @@ func placeOn(m *Manager, machine *remoteMachine) *atomic.Int32 {
 func startPlaced(t *testing.T, m *Manager, spec Spec) *Session {
 	t.Helper()
 	ctx := context.Background()
-	p, err := m.PlaceConversion(ctx, nil)
+	p, err := m.PlaceConversion(ctx, spec.PlayID, spec.UserID, nil)
 	if err != nil || p == nil {
 		t.Fatalf("placed %v: %v", p, err)
 	}
@@ -480,7 +480,7 @@ func TestMovedPlayKeepsItsInit(t *testing.T) {
 func TestPlacement(t *testing.T) {
 	t.Parallel()
 	m := NewManager("ffmpeg", t.TempDir(), Capabilities{Encoder: "libx264", HWAccel: "software"}, time.Minute, 4, testLog)
-	if p, err := m.PlaceConversion(context.Background(), nil); p != nil || err != nil {
+	if p, err := m.PlaceConversion(context.Background(), "", 0, nil); p != nil || err != nil {
 		t.Fatalf("without a placer: %v, %v", p, err)
 	}
 	var freed atomic.Int32
