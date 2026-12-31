@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { settingsQuery, useUpdateSettings, type ActivitySettings } from '../../api/settings'
+import { settingsQuery, useUpdateActivitySettings, type ActivitySettings } from '../../api/settings'
 import { playsOlderThanQuery } from '../../api/serverSettings'
 import { Button, Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, SaveNote, Switch, fieldInput } from '../../components/settings/Frame'
 import { errorText, useInstantSave, useSettingsPage } from '../../components/settings/hooks'
@@ -55,14 +55,8 @@ function HistoryHub() {
   )
 }
 
-/** Saves the whole activity block with one field changed, as the server takes it. */
-function useSaveActivity() {
-  const update = useUpdateSettings()
-  return (a: ActivitySettings, patch: Partial<ActivitySettings>) => update.mutateAsync({ activity: { ...a, ...patch } })
-}
-
 function MinPlayRow({ a }: { a: ActivitySettings }) {
-  const save = useSaveActivity()
+  const save = useUpdateActivitySettings()
   const note = useInstantSave<number>()
   return (
     <ItemRow
@@ -71,7 +65,7 @@ function MinPlayRow({ a }: { a: ActivitySettings }) {
       detail={<SaveNote state={note.state} idle="Shorter plays that weren’t finished aren’t kept." />}
       control={
         <select aria-label="Keep plays longer than" value={note.shown(a.minPlaySeconds)} disabled={note.state.status === 'saving'} className={`${fieldInput} min-w-[9rem]`}
-          onChange={(e) => { const v = Number(e.target.value); void note.run(() => save(a, { minPlaySeconds: v }), v === 0 ? 'Every play is kept.' : 'Shorter unfinished plays aren’t kept from now on.', { value: v }) }}>
+          onChange={(e) => { const v = Number(e.target.value); void note.run(() => save.mutateAsync({ minPlaySeconds: v }), v === 0 ? 'Every play is kept.' : 'Shorter unfinished plays aren’t kept from now on.', { value: v }) }}>
           {minPlayOptions(a.minPlaySeconds).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       }
@@ -81,7 +75,7 @@ function MinPlayRow({ a }: { a: ActivitySettings }) {
 
 /** Keep history for: a longer limit saves at once; a shorter one warns with the count first. */
 function RetentionRow({ a }: { a: ActivitySettings }) {
-  const save = useSaveActivity()
+  const save = useUpdateActivitySettings()
   const note = useInstantSave<number>()
   const qc = useQueryClient()
   const [asking, setAsking] = useState<{ days: number; plays?: number } | null>(null)
@@ -89,7 +83,7 @@ function RetentionRow({ a }: { a: ActivitySettings }) {
   const [counting, setCounting] = useState<number | null>(null)
   const commit = (days: number) => {
     setAsking(null)
-    void note.run(() => save(a, { retentionDays: days }), retentionSaved(days), { value: days })
+    void note.run(() => save.mutateAsync({ retentionDays: days }), retentionSaved(days), { value: days })
   }
   const choose = async (days: number) => {
     note.reset()
@@ -130,14 +124,14 @@ function RetentionRow({ a }: { a: ActivitySettings }) {
 }
 
 function SwitchRow({ a, field, setting, title, detail, on, off }: { a: ActivitySettings; field: 'groupPlays' | 'trimStats' | 'household'; setting: string; title: string; detail: string; on: string; off: string }) {
-  const save = useSaveActivity()
+  const save = useUpdateActivitySettings()
   const note = useInstantSave<boolean>()
   return (
     <ItemRow
       setting={setting}
       title={title}
       detail={<SaveNote state={note.state} idle={detail} />}
-      control={<Switch label={title} checked={note.shown(a[field])} disabled={note.state.status === 'saving'} onChange={(next) => void note.run(() => save(a, { [field]: next }), next ? on : off, { value: next })} />}
+      control={<Switch label={title} checked={note.shown(a[field])} disabled={note.state.status === 'saving'} onChange={(next) => void note.run(() => save.mutateAsync({ [field]: next }), next ? on : off, { value: next })} />}
     />
   )
 }

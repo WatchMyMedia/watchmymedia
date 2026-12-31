@@ -97,6 +97,24 @@ export function useUpdateSettings() {
   return useMutation(settingsMutation(qc, auth.refresh))
 }
 
+/**
+ * Saves some of Watch history's settings. The server takes them as one block,
+ * so the rest go with them, as they stand when this one's turn comes: these
+ * saves go one at a time, whichever row they are from. Two rows pressed
+ * together would otherwise each send the other as it was before.
+ */
+export function useUpdateActivitySettings() {
+  const qc = useQueryClient()
+  const update = useUpdateSettings()
+  return useMutation({
+    scope: { id: 'activity-settings' },
+    mutationFn: async (change: Partial<ActivitySettings>) => {
+      const { activity } = await qc.ensureQueryData(settingsQuery)
+      return update.mutateAsync({ activity: { ...activity, ...change } })
+    },
+  })
+}
+
 /** How far seek thumbnails have got: the Seek thumbnails card asks again while there is work. */
 export const trickplayQuery = queryOptions({
   queryKey: ['trickplay'],
