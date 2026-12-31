@@ -1667,6 +1667,13 @@ encoder takes only uploaded frames. The probe records a `device` diagnostic
 when no node is visible and explains ffmpeg's "Permission denied" on one;
 tests stand in for another platform
 with `detectHardwareOn` and `pipelineOnOS`.
+Detection's tone mapping check only asks that ffmpeg ends without an error,
+not what the picture looks like. `cmd/tonemapcheck` looks: it puts a chart of
+gray patches of known brightness (`tonemap_chart.go`) through every way a
+machine can map HDR (`tonemap_check.go`), taking a play's own from
+`ffmpegArgs`, and prints how many dark patches survive and the speeds. Read
+such frames at the depth the filters leave them: ffmpeg's 10-bit to 8-bit
+conversion made VideoToolbox's read up to 2 code values too dark.
 Rockchip's MPP (`rkmpp`: jellyfin-ffmpeg's arm64 build, on boards such as
 the RK3588) comes last in Linux's auto order and takes no index. MPP
 decodes to DRM PRIME frames, `vpp_rkrga` scales them (at most 8 times
