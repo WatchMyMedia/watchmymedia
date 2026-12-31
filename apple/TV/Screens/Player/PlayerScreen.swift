@@ -292,7 +292,8 @@ struct VideoOverlay: View {
                     .transition(.opacity)
             }
 
-            SubtitleCuesView(cues: state.cues, bottomPadding: bar ? 320 : 80, sidePadding: 160, baseSize: 46, size: state.subtitleSize)
+            // A cue placed at the top goes under Automatic's note while there is one.
+            SubtitleCuesView(cues: state.cues, bottomPadding: bar ? 320 : 80, topPadding: state.qualityNote == nil ? 80 : 170, sidePadding: 160, baseSize: 46, size: state.subtitleSize)
         }
         .animation(.easeInOut(duration: 0.25), value: bar)
         .animation(.easeInOut(duration: 0.25), value: state.qualityNote)

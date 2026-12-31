@@ -39,6 +39,18 @@ import WMMModel
         #expect(h.gateway.subtitleFetches.count == 1)
     }
 
+    @Test func aCuePlacedAtTheTopStaysThereWhereverItsTimeIsMoved() async {
+        // Shifted to an event playlist's start by the server, and back to file time here.
+        h.gateway.subtitleFiles = ["/api/files/1/subtitles/s3.vtt": "WEBVTT\n\n00:00:05.000 --> 00:00:08.000 line:0\nAt the top\n\n00:00:05.000 --> 00:00:08.000\nAt the bottom\n"]
+        let shifted = textSub("s3", url: "http://srv/api/files/1/subtitles/s3.vtt?shift=600000")
+        await h.start(PlayRequest(fileID: 1, startMs: 600_000, title: "Lighthouse", subtitleID: "s3"), decision(vod: false, startMs: 600_000, subtitles: [shifted]))
+        await h.advance(5_000)
+        #expect(h.state.cues == [
+            SubtitleCue(startMs: 605_000, endMs: 608_000, text: "At the top", top: true),
+            SubtitleCue(startMs: 605_000, endMs: 608_000, text: "At the bottom"),
+        ])
+    }
+
     @Test func theTimeObserverUpdatesThemBetweenTicksOnlyWhenTheyChange() async {
         h.gateway.subtitleFiles = ["/api/files/1/subtitles/s3.vtt": vtt]
         await h.start(PlayRequest(fileID: 1, startMs: 4_900, title: "Lighthouse", subtitleID: "s3"), decision(subtitles: [textSub("s3")]))

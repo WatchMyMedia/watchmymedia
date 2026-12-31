@@ -165,9 +165,7 @@ extension RealPlaybackController {
         }
         let offset = v.streamClock.offsetMs
         let timing = cueTiming(v, d)
-        return track.active(at: p.positionMs - timing).map {
-            SubtitleCue(startMs: $0.startMs + offset + timing, endMs: $0.endMs + offset + timing, text: $0.text)
-        }
+        return track.active(at: p.positionMs - timing).map { $0.moved(byMs: offset + timing) }
     }
 
     /// About 10 times a second while playing: only a change of cues is news.

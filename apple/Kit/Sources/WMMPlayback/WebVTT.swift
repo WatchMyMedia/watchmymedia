@@ -2,7 +2,8 @@ import Foundation
 import WMMModel
 
 /// Reads WebVTT into plain cues for the subtitles the app draws itself:
-/// timings, and the text without tags or settings.
+/// timings, the text without tags, and of a cue's settings only whether it
+/// goes at the top of the picture.
 /// Lenient, as subtitle files often are: a missing header, SRT-style
 /// commas, `\r\n` line ends and a byte order mark are all fine.
 public enum WebVTT {
@@ -33,13 +34,25 @@ public enum WebVTT {
         let timing = block[t].components(separatedBy: "-->")
         guard timing.count == 2,
               let start = timestamp(timing[0]),
-              let endToken = timing[1].split(whereSeparator: \.isWhitespace).first,
+              case let settings = timing[1].split(whereSeparator: \.isWhitespace),
+              let endToken = settings.first,
               let end = timestamp(endToken),
               end > start
         else { return nil }
         let lines = block[(t + 1)...].map { plainText($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !lines.isEmpty else { return nil }
-        return SubtitleCue(startMs: start, endMs: end, text: lines.joined(separator: "\n"))
+        return SubtitleCue(startMs: start, endMs: end, text: lines.joined(separator: "\n"), top: placedAtTop(settings.dropFirst()))
+    }
+
+    /// Whether a cue's settings put it in the top half of the picture:
+    /// `line:0` to `line:4`, or a percentage under 50. The web app reads
+    /// them the same way (web/src/lib/play/vtt.ts).
+    private static func placedAtTop(_ settings: ArraySlice<Substring>) -> Bool {
+        guard let line = settings.first(where: { $0.hasPrefix("line:") }) else { return false }
+        // "line:10%,start": the part after the comma says which edge of the cue the line is.
+        let value = line.dropFirst("line:".count).prefix { $0 != "," }
+        if value.hasSuffix("%") { return Double(value.dropLast()).map { $0 < 50 } ?? false }
+        return Double(value).map { $0 >= 0 && $0 < 5 } ?? false
     }
 
     private static func isComment(_ line: Substring) -> Bool {

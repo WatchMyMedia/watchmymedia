@@ -49,6 +49,18 @@ import WMMModel
         #expect(cues.first?.endMs == 2_000)
     }
 
+    @Test func aCuePlacedInTheTopHalfSaysSo() {
+        func top(_ settings: String) -> Bool? {
+            WebVTT.parse("WEBVTT\n\n00:01.000 --> 00:02.000 \(settings)\nHi\n").first?.top
+        }
+        for settings in ["line:0", "line:4", "line:10%", "line:0,start", "align:start line:0 position:10%", "line:49.9%"] {
+            #expect(top(settings) == true, "\(settings)")
+        }
+        for settings in ["", "align:start", "line:-1", "line:5", "line:50%", "line:90%", "line:auto", "line:", "position:0%"] {
+            #expect(top(settings) == false, "\(settings)")
+        }
+    }
+
     @Test func multiLineCuesKeepTheirLines() {
         let cues = WebVTT.parse("WEBVTT\n\n00:01.000 --> 00:03.000\nThe channel markers\nwere moved.\n")
         #expect(cues.first?.text == "The channel markers\nwere moved.")

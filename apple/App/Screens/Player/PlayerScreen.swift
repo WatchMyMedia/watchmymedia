@@ -296,6 +296,11 @@ private struct PlayerContent: View {
         let chipRow: CGFloat = if case .chips = options { 52 } else { 0 }
         let lift = (portrait ? 56 : metrics.skipLift) + chipRow
         let upNext = tabletop ? state.upNext != nil && model.overlay == nil && !pictureInPicture.isActive : model.showsUpNext
+        // Where the quality note goes: under the controls' top bar, whether or not it shows.
+        let underTopBar = insets.top + (tabletop ? 0 : metrics.button) + (metrics.streamChip ? 52 : 16)
+        let note = model.overlay == nil ? state.qualityNote : nil
+        // A cue placed at the top: clear of the top bar, and of the note while there is one.
+        let cueTop = note != nil ? underTopBar + 44 : controlsOver ? underTopBar : insets.top + 8
         return ZStack {
                 PlayerVideo(
                     player: model.controller.player,
@@ -306,7 +311,8 @@ private struct PlayerContent: View {
                 )
 
                 if !pictureInPicture.isActive {
-                    PlayerCues(clock: model.clock, size: state.subtitleSize, bottomPadding: controlsOver ? insets.bottom + lift + 8 : insets.bottom + 8, sidePadding: insets.leading)
+                    PlayerCues(clock: model.clock, size: state.subtitleSize, bottomPadding: controlsOver ? insets.bottom + lift + 8 : insets.bottom + 8,
+                               topPadding: cueTop, sidePadding: insets.leading)
 
                     // Taps on the video: show or hide the controls; double taps on a side seek;
                     // a pinch fills or fits.
@@ -366,9 +372,9 @@ private struct PlayerContent: View {
                         .transition(slide(.trailing))
                     }
 
-                    if let note = state.qualityNote, model.overlay == nil {
+                    if let note {
                         QualityNote(text: note, large: metrics.streamChip)
-                            .padding(.top, insets.top + (tabletop ? 0 : metrics.button) + (metrics.streamChip ? 52 : 16))
+                            .padding(.top, underTopBar)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                             .allowsHitTesting(false)
                             .transition(.opacity)
@@ -418,10 +424,11 @@ private struct PlayerCues: View {
     /// The person's Subtitle size, on top of the system's caption size.
     let size: SubtitleSize
     let bottomPadding: CGFloat
+    let topPadding: CGFloat
     let sidePadding: CGFloat
 
     var body: some View {
-        SubtitleCuesView(cues: clock.cues, bottomPadding: bottomPadding, sidePadding: sidePadding, size: size)
+        SubtitleCuesView(cues: clock.cues, bottomPadding: bottomPadding, topPadding: topPadding, sidePadding: sidePadding, size: size)
     }
 }
 
