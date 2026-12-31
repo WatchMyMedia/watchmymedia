@@ -576,7 +576,7 @@ describe('a stream the server no longer has', () => {
       await video.says('loadedmetadata', 'playing')
       expect(video.at.position).toBe(1_234)
       await pass(11_000)
-      expect(events()).toContainEqual({ kind: 'error', code: 'fragLoadError', message: 'HTTP 404', positionMs: 1_234_000, recovered: true })
+      expect(events()).toContainEqual({ kind: 'error', code: 'fragLoadError', message: 'HTTP 410', positionMs: 1_234_000, recovered: true })
     })
 
     it('is found out in a seek, of which it says nothing more, and stays paused', async () => {

@@ -197,6 +197,19 @@ describe('the player of LG and Fire TV', () => {
     expect(f.updates.at(-1)).toEqual({ state: 'playing' })
   })
 
+  it('fails at once when the server has ended the stream, not when a piece isn’t there yet', async () => {
+    const f = fixture()
+    const opened = f.player.open('https://tv.example/api/playback/s/master.m3u8')
+    await f.tick()
+    f.video.ready(60)
+    await opened
+    const refused = (code: number) => f.made[0].error({ type: 'networkError', details: 'fragLoadError', fatal: false, response: { code } })
+    refused(404)
+    expect(f.updates.at(-1)).toMatchObject({ retried: { httpStatus: 404 } })
+    refused(410)
+    expect(f.updates.at(-1)).toMatchObject({ state: 'error', failure: { kind: 'network', httpStatus: 410 } })
+  })
+
   it('passes on what hls.js tries again after and what it got past, as a code, but no stall nor a full buffer', async () => {
     const f = fixture()
     const opened = f.player.open('https://tv.example/api/playback/s/master.m3u8')

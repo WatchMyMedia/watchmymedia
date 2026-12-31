@@ -39,6 +39,9 @@ const (
 	causeSource
 	// causeDevice is the graphics hardware or its driver.
 	causeDevice
+	// causeHang is a run on the GPU that got nowhere (stalled). It rests the
+	// GPU as an unknown cause does.
+	causeHang
 )
 
 func (c failureCause) String() string {
@@ -47,6 +50,8 @@ func (c failureCause) String() string {
 		return "source"
 	case causeDevice:
 		return "device"
+	case causeHang:
+		return "hang"
 	}
 	return "unknown"
 }
@@ -204,6 +209,12 @@ const (
 func (h *playHealth) next(cause failureCause, framesOff bool) step {
 	if cause == causeSource {
 		return stepFail
+	}
+	if cause == causeHang && h.way != wayProcessor {
+		// Finding out took most of what a request waits, and a few of those
+		// are all that some players have: no other try on the GPU.
+		h.way, h.tries, h.made = wayProcessor, 0, 0
+		return stepProcessor
 	}
 	if h.made >= triesForget.Microseconds() {
 		h.tries = 0
@@ -789,7 +800,7 @@ func (v *vodState) stalledLocked(r *vodRun, now time.Time) bool {
 
 // stalled is the failure of a run that got nowhere for that long.
 func stalled(long time.Duration) error {
-	return &runFailure{fmt.Errorf("%w for %v", errStalled, long.Round(time.Second)), causeUnknown}
+	return &runFailure{fmt.Errorf("%w for %v", errStalled, long.Round(time.Second)), causeHang}
 }
 
 // followEvery is how often an event run's progress is looked at.

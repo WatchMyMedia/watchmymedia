@@ -730,7 +730,7 @@ func (v *vodState) refreshRun(r *vodRun, finished bool) bool {
 	if !finished && r.err == nil && v.stalledLocked(r, now) {
 		r.err = stalled(now.Sub(r.movedAt))
 		r.cancel()
-		v.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "run", r.n, "encoder", v.m.encoderFor(v.spec), "cause", causeUnknown.String(), "err", r.err)
+		v.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "run", r.n, "encoder", v.m.encoderFor(v.spec), "cause", causeHang.String(), "err", r.err)
 	}
 	if finished && r.stopped {
 		v.dropUnlistedLocked(r)

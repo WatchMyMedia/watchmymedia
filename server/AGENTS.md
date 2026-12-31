@@ -988,7 +988,10 @@ promised; moving the frames ends it only if the init segment then differs
 (`Manager.recovery`, in memory, bounded), so decide a play with
 `Manager.CapabilitiesFor`, never `Capabilities`, or the play is given back
 the encoder that failed it. An event play always ends to start again
-(`eventState.recovered`), at its first failure too. The GPU rests once it has
+(`eventState.recovered`), at its first failure too. A session that ended
+answers 410, not 404 (`sessionGone`): Apple's player asks for a 404 piece
+again for half a minute. A hang (`causeHang`) leaves the GPU at once, since
+finding out takes most of what a request waits. The GPU rests once it has
 failed a play down to the processor (or at a play's start) with one of
 `deviceMessages`, or two files' plays so within a minute for no known cause:
 add ffmpeg's words there only when they name the device, its session or its

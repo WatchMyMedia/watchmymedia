@@ -346,7 +346,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       stream.current = undefined
       hlsRef.current?.stopLoad()
     }
-    events.current?.error(fault ?? { code: ErrorDetails.FRAG_LOAD_ERROR, message: httpWords(404) }, goesOn ? 'reloaded' : 'stopped')
+    events.current?.error(fault ?? { code: ErrorDetails.FRAG_LOAD_ERROR, message: httpWords(410) }, goesOn ? 'reloaded' : 'stopped')
   }, [])
 
   // Start (or restart) playback from a file position.

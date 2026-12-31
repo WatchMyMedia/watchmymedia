@@ -108,7 +108,7 @@ func TestVODPlaybackForDevices(t *testing.T) {
 	// Someone else cannot read the session.
 	doJSON(t, srv.client, http.MethodPost, srv.URL+"/api/users", `{"name":"kid","password":"kidpass1"}`, nil)
 	kid := deviceLogin(t, srv.URL, "kid", "kidpass1", "phone-1", "Kid's phone")
-	if res := doJSON(t, nil, http.MethodGet, base+"video.m3u8", "", nil, "Authorization", "Bearer "+kid.Token); res.StatusCode != http.StatusNotFound {
+	if res := doJSON(t, nil, http.MethodGet, base+"video.m3u8", "", nil, "Authorization", "Bearer "+kid.Token); res.StatusCode != http.StatusGone {
 		t.Errorf("another user's VOD playlist -> %d", res.StatusCode)
 	}
 	// Without the playlist field, the same request still gets an event

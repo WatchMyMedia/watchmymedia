@@ -862,7 +862,7 @@ the user asks in this conversation; see Authority in the root file.
   clears it: the stand-in in `src/testing/standInVideo.ts` does the same.
 - **A stream can end at the server part way through a film** (its conversion
   moved to a machine whose video can't follow on): everything of it answers
-  404, and the player asks for the same play again at its place, twice at
+  410 (`sessionGone`; older servers say 404), and the player asks for the same play again at its place, twice at
   most, and twice more once it plays a minute or longer after the last
   (`src/lib/play/restarts.ts`, for the web, the TV app and the receiver). Don't wait for the player's error to
   notice. hls.js asks for a refused piece six more times over half a minute,

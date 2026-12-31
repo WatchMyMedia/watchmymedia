@@ -34,8 +34,8 @@ export class Restarts {
  * Whether the status of a stream's playlist or segment says the server no
  * longer has the stream. One can end part way through a film: its conversion
  * moved to a machine whose video can't follow on from what the player has.
- * The server then answers so for all of it, and expects the same play to be
- * asked for again from where it is.
+ * The server then answers 410 for all of it (servers up to 3.6 answer 404), and expects the
+ * same play to be asked for again from where it is.
  */
 export const streamGone = (status: number | undefined) => status === 404 || status === 410
 

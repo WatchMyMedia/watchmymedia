@@ -159,11 +159,11 @@ every hardware encoder, a choice that fails its test leaves new plays on softwar
 it passes. Nothing here has run on a real Rockchip board yet.
 
 **When a GPU fails during a film**, the server tries the same way once more while the player
-goes on with what it holds, so a single failure is seldom seen. A GPU that gets nowhere for
-20 seconds counts as one that failed. If it fails again, the server
+goes on with what it holds, so a single failure is seldom seen. If it fails again, the server
 decodes and scales on the processor and keeps only the encoding on the GPU; if that fails
 twice too, or was how the play converted already, the stream ends and the app starts the play
-again at its place on the processor, at up to 1080p in SDR. The play stays there. A play whose
+again at its place on the processor, at up to 1080p in SDR. The play stays there. A GPU that
+gets nowhere for 20 seconds has the play moved to the processor at once. A play whose
 playlist grows as it is converted can't go on with another run's video, so it ends and starts
 again at the first failure too. A play the GPU failed for good also rests it, when ffmpeg puts
 the failure down to the GPU or its driver, or when two different files fail within a minute: for 30 seconds new plays convert on the processor, then twice as long each time

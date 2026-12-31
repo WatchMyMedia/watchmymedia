@@ -993,7 +993,7 @@ func serveVOD(w http.ResponseWriter, r *http.Request, s *playback.Session, name 
 		http.NotFound(w, r)
 		return
 	case errors.Is(err, playback.ErrStopped):
-		http.Error(w, "playback session not found", http.StatusNotFound)
+		sessionGone(w)
 		return
 	case errors.Is(err, playback.ErrTooManySessions), errors.Is(err, playback.ErrRenditionBusy), errors.Is(err, playback.ErrLadderNotReady):
 		w.Header().Set("Retry-After", "5")
@@ -1045,7 +1045,7 @@ func serveSegment(deps Deps) http.HandlerFunc {
 		// A play of a file the person may no longer have stops when their
 		// limits change; its media is refused here all the same.
 		if !ok || s.Download || !ownsSession(r.Context(), s) || (s.FileID != 0 && !fileSeenByID(r.Context(), deps, s.FileID)) {
-			http.Error(w, "playback session not found", http.StatusNotFound)
+			sessionGone(w)
 			return
 		}
 		s.Touch()
@@ -1129,11 +1129,18 @@ func serveSegment(deps Deps) http.HandlerFunc {
 	}
 }
 
-// sessionFailed answers for an event session whose ffmpeg failed: 404 when
-// it ended for its play to start again, as for any session that has gone.
+// sessionGone answers for a session that has ended, or never was. A player
+// asks for its play again at once: with 404, which a piece that isn't made
+// yet gets too, Apple's asks for the same piece again for half a minute.
+func sessionGone(w http.ResponseWriter) {
+	http.Error(w, "playback session not found", http.StatusGone)
+}
+
+// sessionFailed answers for an event session whose ffmpeg failed, or that
+// ended for its play to start again.
 func sessionFailed(w http.ResponseWriter, err error) {
 	if errors.Is(err, playback.ErrStopped) {
-		http.Error(w, "playback session not found", http.StatusNotFound)
+		sessionGone(w)
 		return
 	}
 	http.Error(w, "playback failed: "+err.Error(), http.StatusInternalServerError)

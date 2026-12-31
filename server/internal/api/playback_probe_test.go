@@ -108,7 +108,7 @@ func TestFailedSessionReplies(t *testing.T) {
 		err    error
 		status int
 	}{
-		{fmt.Errorf("%w: ffmpeg exited", playback.ErrStopped), http.StatusNotFound},
+		{fmt.Errorf("%w: ffmpeg exited", playback.ErrStopped), http.StatusGone},
 		{errors.New("ffmpeg exited"), http.StatusInternalServerError},
 	} {
 		w := httptest.NewRecorder()

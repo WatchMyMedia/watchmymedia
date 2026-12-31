@@ -64,6 +64,7 @@ func TestPlayHealthSteps(t *testing.T) {
 		"two ways":       {false, causeDevice, make([]int64, 4), []step{stepAgain, stepProcessor, stepAgain, stepFail}},
 		"now and then":   {true, causeDevice, []int64{0, enough, enough}, []step{stepAgain, stepAgain, stepAgain}},
 		"not long after": {true, causeDevice, []int64{0, enough - 1}, []step{stepAgain, stepFramesOff}},
+		"a hang":         {true, causeHang, make([]int64, 1), []step{stepProcessor}},
 		"the file":       {true, causeSource, make([]int64, 3), []step{stepFail, stepFail, stepFail}},
 	} {
 		h := &playHealth{}
@@ -421,9 +422,13 @@ func TestGPUFailsPartWay(t *testing.T) {
 		m, _, _ := g.manager(t, false)
 		m.stallAfter = 4 * time.Second
 		s := startPart(t, m, gpuSpec(m, src))
+		before := len(g.ran())
 		g.set("hang", "")
 		if _, _, err := s.VODFile(context.Background(), "v00004.m4s"); !errors.Is(err, ErrStopped) {
 			t.Fatalf("segment 4: %v, want the session stopped within one request", err)
+		}
+		if n := len(g.ran()) - before; n != 1 {
+			t.Errorf("%d runs hung before the play left the GPU, want 1", n)
 		}
 		if c := m.CapabilitiesFor("p1", 1); c.Encoder != "libx264" {
 			t.Errorf("the play goes on with %s", c.Encoder)
