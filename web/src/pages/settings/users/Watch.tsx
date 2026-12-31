@@ -185,14 +185,28 @@ function LiveTVRow({ person, version }: { person: Person; version: number }) {
           onChange={(next) => {
             const limits = state.data?.limits
             if (!limits) return
+            const refusal = (error: unknown) => limitsRefusal(error, name, 'save', 'as before')
+            // Asked for again just now; the switch stands as chosen until they are here.
+            const readAgain = () => { invalidateLimits(qc, person.id); return state.refetch({ cancelRefetch: false }) }
             void save.run(async () => {
-              await withConfirm(() => saveUserLimits(person.id, { ...draftBody(draftFrom(limits)), liveTv: next, version }), 'change what this person can watch')
-              invalidateLimits(qc, person.id)
-              // Asked for again just now; the switch stands as chosen until they are here.
-              await state.refetch({ cancelRefetch: false })
+              try {
+                await withConfirm(() => saveUserLimits(person.id, { ...draftBody(draftFrom(limits)), liveTv: next, version }), 'change what this person can watch')
+              } catch (error) {
+                // Another admin saved first. Theirs are read before that is said, so the next press is
+                // made on what the page shows, and isn't refused again for the version it was opened at.
+                if (refusal(error).reload) {
+                  const now = await readAgain()
+                  // With no limits left, this row goes too, so the banner says it.
+                  if (now.isSuccess && !now.data.limits) notePerson({ id: person.id, tone: 'warn', title: `Another admin removed ${possessive(name)} limits a moment ago`, text: `Your change wasn’t saved. ${name} can watch everything on this server now.` })
+                }
+                throw error
+              }
+              await readAgain()
             }, next ? `${name} can watch Live TV now.` : `${name} can’t watch Live TV now. Anything ${name} was watching on it stops.`, {
               value: next,
-              why: (error) => `${limitsRefusal(error, name, 'save', 'as before').title}.`,
+              why: (error) => refusal(error).reload
+                ? { message: `${refusal(error).title}, so yours wasn’t saved.`, now: 'This page shows theirs now.' }
+                : `${refusal(error).title}.`,
             })
           }}
         />

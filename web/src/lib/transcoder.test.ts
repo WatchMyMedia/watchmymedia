@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adapterChoices, adapterChoiceValue, adapterDiscoveryDetail, adapterIndex, adapterIndexHint, adapterNamespace, adapterPreference, hardwareState, libraryPathExample, softwareEncoderNote } from './transcoder'
+import { adapterChoices, adapterIndex, adapterIndexHint, adapterNamespace, adapterPreference, hardwareState, libraryPathExample, softwareEncoderNote } from './transcoder'
 import type { components } from '../api/schema'
 
 const caps = { hwaccel: 'software', detected: '2026-11-03T12:00:00Z' } as components['schemas']['Capabilities']
@@ -20,25 +20,22 @@ describe('server-specific hardware preferences', () => {
     expect(adapterIndexHint('CUDA')).toContain('CUDA adapter index')
     expect(adapterPreference('vaapi', '1')).toEqual({ hwaccel: 'vaapi', hwDevice: 1 })
   })
-  it('words the software-encoder note for Unraid, setup and everywhere else', () => {
-    expect(softwareEncoderNote(false, 'unraid')).toContain('/dev/dri device')
-    expect(softwareEncoderNote(true, 'unraid')).toContain('Nvidia Driver plugin')
-    expect(softwareEncoderNote(true)).toContain('Settings › Transcoding')
-    expect(softwareEncoderNote(false)).toContain('Docker Desktop on macOS')
+  it('words the software-encoder note for Unraid and everywhere else', () => {
+    expect(softwareEncoderNote('unraid')).toContain('/dev/dri device')
+    expect(softwareEncoderNote('unraid')).toContain('Nvidia Driver plugin')
+    expect(softwareEncoderNote()).toContain('Docker Desktop on macOS')
   })
   it('tells a package install to install the GPU’s driver, not to pass a device to a container', () => {
     for (const kind of ['deb', 'rpm']) {
-      for (const setup of [true, false]) {
-        const note = softwareEncoderNote(setup, undefined, kind)
-        expect(note).toContain('install its driver from your distribution')
-        expect(note).not.toContain('/dev/dri')
-        expect(note).not.toContain('Docker')
-        // Each screen's own button: setup's card says Check again, Settings › Transcoding says Test again.
-        expect(note).toContain(setup ? 'Then press Check again.' : 'Then press Test again.')
-      }
+      const note = softwareEncoderNote(undefined, kind)
+      expect(note).toContain('install its driver from your distribution')
+      expect(note).not.toContain('/dev/dri')
+      expect(note).not.toContain('Docker')
+      // The button of Settings › Transcoding, where the note is.
+      expect(note).toContain('Then press Test again.')
     }
-    expect(softwareEncoderNote(false, undefined, 'docker')).toContain('pass /dev/dri')
-    expect(softwareEncoderNote(false, undefined, 'binary')).toContain('pass /dev/dri')
+    expect(softwareEncoderNote(undefined, 'docker')).toContain('pass /dev/dri')
+    expect(softwareEncoderNote(undefined, 'binary')).toContain('pass /dev/dri')
   })
   it('preserves adapter zero, supports default reset and rejects ambiguous numbers', () => {
     expect(adapterIndex('0')).toBe(0)
@@ -90,27 +87,11 @@ describe('named Windows adapter choices', () => {
     expect(adapterChoices('qsv', 'linux', inventory)).toEqual([])
     expect(adapterChoices('amf', 'windows', { ...inventory, adapters: [] })).toEqual([])
   })
-  it('does not silently replace unknown or manual indices with the first GPU', () => {
-    const choices = adapterChoices('nvenc', 'windows', inventory)
-    expect(adapterChoiceValue('', choices, false)).toBe('')
-    expect(adapterChoiceValue('0', choices, false)).toBe('0')
-    expect(adapterChoiceValue('2', choices, false)).toBe('2')
-    expect(adapterChoiceValue('42', choices, false)).toBe('manual')
-    expect(adapterChoiceValue('2', choices, true)).toBe('manual')
-    expect(adapterChoiceValue('1e2', choices, false)).toBe('manual')
-  })
   it('binds Apply to the backend the user selected, including default and zero', () => {
     expect(adapterPreference('nvenc', '0')).toEqual({ hwaccel: 'nvenc', hwDevice: 0 })
     expect(adapterPreference('amf', '3')).toEqual({ hwaccel: 'amf', hwDevice: 3 })
     expect(adapterPreference('qsv', '')).toEqual({ hwaccel: 'qsv', hwDevice: -1 })
     expect(adapterPreference('auto', '0')).toBeUndefined()
     expect(adapterPreference('nvenc', '2147483648')).toBeUndefined()
-  })
-  it('shows only this backend namespace’s discovery failure', () => {
-    expect(adapterDiscoveryDetail('nvenc', 'windows', inventory)).toBe('CUDA driver unavailable')
-    expect(adapterDiscoveryDetail('qsv', 'windows', inventory)).toBeUndefined()
-    expect(adapterDiscoveryDetail('auto', 'windows', inventory)).toBeUndefined()
-    expect(adapterDiscoveryDetail('nvenc', 'windows')).toBeUndefined()
-    expect(adapterDiscoveryDetail('nvenc', 'windows', { ...inventory, diagnostics: [{ namespace: 'cuda', ok: false }] })).toBe('Device-name discovery did not complete.')
   })
 })

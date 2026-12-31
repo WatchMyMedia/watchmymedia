@@ -77,6 +77,8 @@ function ViewerRow({ v, title, limits }: { v: TitleViewer; title: Title; limits?
       .catch((error: unknown) => {
         if (!visibleConfirmationError(error)) return
         const r = limitsRefusal(error, v.name, 'title', 'as before')
+        // Who can watch it may have changed with theirs.
+        if (r.reload) invalidateLimits(qc, v.userId)
         setFailed({ title: r.title, text: r.reload ? r.text : `${v.name} ${v.canWatch ? 'can still' : 'still can’t'} watch ${title.title}. Try again.`, rule: next })
       })
       .finally(() => setPending(null))

@@ -128,7 +128,7 @@ function MemberRow({ member: m, titles, limits, onSaved, onLost }: { member: Mem
     } catch (error) {
       if (!visibleConfirmationError(error)) return
       const r = limitsRefusal(error, m.name, 'title', 'as before')
-      setFailed({ title: r.title, text: r.reload ? 'Your choice wasn’t saved. Try again to make it over theirs.' : r.text, rule: next })
+      setFailed({ title: r.title, text: r.text, rule: next })
     } finally {
       setPending(null)
     }

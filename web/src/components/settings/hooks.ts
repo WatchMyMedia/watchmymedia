@@ -43,11 +43,19 @@ export function useAway() {
   return { away, minutes, confirmed: minutes > 0 }
 }
 
-/** How a choice that saves at once is going. `value` is what was chosen, while it saves. */
-export type SaveState<T = unknown> = { status: 'idle' | 'saving' | 'saved' | 'failed'; message?: ReactNode; value?: T }
+/**
+ * How a choice that saves at once is going. `value` is what was chosen, while
+ * it saves; `now` says where a refusal left the control, when that isn't as
+ * it was.
+ */
+export type SaveState<T = unknown> = { status: 'idle' | 'saving' | 'saved' | 'failed'; message?: ReactNode; value?: T; now?: string }
 
-/** `value` is what the control shows while it saves; `why` words a refusal, where the server's own words won't do. */
-type SaveOptions<T> = { value?: T; why?: (error: unknown) => string }
+/**
+ * `value` is what the control shows while it saves; `why` words a refusal,
+ * where the server's own words won't do, and may say where it left the
+ * control with `now`.
+ */
+type SaveOptions<T> = { value?: T; why?: (error: unknown) => string | { message: string; now?: string } }
 
 const IDLE: SaveState<never> = { status: 'idle' }
 
@@ -67,7 +75,11 @@ export function useInstantSaves<T = unknown>() {
       set(key, { status: 'saved', message: saved })
       return true
     } catch (error) {
-      set(key, visibleConfirmationError(error) ? { status: 'failed', message: why(error) } : IDLE)
+      if (!visibleConfirmationError(error)) set(key, IDLE)
+      else {
+        const said = why(error)
+        set(key, { status: 'failed', ...(typeof said === 'string' ? { message: said } : said) })
+      }
       return false
     }
   }, [set])

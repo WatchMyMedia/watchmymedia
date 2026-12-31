@@ -498,7 +498,11 @@ function TitlesPart({ person, state, crumbs }: { person: Person; state: LimitsSt
       try {
         await withConfirm(() => setUserLimitTitle(person.id, t, rule === 'follow' ? 'clear' : rule), 'change what this person can watch')
       } catch (error) {
-        if (visibleConfirmationError(error)) setRefusal(limitsRefusal(error, name, 'title', 'as before'))
+        if (visibleConfirmationError(error)) {
+          const refused = limitsRefusal(error, name, 'title', 'as before')
+          setRefusal(refused)
+          if (refused.reload) invalidateLimits(qc, person.id)
+        }
         throw error
       }
       invalidateLimits(qc, person.id)

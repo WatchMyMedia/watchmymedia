@@ -197,6 +197,12 @@ describe('refusals', () => {
     expect(limitsRefusal(refused(409, 'someone else changed these limits'), 'Alex', 'save', 'as before').reload).toBe(true)
   })
 
+  it('ask for a reload only where choices were made on the old limits: a title by name can be chosen again', () => {
+    const theirs = refused(409, 'x', 'https://watchmy.media/problems/limits-changed')
+    expect(limitsRefusal(theirs, 'Alex', 'save', 'as before').text).toBe('Yours weren’t saved. Reload to see theirs, then make your changes again.')
+    expect(limitsRefusal(theirs, 'Alex', 'title', 'as before').text).toBe('Your choice wasn’t saved. Try again to make it over theirs.')
+  })
+
   it('say nothing changed when a save fails', () => {
     expect(limitsRefusal(refused(500, ''), 'Alex', 'save', 'everything').text).toBe('Nothing changed: Alex can still watch everything. Your choices are kept.')
     expect(limitsRefusal(new TypeError('Failed to fetch'), 'Alex', 'save', 'as before').text).toBe('The server didn’t answer, so nothing changed: Alex’s limits are as they were. Your choices are kept.')

@@ -342,7 +342,7 @@ export function Message({ tone = 'info', title, children, actions, focus, quiet,
 export function SaveNote({ state = { status: 'idle' }, idle }: { state?: SaveState; idle?: ReactNode }) {
   if (state.status === 'saving') return <span role="status" className="inline-flex items-center gap-1.5 text-sm text-neutral-400"><Spinner />Saving…</span>
   if (state.status === 'saved') return <span role="status" className="settings-fade text-sm text-emerald-300"><DoneTick />Saved.{state.message ? <> {state.message}</> : ''}</span>
-  if (state.status === 'failed') return <span role="alert" className="settings-fade text-sm text-red-300">{state.message ?? 'Couldn’t save.'} It’s back as it was.</span>
+  if (state.status === 'failed') return <span role="alert" className="settings-fade text-sm text-red-300">{state.message ?? 'Couldn’t save.'} {state.now ?? 'It’s back as it was.'}</span>
   return idle ? <span className="text-sm text-neutral-400">{idle}</span> : null
 }
 
