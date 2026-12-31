@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CONFIRM_PASSWORD_TYPE } from '../../../api/withConfirm'
 import { SaveBarHost } from '../../../components/settings/SaveBar'
-import { draw, fakeServer, key, pass, person, press, type, type Drawn } from '../../../testing/press'
+import { draw, fakeServer, key, pass, person, press, type, type Drawn, saveBar } from '../../../testing/press'
 import { UploadLimitPage } from './UploadLimit'
 
 // The remote upload limit: one draft, held to the revision it was started
@@ -28,7 +28,7 @@ function stand() {
 }
 
 const page = (auth = person(true)) => draw(<><UploadLimitPage /><SaveBarHost /></>, { path: '/settings/transcoding/upload-limit', auth })
-const bar = () => document.querySelector('[role="region"]')?.textContent
+const bar = () => saveBar()?.textContent
 const limit = (d: Drawn) => d.input(/^Limit/)
 const enforce = () => document.querySelector<HTMLInputElement>('input[name="enforce"]')!
 /** The page's message, apart from the bar's: its words and how many buttons it has. */

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { visibleConfirmationError } from '../../api/withConfirm'
 import { librariesQuery, mediaListSourcesQuery, mediaListsQuery, rowLayoutQuery, useSaveRowLayout } from '../../api/queries'
 import { settingsQuery } from '../../api/settings'
 import { RowLayoutEditor } from '../../components/rows/RowLayoutEditor'
@@ -156,7 +155,7 @@ function DefaultRowsEditor({ screen, name, onDirty }: { screen: string; name: st
     discard: () => { setEdited(null); setRefused(null) },
     saved: 'People who follow the default rows see this order now, and each format is used by everyone who hasn’t chosen their own for that row.',
     // The message under the rows has the rest, so the bar's line is short.
-    why: (error) => missingRow(error, saved)?.why ?? (visibleConfirmationError(error) ? errorText(error) : null),
+    why: (error) => missingRow(error, saved)?.why,
   })
   const busy = save.isPending || reset.isPending
   const byId = new Map((lists.data?.items ?? []).map((l) => [l.id, l]))

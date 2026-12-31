@@ -421,27 +421,6 @@ export function Switch({ checked, onChange, disabled, label, busy, describedBy, 
   )
 }
 
-/**
- * The save bar: appears with a draft's first change and holds Discard
- * and Save. Sticks to the top of the page.
- */
-export function SaveBar({ dirty, saving, onDiscard, onSave, guarded, error, saveLabel = 'Save' }: { dirty: boolean; saving?: boolean; onDiscard: () => void; onSave: () => void; guarded?: boolean; error?: ReactNode; saveLabel?: string }) {
-  const { away, confirmed } = useAway()
-  if (!dirty) return null
-  return (
-    <div role="region" aria-label="Unsaved changes" className="settings-fade sticky top-14 z-20 -mx-1 mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-neutral-100 px-4 py-2 text-sm text-black shadow-lg">
-      <b className="font-semibold">Unsaved changes</b>
-      {error && <span role="alert" className="text-red-800">{error}</span>}
-      <span className="flex-1" />
-      <button type="button" disabled={saving} onClick={onDiscard} className="min-h-[36px] rounded-md border border-neutral-400 bg-white px-3 disabled:opacity-50">Discard</button>
-      <button type="button" disabled={saving} onClick={onSave} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-brand bg-brand px-3 font-semibold text-white disabled:opacity-60">
-        {saving ? <Spinner /> : guarded && away && !confirmed && <LockIcon />}
-        {saving ? 'Saving…' : saveLabel}
-      </button>
-    </div>
-  )
-}
-
 /** "What changed" and "What happens next", on a finished flow. */
 export function Outcome({ changed, next, titles = ['What changed', 'What happens next'] }: { changed: ReactNode[]; next: ReactNode[]; titles?: [string, string] }) {
   return (

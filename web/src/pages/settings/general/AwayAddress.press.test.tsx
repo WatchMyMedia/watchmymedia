@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url":"https://tv.example.net/"}
 import { beforeEach, describe, expect, it } from 'vitest'
-import { draw, fakeServer, key, leave, person, press, settle, type } from '../../../testing/press'
+import { draw, fakeServer, key, leave, person, press, settle, type, saveBar } from '../../../testing/press'
 import { SaveBarHost } from '../../../components/settings/SaveBar'
 import { GeneralHub } from './Hub'
 
@@ -30,7 +30,7 @@ async function page(kept: { outsideAddress?: string; serverName?: string } = {},
 }
 
 const bars = () => [...document.querySelectorAll('[role="region"]')]
-const bar = () => bars()[0]?.textContent ?? ''
+const bar = () => saveBar()?.textContent ?? ''
 /** The words of one section, so that what is said beside a field isn't taken from the bar. */
 const section = (setting: string) => document.querySelector(`[data-setting="${setting}"]`)!.textContent
 const heading = () => document.querySelector('[data-setting="away-address"] h3')!.textContent!.trim()

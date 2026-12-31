@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { components } from '../../api/schema'
 import { SaveBarHost } from '../../components/settings/SaveBar'
-import { draw, fakeServer, key, pass, person, press, type } from '../../testing/press'
+import { draw, fakeServer, key, pass, person, press, type, saveBar } from '../../testing/press'
 import { AudioSubtitlesSettings } from './AudioSubtitles'
 
 // A person's own audio and subtitle choices: one draft for the page, from its
@@ -34,7 +34,7 @@ function stand(start: typeof chosen) {
 }
 
 const page = () => draw(<><AudioSubtitlesSettings /><SaveBarHost /></>, { path: '/settings/subtitles', auth: person(false) })
-const bar = () => document.querySelector('[role="region"]')?.textContent
+const bar = () => saveBar()?.textContent
 const starts = (value: string) => document.querySelector<HTMLInputElement>(`input[name="subtitle-start"][value="${value}"]`)!
 /** One of a control's few options: Medium for Boost dialogue. */
 const option = (control: string, value: string) => document.querySelector<HTMLButtonElement>(`[aria-labelledby="${control}"] [data-value="${value}"]`)!

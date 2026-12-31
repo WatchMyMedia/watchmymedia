@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { SaveBarHost } from '../../components/settings/SaveBar'
 import { moveRow, placements, setHidden, type RowLayoutEntry } from '../../lib/rowLayout'
-import { answerDialog, draw, fakeServer, press } from '../../testing/press'
+import { answerDialog, draw, fakeServer, press, saveBar } from '../../testing/press'
 import { ListsSettings } from './Lists'
 
 // Default rows pressed, against a stand-in server that keeps one order and
@@ -46,7 +46,7 @@ async function page() {
 }
 
 const said = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
-const bar = () => said(document.querySelector('[role="region"]'))
+const bar = () => said(saveBar())
 const section = () => document.querySelector('[data-setting="default-rows"]')!
 const heading = () => said(section().querySelector('h3'))
 const order = () => [...section().querySelectorAll<HTMLElement>('[data-row]')].map((r) => r.dataset.row)

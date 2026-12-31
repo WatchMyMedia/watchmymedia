@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { SaveBarHost } from '../../components/settings/SaveBar'
 import { orderSave } from '../../lib/ratingsActions'
-import { draw, fakeServer, press } from '../../testing/press'
+import { draw, fakeServer, press, saveBar } from '../../testing/press'
 import { RatingsSettings } from './Ratings'
 
 // Scores to show pressed, against a stand-in server that keeps the order it
@@ -26,7 +26,7 @@ async function page() {
 }
 
 const said = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
-const bar = () => said(document.querySelector('[role="region"]'))
+const bar = () => said(saveBar())
 const section = () => document.querySelector('[data-setting="ratings-sources"]')!
 const heading = () => said(section().querySelector('h3'))
 const rows = () => [...section().querySelectorAll('[data-source]')].map((r) => r.getAttribute('data-source'))
