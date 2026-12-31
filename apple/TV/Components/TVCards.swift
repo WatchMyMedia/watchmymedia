@@ -206,7 +206,9 @@ struct PlaceholderTitle: View {
 
 /// How far along something is, on a card or a page: a gold bar on a dark
 /// track, 8 pt high with rounded ends. A row's bars fill as the screen opens,
-/// unless the system asks for less motion.
+/// unless the system asks for less motion. The gold is laid out once, as long
+/// as it ends up, and grows by scaling: a width that animates lays out every
+/// bar on the screen again for each frame.
 struct TVProgressBar: View {
     let progress: Double
     var height: CGFloat = 8
@@ -219,7 +221,10 @@ struct TVProgressBar: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(track)
-                Capsule().fill(Palette.gold).frame(width: geo.size.width * (shown || reduceMotion ? value : 0))
+                Capsule().fill(Palette.gold)
+                    .frame(width: geo.size.width * value)
+                    // Not quite 0: a scale of 0 can't be undone, as drawing sometimes has to.
+                    .scaleEffect(x: shown || reduceMotion ? 1 : 0.001, anchor: .leading)
             }
         }
         .frame(height: height)
