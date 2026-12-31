@@ -2,6 +2,7 @@ import { AutomaticSubtitles, asksForAutomaticSubtitle } from '../../src/lib/auto
 import { growingDurationMs, growingSeekMs, plannedRecordingMs, showGoToNow, startRetryMs, stillRecording } from '../../src/lib/liveRecordings'
 import { AUTO, QUALITIES, applyQuality, qualityById } from '../../src/lib/quality'
 import { AUTO_DELAY_MS, NEXT_COUNTDOWN, SKIP_LABELS, StallMeter, activeSegment, beatDue, nextCardShowing, segmentsAt, skipPlan, type BeatState, type SkipMode } from '../../src/lib/play/rules'
+import { RESTART_RESET_MS, Restarts } from '../../src/lib/play/restarts'
 import { requestedPlaylist, resumePlan, timelineOffset } from '../../src/lib/play/stream'
 import { PICKED, heard, type PlayerEvents, type Told } from '../../src/lib/play/playerEvents'
 import type { StillWatchingSession } from '../../src/lib/stillWatching'
@@ -189,8 +190,6 @@ export type FilePlaybackState = {
 
 export const TICK_MS = 250
 const NOTE_MS = 5_000
-const MAX_RECOVERIES = 2
-const RECOVERY_RESET_MS = 60_000
 const TOKEN_RETRY_MS = 30_000
 const END_SLACK_MS = 1_000
 const EVENT_SEEK_SLACK_MS = 500
@@ -257,8 +256,7 @@ class Viewing {
   lastReported?: BeatState
   lastBeatAt = 0
   seekLanded = false
-  recoveries = 0
-  recoveredAt = 0
+  readonly restarts = new Restarts()
   /** Seeks sent: a failed one counts only while no later one is on its way. */
   seeks = 0
   readonly stuck = new StuckWatch()
@@ -1057,13 +1055,11 @@ export class FilePlayback {
     const d = v.decision
     if (!d || v.loading) return
     const plain = failure.kind === 'format' && !v.fellBack && d.mode !== 'transcode'
-    const again = failure.kind !== 'format' && v.recoveries < MAX_RECOVERIES
+    const again = failure.kind !== 'format' && v.restarts.take(this.clock.now())
     v.events?.error(faultOf(failure), plain || again ? 'reloaded' : 'stopped')
     // A format this TV turned down that the profile claimed: once a viewing, ask with the plain one.
     if (plain) { this.reload(v, { fallback: true }); return }
     if (again) {
-      v.recoveries++
-      v.recoveredAt = this.clock.now()
       this.reload(v, { newToken: failure.kind === 'auth', seekMs: atMs })
       return
     }
@@ -1302,8 +1298,8 @@ export class FilePlayback {
     const ended = phase === 'ended'
     // A sound change has settled once its reload plays (or stopped short).
     if (v.soundBusy?.saved && !v.loading && (phase === 'playing' || phase === 'paused' || phase === 'error' || ended)) v.soundBusy = undefined
-    if (phase === 'playing' && v.recoveries > 0 && now - v.recoveredAt >= RECOVERY_RESET_MS) v.recoveries = 0
-    if (phase === 'playing' && v.unsticks > 0 && now - v.unstuckAt >= RECOVERY_RESET_MS) v.unsticks = 0
+    if (phase === 'playing') v.restarts.playing(now)
+    if (phase === 'playing' && v.unsticks > 0 && now - v.unstuckAt >= RESTART_RESET_MS) v.unsticks = 0
     // Should be moving: the viewer wants it playing, it has played, and nothing is loading or has failed.
     const moving = (phase === 'playing' || phase === 'buffering') && !v.loading && !v.paused && v.pendingMs === undefined
     const stuck = v.stuck.note(moving, pos, v.bufferedMs, dt)

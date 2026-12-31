@@ -27,10 +27,11 @@ export class AdaptiveFallback {
 }
 
 /** What a fatal player error does. A switch's own output failing goes back to
- * the output it replaced, family or not; only otherwise does an offered family
- * take its single-output fallback. Anything else is a failure. */
-export function failureRoute(switchPending: boolean, familyFallback: boolean): 'switch' | 'family' | 'fail' {
-  return switchPending ? 'switch' : familyFallback ? 'family' : 'fail'
+ * the output it replaced, family or not. Otherwise a stream the server no
+ * longer has is asked for again, and only one it still has takes an offered
+ * family's single-output fallback. Anything else is a failure. */
+export function failureRoute(switchPending: boolean, familyFallback: boolean, gone = false): 'switch' | 'restart' | 'family' | 'fail' {
+  return switchPending ? 'switch' : gone ? 'restart' : familyFallback ? 'family' : 'fail'
 }
 
 export function adaptiveRestrictions(offer: AdaptiveOffer | null | undefined) {

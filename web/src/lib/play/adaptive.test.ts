@@ -37,5 +37,8 @@ describe('adaptive playback contract', () => {
     expect(failureRoute(true, false)).toBe('switch')
     expect(failureRoute(false, true)).toBe('family')
     expect(failureRoute(false, false)).toBe('fail')
+    expect(failureRoute(true, true, true)).toBe('switch')
+    expect(failureRoute(false, true, true)).toBe('restart')
+    expect(failureRoute(false, false, true)).toBe('restart')
   })
 })
