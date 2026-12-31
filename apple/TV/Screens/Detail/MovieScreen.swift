@@ -76,7 +76,7 @@ private struct MovieView: View {
                         self.panel = nil
                         report = ReportProblemModel(requests: services.requests, target: .movie(movie))
                     }
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .slidesIn(from: .trailing)
                 }
             }
             .animation(.easeOut(duration: 0.25), value: panel)

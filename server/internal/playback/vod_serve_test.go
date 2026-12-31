@@ -247,8 +247,7 @@ func TestVODRequestIndexesAFinishedRun(t *testing.T) {
 		t.Skip("the run had made and indexed the whole file before the lock was taken")
 	}
 	<-v.run.done // its watcher waits for the lock
-	restarted := false
-	chain, _, err := v.tryChainLocked(last, &restarted)
+	chain, _, err := v.tryChainLocked(last, &chainWait{})
 	runs := v.runs
 	v.mu.Unlock()
 	if err != nil {
@@ -260,5 +259,49 @@ func TestVODRequestIndexesAFinishedRun(t *testing.T) {
 	v.unpin(chain)
 	if runs != 1 {
 		t.Errorf("%d runs; the first made the whole file", runs)
+	}
+}
+
+// Two requests waiting far apart in one play, as when a proxy holds the
+// request a player gave up when it skipped, are both served. Each start of
+// ffmpeg used to wake the other request, which started its own: a hundred
+// starts a second until both timed out (2026-12-31). The one that came last,
+// where the player is, keeps the run, and the other has its turn after it.
+func TestVODRequestsFarApart(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := keyedSampleAt(t, ffmpeg, "24", 600, "expr:eq(mod(n,48),0)")
+	m := testManager(t, ffmpeg, "software")
+	m.vodAhead = 12 * time.Second
+	m.vodResume = 6 * time.Second
+	spec := vodTranscodeSpec(src)
+	spec.VOD.DurationMs = 600_000
+	s, err := m.Start(t.Context(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { m.Stop(s.ID); waitRemoved(m) }()
+	v := s.vod
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	far := v.Segments() - 10
+	var wg sync.WaitGroup
+	for _, k := range []int{far, far / 2, far, far / 2} {
+		wg.Go(func() {
+			if _, err := v.Segment(ctx, k); err != nil {
+				t.Errorf("segment %d: %v", k, err)
+			}
+		})
+	}
+	wg.Wait()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	// The play's first run, one a request, and a turn for each place again:
+	// a run for the earlier one drops what was made far ahead of it.
+	if v.runs > 7 {
+		t.Errorf("ffmpeg was started %d times for two places", v.runs)
+	}
+	if len(v.waits) != 0 {
+		t.Errorf("%d requests still counted as waiting", len(v.waits))
 	}
 }

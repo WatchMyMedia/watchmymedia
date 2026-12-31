@@ -12,7 +12,8 @@ import AVKit
 /// keeps the system from drawing it, so its cues are drawn as the app's. An event playlist, which AVPlayer would
 /// start at its live edge, and a resumed play start with a seek to their
 /// position before playing. A pause the system makes (a call, a lost route,
-/// the app in the background) shows as ``playWhenReady`` turning false.
+/// the app in the background) shows as ``playWhenReady`` turning false, and a
+/// play it starts as it turning true, from when it waits for the stream.
 /// The access log gives the link estimate for Automatic quality, for HLS.
 /// A direct-play file starts on the source's audio option: playing waits
 /// until it is selected, so the first frame has the right track.
@@ -47,6 +48,11 @@ public final class AVMediaPlayer: MediaPlayer {
     private var logged = false
     private var hls = false
     private var loadedAtPositionMs = 0
+    /// Where the player last jumped to or stopped to wait, until it plays from there.
+    /// AVPlayer forgets a skip it never got to as it fails, and says where it was before.
+    private var headedMs: Int?
+    /// The AVPlayer's own time (tests say what it falls back to).
+    var playerTime: @MainActor () -> CMTime
     /// What the system shows about the item, kept so a new name or picture replaces only its part.
     private var named: (title: String, subtitle: String?, details: ItemDetails) = ("", nil, ItemDetails())
     public private(set) var generatedSubtitles = GeneratedSubtitleOffer.none
@@ -63,7 +69,9 @@ public final class AVMediaPlayer: MediaPlayer {
     /// - Parameter userAgent: the app's, for the media requests; nil leaves AVFoundation's.
     public init(userAgent: String? = nil) {
         core = PlayerCore(userAgent: userAgent)
-        player = core.player
+        let player = core.player
+        self.player = player
+        playerTime = { player.currentTime() }
         player.allowsExternalPlayback = true
         #if os(iOS)
         // With the screen mirrored to an Apple TV, send it the video rather than a picture of the phone.
@@ -79,6 +87,7 @@ public final class AVMediaPlayer: MediaPlayer {
         })
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.checkArrival()
                 self?.checkFirstFrame()
                 self?.listener?.time()
             }
@@ -114,7 +123,8 @@ public final class AVMediaPlayer: MediaPlayer {
 
     public var positionMs: Int {
         if let pendingStartMs { return pendingStartMs }
-        return Self.ms(player.currentTime()) ?? 0
+        if failed, let headedMs { return headedMs }
+        return Self.ms(playerTime()) ?? 0
     }
 
     public var bufferedPositionMs: Int {
@@ -159,6 +169,12 @@ public final class AVMediaPlayer: MediaPlayer {
                 guard let self, self.loads == load else { return }
                 self.ended = true
                 self.listener?.changed()
+            }
+        })
+        itemNotifications.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.timeJumpedNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.loads == load else { return }
+                self.noteHeading()
             }
         })
         itemNotifications.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.newAccessLogEntryNotification, object: item, queue: .main) { [weak self] _ in
@@ -211,6 +227,7 @@ public final class AVMediaPlayer: MediaPlayer {
             if item?.status == .readyToPlay { startAtPending() }
             return
         }
+        headedMs = positionMs
         player.seek(to: Self.time(positionMs), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
@@ -339,6 +356,7 @@ public final class AVMediaPlayer: MediaPlayer {
         ended = false
         failed = false
         logged = false
+        headedMs = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
     }
@@ -355,6 +373,18 @@ public final class AVMediaPlayer: MediaPlayer {
         default:
             break
         }
+    }
+
+    private func noteHeading() {
+        guard item != nil, !failed, pendingStartMs == nil else { return }
+        headedMs = positionMs
+    }
+
+    /// Playing where it was headed: from here its own time is the one to go by.
+    private func checkArrival() {
+        guard let headedMs, !failed, pendingStartMs == nil, player.timeControlStatus == .playing,
+              abs(positionMs - headedMs) < 2_000 else { return }
+        self.headedMs = nil
     }
 
     private func checkFirstFrame() {
@@ -421,6 +451,11 @@ public final class AVMediaPlayer: MediaPlayer {
             // The system paused a play under way (a call, a lost route, the app
             // in the background). One that failed stops as well, and is still wanted.
             if playWhenReady, !failed, item?.status == .readyToPlay, pendingStartMs == nil, !awaitingAudio, !ended { playWhenReady = false }
+        case .waitingToPlayAtSpecifiedRate:
+            // Asked to play and waiting for the stream, which the Apple TV's transport bar does by
+            // itself when the viewer skips in a paused film: wanted before the picture moves.
+            if item != nil, !failed { playWhenReady = true }
+            noteHeading()
         case .playing:
             playWhenReady = true
         default:

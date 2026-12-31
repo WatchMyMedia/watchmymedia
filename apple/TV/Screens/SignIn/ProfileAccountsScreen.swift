@@ -380,7 +380,7 @@ struct ProfileNoteBanner: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(note.title). \(note.line)")
         .accessibilityIdentifier("profile-note")
-        .transition(.move(edge: .trailing).combined(with: .opacity))
+        .slidesIn(from: .trailing)
     }
 }
 

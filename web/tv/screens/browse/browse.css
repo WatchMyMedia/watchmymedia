@@ -135,7 +135,7 @@
 
 /* Where the grid is: a bar at its right edge (Samsung asks for one where a list runs past the screen). */
 .library-pos { position: absolute; right: calc(var(--safe-x) + 1.75rem); top: 0; bottom: var(--safe-y); width: .5rem; border-radius: .25rem; background: var(--scroll-track); }
-.library-pos i { position: absolute; left: 0; right: 0; display: block; border-radius: .25rem; background: var(--scroll-thumb); transition: top 180ms ease-out; }
+.library-pos i { position: absolute; left: 0; right: 0; top: 0; display: block; border-radius: .25rem; background: var(--scroll-thumb); transition: transform 180ms ease-out; }
 
 /* The A–Z strip at the grid's right edge, when it is sorted by title. */
 .library-strip { position: absolute; right: calc(var(--safe-x) + 1.75rem); top: 0; width: 2.5rem; z-index: 2; display: flex; flex-direction: column; align-items: center; }
@@ -186,3 +186,9 @@
 .browse-tile__btn { height: 4rem; padding: 0 1.75rem; pointer-events: none; }
 .library-counts-row { display: flex; align-items: center; gap: 1.125rem; min-height: 3.75rem; }
 .library-counts-row .tv-btn { height: 3.75rem; }
+
+/* Less motion asked for: the position bar goes to its place at once, and a title not loaded yet holds still. */
+@media (prefers-reduced-motion: reduce) {
+  .library-pos i { transition: none; }
+  .browse-slot .tv-card__art { animation: none; }
+}

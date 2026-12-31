@@ -22,7 +22,7 @@ import { problemWords } from '../../ui/problemWords'
 import { CardActions } from './CardActions'
 import { useCardActions, useFocusOnArrival, useRowCards } from './browseHooks'
 import { useEntryState } from './entryState'
-import { ALPHABET, letterCounts, letterLabel, nextLetter, PAGE_SIZE, pagesAround, slots, stepRows, stripEntry, toStrip, type LetterOffset } from './gridPages'
+import { ALPHABET, letterCounts, letterLabel, nextLetter, PAGE_SIZE, pagesAround, slots, stepRows, stripEntry, thumb, toStrip, type LetterOffset } from './gridPages'
 import {
   chooseFilter, choicesFrom, countsLine, decadeLabel, DEFAULT_CHOICES, FILTER_ROW_LABEL, filterChoices, filterRows, filterRowValue, filterSummary, genreChips, gridGroup, gridLine,
   gridQuery, libraryNoun, narrowed, narrowedLine, nothingMatches, ratingLabel, rowFilter, sortLabel, type FilterRow, type GridChoices,
@@ -259,9 +259,7 @@ function GridBody({ library, type, choices, first, focusFirst, onFocused, autoFo
     {strip && <div className="library-bubble" aria-hidden="true" style={{ top: `calc(${ALPHABET.indexOf(strip.letter)} * 1.65rem + .825rem - 3.5rem)` }}>
       <b>{strip.letter}</b><span>{`${counts.get(strip.letter) ?? 0} ${(counts.get(strip.letter) ?? 0) === 1 ? noun : `${noun}s`}`}</span>
     </div>}
-    {!byTitle && rowCount > 2 && <div className="library-pos" role="img" aria-label={`Row ${atRow + 1} of ${rowCount}`}>
-      <i style={{ height: `${Math.max(6, 200 / rowCount)}%`, top: `${(Math.min(atRow, rowCount - 2) / rowCount) * 100}%` }}/>
-    </div>}
+    {!byTitle && rowCount > 2 && <PositionBar row={atRow} rows={rowCount}/>}
   </div>
 }
 
@@ -309,10 +307,14 @@ function MergedGridBody({ library, choices, grid, focusFirst, onFocused, autoFoc
             onPress={actions.press && (() => run(actions.press))} onHold={actions.hold && (() => run(actions.hold))}/>
         </div>
       }}/>
-    {rowCount > 2 && <div className="library-pos" role="img" aria-label={`Row ${atRow + 1} of ${rowCount}${grid.hasMore ? ' so far' : ''}`}>
-      <i style={{ height: `${Math.max(6, 200 / rowCount)}%`, top: `${(Math.min(atRow, rowCount - 2) / rowCount) * 100}%` }}/>
-    </div>}
+    {rowCount > 2 && <PositionBar row={atRow} rows={rowCount} soFar={grid.hasMore}/>}
   </div>
+}
+
+/** Where the grid is: a bar at its right edge, as long as the two rows in view are of all `rows`. */
+function PositionBar({ row, rows, soFar }: { row: number; rows: number; soFar?: boolean }) {
+  const { height, down } = thumb(row, rows)
+  return <div className="library-pos" role="img" aria-label={`Row ${row + 1} of ${rows}${soFar ? ' so far' : ''}`}><i style={{ height: `${height}%`, transform: `translateY(${down}%)` }}/></div>
 }
 
 /** A merged card's key: its server's id with its own, as ids are each server's own. */

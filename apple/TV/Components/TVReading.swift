@@ -45,6 +45,7 @@ struct TVReadingBody<Content: View, Action: Hashable>: View {
     /// The action that last had focus, and the one focus came into the text from.
     @State private var lastAction: Action?
     @State private var cameFrom: Action?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How far the focused plate reaches past the text at each side.
     private static var inset: CGFloat { 16 }
@@ -132,7 +133,7 @@ struct TVReadingBody<Content: View, Action: Hashable>: View {
         switch from.press(press) {
         case .scroll(let y):
             aim = y
-            withAnimation(.easeInOut(duration: 0.3)) { position.scrollTo(y: y) }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { position.scrollTo(y: y) }
             return true
         case .leave:
             guard press == .down, let actions, let back = cameFrom ?? lastAction else { return false }
