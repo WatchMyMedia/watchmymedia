@@ -272,13 +272,67 @@ describe('one person', () => {
     expect(d.words().match(/It’s back as it was/g)).toHaveLength(1)
   })
 
-  it('Live TV says another admin changed their limits, and is back on', async () => {
-    server.on('PUT', '/api/users/{id}/limits', () => refuse(409, 'someone else changed these limits'))
-    await draw(<PersonPage id={2} />)
+  describe('Live TV, when another admin saved their limits first', () => {
     const live = 'Sam can watch Live TV'
-    await press(toggle(live))
-    expect(rowOf(toggle(live), 'Live TV')).toContain('Another admin changed Sam’s limits a moment ago. It’s back as it was.')
-    expect(on(toggle(live))).toBe(true)
+    /** A server that has `theirs` by now, and keeps a save only when it was made on what it has. */
+    const elsewhere = (theirs: UserLimits | undefined) => {
+      let kept: UserLimits | undefined = limits
+      const versions: (number | undefined)[] = []
+      server.on('GET', '/api/users/{id}/limits', () => ({ status: 200, body: { userId: 2, folders: [], library: { movies: 8, shows: 2 }, visible: { movies: 6, shows: 2 }, undecidedFolders: 0, limits: kept } }))
+      server.on('PUT', '/api/users/{id}/limits', ({ body }) => {
+        const sent = body as UserLimits
+        versions.push(sent.version)
+        if (sent.version !== kept?.version) return refuse(409, 'someone else changed these limits')
+        kept = { ...sent, version: (kept?.version ?? 0) + 1 }
+        return { status: 200, body: { userId: 2, folders: [], library: { movies: 8, shows: 2 }, visible: { movies: 6, shows: 2 }, undecidedFolders: 0, limits: kept } }
+      })
+      return { versions, change: () => { kept = theirs }, kept: () => kept }
+    }
+
+    it('says so, shows theirs, and saves on them at the next press', async () => {
+      const s = elsewhere({ ...limits, version: 5, ratingBand: 'littleKids' })
+      const d = await draw(<PersonPage id={2} />)
+      s.change()
+      await press(toggle(live))
+      expect(rowOf(toggle(live), 'Live TV')).toContain('Another admin changed Sam’s limits a moment ago, so yours wasn’t saved. This page shows theirs now.')
+      expect(d.words()).not.toContain('back as it was')
+      expect(on(toggle(live))).toBe(true)
+      await press(toggle(live))
+      expect(s.versions).toEqual([4, 5])
+      expect(s.kept()).toMatchObject({ liveTv: false, ratingBand: 'littleKids' })
+      expect(rowOf(toggle(live), 'Live TV')).toContain('Saved. Sam can’t watch Live TV now.')
+      expect(on(toggle(live))).toBe(false)
+    })
+
+    it('shows their choice where they changed the same switch', async () => {
+      const s = elsewhere({ ...limits, version: 5, liveTv: false })
+      await draw(<PersonPage id={2} />)
+      s.change()
+      await press(toggle(live))
+      expect(on(toggle(live))).toBe(false)
+      expect(rowOf(toggle(live), 'Live TV')).toContain('This page shows theirs now.')
+    })
+
+    it('says in a banner that they removed the limits, since the row goes with them', async () => {
+      const s = elsewhere(undefined)
+      const d = await draw(<PersonPage id={2} />)
+      s.change()
+      await press(toggle(live))
+      expect(d.words()).toContain('Another admin removed Sam’s limits a moment ago')
+      expect(d.words()).toContain('Your change wasn’t saved. Sam can watch everything on this server now.')
+      expect(document.querySelector(`[aria-label="${live}"]`)).toBeNull()
+    })
+
+    it('says so for the whole section when theirs can’t be read, with a way to try again', async () => {
+      const s = elsewhere({ ...limits, version: 5 })
+      const d = await draw(<PersonPage id={2} />)
+      s.change()
+      server.on('GET', '/api/users/{id}/limits', () => refuse(500, 'the database is busy'))
+      await press(toggle(live))
+      expect(d.words()).toContain('Couldn’t read what Sam can watch')
+      expect(d.words()).toContain('Nothing has changed for Sam.')
+      expect(d.button('Try again')).toBeDefined()
+    })
   })
 })
 
@@ -298,6 +352,54 @@ describe('Watch history', () => {
     expect(rowOf(toggle(name), name)).toContain('Saved.')
     expect(on(toggle(name))).toBe(false)
     expect(before).not.toContain('Sav')
+  })
+
+  describe('two rows changed together', () => {
+    const everyone = 'Let everyone see what’s playing'
+    const together = async (answers: ((kept: object) => ReturnType<typeof refuse> | undefined)[]) => {
+      let activity = { groupPlays: true, household: false, minPlaySeconds: 60, retentionDays: 0, trimStats: false }
+      const sent: object[] = []
+      const replies = answers.map(() => held())
+      server.on('GET', '/api/settings', () => ({ status: 200, body: { ...recorded.settings, activity } }))
+      server.on('PUT', '/api/settings', async ({ body }) => {
+        const n = sent.push((body as { activity: object }).activity) - 1
+        await replies[n].wait
+        const no = answers[n](activity)
+        if (no) return no
+        activity = { ...activity, ...sent[n] }
+        return { status: 200, body: { ...recorded.settings, activity } }
+      })
+      await draw(<HistorySettings />)
+      await pick('Keep plays longer than', '0')
+      await press(toggle(everyone))
+      return { sent, replies, kept: () => activity }
+    }
+
+    it('are saved one after the other, and the second carries what the first changed', async () => {
+      const { sent, replies, kept } = await together([() => undefined, () => undefined])
+      // Both rows say Saving… at once, though the second waits its turn.
+      expect(sent).toHaveLength(1)
+      expect(rowOf(select('Keep plays longer than'), 'Keep plays')).toContain('Saving…')
+      expect(rowOf(toggle(everyone), everyone)).toContain('Saving…')
+      await replies[0].go()
+      expect(sent).toHaveLength(2)
+      expect(sent[1]).toMatchObject({ minPlaySeconds: 0, household: true })
+      await replies[1].go()
+      expect(kept()).toMatchObject({ minPlaySeconds: 0, household: true })
+      expect(select('Keep plays longer than').value).toBe('0')
+      expect(on(toggle(everyone))).toBe(true)
+      expect(rowOf(toggle(everyone), everyone)).toContain('Saved.')
+    })
+
+    it('leave the second to save by itself when the first is refused', async () => {
+      const { sent, replies, kept } = await together([() => refuse(500, 'the database is busy'), () => undefined])
+      await replies[0].go()
+      expect(sent[1]).toMatchObject({ minPlaySeconds: 60, household: true })
+      await replies[1].go()
+      expect(kept()).toMatchObject({ minPlaySeconds: 60, household: true })
+      expect(rowOf(select('Keep plays longer than'), 'Keep plays')).toContain('The database is busy. It’s back as it was.')
+      expect(rowOf(toggle(everyone), everyone)).toContain('Saved.')
+    })
   })
 })
 

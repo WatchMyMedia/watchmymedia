@@ -399,7 +399,10 @@ the user asks in this conversation; see Authority in the root file.
   Saving is drawn once, so it reads the same on every page. A switch or a
   choice saves at once and says so in its row, through `useInstantSave` (one
   row) or `useInstantSaves` (several, by key) and `SaveNote`, with the
-  control showing the new value while it saves (`shown`). Typed fields, and
+  control showing the new value while it saves (`shown`). Where a save is
+  refused because someone else saved first, read theirs before saying so (its
+  `why` can say what the row shows `now`); where rows are saved as one block,
+  send them one at a time (`useUpdateActivitySettings`). Typed fields, and
   choices that depend on each other, are a draft: the page calls `useDraft`
   (`src/components/settings/drafts.ts`) with the draft's name, whether it
   differs from what is saved, and how to save and discard it, and draws no

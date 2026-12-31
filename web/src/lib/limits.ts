@@ -449,7 +449,12 @@ export type LimitsRefusal = { title: string; text: string; reload?: boolean; ste
 export function limitsRefusal(error: unknown, name: string, what: 'save' | 'remove' | 'title', before: 'everything' | 'as before'): LimitsRefusal {
   if (error instanceof ApiError) {
     if (problemOf(error) === 'limits-changed' || (error.status === 409 && /someone else changed/i.test(error.message)))
-      return { title: `Another admin changed ${possessive(name)} limits a moment ago`, text: 'Yours weren’t saved. Reload to see theirs, then make your changes again.', reload: true }
+      return {
+        title: `Another admin changed ${possessive(name)} limits a moment ago`,
+        // A title by name is set on whatever the limits are, so it can simply be chosen again.
+        text: what === 'title' ? 'Your choice wasn’t saved. Try again to make it over theirs.' : 'Yours weren’t saved. Reload to see theirs, then make your changes again.',
+        reload: true,
+      }
     if (error.status === 409 && /admin/i.test(error.message)) return { title: 'Admins can’t be limited', text: 'An admin manages everything, so a limit would do nothing. Nothing was saved.' }
     if (error.status === 404) return { title: `${name} isn’t on this server any more`, text: 'They were deleted, so there are no limits to change.' }
     if (error.status === 422) {
