@@ -2,7 +2,7 @@
 import { act, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConfirmationCancelled } from '../../api/withConfirm'
-import { dialog, draw, pass, person, press, saveBar, settle, type, type Drawn } from '../../testing/press'
+import { dialog, draw, pass, person, press, saveBar, settle, type, type Drawn, isOff } from '../../testing/press'
 import { Changed, SaveBarHost, SavedLine } from './SaveBar'
 import { saveOnEnter, useDraft, type DraftFix } from './drafts'
 import { SAVE_BAR_SLOT } from './saveBarSlot'
@@ -162,7 +162,7 @@ describe('The save bar, from a page that only declares its drafts', () => {
     const d = await page()
     await type(d.input(NAME), 'bad')
     expect(barWords()).toBe('Unsaved changes Server name Fix the name first. Discard Save')
-    expect((d.button('Save') as HTMLButtonElement).disabled).toBe(true)
+    expect(isOff(d.button('Save'))).toBe(true)
     await press(d.button('Save'))
     expect(sent).toEqual([])
   })
@@ -305,4 +305,56 @@ describe('Where the bar is drawn', () => {
     expect(bar()).not.toBeNull()
     expect(document.getElementById(SAVE_BAR_SLOT)).toBeNull()
   })
+})
+
+describe('Where the focus goes', () => {
+  /** Reaches a button of the bar from the field, as Tab does. */
+  const tabTo = async (from: HTMLElement, to: HTMLElement) => {
+    await act(async () => { from.focus(); to.focus() })
+    await settle()
+  }
+
+  it('stays on the button through a save that is refused, which is Try again by then', async () => {
+    refuse[NAME] = new Error('The server said no.')
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    const save = d.button('Save')
+    await tabTo(d.input(NAME), save)
+    await press(save)
+    expect(barWords()).toBe('Not saved The server said no. Discard Try again')
+    expect(document.activeElement).toBe(d.button('Try again'))
+  })
+
+  it('returns to where it came from when Saved takes the buttons away', async () => {
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    await tabTo(d.input(NAME), d.button('Save'))
+    await press(d.button('Save'))
+    expect(barWords()).toBe('Saved The apps see the new name within a minute.')
+    expect(document.activeElement).toBe(d.input(NAME))
+  })
+
+  it('returns to where it came from when Discard takes the bar away', async () => {
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    await tabTo(d.input(NAME), d.button('Discard'))
+    await press(d.button('Discard'))
+    expect(bar()).toBeNull()
+    expect(document.activeElement).toBe(d.input(NAME))
+  })
+
+  it('brings nothing back after a press of the pointer, which on a phone would open the keyboard again', async () => {
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    const save = d.button('Save')
+    await act(async () => {
+      d.input(NAME).focus()
+      save.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      save.focus()
+    })
+    await press(save)
+    expect(barWords()).toBe('Saved The apps see the new name within a minute.')
+    expect(document.activeElement).not.toBe(d.input(NAME))
+  })
+
 })

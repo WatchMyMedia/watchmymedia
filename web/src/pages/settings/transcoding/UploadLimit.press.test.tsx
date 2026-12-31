@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CONFIRM_PASSWORD_TYPE } from '../../../api/withConfirm'
 import { SaveBarHost } from '../../../components/settings/SaveBar'
-import { draw, fakeServer, key, pass, person, press, type, type Drawn, saveBar } from '../../../testing/press'
+import { draw, fakeServer, key, pass, person, press, type, type Drawn, saveBar, isOff } from '../../../testing/press'
 import { UploadLimitPage } from './UploadLimit'
 
 // The remote upload limit: one draft, held to the revision it was started
@@ -92,7 +92,7 @@ describe('Remote upload limit', () => {
     const d = await page()
     await type(limit(d), '35 or so')
     expect(bar()).toBe('Unsaved changes Remote upload limitFix the limit first.DiscardSave')
-    expect((d.button('Save') as HTMLButtonElement).disabled).toBe(true)
+    expect(isOff(d.button('Save'))).toBe(true)
     await key(limit(d), 'Enter')
     expect(s.sent()).toEqual([])
   })

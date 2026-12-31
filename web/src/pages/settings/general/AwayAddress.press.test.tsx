@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url":"https://tv.example.net/"}
 import { beforeEach, describe, expect, it } from 'vitest'
-import { draw, fakeServer, key, leave, person, press, settle, type, saveBar } from '../../../testing/press'
+import { draw, fakeServer, key, leave, person, press, settle, type, saveBar, isOff } from '../../../testing/press'
 import { SaveBarHost } from '../../../components/settings/SaveBar'
 import { GeneralHub } from './Hub'
 
@@ -34,7 +34,7 @@ const bar = () => saveBar()?.textContent ?? ''
 /** The words of one section, so that what is said beside a field isn't taken from the bar. */
 const section = (setting: string) => document.querySelector(`[data-setting="${setting}"]`)!.textContent
 const heading = () => document.querySelector('[data-setting="away-address"] h3')!.textContent!.trim()
-const off = (b: Element) => (b as HTMLButtonElement).disabled
+const off = isOff
 
 describe('Settings › General: the server’s name', () => {
   it('is named in the bar and marked while it differs, and Discard brings back the one kept', async () => {

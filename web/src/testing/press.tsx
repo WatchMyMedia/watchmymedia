@@ -254,6 +254,9 @@ export async function choose(name: string | RegExp) {
 /** The save bar at the foot of a Settings page, where `SaveBarHost` is drawn and something is unsaved, saving or just saved. */
 export const saveBar = () => document.querySelector<HTMLElement>('[role="region"]')
 
+/** Whether a button says it can't be pressed: the save bar's say so and keep the focus, others are disabled. */
+export const isOff = (button: Element) => button.getAttribute('aria-disabled') === 'true' || (button as HTMLButtonElement).disabled
+
 /** The open dialog, and the button of it whose words start so. */
 export const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
 export async function answerDialog(name: RegExp) {

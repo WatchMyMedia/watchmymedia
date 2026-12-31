@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useBlocker } from '@tanstack/react-router'
 import { shouldAskToLeave } from '../../lib/drafts'
@@ -31,6 +31,9 @@ export function SavedLine({ draft, className = 'mt-2' }: { draft: Draft; classNa
   return <p className={`settings-fade text-sm text-emerald-300 ${className}`}><DoneTick />Saved.{draft.saved && ` ${draft.saved}`}</p>
 }
 
+/** A focus this soon after a press of the pointer came from that press. */
+const POINTER_MS = 500
+
 const still = () => () => {}
 const findSlot = () => document.getElementById(SAVE_BAR_SLOT)
 const noSlot = () => null
@@ -60,6 +63,19 @@ export function SaveBarHost() {
 
   // Saved leaves with the page it was said on.
   useEffect(() => dismissSaved, [])
+
+  // The focus never ends on nothing. When the button that held it goes as the
+  // bar changes (Saved has none) or the bar itself goes (Discard), the focus
+  // returns to where it came to the bar from. A press of the pointer brings
+  // nothing back: on a phone that would open the keyboard again.
+  const wrap = useRef<HTMLDivElement>(null)
+  const focus = useRef<{ inside: boolean; from: HTMLElement | null; pointerAt: number }>({ inside: false, from: null, pointerAt: -Infinity })
+  useLayoutEffect(() => {
+    const f = focus.current
+    if (!f.inside || wrap.current?.contains(document.activeElement)) return
+    f.inside = false
+    if (f.from?.isConnected) f.from.focus()
+  })
 
   // Ctrl+S, or ⌘S on a Mac, saves while the bar has something to save; otherwise the browser keeps the key.
   useEffect(() => {
@@ -96,7 +112,18 @@ export function SaveBarHost() {
 
   const drawn = bar && (
     <div className="pointer-events-none md:pb-4">
-      <div style={column} className="max-md:ml-0! max-md:w-full!">
+      <div
+        ref={wrap}
+        style={column}
+        className="max-md:ml-0! max-md:w-full!"
+        onPointerDown={(e) => { focus.current.pointerAt = e.timeStamp }}
+        onFocus={(e) => {
+          const f = focus.current
+          if (!f.inside) f.from = e.timeStamp - f.pointerAt > POINTER_MS && e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null
+          f.inside = true
+        }}
+        onBlur={(e) => { focus.current.inside = e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget) }}
+      >
         <TheBar bar={bar} />
       </div>
     </div>
@@ -140,23 +167,22 @@ function act(a: BarAct) {
 
 function TheBar({ bar }: { bar: Bar }) {
   const { away, confirmed } = useAway()
-  // Saved goes after a moment, but not from under the pointer or the focus.
-  const [held, setHeld] = useState(false)
-  const passing = bar.tone === 'ok' && bar.buttons.length === 0 && !held
+  // Saved goes after a moment, but not from under the pointer: it looks again a moment later.
+  const root = useRef<HTMLDivElement>(null)
+  const passing = bar.tone === 'ok' && bar.buttons.length === 0
   useEffect(() => {
     if (!passing) return
-    const timer = window.setTimeout(dismissSaved, SAVED_MS)
-    return () => window.clearTimeout(timer)
+    const timer = window.setInterval(() => {
+      if (!root.current?.matches(':hover')) dismissSaved()
+    }, SAVED_MS)
+    return () => window.clearInterval(timer)
   }, [passing, bar.what])
   const lock = bar.guarded && away && !confirmed
   return (
     <div
+      ref={root}
       role="region"
       aria-label={bar.head}
-      onPointerEnter={() => setHeld(true)}
-      onPointerLeave={() => setHeld(false)}
-      onFocus={() => setHeld(true)}
-      onBlur={() => setHeld(false)}
       className={`settings-fade pointer-events-auto flex flex-col gap-x-3.5 gap-y-2 border-t px-4 py-2.5 text-sm shadow-[0_-8px_30px_rgba(0,0,0,.45)] md:flex-row md:flex-wrap md:items-center md:rounded-xl md:border md:py-2.5 md:pr-3 md:pl-[18px] md:shadow-[0_18px_40px_rgba(0,0,0,.6)] ${look[bar.tone]}`}
     >
       <div role={bar.tone === 'err' ? 'alert' : undefined} className="min-w-0 md:flex-[1_1_12rem]">
@@ -173,7 +199,8 @@ function TheBar({ bar }: { bar: Bar }) {
       {lock && <GuardedCaption className="text-yellow-800!" />}
       {bar.buttons.length > 0 && (
         <div className="flex gap-2 md:ml-auto md:flex-none">
-          {bar.buttons.map((b) => <BarButtonView key={b.label} button={b} lock={!!b.guarded && lock} />)}
+          {/* By place, so Save is the same button when it turns into Try again, and keeps the focus. */}
+          {bar.buttons.map((b, i) => <BarButtonView key={i} button={b} lock={!!b.guarded && lock} />)}
         </div>
       )}
     </div>
@@ -182,12 +209,13 @@ function TheBar({ bar }: { bar: Bar }) {
 
 function BarButtonView({ button, lock }: { button: BarButton; lock: boolean }) {
   return (
+    // Off is said, not set: a button that is disabled while it holds the focus drops it.
     <button
       type="button"
-      disabled={button.disabled}
+      aria-disabled={button.disabled || undefined}
       aria-busy={button.busy || undefined}
-      onClick={() => act(button.act)}
-      className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md border px-3.5 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-55 md:min-h-[36px] md:flex-none ${button.primary ? 'border-brand bg-brand font-semibold text-white' : 'border-neutral-400 bg-white text-neutral-900'}`}
+      onClick={() => { if (!button.disabled) act(button.act) }}
+      className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md border px-3.5 whitespace-nowrap aria-disabled:cursor-not-allowed aria-disabled:opacity-55 md:min-h-[36px] md:flex-none ${button.primary ? 'border-brand bg-brand font-semibold text-white' : 'border-neutral-400 bg-white text-neutral-900'}`}
     >
       {button.busy ? <Spinner /> : lock && <LockIcon />}
       {button.label}
