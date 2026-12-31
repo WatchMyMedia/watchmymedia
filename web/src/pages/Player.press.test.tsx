@@ -753,6 +753,24 @@ describe('Fix timing', () => {
     expect(video.at.position).toBe(11)
   })
 
+  it('brings the answer into view, and only the answer to a press', async () => {
+    const into = vi.fn<(this: Element, o?: unknown) => void>()
+    const had = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (o) { into.call(this, o) }
+    try {
+      const p = await watching()
+      expect(into).not.toHaveBeenCalled()
+      await press(p.button(FIX))
+      expect(into).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
+      expect(into.mock.contexts[0]).toHaveProperty('textContent', 'Fixed for everyone.')
+      await press(track('Spanish'))
+      await press(track('English'))
+      expect(into).toHaveBeenCalledTimes(1)
+    } finally {
+      Element.prototype.scrollIntoView = had
+    }
+  })
+
   it('Use original timing brings the old cues back for everyone, with the timing set by hand on them', async () => {
     tracks = [{ ...came, timingMs: 400 }, inside]
     server.on('PUT', SYNC, () => ({ status: 200, body: { track: { ...came, timingMs: 400 } } }))

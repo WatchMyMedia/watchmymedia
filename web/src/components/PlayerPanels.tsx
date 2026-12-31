@@ -300,6 +300,13 @@ const FIX_TONE = { busy: 'text-neutral-400', ok: 'text-emerald-300', plain: 'tex
 function FixBlock({ fix }: { fix: TimingFix }) {
   const busy = fix.state === 'checking' || fix.state === 'restoring'
   const said = fix.state && fix.state !== 'restoring' ? FIX_WORDS[fix.state] : undefined
+  // The answer is the last thing in the panel, often past its edge.
+  const answer = useRef<HTMLParagraphElement>(null)
+  const wasBusy = useRef(busy)
+  useEffect(() => {
+    if (wasBusy.current && !busy) answer.current?.scrollIntoView({ block: 'nearest' })
+    wasBusy.current = busy
+  }, [busy])
   return (
     <div className="flex flex-col items-start border-t border-line-2 pt-3">
       {fix.fixed && <b id="player-fix-title" className="mb-[7px] text-sm font-semibold">{FIXED_TITLE}</b>}
@@ -315,7 +322,7 @@ function FixBlock({ fix }: { fix: TimingFix }) {
       </button>
       <p id="player-fix-help" className="mt-[7px] text-[12.5px] leading-[1.45] text-neutral-400">{fix.fixed ? ORIGINAL_HELP : FIX_HELP}</p>
       {/* There before it says anything, so a screen reader hears each answer. */}
-      <p role="status" className={`mt-[7px] text-[12.5px] leading-[1.45] empty:mt-0 ${said ? FIX_TONE[said.tone] : ''}`}>
+      <p ref={answer} role="status" className={`mt-[7px] text-[12.5px] leading-[1.45] empty:mt-0 ${said ? FIX_TONE[said.tone] : ''}`}>
         {said && (
           <span className="flex items-center gap-1.5">
             {said.tone === 'busy' && <Spin />}

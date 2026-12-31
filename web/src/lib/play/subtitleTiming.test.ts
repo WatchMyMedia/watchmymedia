@@ -249,6 +249,37 @@ describe('subtitle timing', () => {
     expect(calls.map((c) => c.kind)).toEqual(['reset', 'reset'])
   })
 
+  it('keeps a timing set in this play when the track is picked again', async () => {
+    const { t, calls } = setUp()
+    const other = { fileId: 7, trackId: 's9' }
+    t.track(track, { timingMs: 0 })
+    t.step(1)
+    t.track(other, { timingMs: 500 })
+    calls[0].resolve({ timingMs: 100, timingShared: false })
+    await flush()
+    expect(t.view().ms).toBe(500)
+    // The decision is still the one the play began with.
+    t.track(track, { timingMs: 0 })
+    expect(t.view()).toMatchObject({ ms: 100, status: 'idle', canReset: true })
+    // A newer one wins.
+    t.track(track, { timingMs: 700 })
+    expect(t.view().ms).toBe(700)
+  })
+
+  it('says a save failed once its track is picked again', async () => {
+    const { t, calls } = setUp()
+    t.track(track, {})
+    t.step(1)
+    t.track({ fileId: 7, trackId: 's9' }, {})
+    calls[0].reject(new Error('offline'))
+    await flush()
+    expect(t.view().status).toBe('idle')
+    t.track(track, {})
+    expect(t.view()).toMatchObject({ ms: 100, status: 'failed' })
+    t.retry()
+    expect(calls[1]).toMatchObject({ kind: 'save', target: track, ms: 100 })
+  })
+
   it('does nothing without a track', () => {
     const { t, calls, timers } = setUp(true)
     t.track(undefined, undefined)
