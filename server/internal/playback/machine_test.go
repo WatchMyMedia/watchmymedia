@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -217,10 +218,14 @@ type placerFunc func(ctx context.Context, play Play) (*Placement, error)
 
 func (f placerFunc) Place(ctx context.Context, play Play) (*Placement, error) { return f(ctx, play) }
 
-// placeOn makes m place every play on machine, counting the places given back.
+// placeOn makes m place every play on machine but one that avoids it,
+// counting the places given back.
 func placeOn(m *Manager, machine *remoteMachine) *atomic.Int32 {
 	var freed atomic.Int32
-	m.SetPlacer(placerFunc(func(context.Context, Play) (*Placement, error) {
+	m.SetPlacer(placerFunc(func(_ context.Context, play Play) (*Placement, error) {
+		if slices.Contains(play.Avoid, Machine(machine)) {
+			return nil, nil
+		}
 		return NewPlacement(machine, machine.caps, func() { freed.Add(1) }), nil
 	}))
 	return &freed
