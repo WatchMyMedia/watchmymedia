@@ -196,6 +196,18 @@ private enum class PanelArea(val timing: Boolean, val ok: String) {
 internal const val PANEL_DIM = 0.45f
 internal const val TIMING_DIM = 0.35f
 
+/**
+ * How dark the video is beside [section]. Quality's menu leaves it as it is:
+ * what is being chosen is how it looks. [timing], that the subtitles' timing
+ * has focus, counts only beside its own panel, which goes without saying
+ * that it no longer has.
+ */
+internal fun pickerDim(section: PickerSection?, timing: Boolean): Float = when (section?.panel) {
+    PickerSection.Quality -> 0f
+    PickerSection.Audio -> if (timing) TIMING_DIM else PANEL_DIM
+    else -> PANEL_DIM
+}
+
 /** A row of a panel: the choice and its words under it, a gold tick when it is the one in use. Dimmed when it can't be chosen. */
 @Composable
 private fun PickerOption(row: PickerRow, onClick: () -> Unit, modifier: Modifier = Modifier) {

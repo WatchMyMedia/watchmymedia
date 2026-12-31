@@ -369,16 +369,6 @@ private fun HeldKey(forward: Boolean, does: String) {
 
 private val Tabular = TvType.Second.copy(fontFeatureSettings = "tnum")
 
-/** How wide each control's value may be, so that a long one never moves the controls after it. Next episode, at the far end with none after it, takes the room there is. */
-private object ValueWidth {
-    val Episodes = 118.dp
-    val Tracks = 240.dp
-
-    /** "Auto · 1080p", the longest there is. */
-    val Quality = 144.dp
-    val Info = 176.dp
-}
-
 /**
  * The buttons under the scrubber: Pause, Go live, Episodes, Audio &
  * subtitles, Quality and Playback info, then Next episode at the far end,
@@ -418,22 +408,22 @@ private fun TransportRow(state: PlayerUiState, progress: () -> PlaybackProgress,
         if (episodes != null && episodesFocus != null) {
             PlayerControl(
                 "Episodes", actions.onOpenEpisodes, Modifier.focusRequester(episodesFocus),
-                icon = WmmIcons.Episodes, value = episodes, maxValueWidth = ValueWidth.Episodes, open = opened?.control === episodesFocus,
+                icon = WmmIcons.Episodes, value = episodes, open = opened?.control === episodesFocus,
             )
         }
         if (offersTracks(tracks)) {
             PlayerControl(
                 "Audio & subtitles", { actions.onOpenPicker(PickerSection.Audio) }, Modifier.focusRequester(tracksFocus),
-                icon = WmmIcons.Subtitles, value = tracksSummary(tracks), maxValueWidth = ValueWidth.Tracks, open = opened?.control === tracksFocus,
+                icon = WmmIcons.Subtitles, value = tracksSummary(tracks), valueCuts = true, open = opened?.control === tracksFocus,
             )
         }
         PlayerControl(
             "Quality", { actions.onOpenPicker(PickerSection.Quality) }, Modifier.focusRequester(qualityFocus),
-            icon = WmmIcons.Quality, value = qualitySummary(tracks), maxValueWidth = ValueWidth.Quality, open = opened?.control === qualityFocus, anchor = focus.quality,
+            icon = WmmIcons.Quality, value = qualitySummary(tracks), open = opened?.control === qualityFocus, anchor = focus.quality,
         )
         PlayerControl(
             "Playback info", { actions.onOpenPicker(PickerSection.Info) }, Modifier.focusRequester(infoFocus),
-            icon = WmmIcons.Info, value = playbackSummary(tracks), maxValueWidth = ValueWidth.Info, open = opened?.control === infoFocus,
+            icon = WmmIcons.Info, value = playbackSummary(tracks), open = opened?.control === infoFocus,
         )
         state.nextEpisode?.let { next ->
             PlayerControl("Next episode", actions.onPlayNext, icon = WmmIcons.Next, value = next.cardTitle, atEnd = true)

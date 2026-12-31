@@ -68,7 +68,7 @@ private val RingGap = 4.dp
 /** OK held on a player's control: the words and the shape under them sink together. */
 private val ControlPress = PressLook(0.99f, inMs = 80)
 
-/** Where one control is in its group; nothing is composed again when it moves. */
+/** Where one control is in its group, and nowhere once it has gone; nothing is composed again when it moves. */
 @Stable
 internal class ControlAnchor {
     var bounds by mutableStateOf<Rect?>(null)
@@ -228,6 +228,8 @@ internal fun RingTarget(
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
+    // A row that comes back may have moved while it was away: what opens with it must not go by the old place.
+    DisposableEffect(anchor) { onDispose { anchor.bounds = null } }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     FocusableBox(

@@ -2,6 +2,7 @@ package media.watchmy.client.tv.live
 
 import android.text.format.DateFormat
 import android.view.KeyEvent as AndroidKey
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
@@ -63,6 +64,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.isFocused
@@ -485,6 +487,47 @@ class LiveTVScreenTest {
         compose.onNode(hasText("8 Mbps")).assertDoesNotExist()
         compose.onNodeWithTag(PLAYER_CONTROLS).assertDoesNotExist()
         assertEquals("Back closed the menu, not the player", 0, controller.stops)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `a pause under Quality's menu keeps the controls once the menu closes, and the menu stays where it opened`() {
+        val controller = RecordingController()
+        showPlayer(controller)
+        // With real text, which this needs for its widths, the window starts as a touch screen's, where a button takes no focus.
+        compose.runOnUiThread { compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0).requestFocusFromTouch() }
+        fun place() = compose.onNode(isFocused()).fetchSemanticsNode().boundsInRoot
+        press(Key.Menu)
+        val opened = place()
+        // Go live's value under the menu goes from You're live to Behind, which moves Quality.
+        native(AndroidKey.KEYCODE_MEDIA_PLAY_PAUSE)
+        assertEquals(PlayerStatus.Paused, controller.state.value.status)
+        compose.onNode(isFocused()).assert(hasText("1080p") and hasText("8 Mbps"))
+        assertEquals(opened, place())
+        press(Key.Back)
+        compose.onNode(hasText("8 Mbps")).assertDoesNotExist()
+        compose.onNodeWithTag(PLAYER_CONTROLS).assertExists()
+        compose.onNode(isFocused()).assert(hasText("Quality") and hasText("1080p"))
+        press(Key.DirectionCenter)
+        assertTrue("the control had moved under it", place().left < opened.left)
+    }
+
+    @Test fun `Quality's menu opens over its control where that is now, not where it was when the controls were last up`() {
+        val controller = RecordingController()
+        showPlayer(controller)
+        fun place() = compose.onNode(isFocused()).fetchSemanticsNode().boundsInRoot
+        press(Key.Menu)
+        val live = place()
+        press(Key.Back)
+        // It falls behind with the controls away: Go live's value is shorter, so Quality is further to the left.
+        compose.runOnIdle { controller.state.value = controller.state.value.copy(atLiveEdge = false) }
+        press(Key.Menu)
+        val behind = place()
+        assertTrue("$behind is to the left of $live", behind.left < live.left)
+        press(Key.Back)
+        press(Key.DirectionCenter)
+        repeat(3) { press(Key.DirectionRight) }
+        press(Key.DirectionCenter)
+        assertEquals("the same as from the control itself", behind, place())
     }
 
     @Test fun `the live controls say what each is set to`() {

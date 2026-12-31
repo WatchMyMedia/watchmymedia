@@ -92,6 +92,15 @@ class PlayerLabelsTest {
     }
 
     @Test
+    fun thePictureIsLighterBesideTheTimingOnly() {
+        assertEquals(TIMING_DIM, pickerDim(PickerSection.Audio, timing = true))
+        assertEquals(TIMING_DIM, pickerDim(PickerSection.Subtitles, timing = true))
+        assertEquals(PANEL_DIM, pickerDim(PickerSection.Subtitles, timing = false))
+        assertEquals("Audio & subtitles closed from its timing, then this opened", PANEL_DIM, pickerDim(PickerSection.Info, timing = true))
+        assertEquals("what is being chosen is how it looks", 0f, pickerDim(PickerSection.Quality, timing = true))
+    }
+
+    @Test
     fun pickerSectionsLeaveOutEmptyOnes() {
         assertEquals(listOf(PickerSection.Audio, PickerSection.Subtitles), pickerSections(state).map { it.first })
         assertEquals(emptyList<PickerSection>(), pickerSections(PlayerTracks()).map { it.first })
