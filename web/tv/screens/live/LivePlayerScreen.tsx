@@ -269,6 +269,8 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
   const showBanner = !!channel && !problem && !prompt && (banner || controls || changing) && panel !== 'onNow' && !guideOpen
   // Under Quality's menu they stay, stepped back.
   const controlsShown = playing && controls && (!panel || panel === 'quality') && !problem && !prompt
+  // It needs the top shade, over a bright picture, with the banner as with the controls.
+  const clockShown = (showBanner || controlsShown) && !(changing && changedFrom)
   const number = state.number
   const typed = number ? matchWords(state.channels, number.digits, now) : undefined
   const note = state.paused && state.pauseLeftSeconds !== undefined ? `Paused. The tuner is given back in ${Math.floor(state.pauseLeftSeconds / 60)}:${String(state.pauseLeftSeconds % 60).padStart(2, '0')}.`
@@ -282,10 +284,10 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
   return <div className={`live-player lp${backdrop && !guideOpen ? ' live-player--backdrop' : ''}${tuning && !state.holding ? ' live-player--tuning' : ''}`} style={backdrop}>
     {(changing || changeFailed) && !guideOpen && <div className="lp-dim" aria-hidden="true"/>}
     {(showBanner || controlsShown) && <Shade at="bottom" moves={controlsShown}/>}
-    {controlsShown && <Shade at="top"/>}
+    {(clockShown || controlsShown) && <Shade at="top" moves={controlsShown}/>}
     {tuning && !state.holding && !guideOpen && <Tuning number={channel?.number}/>}
     {changing && changedFrom && !guideOpen && panel !== 'onNow' && <StillShowing label={channelLabel(changedFrom)}/>}
-    {(showBanner || controlsShown) && !(changing && changedFrom) && <TopClock now={now} withControls={controlsShown}/>}
+    {clockShown && <TopClock now={now} withControls={controlsShown}/>}
     {note && !problem && !guideOpen && <div className="lp-toast" role="status">{note}</div>}
     {showBanner && !controlsShown && channel && <ChannelBanner channel={channel} state={state} now={now} listings={listings} tuning={tuning}
       stayOn={changing && changedFrom ? changedFrom.number : undefined}/>}

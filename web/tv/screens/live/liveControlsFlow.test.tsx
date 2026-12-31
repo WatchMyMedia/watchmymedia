@@ -18,6 +18,9 @@ async function watch() {
   close = (await openScreen(route, <PlayerScreen route={route}/>, { player })).close
   await until(() => expect(player.state).toBe('playing'))
   await until(() => expect(document.querySelector('.lp-banner')).toBeTruthy())
+  // The clock is up with a channel's banner too, and never without its shade.
+  expect(document.querySelector('.lp-clock')).toBeTruthy()
+  expect(document.querySelectorAll('.pc-shade--top')).toHaveLength(1)
   await key('Enter')
   await until(() => expect(focused()).toBe('live/play'))
   return player
