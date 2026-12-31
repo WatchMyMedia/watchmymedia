@@ -294,7 +294,7 @@ finishes, the server compares the first and last minutes of each episode with it
 neighbors to find the theme song and the end credits. That costs about a second of
 CPU per episode, at low priority, and runs once per file; turn it off with
 `scan.detect_segments: false` (or `WATCHMYMEDIA_SCAN_DETECT_SEGMENTS=false`). On a machine
-kept busy by other work at normal priority, such as a transcoder like Tdarr, low priority can
+kept busy by other work at normal priority, such as another transcoder, low priority can
 mean almost no CPU: when an episode's audio can't be read in 5 minutes for that reason, the job
 stops and tries again 30 minutes later. An episode that can't be opened just then (being
 replaced, or its drive away) is tried again on a later run, not left without its intro.

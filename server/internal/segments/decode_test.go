@@ -129,7 +129,7 @@ func analysed(ctx context.Context, q *db.Queries, id int64) bool {
 }
 
 // A season with a file that could not be opened just then (being replaced
-// in place, as Tdarr does) records nothing and stays to do; the next season
+// in place) records nothing and stays to do; the next season
 // goes on, and a file ffmpeg rejects there is recorded as analysed.
 func TestDetectorPutsOffASeasonWithAFileNotThere(t *testing.T) {
 	t.Parallel()

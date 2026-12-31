@@ -33,8 +33,8 @@ internal val YOUTUBE_APPS = listOf(
 /**
  * Where the TV can't show YouTube's player in a WebView
  * ([TrailerWebViews]), it hands YouTube trailers to the YouTube app: an
- * `ACTION_VIEW` of the watch link, which the YouTube app takes, as Jellyfin's
- * Android TV app does. The trailer screen's Open in YouTube uses it too.
+ * `ACTION_VIEW` of the watch link, which the YouTube app takes. The
+ * trailer screen's Open in YouTube uses it too.
  * Naming the [app] opens it at once, with no list to choose from.
  */
 private fun watchIntent(url: String, app: String) = Intent(Intent.ACTION_VIEW, url.toUri()).setPackage(app)

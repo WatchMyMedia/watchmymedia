@@ -229,7 +229,7 @@ const CLIENT = 'media.watchmy.client'
  * Keeps the screensaver away while something plays. Full-screen video does
  * that by itself on webOS; a paused play or a trailer's frame doesn't. The
  * TV asks registered apps before its screensaver starts, and an app may say
- * no (Kodi's webOS port does this). LG doesn't document it for web apps:
+ * no. LG doesn't document it for web apps:
  * where the TV refuses the registration, nothing changes and the
  * screensaver comes as it would.
  */

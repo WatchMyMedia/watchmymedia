@@ -93,8 +93,8 @@ public struct YouTubeTrailer: Hashable, Sendable, Identifiable {
     /// The video on YouTube itself: Open in YouTube, and Apple TV's code to scan.
     public var watchURL: URL { URL(string: "https://www.youtube.com/watch?v=\(key)")! }
 
-    /// The YouTube app's link on Apple TV, in the form Swiftfin uses. YouTube
-    /// doesn't document it; `youtube` is in LSApplicationQueriesSchemes so the
+    /// The YouTube app's link on Apple TV. YouTube doesn't document this
+    /// form; `youtube` is in LSApplicationQueriesSchemes so the
     /// app can ask whether it opens.
     public var appURL: URL { URL(string: "youtube://www.youtube.com/watch?v=\(key)")! }
 }

@@ -47,7 +47,7 @@ func linkedTo(f db.MediaFile) int64 {
 	return *f.ExtraOf
 }
 
-// Each name Jellyfin, Plex, Emby and Kodi read as a trailer is recorded as
+// Each name trailers commonly have is recorded as
 // one, outside the library: not in its files, not matched.
 func TestScanRecordsTrailers(t *testing.T) {
 	s, q, fp, root, lib := setup(t)

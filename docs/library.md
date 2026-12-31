@@ -197,8 +197,7 @@ time; `rsync -a` and `cp -p` keep the originals.
 
 ## Activity
 
-The server records every play, as Tautulli does for Plex but from the inside: the player
-reports each state change and a heartbeat (every 10 seconds while playing, 30 while paused),
+The server records every play itself: the player reports each state change and a heartbeat (every 10 seconds while playing, 30 while paused),
 bytes are counted where they are sent, and ffmpeg reports its own speed. Admins see Activity
 in the top bar from anywhere they sign in; stopping a play, deleting history and revoking a
 download also work over HTTPS while remote admin is on, or from `network.admin_networks`:
