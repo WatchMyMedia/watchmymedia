@@ -5,6 +5,247 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.6.0
+
+People can now act on several titles at once, and a server says what it can do and what is left
+to set up. On the web, Android phones and tablets, iPhone and iPad, Select picks movies, shows or
+episodes to mark watched, add to a watchlist or take off Continue watching, and admins can delete
+them through Radarr and Sonarr from one dialog that says what goes and what stays before anything
+does. Every app, the TVs included, can mark a show watched up to an episode. For admins, a new
+server is set up in up to five steps, and Settings opens on Setup & features, which lists what
+needs attention and what the server could do next. A household gets languages of its own, and
+Away from home, review scores and Where addresses are each turn on in steps. This release changes
+the server, with the web app it serves, the Mac and Windows apps, and the Android, iPhone and
+iPad, Apple TV and Samsung and LG apps; the Cast receiver has no changes. Nothing in it has run
+on a real server, phone, tablet or TV yet, and deleting several titles has met only stand-ins for
+Radarr, Sonarr and Seerr; "What was tested", at the end, says what has run where.
+
+- This release changes the server's database. Back up before updating: Settings › Backups › Back
+  up now, or `watchmymedia backup`. Going back to 3.5.2 afterward needs that backup.
+- The server is at API level 53. Level 52 takes an action on several titles in one call, and
+  level 53 keeps the household's languages and what Setup & features shows. The apps offer what
+  is new only to a server that has it, and what older apps ask for is as it was, so 3.6.0 apps
+  work with older servers and older apps with a 3.6.0 server.
+- Workers follow their server as before: change the tag to 3.6.0 in a worker's `docker run`,
+  Compose or Kubernetes file when you update the server.
+
+**Selecting several titles**
+
+- **On the web**, Movies and TV Shows, in the grid and the list, a show's episodes, lists,
+  watchlists, collections and search results have a Select button, and a circle shows at a card's
+  top left under the pointer. While selecting, a click selects a title or lets it go, Shift-click
+  takes the range, and Select all takes what is listed and then offers the rest. ⌘A or Ctrl-A
+  selects all, and Esc or Cancel leaves. A show's episodes stay selected across its season tabs.
+  Home's rows have no selection.
+- **On Android phones and tablets**, Select is in a card's long-press menu and in a new ⋮ beside
+  Search on Movies and TV Shows. A season's menu starts with Select episodes…, which lists the
+  show's episodes with a tab for each season. A tablet with a keyboard takes Ctrl-A, and a
+  Shift-click for a range.
+- **On iPhone and iPad**, Movies and TV Shows have a ⋯ with Select, and a card's menu has it too.
+  A season's ⋯ has Select episodes…. An iPad with a pointer and a keyboard takes Shift-click,
+  Command-click and Command-A.
+- A bar then offers what applies to the selection: Mark watched or Mark unwatched, Add to
+  watchlist…, Remove from Continue watching, Download on the phone and tablet apps, and Delete…
+  for admins. Afterward it says how many titles it changed ("2 of 3 titles marked watched").
+- A mark offers Undo in the message that follows it, and so does a watchlist change on the web
+  and Android. Undo puts back what was there, a half-watched place included, and keeps a title
+  someone changed in the meantime, saying so. The server takes an Undo for one minute.
+- On the web, a watchlist's own page offers Remove from the watchlist, with Undo, and lists and
+  watchlists can select titles the library doesn't have, to add them to a watchlist or take them
+  off one.
+- Where Android shows several servers' titles together, a mark goes to every server that has the
+  title. Downloads, Remove from Continue watching and deletes act on the server in use, and the
+  message counts what was left out.
+- A selection holds 500 titles at most.
+- All of it needs a 3.6.0 server: with an older one the apps look as they did. The TV apps have
+  no selection.
+
+**Mark watched up to here**
+
+- An episode's menu has Mark watched up to here on every app, with a line saying how many
+  episodes that is ("This episode and the 6 before it"). It marks the episode and every aired one
+  before it in the numbered seasons, earlier seasons included. Specials are left out, and a
+  special marks only itself.
+- The count is the server's, so it includes aired episodes the library doesn't have and ones
+  already watched.
+- On the web, Android phones and tablets, iPhone and iPad it marks at once and offers Undo.
+- On Android TV, Fire TV, Apple TV, and Samsung and LG TVs it is in an episode's More, and asks
+  first ("Mark 16 episodes watched?", with what that covers), since a remote can't reach an Undo.
+- It needs a 3.6.0 server.
+
+**Deleting several titles**
+
+- Admins can delete what they selected on the web, Android phones and tablets, iPhone and iPad,
+  whatever Who can delete says. It deletes through Radarr and Sonarr, as deleting one title does,
+  so a title neither of them manages stays. Away from home it asks for the password again.
+- One dialog says what will happen before anything does. Each Radarr and Sonarr has a block of
+  its own: what it deletes, how much, and whether the files go to its recycling bin or for good.
+  Under them is what goes along, such as an episode that shares a file with a selected one, and
+  what stays because no app manages it. The button counts only what goes. Radarr's and Sonarr's
+  choices are asked once, with "Don't add them again from import lists" unchecked.
+- A delete takes only what the dialog showed. When Radarr or Sonarr doesn't answer while the
+  dialog checks, its titles are left out and stay, and a title whose own check failed is left out
+  alone. Each gets a line saying which app, why, and that it stays ("Radarr can't delete its 2
+  movies now: it didn't answer. They're left out, so they stay."). With nothing left to delete,
+  the dialog says so and offers only OK.
+- The server holds a delete to the check its dialog was shown. It refuses one that sends no
+  check, or a check that is over ten minutes old, already used, another admin's or made for
+  another selection, and the dialog then checks again before Delete can be pressed.
+- The delete runs on the server, one movie or show at a time, so it goes on when the page or the
+  app is closed. A line counts as it goes ("Deleting 6 of 14…") with Stop, which ends the run
+  after the title being deleted, and then says what went and how much ("Deleted 14 episodes, 31.4
+  GB."). One run goes at a time.
+- Each Radarr or Sonarr is asked once for a movie or a show, where deleting a season's episodes
+  one by one asked once for each. Seerr is told once for a movie or a show, and each folder is
+  scanned once.
+- Where an app has a recycling bin, a run waits for it longer than the 2 minutes one delete
+  waits: the time to copy the files at 20 MB/s as well, up to 2 hours. A bin on another disk
+  makes the move a copy.
+- Why an app failed is said in plain words ("it didn't answer", "it refused the API key"). The
+  detail is in the server's log.
+- On the web, admins can delete several finished recordings from Recordings the same way, with
+  "Allow these to be recorded again" unchecked.
+- Settings › Security lists the two new actions that ask for the password away from home:
+  deleting several titles, and changing who can watch several titles.
+
+**More for admins while selecting, on the web**
+
+- **Who can watch…**, for several movies and shows, lists each person with how many of the titles
+  they can watch and why, and sets Follow limits, Always allow or Always hide for all of the
+  titles at once. Each choice saves as it is made.
+- **Fetch scores again**, on a server with review scores on, for up to 100 titles at a time.
+- **Search now**, and **Monitor** or **Unmonitor**, for the selected episodes of a show Sonarr
+  has. Missing episodes can be selected for these two.
+- **Activity › History** selects viewings the same way, from More › Delete viewings…, with Shift
+  ranges and Select all.
+
+**Setting up a new server**
+
+- A new server's setup, on the web, is up to five steps: What to watch; Posters, details and
+  trailers; Languages and subtitles; Away from home; and Video conversion. Each has an address of
+  its own, so the browser's Back and a reload keep the place.
+- **What to watch** adds folders and a tuner, and waits until there is one or the other.
+- **Posters, details and trailers** takes the TMDB key and, once it is saved, offers trailers
+  from YouTube.
+- **Languages and subtitles** sets the household's languages, with the browser's own in one
+  press, and signs in to OpenSubtitles.
+- **Away from home** asks whether people watch only at home for now, or away from home too. The
+  second says what that takes, and offers to set it up now or keep it for later.
+- **Video conversion** names the encoder the server found, how many plays it takes at once, and
+  what happens when a GPU doesn't answer.
+- A server with a tuner and no folders has three steps, and ends on Open Live TV.
+- The last screen lists what is set up, what is still to do with what skipping it costs, and up
+  to three things to do next.
+- Leaving a step with something typed and not saved asks first. What a step saved stays saved.
+
+**Setup & features**
+
+- Settings › Server › Setup & features is new, and is where Settings opens for an admin. It lists
+  what needs attention, what is new in this version, the setup steps still to do, and the
+  features an admin can add, in groups: what people get from each, what it needs and what it
+  sends. Backups and the version are at its foot.
+- Each card reads what its own Settings page reads, so the two agree. A card that can't check
+  says so, with Try again, and leaves the rest.
+- A feature is marked New until the admin has been to the page since the version that brought it.
+  That is kept with the account, so it is the same in every browser, and the tabs a new feature
+  is set up on carry the mark too. An admin who has just set a server up sees nothing marked New.
+- **What's new** shows the notes of the version the server runs, which are these. The server
+  carries its own release's notes, whether or not it checks for updates.
+- Home shows an admin one strip at a time: the one about TMDB, then the setup steps left, then
+  what a new version added. A strip that is dismissed stays dismissed in every browser.
+- A server AI key the provider refuses now needs attention, on Settings › Server › AI and on
+  Setup & features: what the provider said, who is left without AI features, Replace the key and
+  Check it again. A key whose account is out of credit says that instead.
+- A task opened from the page goes back to it, and its last screen goes on to the next setup step
+  that isn't done.
+- Not now, on Live TV's setup steps, is kept for the server, where it was kept in one browser.
+- Search settings finds the page and each of its cards.
+
+**Languages for the household**
+
+- An admin can set the household's languages, in order: in setup, or under Settings › Audio &
+  subtitles › Languages for the household on the web. The page says how many people play with
+  them.
+- Someone with no audio languages of their own plays with the household's, and the same goes for
+  subtitle languages: in the player, Live TV, downloads and the subtitles the server fetches.
+  Emptying their own list goes back to the household's.
+- While someone's audio languages are the household's and they haven't chosen how subtitles
+  start, they get subtitles for audio they don't follow.
+- A search for subtitles online, for someone with no subtitle languages of their own, asks for
+  the languages set for the server's subtitle service, and for the household's only while none
+  are set there.
+- The web's Audio & subtitles shows the household's languages under Yours, with Choose my own.
+  The Android, iPhone, iPad and TV apps show them as the person's own for now, and saving them
+  there makes them so.
+
+**Away from home, review scores and Where addresses are, in steps**
+
+- **Away from home**, under Settings › Security on the web, takes the address people use from
+  outside, sign-in protection and admin settings from anywhere, in order, and opens on the first
+  still to do. Each can be skipped, and each is still on its own tab.
+- The server checks that a typed address reaches it before it is saved. It asks the address which
+  server answers there, follows no redirect and says where one leads, and keeps nothing of the
+  answer. When nothing answers, Save it without the check keeps the address, and the task says it
+  wasn't checked. Away from home the check asks for the password first.
+- Admin settings from anywhere can be turned on only from home.
+- **Turn on review scores** takes the place of the key's dialog and a switch that stayed off
+  until a key was saved: get a key, enter it, which MDBList checks before the server keeps it,
+  then choose the scores and their order.
+- **Turn on Where addresses are** says what is fetched and from where, that no address leaves the
+  server, and who sees the place, before anything is fetched. The switch it replaces started a 65
+  MB download at once. A server told never to reach the internet says why it can't.
+
+**Fixes**
+
+- On the web, some pages scrolled sideways on a phone: a show with a long episode title, Home
+  while editing rows, a list with titles the library doesn't have. The hidden name of a
+  picture-only button still took room and widened the page. A name now takes room only while it
+  shows, and stays inside the window.
+- On the web, a collection's page and search results kept movies that had been deleted until a
+  reload. Both now follow the library, and a collection left with fewer than two movies says so,
+  where it showed an error.
+- The server's play log wrote up to 200 lines at a time and could hold the database for 0.4 s,
+  which kept a play's own writes waiting. It writes 25 at a time and leaves the database free
+  between them.
+- Samsung and LG: a title page's notice and the app's own notes are drawn in the same place, and
+  one now takes the other's place, where it lay over it.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.6.0. Earlier Mac and Windows apps offer the update under Check for updates.
+- The Android app (phone, tablet, Android TV and Fire TV on Fire OS), the iPhone and iPad app,
+  the Apple TV app, the Samsung and LG TV app and the Fire TV app for Vega OS are 3.6.0. The Cast
+  receiver has no changes.
+- What was tested. No beta of this release ran, and no real server has run it. The server's tests
+  cover a mixed selection marked in one change, Undo putting back a half-watched place and
+  keeping a title changed since, marking up to an episode across seasons and specials, a limited
+  person's hidden titles, and a delete of several against stand-ins for Radarr, Sonarr and Seerr:
+  one call for each title, a shared episode file, a title no app manages, an app that doesn't
+  answer during the check or after it, a check that is missing, old, used or another admin's,
+  Stop, and a second run refused. The web app was walked in Chromium, at a desktop's and a
+  phone's width, against throwaway servers on a Mac with made-up libraries and stand-ins for
+  Radarr, Sonarr, TMDB and MDBList: selecting on every page that has it, a selection at the 500
+  limit, each action, a delete of several through running, stopping, a failure and titles left
+  out, Who can watch… through a proxy that made the browser look away from home, a new server's
+  setup from its first step to its last, Setup & features as a new admin, as one from 3.5.1 and
+  as a member, and the three tasks, with addresses that don't answer and that redirect. The
+  Android app was looked at against its own made-up server on phone, tablet and Android TV
+  emulators, and the iPhone, iPad and Apple TV apps against theirs in simulators, the delete's
+  dialog with an app that doesn't answer included. The Samsung and LG app was driven with a
+  remote's keys in a desktop browser against its preview's made-up server, and its Samsung, LG
+  and Vega builds passed their checks. Each app's test suite and the server's passed. Not tried
+  yet: a real library, and the update's database change on one; a real Radarr, Sonarr, Seerr or
+  Plex, so a delete of several has deleted no real file, and a delete into a recycling bin on
+  another disk was not timed; two Radarrs or two Sonarrs at once in a browser; a delete's
+  password step away from home, beyond the tests and the apps' made-up servers; Away from home
+  through a real outside address over HTTPS, with admin settings from outside and a passkey at
+  the end; setup with a real TMDB key, a real OpenSubtitles account or a real tuner; MDBList
+  refusing a real key; the download that Turn on Where addresses are starts, from the task; how
+  long Who can watch… takes for hundreds of titles on a small server; Safari and Firefox; a
+  Shift-click on a real tablet or iPad; the selection bar on an iPad with iOS 18; a real phone,
+  tablet, TV or Apple TV; the Windows app on Windows; and a screen reader.
+
 ## 3.5.2
 
 Activity now says how well plays went, on which devices, and what of the library is watched, and
