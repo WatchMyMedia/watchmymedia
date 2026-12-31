@@ -482,30 +482,64 @@ func TestCorrectedSubtitlesEverywhere(t *testing.T) {
 
 	t.Run("burned in", func(t *testing.T) {
 		for _, c := range []struct {
-			id, format string
-			timing     int64
-		}{{"x0", "webvtt", 0}, {"x0", "webvtt", 1500}, {"x1", "ass", 0}, {"x1", "ass", -800}} {
+			id     string
+			timing int64
+		}{{"x0", 0}, {"x0", 1500}, {"x1", 0}, {"x1", -800}} {
 			d, sidecars, _ := decided(t, c.id)
 			d.BurnIn.TimingMs = c.timing
 			spec := sessionSpec(row, 1, d, 0, sidecars)
 			own := spec.BurnInFile
 			withBurnInTiming(ctx, e.deps, row, mgr.Capabilities(), &d, &spec)
 			b, err := os.ReadFile(spec.BurnInFile)
-			if err != nil || spec.BurnInFile == own || !inStep(b, c.format, c.timing) {
+			// As ASS, whatever it came as: WebVTT would put a sign's words
+			// at the top of the picture down among the talk.
+			if err != nil || spec.BurnInFile == own || !inStep(b, "ass", c.timing) {
 				t.Errorf("%s moved %d: burned from %s, %v", c.id, c.timing, spec.BurnInFile, err)
 			}
 			if d.BurnIn.TimingApplied != (c.timing != 0) || !d.BurnIn.TimingFixed {
 				t.Errorf("%s moved %d: %+v", c.id, c.timing, d.BurnIn)
 			}
 		}
+		// The person's own timing alone moves it as well.
+		e.use(t, "x0", "original")
+		d, sidecars, _ := decided(t, "x0")
+		d.BurnIn.TimingMs = 700
+		spec := sessionSpec(row, 1, d, 0, sidecars)
+		withBurnInTiming(ctx, e.deps, row, mgr.Capabilities(), &d, &spec)
+		if b, err := os.ReadFile(spec.BurnInFile); err != nil || len(playback.CueStarts(b, "ass")) != len(filmLines) || !d.BurnIn.TimingApplied || d.BurnIn.TimingFixed {
+			t.Errorf("moved by hand alone: burned from %s, %v, %+v", spec.BurnInFile, err, d.BurnIn)
+		}
+		e.use(t, "x0", "corrected")
 		// Nothing to change: the file itself, as before.
 		e.use(t, "x0", "original")
 		defer e.use(t, "x0", "corrected")
-		d, sidecars, _ := decided(t, "x0")
-		spec := sessionSpec(row, 1, d, 0, sidecars)
+		d, sidecars, _ = decided(t, "x0")
+		spec = sessionSpec(row, 1, d, 0, sidecars)
 		withBurnInTiming(ctx, e.deps, row, mgr.Capabilities(), &d, &spec)
 		if spec.BurnInFile != sidecars[0].Path {
 			t.Errorf("as it came: burned from %s", spec.BurnInFile)
+		}
+	})
+
+	t.Run("burned in while films are read", func(t *testing.T) {
+		e.write(t, ".pt.vtt", subchecktest.VTT(subchecktest.Off(filmLines, 1, -2_000))) // x2
+		e.ask(t, "x2", "corrected")
+		release := e.src.Hold(t)
+		var read []<-chan struct{}
+		for id := range int64(2) { // as many as there may be
+			read = append(read, e.deps.Subtitles.Prepare(1000+id, row.Path, []playback.Track{{Index: 2, Format: "webvtt"}}))
+		}
+		defer func() {
+			release()
+			for _, done := range read {
+				<-done
+			}
+		}()
+		d, sidecars, _ := decided(t, "x2")
+		spec := sessionSpec(row, 1, d, 0, sidecars)
+		withBurnInTiming(ctx, e.deps, row, mgr.Capabilities(), &d, &spec)
+		if b, err := os.ReadFile(spec.BurnInFile); err != nil || !inStep(b, "webvtt", 0) || !d.BurnIn.TimingFixed {
+			t.Errorf("burned from %s: %v, %+v", spec.BurnInFile, err, d.BurnIn)
 		}
 	})
 
@@ -526,10 +560,8 @@ func TestCorrectedSubtitlesEverywhere(t *testing.T) {
 			t.Errorf("in step: %v", got)
 		}
 		// Whoever is watching it as it came is asked about what they see.
-		e.use(t, "x0", "original")
-		e.play(t, e.client, "")
-		e.use(t, "x0", "corrected")
-		e.deps.handedSubtitles.replace(1, row.ID, playback.SubtitleTrack{ID: "x0", External: true, File: playback.FindSidecars(row.Path)[0]})
+		me := auth.User{ID: 1}
+		e.deps.handedSubtitles.remember(me, row.ID, "watching", []playback.SubtitleTrack{{ID: "x0", External: true, File: playback.FindSidecars(row.Path)[0]}})
 		if got := read(); got["file es"] || !got["downloaded en"] {
 			t.Errorf("in step, for a play that has it as it came: %v", got)
 		}
@@ -594,7 +626,7 @@ func TestCorrectedSubtitlesEverywhere(t *testing.T) {
 			t.Fatal(err)
 		}
 		b, err := os.ReadFile(spec.BurnInFile)
-		if err != nil || !inStep(b, "webvtt", 0) {
+		if err != nil || !inStep(b, "ass", 0) {
 			t.Errorf("burned into a download from %s: %v", spec.BurnInFile, err)
 		}
 		if b, err := spec.VOD.Subtitle(ctx, "x0"); err != nil || !inStep(b, "webvtt", 0) {
@@ -659,34 +691,106 @@ func TestHandedSubtitles(t *testing.T) {
 	track := func(v int64, format string) []playback.SubtitleTrack {
 		return []playback.SubtitleTrack{{ID: "d1", External: true, Version: v, Format: format}, {ID: "s2"}}
 	}
-	h.remember(1, 7, "first", track(0, "ass"))
-	h.remember(1, 7, "second", track(1, "webvtt"))
-	h.remember(2, 7, "other", track(3, "webvtt"))
-	h.remember(1, 7, "none", []playback.SubtitleTrack{{ID: "s2"}})
-	if v := h.last(1, 7); v["d1"] != 1 || len(v) != 1 {
+	tv, phone, other := auth.User{ID: 1, SignInID: "tv"}, auth.User{ID: 1, SignInID: "phone"}, auth.User{ID: 2, SignInID: "other"}
+	h.remember(tv, 7, "first", track(0, "ass"))
+	h.remember(tv, 7, "second", track(1, "webvtt"))
+	h.remember(other, 7, "other", track(3, "webvtt"))
+	h.remember(tv, 7, "none", []playback.SubtitleTrack{{ID: "s2"}})
+	if v := h.last(tv, 7); v["d1"] != 1 || len(v) != 1 {
 		t.Errorf("the latest play: %v", v)
 	}
 	if v := h.play(1, 7, "first"); v["d1"] != 0 || len(v) != 1 {
 		t.Errorf("the first play: %v", v)
 	}
-	if h.play(1, 7, "other") != nil || h.play(1, 8, "first") != nil || h.last(1, 8) != nil {
+	if h.play(1, 7, "other") != nil || h.play(1, 8, "first") != nil || h.last(tv, 8) != nil {
 		t.Error("another person's or another file's play")
 	}
-	if f := h.format(1, 7, "d1"); f != "webvtt" {
+	if f := h.format(tv, 7, "d1"); f != "webvtt" {
 		t.Errorf("format %q", f)
 	}
-	h.replace(1, 7, track(2, "webvtt")[0])
-	if h.last(1, 7)["d1"] != 2 || h.play(1, 7, "first")["d1"] != 0 {
+	h.replace(tv, 7, track(2, "webvtt")[0])
+	if h.last(tv, 7)["d1"] != 2 || h.play(1, 7, "first")["d1"] != 0 {
 		t.Error("a new version belongs to the latest play")
 	}
+	// Another of the person's devices has what it was given itself, and
+	// until it has been given something, what the other one has.
+	if h.last(phone, 7)["d1"] != 2 {
+		t.Error("a device that wasn't given anything")
+	}
+	h.replace(phone, 7, track(9, "webvtt")[0])
+	if h.last(tv, 7)["d1"] != 2 {
+		t.Error("what the phone was given is taken for the TV's")
+	}
+	h.remember(phone, 7, "on the phone", track(5, "ass"))
+	if a, b := h.last(tv, 7)["d1"], h.last(phone, 7)["d1"]; a != 2 || b != 5 || h.format(tv, 7, "d1") != "webvtt" || h.format(phone, 7, "d1") != "ass" {
+		t.Errorf("the TV has version %d and the phone %d, want 2 and 5", a, b)
+	}
+	// A track that is gone is forgotten in every play of its file.
+	h.remember(phone, 8, "another film", track(4, "ass"))
+	h.forget(7, "d1")
+	if len(h.last(tv, 7)) != 0 || len(h.last(phone, 7)) != 0 || len(h.play(1, 7, "first")) != 0 || h.last(phone, 8)["d1"] != 4 {
+		t.Errorf("after d1 went: %v %v %v, another film's %v", h.last(tv, 7), h.last(phone, 7), h.play(1, 7, "first"), h.last(phone, 8))
+	}
 	for i := range maxHandedSubtitles {
-		h.remember(3, 7, fmt.Sprint("play ", i), track(0, "webvtt"))
+		h.remember(auth.User{ID: 3}, 7, fmt.Sprint("play ", i), track(0, "webvtt"))
 	}
 	if n := len(h.plays); n != maxHandedSubtitles {
 		t.Errorf("%d plays remembered, want %d", n, maxHandedSubtitles)
 	}
-	if h.last(1, 7) != nil || h.last(3, 7) == nil {
+	if h.last(tv, 7) != nil || h.last(auth.User{ID: 3}, 7) == nil {
 		t.Error("the oldest plays go first")
+	}
+}
+
+// Someone who watches on two devices has a version on each. An app that
+// doesn't say which one it moved means its own.
+func TestTimingIsForTheDevicesVersion(t *testing.T) {
+	t.Parallel()
+	e := newSyncEnv(t, nil)
+	tv, _ := securityTestUser(t, e.testEnv, "sam")
+	phone, r := loginFor(t, e.URL, "sam", "synthetic-password", "")
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("the phone's sign-in -> %d", r.StatusCode)
+	}
+	if _, tracks := e.play(t, tv, ""); tracks["x0"].TimingFixed {
+		t.Fatalf("the TV's play: %+v", tracks["x0"])
+	}
+	e.ask(t, "x0", "corrected")
+	if _, tracks := e.play(t, phone, ""); !tracks["x0"].TimingFixed {
+		t.Fatalf("the phone's play: %+v", tracks["x0"])
+	}
+	e.timing(t, tv, http.MethodPut, "x0/timing", `{"timingMs":2000}`) // on the subtitle as it came
+	if _, tracks := e.play(t, phone, ""); tracks["x0"].TimingMs != 0 {
+		t.Errorf("the TV's timing was put on the corrected subtitle: %+v", tracks["x0"])
+	}
+	e.use(t, "x0", "original")
+	if _, tracks := e.play(t, phone, ""); tracks["x0"].TimingMs != 2000 {
+		t.Errorf("the subtitle as it came: %+v", tracks["x0"])
+	}
+}
+
+// The original can be chosen before the server has looked at a subtitle, and
+// a play that looks at it later leaves it.
+func TestOriginalChosenBeforeAnyCheck(t *testing.T) {
+	t.Parallel()
+	e := newSyncEnv(t, nil)
+	if tr := e.use(t, "x0", "original"); tr.TimingFixed || !tr.CanFixTiming {
+		t.Fatalf("chosen: %+v", tr)
+	}
+	e.readFilm(t)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		_, tracks := e.play(t, e.client, "")
+		if tracks["x0"].TimingFixed {
+			t.Fatalf("a play took back the choice: %+v", tracks["x0"])
+		}
+		if tracks["d1"].TimingFixed { // looked at after x0
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the other subtitle was never corrected")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
@@ -703,9 +807,39 @@ func TestDeletedDownloadIsForgotten(t *testing.T) {
 	if id := e.download(t, "79", 0, filmLines); id != "d1" {
 		t.Fatalf("the next download is %s: this test needs the ID used again", id)
 	}
-	if _, tracks := e.play(t, e.client, ""); tracks["d1"].TimingFixed || tracks["d1"].TimingMs != 0 {
+	d, tracks := e.play(t, e.client, "")
+	if tracks["d1"].TimingFixed || tracks["d1"].TimingMs != 0 {
 		t.Errorf("a new download has the old one's timing: %+v", tracks["d1"])
 	}
+	// Nor does that play, which had this one as it came, keep to that for the
+	// next, which is late.
+	if code := doJSON(t, e.client, http.MethodDelete, e.at("/subtitles/d1"), "", nil).StatusCode; code != http.StatusNoContent {
+		t.Fatalf("delete -> %d", code)
+	}
+	if id := e.download(t, "80", 0, subchecktest.Off(filmLines, 1, -3_000)); id != "d1" {
+		t.Fatalf("the next download is %s: this test needs the ID used again", id)
+	}
+	e.readFilm(t)
+	if _, err := e.deps.SubtitleChecks.Check(t.Context(), e.checkFile(t), subcheck.Download(e.deps.OnlineSubtitles.List(t.Context(), e.file.ID)[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, tracks := e.play(t, e.client, fmt.Sprintf(`,"playId":%q`, d.PlayID)); !tracks["d1"].TimingFixed {
+		t.Errorf("the play has the version of the old one for a new download: %+v", tracks["d1"])
+	}
+}
+
+// checkFile is the film as checks of its subtitles see it.
+func (e *syncEnv) checkFile(t *testing.T) subcheck.File {
+	t.Helper()
+	row, err := e.q.GetMediaFile(t.Context(), e.file.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := probe.Parse(*row.Probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return subcheck.NewFile(row, info, playback.FindSidecars(row.Path))
 }
 
 // filmProvider has subtitles for the film: 90 made for its very file, 91
@@ -715,6 +849,8 @@ type filmProvider struct {
 	results  []int64
 	language string
 	left     atomic.Int32 // of the day's downloads, for a server with an account
+	broken   atomic.Bool  // it answers every download with an error
+	asked    atomic.Int32 // for a download
 	taken    atomic.Int32
 	server   *httptest.Server
 }
@@ -743,6 +879,11 @@ func newFilmProvider(t *testing.T, d *Deps, language string, results ...int64) *
 			FileID int64 `json:"file_id"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
+		p.asked.Add(1)
+		if p.broken.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
 		p.taken.Add(1)
 		_, _ = fmt.Fprintf(w, `{"link":"%s/%d.srt","remaining":%d}`, p.server.URL, in.FileID, p.left.Add(-1))
 	})

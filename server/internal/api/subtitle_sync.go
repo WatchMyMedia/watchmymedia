@@ -105,7 +105,7 @@ func syncTrack(ctx context.Context, deps Deps, in SubtitleTimingPath) (subcheck.
 		return subcheck.File{}, db.MediaFile{}, playback.SubtitleTrack{}, err
 	}
 	if !deps.SubtitleChecks.On(ctx) {
-		return fail(problem(http.StatusConflict, fixTimingOffType, "this server doesn't fix subtitles' timing; it is turned on in Settings › Subtitles"))
+		return fail(problem(http.StatusConflict, fixTimingOffType, "this server doesn't fix subtitles' timing; it is turned on in Settings › Audio & subtitles"))
 	}
 	user, err := currentUser(ctx)
 	if err != nil {
@@ -122,6 +122,6 @@ func syncTrack(ctx context.Context, deps Deps, in SubtitleTimingPath) (subcheck.
 	if err != nil {
 		return fail(err)
 	}
-	track.Format = deps.handedSubtitles.format(user.ID, row.ID, subtitleKey(track))
+	track.Format = deps.handedSubtitles.format(user, row.ID, subtitleKey(track))
 	return subcheck.NewFile(row, info, playback.SidecarsFor(deps.Sidecars, row.Path)), row, track, nil
 }

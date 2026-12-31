@@ -116,6 +116,27 @@ func TestAutomaticSubtitleRemembersWhatDidNotFit(t *testing.T) {
 	}
 }
 
+// A provider that is down is asked once for a play, and what it didn't give
+// isn't held against the file: the next play gets it.
+func TestAutomaticSubtitleAfterAnOutage(t *testing.T) {
+	t.Parallel()
+	e, p := guessEnv(t, 91, 92, 93)
+	e.readFilm(t)
+	p.broken.Store(true)
+	for n := range int32(3) { // more often than there are guesses
+		if got, _ := e.automatic(t); got.Track != nil || got.Error == "" {
+			t.Fatalf("while it is down: %+v", got)
+		}
+		if asked := p.asked.Load(); asked != n+1 {
+			t.Fatalf("asked %d times in %d plays", asked, n+1)
+		}
+	}
+	p.broken.Store(false)
+	if got, _ := e.automatic(t); got.Track == nil || got.Track.Release != "Release.91" || p.taken.Load() != 1 {
+		t.Errorf("once it is back: %+v after %d downloads", got, p.taken.Load())
+	}
+}
+
 // What an exact match does is as it was, and nothing is spent on a guess
 // that can't be checked, isn't wanted, or would leave people too few.
 func TestAutomaticSubtitleGuessesOnlyWhenItCan(t *testing.T) {

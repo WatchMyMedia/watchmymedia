@@ -270,6 +270,9 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	if deps.handedSubtitles == nil {
 		deps.handedSubtitles = newHandedSubtitles()
 	}
+	if deps.OnlineSubtitles != nil {
+		deps.OnlineSubtitles.OnForget(deps.handedSubtitles.forget)
+	}
 	if deps.automaticSubtitles == nil {
 		deps.automaticSubtitles = newAutomaticSubtitlePlays()
 	}

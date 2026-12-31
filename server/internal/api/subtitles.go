@@ -113,14 +113,14 @@ func registerSubtitles(h huma.API, deps Deps) {
 		case errors.Is(err, subtitles.ErrNotFound):
 			return nil, huma.Error404NotFound(err.Error())
 		case errors.Is(err, opensubtitles.ErrSignIn):
-			return nil, otherService("OpenSubtitles", huma.Error502BadGateway("OpenSubtitles refused the server's account; an admin can fix it in Settings › Subtitles."))
+			return nil, otherService("OpenSubtitles", huma.Error502BadGateway("OpenSubtitles refused the server's account; an admin can fix it in Settings › Audio & subtitles."))
 		case err != nil:
 			deps.Log.WarnContext(ctx, "subtitle download", "file", in.ID, "result", in.Body.ResultID, "err", err)
 			return nil, otherService("OpenSubtitles", huma.Error502BadGateway("could not download the subtitle: "+err.Error()))
 		}
 		t := downloadedTrack(row)
 		checkDownload(ctx, deps, file, t)
-		return &SubtitleTrackOutput{Body: handTrack(ctx, deps, user, file, t, deps.handedSubtitles.last(user.ID, file.ID))}, nil
+		return &SubtitleTrackOutput{Body: handTrack(ctx, deps, user, file, t, deps.handedSubtitles.last(user, file.ID))}, nil
 	})
 
 	huma.Register(h, huma.Operation{

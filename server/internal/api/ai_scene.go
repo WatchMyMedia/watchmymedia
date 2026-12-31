@@ -917,7 +917,7 @@ func sceneTracks(ctx context.Context, deps Deps, sc *scene) []sceneTrack {
 	// given, else the one a play would get now.
 	var handed map[string]int64
 	if u, err := currentUser(ctx); err == nil {
-		handed = deps.handedSubtitles.last(u.ID, row.ID)
+		handed = deps.handedSubtitles.last(u, row.ID)
 	}
 	outside := func(t subcheck.Track) func(context.Context, int64, int64) ([]byte, bool, error) {
 		number, ok := handed[t.Key]

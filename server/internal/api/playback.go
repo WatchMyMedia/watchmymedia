@@ -467,7 +467,7 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	withSubtitleVersions(ctx, deps, row, d.Subtitles, deps.handedSubtitles.play(user.ID, row.ID, cmp.Or(continues, d.PlayID)))
 	if signedIn {
 		withSubtitleTimings(ctx, deps, user.ID, row, d.Subtitles)
-		deps.handedSubtitles.remember(user.ID, row.ID, d.PlayID, d.Subtitles)
+		deps.handedSubtitles.remember(user, row.ID, d.PlayID, d.Subtitles)
 	}
 	syncBurnIn(&d)
 	playback.MarkStart(ctx, "watch")

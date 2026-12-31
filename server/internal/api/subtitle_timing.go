@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/auth"
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/playback"
 )
@@ -78,7 +80,7 @@ func registerSubtitleTiming(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		key, base := subtitleKey(track), timedVersion(ctx, deps, user.ID, row, track, in.V)
+		key, base := subtitleKey(track), timedVersion(ctx, deps, user, row, track, in.V)
 		ms := int64(in.Body.TimingMs)
 		err = inTx(ctx, deps, func(q *db.Queries) error {
 			if in.Body.Everyone {
@@ -119,7 +121,7 @@ func registerSubtitleTiming(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		key, base := subtitleKey(track), timedVersion(ctx, deps, user.ID, row, track, in.V)
+		key, base := subtitleKey(track), timedVersion(ctx, deps, user, row, track, in.V)
 		if err := deps.Queries.DeleteSubtitleTiming(ctx, db.DeleteSubtitleTimingParams{FileID: row.ID, TrackKey: key, Base: base, UserID: &user.ID}); err != nil {
 			return nil, err
 		}
@@ -178,16 +180,16 @@ func timingTrack(ctx context.Context, deps Deps, in SubtitleTimingPath) (db.Medi
 }
 
 // timedVersion is the version of a track a timing is about: the one named
-// (v), else the one the person was last handed for the file, since an app
-// that doesn't say adds its timing to what it fetched then.
-func timedVersion(ctx context.Context, deps Deps, userID int64, row db.MediaFile, t playback.SubtitleTrack, v string) int64 {
+// (v), else the one the person's device was last handed for the file, since
+// an app that doesn't say adds its timing to what it fetched then.
+func timedVersion(ctx context.Context, deps Deps, user auth.User, row db.MediaFile, t playback.SubtitleTrack, v string) int64 {
 	if !t.External {
 		return 0
 	}
 	number, err := strconv.ParseInt(v, 10, 64)
 	if err != nil {
 		var ok bool
-		if number, ok = deps.handedSubtitles.last(userID, row.ID)[subtitleKey(t)]; !ok {
+		if number, ok = deps.handedSubtitles.last(user, row.ID)[subtitleKey(t)]; !ok {
 			number = currentSubtitle
 		}
 	}
@@ -292,9 +294,13 @@ func withBurnInTiming(ctx context.Context, deps Deps, row db.MediaFile, caps pla
 	case !caps.LibASS || deps.Subtitles == nil:
 		return
 	default:
-		format := "webvtt"
-		if t.Codec == "ass" || t.Codec == "ssa" {
-			format = "ass"
+		// ASS holds all that ffmpeg draws of any text subtitle: a line put at
+		// the top of the picture, a color. WebVTT loses them, and is only for a
+		// text track in the video, which has mostly been read out as that
+		// already: another format would mean reading the whole file again.
+		format := "ass"
+		if !t.External && t.Codec != "ass" && t.Codec != "ssa" {
+			format = "webvtt"
 		}
 		wait, cancel := context.WithTimeout(ctx, shiftWait)
 		defer cancel()
@@ -303,6 +309,12 @@ func withBurnInTiming(ctx context.Context, deps Deps, row db.MediaFile, caps pla
 		switch {
 		case t.External && spec.BurnInFile != "":
 			path, err = deps.Subtitles.OutsideFile(wait, t.File, format, move)
+			if errors.Is(err, playback.ErrSubtitleBusy) {
+				// Films are being read, which can take minutes. The check that
+				// found the timing read this as WebVTT, so that is mostly here:
+				// in step without its places before in place and out of step.
+				path, err = deps.Subtitles.OutsideFile(wait, t.File, "webvtt", move)
+			}
 		case !t.External && spec.BurnIn >= 0:
 			var data []byte
 			if data, err = deps.Subtitles.Embedded(wait, row.ID, row.Path, spec.BurnIn, format); err == nil {

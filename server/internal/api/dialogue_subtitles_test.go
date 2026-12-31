@@ -261,13 +261,14 @@ func TestSubtitleTimingRoute(t *testing.T) {
 }
 
 // A burned-in track's timing is applied in the conversion: an image track
-// by the session's offset, a text track by a copy with its cues moved.
+// by the session's offset, a text track by a copy with its cues moved, which
+// still puts a sign at the top of the picture and in its color.
 func TestBurnInTiming(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	video := filepath.Join(dir, "The Long Harbour.mkv")
 	sidecar := filepath.Join(dir, "The Long Harbour.en.srt")
-	if err := os.WriteFile(sidecar, []byte("1\n00:00:01,000 --> 00:00:02,000\nThe Long Harbour\n"), 0o600); err != nil {
+	if err := os.WriteFile(sidecar, []byte("1\n00:00:01,000 --> 00:00:02,000\n{\\an8}<font color=\"#ffff00\">HARBOUR CLOSED</font>\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	sidecars := playback.FindSidecars(video)
@@ -303,7 +304,7 @@ func TestBurnInTiming(t *testing.T) {
 	if err != nil || spec.BurnInFile == sidecar || !d.BurnIn.TimingApplied {
 		t.Fatalf("text: %s %v %+v", spec.BurnInFile, err, d.BurnIn)
 	}
-	if !strings.Contains(string(shifted), "00:00:00.600 --> 00:00:01.600") {
+	if s := string(shifted); !strings.Contains(s, "0:00:00.60,0:00:01.60,") || !strings.Contains(s, `{\an8}`) || !strings.Contains(s, "FFFF") || !strings.Contains(s, "HARBOUR CLOSED") {
 		t.Errorf("shifted copy: %q", shifted)
 	}
 }

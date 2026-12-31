@@ -14,7 +14,7 @@ tmdb:
   api_key: ""
 # opensubtitles:
 #   api_key: ""    # development builds only: release builds carry WatchMyMedia's key.
-#                  # The account downloads count against is set in Settings › Subtitles.
+#                  # The account downloads count against is set in Settings › Audio & subtitles.
 scan:
   interval: 15m    # scheduled full scan of every library, for what the watcher misses (Settings › Libraries wins)
   stable_for: 10s  # leave files alone until size and mtime stop changing

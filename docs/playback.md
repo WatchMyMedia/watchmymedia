@@ -487,33 +487,40 @@ outside the video: files beside it, and downloads that aren't an exact match for
 
 - The server compares when the subtitle's lines start with something known to fit the file: a
   text track inside it, in any language, else a downloaded subtitle that is an exact match, else
-  the times at which a Blu-ray (PGS) or DVB picture track shows its pictures. It doesn't listen
-  to the sound. A file with none of these can't be checked.
+  the times at which a Blu-ray (PGS) or DVB picture track shows its pictures. Of several text
+  tracks it takes the one with the most lines first, which is seldom one that only translates
+  signs, and goes on to another when that one can't tell. It doesn't listen to the sound. A file
+  with none of these can't be checked.
 - It corrects one thing: a subtitle that runs at another speed, because it was made for another
   frame rate, that starts early or late, or both. One made for another cut of the film, where
-  the difference changes part way, is served as it came, and so is any it isn't sure of.
+  the difference changes part way, is served as it came, and so is any it isn't sure of, such as
+  one for a video of a few minutes whose lines are only roughly timed, or for one of more than
+  eight hours.
 - A subtitle is checked once, in the background, the first time its video is played, and again
   only when the video or the subtitle is replaced or there is something new to compare it with.
   Nothing is checked on a schedule or for a whole library. The play under way keeps the subtitle
   it started with; the next one gets the corrected copy. A subtitle downloaded while watching is
   checked before it is handed over, when the file has something to compare it with already.
-- The file on disk isn't changed. An admin can go back to the original for everyone, and can
-  have a subtitle checked on purpose. A subtitle an admin timed for everyone by hand isn't
-  checked unless they ask.
+- The file on disk isn't changed. An admin can choose the original for everyone, before a subtitle
+  is checked or after, and can have one checked on purpose. A subtitle an admin timed for everyone
+  by hand isn't checked unless they ask.
 - Timings people saved by hand belong to the version they were made on: they don't move a
   corrected subtitle, and they are back when the original is.
 - A video downloaded to a phone or tablet keeps the version it was downloaded with.
+- A subtitle file the server burns into the picture at another timing, its own or one saved by
+  hand, keeps its colors and the lines its author placed at the top.
 
 A search for subtitles online lists an exact match first, then the ones made for the file's
 frame rate, when the service says which that is (23.976 and 24 are different).
 
-Automatic download is off until that person enables it with On or When the
-audio isn’t in my languages, and a subtitle language; it looks for an exact-file match after
-video starts. While **Fix subtitle timing** is on (it is off by default) and there is no exact
-match, it also takes the best of the others, and shows it only when the server has checked that
-it fits the file, as it came or corrected. It does that at most twice for a file and language,
-only when the file has something to check it with, and leaves five of the day's downloads for
-people's own picks, so a server without an OpenSubtitles account never does. One that doesn't
-fit stays in the list, for someone to pick or delete. A player choice, including Off, always wins. Without online subtitles or allowance, video continues
-and local tracks stay available. The browser’s shared provider account and download
-permissions are in the admin-only Server subtitle service section of that page.
+Automatic download is off until that person enables it with On or When the audio isn’t in my
+languages, and a subtitle language; it looks for an exact-file match after video starts. While
+**Fix subtitle timing** is on (it is off by default) and there is no exact match, it also takes
+the best of the others, and shows it only when the server has checked that it fits the file, as it
+came or corrected. It does that at most twice for a file and language, only when the file has
+something to check it with, and leaves five of the day's downloads for people's own picks, so a
+server without an OpenSubtitles account never does. A download the service doesn't give isn't
+counted, and is tried again at a later play. One that doesn't fit stays in the list, for someone
+to pick or delete. A player choice, including Off, always wins. Without online subtitles or
+allowance, video continues and local tracks stay available. The browser’s shared provider account
+and download permissions are in the admin-only Server subtitle service section of that page.

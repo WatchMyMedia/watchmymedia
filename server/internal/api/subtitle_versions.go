@@ -115,7 +115,7 @@ func handTrack(ctx context.Context, deps Deps, user auth.User, row db.MediaFile,
 	tracks := []playback.SubtitleTrack{t}
 	withSubtitleVersions(ctx, deps, row, tracks, pinned)
 	withSubtitleTimings(ctx, deps, user.ID, row, tracks)
-	deps.handedSubtitles.replace(user.ID, row.ID, tracks[0])
+	deps.handedSubtitles.replace(user, row.ID, tracks[0])
 	tracks[0].URL = subtitleTrackURL(row.ID, tracks[0])
 	return tracks[0]
 }
@@ -180,6 +180,7 @@ type handedSubtitles struct {
 
 type handedPlay struct {
 	user, file int64
+	signIn     string // of the device that plays it
 	at         time.Time
 	versions   map[string]int64  // by the track's key
 	formats    map[string]string // that the app asked for it in
@@ -190,7 +191,7 @@ func newHandedSubtitles() *handedSubtitles {
 }
 
 // remember keeps what a decision gave a play.
-func (h *handedSubtitles) remember(user, file int64, playID string, tracks []playback.SubtitleTrack) {
+func (h *handedSubtitles) remember(user auth.User, file int64, playID string, tracks []playback.SubtitleTrack) {
 	versions, formats := map[string]int64{}, map[string]string{}
 	for _, t := range tracks {
 		if t.External {
@@ -211,15 +212,16 @@ func (h *handedSubtitles) remember(user, file int64, playID string, tracks []pla
 		}
 		delete(h.plays, oldest)
 	}
-	h.plays[playID] = &handedPlay{user: user, file: file, at: h.now(), versions: versions, formats: formats}
+	h.plays[playID] = &handedPlay{user: user.ID, file: file, signIn: user.SignInID, at: h.now(), versions: versions, formats: formats}
 }
 
-// replace notes that a person was handed a track again, outside a decision:
-// their latest play of the file has that version now.
-func (h *handedSubtitles) replace(user, file int64, t playback.SubtitleTrack) {
+// replace notes that a device was handed a track again, outside a decision:
+// its latest play of the file has that version now. A play on another of the
+// person's devices still has what it was given.
+func (h *handedSubtitles) replace(user auth.User, file int64, t playback.SubtitleTrack) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if p := h.latest(user, file); p != nil {
+	if p := h.latest(user, file); p != nil && p.signIn == user.SignInID {
 		p.versions[subtitleKey(t)], p.formats[subtitleKey(t)] = t.Version, t.Format
 	}
 }
@@ -235,8 +237,9 @@ func (h *handedSubtitles) play(user, file int64, playID string) map[string]int64
 	return nil
 }
 
-// last is what the person's latest play of a file was given.
-func (h *handedSubtitles) last(user, file int64) map[string]int64 {
+// last is what the latest play of a file was given on the person's device,
+// or on another of theirs when this one has none.
+func (h *handedSubtitles) last(user auth.User, file int64) map[string]int64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if p := h.latest(user, file); p != nil {
@@ -247,7 +250,7 @@ func (h *handedSubtitles) last(user, file int64) map[string]int64 {
 
 // format is what the app playing a file takes one of its tracks in, WebVTT
 // when it isn't known: every app takes that.
-func (h *handedSubtitles) format(user, file int64, key string) string {
+func (h *handedSubtitles) format(user auth.User, file int64, key string) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if p := h.latest(user, file); p != nil && p.formats[key] != "" {
@@ -256,10 +259,30 @@ func (h *handedSubtitles) format(user, file int64, key string) string {
 	return "webvtt"
 }
 
-func (h *handedSubtitles) latest(user, file int64) *handedPlay {
+// forget drops what plays of a file were given of a track that is gone. The
+// next download can have its ID, and would be served as the old one was.
+func (h *handedSubtitles) forget(file int64, key string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, p := range h.plays {
+		if p.file == file {
+			delete(p.versions, key)
+			delete(p.formats, key)
+		}
+	}
+}
+
+// latest is the person's latest play of a file, one with this sign-in before
+// any other: someone can watch on two devices at once, with another version
+// of a subtitle on each.
+func (h *handedSubtitles) latest(user auth.User, file int64) *handedPlay {
 	var last *handedPlay
 	for _, p := range h.plays {
-		if p.user == user && p.file == file && (last == nil || p.at.After(last.at)) {
+		if p.user != user.ID || p.file != file {
+			continue
+		}
+		here := p.signIn == user.SignInID
+		if last == nil || (here && last.signIn != user.SignInID) || (here == (last.signIn == user.SignInID) && p.at.After(last.at)) {
 			last = p
 		}
 	}
