@@ -85,7 +85,7 @@ internal fun EpisodesPanel(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    TvSidePanel(title = "Episodes", modifier = modifier, context = state.showTitle) {
+    TvSidePanel(title = "Episodes", modifier = modifier, context = state.showTitle, dim = Color.Transparent) {
         if (state.seasons.size > 1) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(10.dp)) {
                 items(state.seasons, key = { it.number }) { season ->

@@ -2,7 +2,6 @@ package media.watchmy.client.tv.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -78,7 +77,6 @@ import media.watchmy.client.tv.components.KeyboardField
 import media.watchmy.client.tv.components.OnScreenKeyboard
 import media.watchmy.client.tv.components.RemoteKey
 import media.watchmy.client.tv.components.TvButton
-import media.watchmy.client.tv.components.TvButtonSize
 import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvReadBody
@@ -94,19 +92,17 @@ import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.rememberAiWaitMotion
 import media.watchmy.client.ui.components.WmmIcons
 
-/** The TV's dim beside the answer: lighter than a panel's, so the paused picture can be seen. */
-private val SceneDim = Color.Black.copy(alpha = 0.45f)
-
 /**
  * The questions over the controls, under what is playing, folded into one
  * icon: the gold sparkle on a round button the questions' height, never
- * focused. Going up to them ([open]) opens it: its name shows beside it,
- * then the three questions and Ask something else, which listens through the
- * remote's microphone where the TV offers speech and else opens a keyboard,
- * with focus on the first ([first]). ◀ ▶ move along them and stop at the
- * ends. Focus leaving them by any way ([onLeft]: Down, Back, an answer, the
- * controls hiding) folds them again. While focused, the keys' hints say OK
- * asks and Back goes back to the controls.
+ * focused. Going up to them ([open]) opens it: its name comes down beside
+ * it, then the three questions and Ask something else, which listens through
+ * the remote's microphone where the TV offers speech and else opens a
+ * keyboard, with focus on the first ([first]). They are bare words, as the
+ * buttons at the foot are. ◀ ▶ move along them and stop at the ends. Focus
+ * leaving them by any way ([onLeft]: Down, Back, an answer, the controls
+ * hiding) folds them again, back up the way they came. While focused, the
+ * keys' hints say OK asks and Back goes back to the controls.
  */
 @Composable
 internal fun SceneQuestions(
@@ -122,28 +118,27 @@ internal fun SceneQuestions(
 ) {
     var focused by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
             SceneIconMark(open)
-            if (open) {
-                Text(SCENE_ROW_LABEL, style = TvType.Second.copy(fontWeight = FontWeight.SemiBold), color = WmmColors.Accent, maxLines = 1, modifier = Modifier.padding(start = 4.dp, end = 8.dp))
-                Row(
-                    Modifier
-                        // On the group itself, which keeps focus while ◀ ▶ move between its buttons: after it, the
-                        // buttons' own changes passed through a moment with none focused, and the row folded mid-move.
-                        .onFocusChanged {
-                            if (focused && !it.hasFocus) onLeft()
-                            focused = it.hasFocus
-                            if (it.hasFocus) onFocused()
+            Sliding(Unit.takeIf { open }, Slide.Questions) {
+                Row(horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(SCENE_ROW_LABEL, style = TvType.Second.copy(fontWeight = FontWeight.SemiBold), color = WmmColors.Accent, maxLines = 1)
+                    PlayerControls(
+                        Modifier
+                            // On the group itself, which keeps focus while ◀ ▶ move between its buttons: after it, the
+                            // buttons' own changes passed through a moment with none focused, and the row folded mid-move.
+                            .onFocusChanged {
+                                if (focused && !it.hasFocus) onLeft()
+                                focused = it.hasFocus
+                                if (it.hasFocus) onFocused()
+                            }
+                            .focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() } },
+                    ) {
+                        SCENE_QUESTIONS.forEachIndexed { i, (q, words) ->
+                            PlayerControl(words, { onAsk(q) }, if (i == 0) Modifier.focusRequester(first) else Modifier, size = ControlSize.Short)
                         }
-                        .focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() } }
-                        .focusGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SCENE_QUESTIONS.forEachIndexed { i, (q, words) ->
-                        TvButton(words, { onAsk(q) }, if (i == 0) Modifier.focusRequester(first) else Modifier, size = TvButtonSize.Small, growFrom = if (i == 0) TransformOrigin(0f, 0.5f) else TransformOrigin.Center)
+                        PlayerControl(if (listening) "Listening…" else SCENE_ASK_SOMETHING_ELSE, onSomethingElse, icon = WmmIcons.Speak, size = ControlSize.Short)
                     }
-                    TvButton(if (listening) "Listening…" else SCENE_ASK_SOMETHING_ELSE, onSomethingElse, size = TvButtonSize.Small, icon = WmmIcons.Speak)
                 }
             }
         }
@@ -200,7 +195,7 @@ internal interface SceneCalls {
 internal fun SceneAnswerPanel(state: SceneViewModel.State, resumeFocus: FocusRequester, calls: SceneCalls) {
     val asked = state.asked ?: return
     val a = state.answer
-    TvSidePanel(sceneHeading(asked.question, asked.text), width = WidePanelWidth, dim = SceneDim) {
+    TvSidePanel(sceneHeading(asked.question, asked.text), width = WidePanelWidth, dim = Color.Transparent) {
         val reading = rememberTvReading()
         TvReadBody(reading, fill = true, spacing = 20.dp) {
             when {
@@ -382,7 +377,7 @@ private fun Person(p: ScenePerson) {
  */
 @Composable
 internal fun SceneTypePanel(field: TextFieldState, firstKey: FocusRequester, onAsk: () -> Unit) {
-    TvSidePanel(SCENE_ASK_SOMETHING_ELSE, width = WidePanelWidth, dim = SceneDim, context = "About this moment. The picture stays paused until you ask.") {
+    TvSidePanel(SCENE_ASK_SOMETHING_ELSE, width = WidePanelWidth, dim = Color.Transparent, context = "About this moment. The picture stays paused until you ask.") {
         KeyboardField(field.text.toString(), placeholder = "Your question", active = field.text.isNotEmpty())
         OnScreenKeyboard(field = field, onDone = { if (field.text.isNotBlank()) onAsk() }, doneLabel = "Ask", firstKey = firstKey)
     }

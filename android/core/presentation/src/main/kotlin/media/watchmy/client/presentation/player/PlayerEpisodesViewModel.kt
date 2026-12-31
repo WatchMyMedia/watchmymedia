@@ -13,7 +13,6 @@ import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.SeasonDetail
 import media.watchmy.client.model.SeasonSummary
 import media.watchmy.client.model.attempt
-import media.watchmy.client.model.episodeCode
 import media.watchmy.client.model.episodeCodeTitle
 import media.watchmy.client.model.errorMessage
 import media.watchmy.client.model.inTabOrder
@@ -37,13 +36,11 @@ class PlayerEpisodesViewModel(private val library: LibraryRepository) : ViewMode
         /** The season the list shows. */
         val seasonNumber: Int? = null,
         val season: Load<SeasonDetail> = Load.Loading,
+        /** The playing episode's season, for the controls' Episodes button: null until the episode is found in it, and kept while another season is looked at. */
+        val playingSeason: Int? = null,
     ) {
         /** The list has something to show: the playing file is an episode. */
         val available: Boolean get() = context != null
-
-        /** "S03 E07", for the controls' Episodes button; null until known. */
-        val playingCode: String?
-            get() = playing?.let { episodeCode(it.season, it.number) }
 
         /** The playing episode, once its season is the one shown. */
         val playing: EpisodeDetail?
@@ -52,6 +49,9 @@ class PlayerEpisodesViewModel(private val library: LibraryRepository) : ViewMode
         /** The episodes that can play, in order. */
         val episodes: List<EpisodeDetail>
             get() = (season as? Load.Ready)?.data?.episodes.orEmpty().filter { it.versions.isNotEmpty() }
+
+        /** With [playingSeason] as the episodes and the file here say it. */
+        internal fun located(): State = playing?.let { copy(playingSeason = it.season) } ?: this
     }
 
     private val _state = MutableStateFlow(State())
@@ -73,7 +73,7 @@ class PlayerEpisodesViewModel(private val library: LibraryRepository) : ViewMode
                 }
                 library.season(context.showId, context.season)
             }.onSuccess { season ->
-                if (season != null) _state.update { it.copy(season = Load.Ready(season)) }
+                if (season != null) _state.update { it.copy(season = Load.Ready(season)).located() }
             }.onFailure { e ->
                 _state.update { it.copy(season = Load.Failed(errorMessage(e))) }
             }
@@ -87,7 +87,7 @@ class PlayerEpisodesViewModel(private val library: LibraryRepository) : ViewMode
         _state.update { it.copy(seasonNumber = number, season = Load.Loading) }
         loads.launch {
             attempt { library.season(context.showId, number) }
-                .onSuccess { season -> _state.update { if (it.seasonNumber == number) it.copy(season = Load.Ready(season)) else it } }
+                .onSuccess { season -> _state.update { if (it.seasonNumber == number) it.copy(season = Load.Ready(season)).located() else it } }
                 .onFailure { e -> _state.update { if (it.seasonNumber == number) it.copy(season = Load.Failed(errorMessage(e))) else it } }
         }
     }
@@ -126,7 +126,7 @@ class PlayerEpisodesViewModel(private val library: LibraryRepository) : ViewMode
         val s = _state.value
         if (fileId == s.playingFileId) return
         if (s.episodes.any { e -> e.versions.any { it.fileId == fileId } }) {
-            _state.update { it.copy(playingFileId = fileId) }
+            _state.update { it.copy(playingFileId = fileId).located() }
         } else {
             _state.value = State()
             load(PlayRequest(fileId, title = s.showTitle))

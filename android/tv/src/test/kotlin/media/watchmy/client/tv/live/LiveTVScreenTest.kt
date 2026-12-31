@@ -8,6 +8,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -53,6 +54,7 @@ import media.watchmy.client.tv.TvTheme
 import media.watchmy.client.tv.TvApp
 import media.watchmy.client.tv.components.LocalLiveTVAvailable
 import media.watchmy.client.tv.quietTvFakes
+import media.watchmy.client.tv.player.PLAYER_CONTROLS
 import media.watchmy.client.ui.LocalAppServices
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -437,14 +439,68 @@ class LiveTVScreenTest {
         val controller = RecordingController()
         showPlayer(controller)
         press(Key.DirectionCenter)
-        compose.onNode(hasText("Quality · 1080p") and hasClickAction()).performClick()
+        compose.onNode(hasText("Quality") and hasText("1080p") and hasClickAction()).performClick()
         compose.onNodeWithText("Automatic").assertDoesNotExist()
         compose.onNodeWithText("Original quality").assertDoesNotExist()
-        compose.onNodeWithText("360p · 1 Mbps").performClick()
+        compose.onNode(hasText("360p") and hasText("1 Mbps")).performClick()
         assertEquals(StreamQuality.Low, controller.state.value.quality)
         compose.onNodeWithText("Next episode").assertDoesNotExist()
         compose.onNodeWithText("Skip intro").assertDoesNotExist()
         compose.onNodeWithContentDescription("Cast").assertDoesNotExist()
+    }
+
+    /** Quality's menu in Live TV: it opens on the choice in use, says a change starts the channel again, stays open after one, and gives focus back to its control. */
+    @Test fun `live quality opens a menu from its control and stays open after a choice`() {
+        val controller = RecordingController()
+        showPlayer(controller)
+        press(Key.DirectionCenter)
+        repeat(3) { press(Key.DirectionRight) }
+        compose.onNode(isFocused()).assert(hasText("Quality") and hasText("1080p"))
+        press(Key.DirectionCenter)
+        compose.onNode(isFocused()).assert(hasText("1080p") and hasText("8 Mbps")).assertIsSelected()
+        compose.onNodeWithText("Changing quality starts the channel again at live.").assertExists()
+        // The controls stay up behind it, with nothing in them to reach or read.
+        compose.onNodeWithTag(PLAYER_CONTROLS).assertExists()
+        compose.onNode(hasText("Pause") and hasClickAction()).assertDoesNotExist()
+        press(Key.DirectionLeft)
+        press(Key.DirectionUp)
+        compose.onNode(isFocused()).assert(hasText("1080p"))
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        assertEquals(StreamQuality.Hd, controller.state.value.quality)
+        compose.onNode(isFocused()).assert(hasText("720p") and hasText("4 Mbps")).assertIsSelected()
+        press(Key.Back)
+        compose.onNode(hasText("4 Mbps")).assertDoesNotExist()
+        compose.onNode(isFocused()).assert(hasText("Quality") and hasText("720p"))
+    }
+
+    @Test fun `the Menu key brings the controls up with Quality's menu, and Back takes both away`() {
+        val controller = RecordingController()
+        showPlayer(controller)
+        compose.onNodeWithTag(PLAYER_CONTROLS).assertDoesNotExist()
+        press(Key.Menu)
+        compose.onNode(isFocused()).assert(hasText("1080p") and hasText("8 Mbps"))
+        compose.onNodeWithTag(PLAYER_CONTROLS).assertExists()
+        press(Key.Back)
+        compose.onNode(hasText("8 Mbps")).assertDoesNotExist()
+        compose.onNodeWithTag(PLAYER_CONTROLS).assertDoesNotExist()
+        assertEquals("Back closed the menu, not the player", 0, controller.stops)
+    }
+
+    @Test fun `the live controls say what each is set to`() {
+        val controller = RecordingController()
+        showPlayer(controller)
+        press(Key.DirectionCenter)
+        compose.onNodeWithContentDescription("Pause").assertIsFocused()
+        compose.onNode(hasText("Go live") and hasText("You’re live")).assertExists()
+        compose.onNode(hasText("Quality") and hasText("1080p")).assertExists()
+        press(Key.DirectionCenter)
+        compose.onNodeWithContentDescription("Play").assertIsFocused()
+        compose.onNode(hasText("Go live") and hasText("You’re live")).assertDoesNotExist()
+        press(Key.DirectionRight)
+        compose.onNode(isFocused()).assert(hasText("Go live"))
+        press(Key.DirectionCenter)
+        assertTrue(controller.state.value.atLiveEdge)
     }
 
     @Test fun `terminal errors retain an actionable retry and Stop still exits`() {

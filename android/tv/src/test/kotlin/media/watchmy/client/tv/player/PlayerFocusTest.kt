@@ -136,7 +136,7 @@ class PlayerFocusTest {
 
         back()
         assertTrue(compose.onAllNodes(hasText("Close") and hasClickAction()).fetchSemanticsNodes().isEmpty())
-        assertEquals("Playback info", focused())
+        assertEquals("Playback info Playing as it is", focused())
     }
 
     @Test fun `Audio and subtitles opens on the track in use, said in words, and a choice keeps the panel open`() {
@@ -152,7 +152,7 @@ class PlayerFocusTest {
         assertTrue("still open", focused().contains("Commentary"))
 
         back()
-        assertEquals("Audio & subtitles", focused())
+        assertEquals("Audio & subtitles English · Subtitles off", focused())
     }
 
     @Test fun `Back hides the controls, then leaves`() {
