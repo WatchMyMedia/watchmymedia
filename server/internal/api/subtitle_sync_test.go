@@ -265,6 +265,7 @@ func TestFixSubtitleTiming(t *testing.T) {
 	// is kept.
 	e.turn(t, false)
 	refuse(e.client, http.MethodPost, "x0", "", http.StatusConflict, fixTimingOffType)
+	refuse(e.client, http.MethodPost, "x0", "", http.StatusConflict, "Settings › Audio & subtitles")
 	refuse(e.client, http.MethodPut, "x0", `{"use":"original"}`, http.StatusConflict, fixTimingOffType)
 	if _, tracks := e.play(t, e.client, ""); tracks["x0"].TimingFixed || tracks["x0"].CanFixTiming || !strings.HasSuffix(tracks["x0"].URL, "?v=0") {
 		t.Errorf("a play while it is off: %+v", tracks["x0"])

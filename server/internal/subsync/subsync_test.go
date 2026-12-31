@@ -245,10 +245,14 @@ func TestFirsts(t *testing.T) {
 // nothing.
 func TestRunsAreNoProof(t *testing.T) {
 	t.Parallel()
+	seeds := uint64(60)
+	if testing.Short() {
+		seeds = 12
+	}
 	for _, k := range runKinds {
 		for _, minutes := range []int64{5, 10} {
 			length, wrong := minutes*60_000, 0
-			for seed := range uint64(60) {
+			for seed := range seeds {
 				r := rand.New(rand.NewPCG(seed, 77))
 				track := func(talk uint64) []int64 {
 					at, n := k.places(r, length)
@@ -259,7 +263,7 @@ func TestRunsAreNoProof(t *testing.T) {
 				}
 			}
 			if wrong > 0 {
-				t.Errorf("%s, %d minutes: %d of 60 subtitles of another film were taken for this one's", k.name, minutes, wrong)
+				t.Errorf("%s, %d minutes: %d of %d subtitles of another film were taken for this one's", k.name, minutes, wrong, seeds)
 			}
 		}
 	}
