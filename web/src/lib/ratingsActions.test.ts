@@ -93,7 +93,7 @@ describe('Fetch review scores, the switch', () => {
   })
 })
 
-describe('Save order, on the Unsaved changes bar', () => {
+describe('Scores to show, saved', () => {
   it('sends the order as it stands, in one PUT, and reads the overview again', async () => {
     answer = () => reply(200, { ...before, ratingsSources: ['imdb', 'tomatoes', 'letterboxd'] })
     const order = ['imdb', 'tomatoes', 'letterboxd']
