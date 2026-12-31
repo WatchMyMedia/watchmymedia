@@ -16,25 +16,11 @@ export function adapterChoices(backend: string, platform?: string, inventory?: I
     (vendor === undefined || a.vendorId === vendor)).sort((a, b) => a.index - b.index)
 }
 
-export function adapterChoiceValue(value: string, choices: Adapter[], manual: boolean): string {
-  if (manual) return 'manual'
-  if (!value.trim()) return ''
-  const index = adapterIndex(value)
-  return choices.some((a) => a.index === index) ? String(index) : 'manual'
-}
-
 /** Bind the index to the backend the user saw, even if another admin changes it. */
 export function adapterPreference(backend: Backend, value: string) {
   const device = adapterIndex(value)
   if (!['nvenc', 'qsv', 'vaapi', 'amf'].includes(backend) || device === undefined) return undefined
   return { hwaccel: backend, hwDevice: device }
-}
-
-export function adapterDiscoveryDetail(backend: string, platform?: string, inventory?: Inventory): string | undefined {
-  const namespace = adapterNamespace(backend, platform)?.toLowerCase()
-  if (!inventory?.supported || !namespace) return undefined
-  const failed = inventory.diagnostics.find((d) => d.namespace === namespace && !d.ok)
-  return failed ? failed.detail || 'Device-name discovery did not complete.' : undefined
 }
 
 /** What a device index counts: CUDA adapters, Windows DirectX adapters, or Linux render nodes (/dev/dri/renderD128 is 0). */
@@ -56,14 +42,13 @@ export function adapterIndexHint(namespace: 'CUDA' | 'DirectX' | 'render node'):
  * ServerInfo.install for the .deb and .rpm packages, which reach the GPU
  * through the distribution's drivers and have no container to pass it to).
  */
-export function softwareEncoderNote(setup: boolean, host?: string, install?: string): string {
+export function softwareEncoderNote(host?: string, install?: string): string {
   if (isPackageInstall(install)) {
-    return `To convert video on a GPU, install its driver from your distribution: the VA-API driver for Intel or AMD graphics, or NVIDIA’s driver. Then press ${setup ? 'Check again' : 'Test again'}.`
+    return `To convert video on a GPU, install its driver from your distribution: the VA-API driver for Intel or AMD graphics, or NVIDIA’s driver. Then press Test again.`
   }
   if (host === 'unraid') {
     return 'On Unraid, give the container your GPU: for an Intel or AMD GPU keep the /dev/dri device in the WatchMyMedia template (Docker › WatchMyMedia › Edit); for NVIDIA install the Nvidia Driver plugin, add --runtime=nvidia to Extra Parameters and put the GPU’s UUID in NVIDIA_VISIBLE_DEVICES. Then press Check again.'
   }
-  if (setup) return 'If this server runs in Docker on a Mac, use the native Mac app for faster video conversion. More hardware options are in Settings › Transcoding.'
   return 'Docker Desktop on macOS cannot reach the GPU; use the native app for VideoToolbox. On Linux pass /dev/dri for VAAPI/QSV or use the NVIDIA toolkit for NVENC.'
 }
 

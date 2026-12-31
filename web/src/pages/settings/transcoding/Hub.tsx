@@ -145,7 +145,7 @@ function EncoderSection({ s, platform, host, install, testing, onTestAgain, erro
         detail={encoderLine(s.hwaccel, caps, testedAt(caps.detected))}
         control={controls}
       >
-        {software && <p className="mt-1.5 text-[13px] text-neutral-400">{softwareEncoderNote(false, host, install)}</p>}
+        {software && <p className="mt-1.5 text-[13px] text-neutral-400">{softwareEncoderNote(host, install)}</p>}
       </ItemRow>
     )
   }
@@ -177,7 +177,7 @@ function ServerMachineRow({ s, hub, platform, host, install, testing, onTestAgai
         <p className="mt-0.5 text-sm break-words text-neutral-400">
           {testing ? 'Testing its encoder on a few seconds of video. Plays already running keep the encoder they started with.' : serverLine(caps, converts, gpu)}
         </p>
-        {caps?.hwaccel === 'software' && !testing && <p className="mt-1 text-[13px] text-neutral-400">{softwareEncoderNote(false, host, install)}</p>}
+        {caps?.hwaccel === 'software' && !testing && <p className="mt-1 text-[13px] text-neutral-400">{softwareEncoderNote(host, install)}</p>}
         <div className="mt-2.5 flex flex-wrap gap-2">
           <Button small busy={testing} busyLabel="Testing…" onClick={onTestAgain}>Test again</Button>
           <Button small onClick={() => go(settingsHref('transcoding', 'encoder'))}>Change encoder</Button>
