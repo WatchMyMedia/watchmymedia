@@ -17,12 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
@@ -51,7 +53,8 @@ import media.watchmy.client.ui.components.WmmIcons
  * A gold tick marks the choice in use, and focus starts there ([focus]); the
  * two part as soon as focus moves. ▲ ▼ move along the choices and stop at
  * the ends, ◀ ▶ do nothing, OK chooses at once and leaves the menu open, and
- * Back closes it (the screen's). [notes] go under the choices.
+ * Back closes it (the screen's). [notes] go under the choices. It stays where
+ * it opened, whatever moves in the controls under it.
  */
 @Composable
 internal fun QualityMenu(
@@ -63,10 +66,11 @@ internal fun QualityMenu(
     modifier: Modifier = Modifier,
 ) {
     val ring = rememberControlRing(RingLook.Choice)
+    val from = remember(control) { OpenedAt(control) }
     val shape = RoundedCornerShape(36.dp)
     Column(
         modifier
-            .aboveControl(control)
+            .aboveControl(from)
             .width(MenuWidth)
             .shadow(40.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
             .background(WmmColors.Surface, shape)
@@ -141,13 +145,26 @@ private val ChosenStyle = playerText(26, FontWeight.SemiBold)
 private val ChoiceDetailStyle = playerText(22)
 
 /**
- * Places the menu over the screen, its foot just above [control] and a
- * little left of it, kept inside the safe area. The control's own row says
- * where it is, as it is laid out, so the menu is in its place from the
- * first frame even while the controls are still sliding in.
+ * Where [control] was when the menu opened, for as long as it is open. The
+ * control can move under it: Go live comes and goes beside it, and a value
+ * before it changes. A menu that followed would carry the choice being read
+ * across the screen.
  */
-private fun Modifier.aboveControl(control: ControlAnchor): Modifier = layout { measurable, constraints ->
-    val at = control.bounds
+private class OpenedAt(private val control: ControlAnchor) {
+    private var first: Rect? = null
+
+    /** Null until the control's row has been laid out, in the menu's first frame; read while laying out, which is done again then. */
+    val bounds: Rect? get() = first ?: control.bounds?.also { first = it }
+}
+
+/**
+ * Places the menu over the screen, its foot just above the control it opened
+ * from and a little left of it, kept inside the safe area. The control's own
+ * row says where that is, as it is laid out, so the menu is in its place
+ * from the first frame even while the controls are still sliding in.
+ */
+private fun Modifier.aboveControl(from: OpenedAt): Modifier = layout { measurable, constraints ->
+    val at = from.bounds
     val rowHeight = at?.height ?: ControlSize.Full.height.toPx()
     val foot = constraints.maxHeight - (ControlsFoot + MenuGap).toPx() - rowHeight
     val menu = measurable.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = (foot - SafeY.toPx()).toInt().coerceAtLeast(0)))

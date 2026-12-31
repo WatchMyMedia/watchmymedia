@@ -684,8 +684,7 @@ private fun PlayerContent(
         ScreenDim(
             when (overlay) {
                 Overlay.None, Overlay.UpNext -> 0f
-                // Quality's menu leaves the picture as it is: what is being chosen is how it looks.
-                Overlay.Picker -> if (section == PickerSection.Quality) 0f else if (timingFocused) TIMING_DIM else PANEL_DIM
+                Overlay.Picker -> pickerDim(section, timingFocused)
                 Overlay.Episodes, Overlay.Scene -> PANEL_DIM
                 Overlay.StillWatching, Overlay.Message -> PROMPT_DIM
             },

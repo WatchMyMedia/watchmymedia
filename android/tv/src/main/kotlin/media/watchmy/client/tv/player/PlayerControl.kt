@@ -50,6 +50,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -130,11 +131,10 @@ internal class PlayerControlsScope internal constructor(internal val ring: Contr
 
 /**
  * The player's controls in a line, [spacing] apart, with one focus shape
- * between them. They take the room they need; one marked `atEnd` goes to
- * the far end, with all the room the others leave. Where the line is too
- * long for the screen (the TV's larger text sizes, a long title), that one's
- * value is cut short first, as nothing beside it moves for it; then the
- * others drop their values, the last first. Names stay.
+ * between them, and one marked `atEnd` at the far end. Each takes the room
+ * its name and value need, however large the TV's text is. Only where that
+ * is more than the screen has do values give way, the longest first
+ * ([ControlsLine]); names stay.
  */
 @Composable
 internal fun PlayerControls(
@@ -154,12 +154,13 @@ internal fun PlayerControls(
  * on it, so at rest it only has to be read. Focus is the group's one shape
  * under it.
  *
- * [value] takes [maxValueWidth] at most and ends in an ellipsis past that, so
- * a long one never pushes the controls after it; TalkBack reads all of it,
- * after the name. [nameWithFocus] is for Pause: the picture alone until it
- * has focus, with the name's room kept so nothing beside it moves.
+ * Where the line has no room for all of [value], one that [valueCuts] (a
+ * title, a list) ends in an ellipsis, and any other isn't drawn: "Season 2…"
+ * or "Auto · 10…" would say something else. TalkBack reads all of it either
+ * way, after the name. [nameWithFocus] is for Pause: the picture alone until
+ * it has focus, with the name's room kept so nothing beside it moves.
  * [atEnd] puts the picture after the words and the control at the line's far
- * end, where its value has all the room there is. [open] marks the control whose menu or panel is open, in a tint: the
+ * end. [open] marks the control whose menu or panel is open, in a tint: the
  * ring is only ever focus. [fill] (0 to 1) runs a gold wash across it, for
  * Skip's own countdown.
  */
@@ -172,9 +173,9 @@ internal fun PlayerControlsScope.PlayerControl(
     value: String? = null,
     style: ControlStyle = ControlStyle.Bare,
     size: ControlSize = ControlSize.Full,
-    maxValueWidth: Dp = Dp.Infinity,
     nameWithFocus: Boolean = false,
     atEnd: Boolean = false,
+    valueCuts: Boolean = atEnd,
     open: Boolean = false,
     enabled: Boolean = true,
     iconTint: Color = WmmColors.Text,
@@ -187,7 +188,7 @@ internal fun PlayerControlsScope.PlayerControl(
         ring,
         onClick,
         modifier
-            .then(if (atEnd) Modifier.layoutId(AtEnd) else Modifier)
+            .layoutId(remember(atEnd, valueCuts) { InLine(atEnd, valueCuts) })
             .then(if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier),
         anchor = anchor,
         enabled = enabled,
@@ -215,7 +216,7 @@ internal fun PlayerControlsScope.PlayerControl(
                 }
             }
             if (!atEnd) picture()
-            ControlWords(name, value, focused || primary, bare, size, maxValueWidth, atEnd, if (named != null) Modifier.graphicsLayer { alpha = named.value } else Modifier)
+            ControlWords(name, value, focused || primary, bare, size, atEnd, valueCuts, if (named != null) Modifier.graphicsLayer { alpha = named.value } else Modifier)
             if (atEnd) picture()
         }
     }
@@ -264,7 +265,7 @@ private fun rememberWordShadow(): Shadow {
 
 /** A control's name and its value, one over the other ([WordsLayout] says what gives when there is little room). */
 @Composable
-private fun ControlWords(name: String, value: String?, lit: Boolean, shadow: Boolean, size: ControlSize, maxValueWidth: Dp, atEnd: Boolean, modifier: Modifier = Modifier) {
+private fun ControlWords(name: String, value: String?, lit: Boolean, shadow: Boolean, size: ControlSize, atEnd: Boolean, valueCuts: Boolean, modifier: Modifier = Modifier) {
     val dark = if (shadow) rememberWordShadow() else null
     Layout(
         content = {
@@ -272,7 +273,7 @@ private fun ControlWords(name: String, value: String?, lit: Boolean, shadow: Boo
             if (value != null) Text(value, style = ValueStyle.copy(shadow = dark), color = if (lit) WmmColors.Text else WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
         modifier = modifier,
-        measurePolicy = remember(maxValueWidth, atEnd) { WordsLayout(maxValueWidth, atEnd) },
+        measurePolicy = remember(atEnd, valueCuts) { WordsLayout(atEnd, valueCuts) },
     )
 }
 
@@ -282,25 +283,30 @@ private val ShortNameStyle: TextStyle = playerText(24, FontWeight.SemiBold)
 private val ValueStyle: TextStyle = TvType.Caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
 
 /**
- * A name over a value of [maxValue] at most. Its widest is what either needs
- * and its narrowest the name's: given less than the value wants, the value
- * isn't drawn (TalkBack still reads it) and the name takes the middle. At the
- * line's far end ([atEnd]) it is drawn in the room there is, with an ellipsis.
+ * What a control may need less without giving it up. Even those digits are a
+ * pixel apart once drawn (a 4 is the narrowest), so a count would still move
+ * what is after it as it goes.
  */
-@Immutable
-private class WordsLayout(private val maxValue: Dp, private val atEnd: Boolean) : MeasurePolicy {
-    private fun IntrinsicMeasureScope.wanted(value: IntrinsicMeasurable): Int {
-        val whole = value.maxIntrinsicWidth(Constraints.Infinity)
-        return if (maxValue == Dp.Infinity) whole else minOf(whole, maxValue.roundToPx())
-    }
+private val SteadyWithin = 8.dp
+
+/**
+ * A name over a value, both against the right where the control is [atEnd].
+ * Its widest is what either needs and its narrowest the name's: given less
+ * than the value needs, the value [cuts] short with an ellipsis, or isn't
+ * drawn and the name takes the middle.
+ */
+private class WordsLayout(private val atEnd: Boolean, private val cuts: Boolean) : MeasurePolicy {
+    /** The width it last asked for, which it keeps while it needs only a little less. */
+    private var kept = 0
+
+    private fun Density.steady(needed: Int): Int = if (needed in kept - SteadyWithin.roundToPx()..kept) kept else needed
 
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val name = measurables[0].measure(Constraints(maxWidth = constraints.maxWidth))
         val value = measurables.getOrNull(1)?.let {
-            val width = if (atEnd) minOf(wanted(it), constraints.maxWidth) else wanted(it)
-            if (width <= constraints.maxWidth) it.measure(Constraints(maxWidth = width)) else null
+            if (cuts || it.maxIntrinsicWidth(Constraints.Infinity) <= constraints.maxWidth) it.measure(Constraints(maxWidth = constraints.maxWidth)) else null
         }
-        val width = constraints.constrainWidth(maxOf(name.width, value?.width ?: 0))
+        val width = constraints.constrainWidth(steady(maxOf(name.width, value?.width ?: 0)))
         return layout(width, name.height + (value?.height ?: 0)) {
             name.place(if (atEnd) width - name.width else 0, 0)
             value?.place(if (atEnd) width - value.width else 0, name.height)
@@ -308,37 +314,35 @@ private class WordsLayout(private val maxValue: Dp, private val atEnd: Boolean) 
     }
 
     override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
-        maxOf(measurables[0].maxIntrinsicWidth(height), measurables.getOrNull(1)?.let { wanted(it) } ?: 0)
+        steady(measurables.maxOf { it.maxIntrinsicWidth(height) }).also { kept = it }
 
     override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int = measurables[0].maxIntrinsicWidth(height)
 }
 
-/** Marks a control for its line's far end. */
-private object AtEnd
+/** What a control's line knows of it: it goes to the far end, and its value may be cut short. */
+@Immutable
+private class InLine(val atEnd: Boolean, val valueCuts: Boolean)
 
-/** [PlayerControls]' line. */
+private val Measurable.inLine: InLine? get() = layoutId as? InLine
+
+/**
+ * [PlayerControls]' line. While there is room for every control it gives each
+ * what it needs. Past that the longest values give way first, each as much
+ * as is asked where it cuts and all of it where it doesn't; what that leaves
+ * over goes back to them, the shortest first, so that none is lost for room
+ * another has made.
+ */
 @Immutable
 private class ControlsLine(private val spacing: Dp) : MeasurePolicy {
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val gap = spacing.roundToPx()
-        val widths = IntArray(measurables.size) { measurables[it].maxIntrinsicWidth(Constraints.Infinity) }
         val gaps = gap * (measurables.size - 1).coerceAtLeast(0)
-        if (constraints.hasBoundedWidth) {
-            var over = widths.sum() + gaps - constraints.maxWidth
-            // The one at the far end gives up only what is asked of it; any other its whole value.
-            for (i in measurables.indices.sortedByDescending { if (measurables[it].layoutId === AtEnd) Int.MAX_VALUE else it }) {
-                if (over <= 0) break
-                val spare = widths[i] - measurables[i].minIntrinsicWidth(Constraints.Infinity)
-                val given = if (measurables[i].layoutId === AtEnd) minOf(over, spare) else spare
-                widths[i] -= given
-                over -= given
-            }
-        }
+        val widths = widths(measurables, if (constraints.hasBoundedWidth) constraints.maxWidth - gaps else Constraints.Infinity)
         var room = if (constraints.hasBoundedWidth) constraints.maxWidth - gaps else Constraints.Infinity
         val placed = measurables.mapIndexed { i, it ->
             it.measure(Constraints(maxWidth = minOf(widths[i], room))).also { p -> if (room != Constraints.Infinity) room = (room - p.width).coerceAtLeast(0) }
         }
-        val far = measurables.any { it.layoutId === AtEnd } && constraints.hasBoundedWidth
+        val far = measurables.any { it.inLine?.atEnd == true } && constraints.hasBoundedWidth
         val width = if (far) constraints.maxWidth else constraints.constrainWidth(placed.sumOf { it.width } + gaps)
         val height = constraints.constrainHeight(placed.maxOfOrNull { it.height } ?: 0)
         return layout(width, height) {
@@ -346,7 +350,7 @@ private class ControlsLine(private val spacing: Dp) : MeasurePolicy {
             var end = width
             placed.forEachIndexed { i, p ->
                 val y = (height - p.height) / 2
-                if (measurables[i].layoutId === AtEnd) {
+                if (measurables[i].inLine?.atEnd == true) {
                     end -= p.width
                     p.place(end, y)
                     end -= gap
@@ -356,5 +360,28 @@ private class ControlsLine(private val spacing: Dp) : MeasurePolicy {
                 }
             }
         }
+    }
+
+    private fun widths(measurables: List<Measurable>, room: Int): IntArray {
+        val wanted = IntArray(measurables.size) { measurables[it].maxIntrinsicWidth(Constraints.Infinity) }
+        var over = if (room == Constraints.Infinity) 0 else wanted.sum() - room
+        if (over <= 0) return wanted
+        val widths = wanted.copyOf()
+        val longestFirst = measurables.indices.sortedByDescending { wanted[it] }
+        for (i in longestFirst) {
+            if (over <= 0) break
+            val value = wanted[i] - measurables[i].minIntrinsicWidth(Constraints.Infinity)
+            val given = if (measurables[i].inLine?.valueCuts == true) minOf(value, over) else value
+            widths[i] -= given
+            over -= given
+        }
+        for (i in longestFirst.asReversed()) {
+            val missing = wanted[i] - widths[i]
+            val back = if (measurables[i].inLine?.valueCuts == true) minOf(missing, -over) else missing
+            if (back <= 0 || back > -over) continue
+            widths[i] += back
+            over += back
+        }
+        return widths
     }
 }

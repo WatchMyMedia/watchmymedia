@@ -1724,11 +1724,12 @@ minutes of playing a file, before and after a change.
 - **The TV players' controls**: the file player, Live TV and a channel cast
   from a phone draw them from one set of parts, in `tv`'s `player` package.
   - A control (`PlayerControl`, in a `PlayerControls` line) is a picture, a
-    name and under it what it is set to, with no box. A long value ends in
-    an ellipsis at its own limit, so it never moves the controls after it;
-    the one at the far end has all the room the others leave. Where larger
-    text leaves none, values go before names. TalkBack reads all of it
-    either way.
+    name and under it what it is set to, with no box. Each takes the room
+    its words need, however large the TV's text is. Only where the row is
+    full do values give way, the longest first: one that can be cut (a title,
+    the tracks) ends in an ellipsis, and a season or a quality is whole or
+    not there, as half of one says something else. Names stay, and TalkBack
+    reads all of it either way.
     Pause and Play are a picture until they have focus, which names them.
     What has to be seen without focus (Skip intro, Play now, a prompt's
     main answer) keeps the burgundy.
@@ -1743,7 +1744,8 @@ minutes of playing a file, before and after a change.
     a choice leaves it open; a longer list opens a panel at the side. The
     controls stay up behind either when it was opened from them, faded back
     with the one it came from tinted: to be seen only, with no focus, no
-    pointer and nothing for TalkBack. The ring is only ever focus.
+    pointer and nothing for TalkBack. The ring is only ever focus. The menu
+    stays where it opened, whatever comes and goes in the row under it.
   - What comes and goes over the video uses `Revealed` or `Sliding`, with
     its distance and times from `Slide`. Content on its way out has already
     left the composition and what fades is a picture of it, so focus never

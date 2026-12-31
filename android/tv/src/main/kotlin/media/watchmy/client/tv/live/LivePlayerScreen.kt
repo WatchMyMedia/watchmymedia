@@ -427,6 +427,8 @@ private fun LivePlayerContent(
             shell.wanted = focus.prompt
         } else if (state.status == PlayerStatus.Paused && !guide) {
             controls = true
+            // A pause brings the controls to stay, also under a menu that brought them only for itself.
+            controlsForQuality = false
             shell.wanted = focus.playPause
         }
     }
