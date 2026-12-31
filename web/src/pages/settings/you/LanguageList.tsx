@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from 'react'
 import { languageName } from '../../../lib/format'
 import { languageList, moveLanguage } from '../../../lib/languagePreferences'
-import { Button, Card, Pill, fieldInput } from '../../../components/settings/Frame'
+import { Button, Card, fieldInput } from '../../../components/settings/Frame'
+import { Changed } from '../../../components/settings/SaveBar'
 import { Icon, Tip } from '../../../components/Icon'
 
 const commonLanguages = ['en', 'es', 'fr', 'de', 'it', 'pt', 'pt-BR', 'nl', 'ar', 'ur', 'hi', 'ja', 'ko', 'zh', 'zh-Hant', 'pl', 'ru', 'tr', 'sv', 'da', 'no', 'fi', 'el', 'he', 'id', 'th', 'vi']
@@ -56,7 +57,7 @@ export function LanguageList({ kind, languages, saved, onChange, disabled, empty
               <li key={tag} className="flex flex-wrap items-center gap-2 px-5 py-2.5">
                 <span className="flex min-w-0 flex-1 basis-32 flex-wrap items-center gap-2 font-medium break-words">
                   {index + 1}. {name}
-                  {saved && !saved.includes(tag) && <Pill tone="now">Added</Pill>}
+                  <Changed when={!!saved && !saved.includes(tag)}>Added</Changed>
                 </span>
                 <span className="flex gap-2">
                   <Button small disabled={disabled || index === 0} aria-label={`Move ${name} up`} onClick={() => onChange(moveLanguage(languages, index, -1))} className="tip-host"><Icon name="arrow-up" size={16} /><Tip>{`Move ${name} up`}</Tip></Button>

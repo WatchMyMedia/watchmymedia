@@ -122,7 +122,7 @@ export type Notice = { title: string; body: string }
 
 /** A failed save of the draft: the draft and the save bar stay. */
 export function languageSaveError(error: unknown, words: string): Notice {
-  if (unreachable(error)) return { title: 'Couldn’t save your choices', body: 'The server didn’t answer. Your changes are still here and nothing was saved. Check your connection and choose Save again.' }
+  if (unreachable(error)) return { title: 'Couldn’t save your choices', body: 'The server didn’t answer. Your changes are still here and nothing was saved. Check your connection and choose Try again.' }
   if (status(error) === 422) return { title: 'Couldn’t save your choices', body: `${words} Your changes are still here and nothing was saved.` }
   return { title: 'Couldn’t save your choices', body: `Your changes are still here and nothing was saved. ${words}` }
 }

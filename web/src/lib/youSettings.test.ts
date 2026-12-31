@@ -53,7 +53,7 @@ describe('Audio & subtitles, yours', () => {
     expect(automaticReason({ ...draft, subtitles: [] })).toBe('Off because there’s no subtitle language to look for. Add a subtitle language.')
   })
   it('keeps the draft when a save fails, and says so', () => {
-    expect(languageSaveError(offline, '')).toEqual({ title: 'Couldn’t save your choices', body: 'The server didn’t answer. Your changes are still here and nothing was saved. Check your connection and choose Save again.' })
+    expect(languageSaveError(offline, '')).toEqual({ title: 'Couldn’t save your choices', body: 'The server didn’t answer. Your changes are still here and nothing was saved. Check your connection and choose Try again.' })
     expect(languageSaveError(refused(422), 'Unknown language.').body).toBe('Unknown language. Your changes are still here and nothing was saved.')
   })
 })

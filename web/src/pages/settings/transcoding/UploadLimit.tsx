@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { settingsQuery, useUpdateSettings } from '../../../api/settings'
 import type { components } from '../../../api/schema'
 import { visibleConfirmationError } from '../../../api/withConfirm'
-import { LeaveCheck } from '../../../components/settings/Dialogs'
-import { Button, Card, Choice, Field, HubPage, ItemRow, LoadingRows, Message, SaveBar, Section, fieldInput } from '../../../components/settings/Frame'
+import { Card, Choice, Field, HubPage, ItemRow, LoadingRows, Message, Section, fieldInput } from '../../../components/settings/Frame'
+import { Changed, SavedLine } from '../../../components/settings/SaveBar'
+import { saveOnEnter, useDraft } from '../../../components/settings/drafts'
 import { errorText } from '../../../components/settings/hooks'
 import { settingsCrumbs } from '../../../lib/settingsRoutes'
 import { mbps, uploadSaveError, uploadSavedLine, uploadTitle, uploadWarning } from '../../../lib/transcodingSettings'
@@ -15,7 +16,13 @@ type Snapshot = components['schemas']['Snapshot']
 const crumbs = settingsCrumbs('transcoding', { label: 'Remote upload limit' })
 const LEDE = 'How much of your internet upload the server may use for people away from home.'
 
-/** Remote upload limit: a draft with the save bar; Save asks for the password away from home. */
+/** Said by the page and the bar when another admin saved a limit while this one was being changed. */
+const MEANWHILE = 'Someone else changed this while you were here'
+
+/** Why a save was refused; null when the password dialog was cancelled, which says nothing. */
+const refusal = (error: unknown) => (visibleConfirmationError(error) ? uploadSaveError(error, errorText) : null)
+
+/** Remote upload limit: one draft, whose save asks for the password away from home. */
 export function UploadLimitPage() {
   const settings = useQuery({ ...settingsQuery, refetchInterval: 15_000 })
   const upload = settings.data?.upload
@@ -28,69 +35,80 @@ export function UploadLimitPage() {
       </HubPage>
     )
   }
-  return <UploadDraft upload={upload} />
+  return <UploadDraft upload={upload} readAgain={settings.refetch} />
 }
 
-type Draft = { mbps: string; enforce: boolean; base: number }
+type Edits = { mbps: string; enforce: boolean; base: number }
 
-function UploadDraft({ upload }: { upload: Snapshot }) {
+function UploadDraft({ upload, readAgain }: { upload: Snapshot; readAgain: () => Promise<unknown> }) {
   const update = useUpdateSettings()
-  const [draft, setDraft] = useState<Draft | null>(null)
-  const [saved, setSaved] = useState<string | null>(null)
-  const [conflict, setConflict] = useState(false)
+  const [edits, setEdits] = useState<Edits | null>(null)
   const revision = upload.policyRevision ?? 0
-  const shown = draft ?? { mbps: uploadMbps(upload.configuredBps), enforce: upload.enforcing, base: revision }
+  const shown = edits ?? { mbps: uploadMbps(upload.configuredBps), enforce: upload.enforcing, base: revision }
   const bps = parseUploadMbps(shown.mbps)
-  const dirty = !!draft && (bps !== upload.configuredBps || draft.enforce !== upload.enforcing)
+  // Only once something is typed: a limit set through the API can be finer than this field takes.
+  const limitChanged = !!edits && bps !== upload.configuredBps
+  const enforceChanged = shown.enforce !== upload.enforcing
+  const dirty = limitChanged || enforceChanged
   // Another browser saved while this draft was open: say so before Save, not after.
-  const movedUnder = dirty && draft!.base !== revision
-  const edit = (patch: Partial<Draft>) => {
-    setSaved(null)
-    setDraft({ ...shown, ...patch, base: draft?.base ?? revision })
+  const stale = dirty && shown.base !== revision
+  const edit = (patch: Partial<Edits>) => {
+    update.reset()
+    setEdits({ ...shown, ...patch, base: dirty ? shown.base : revision })
   }
-  const discard = () => { setDraft(null); setConflict(false); update.reset() }
-  const save = (base = shown.base) => {
-    if (bps === undefined) return
-    setConflict(false)
-    update.mutate({ upload: { bps, enforce: shown.enforce, expectedPolicyRevision: base } }, {
-      onSuccess: () => { setDraft(null); setSaved(uploadSavedLine(bps, shown.enforce)) },
-      onError: (error) => { if (uploadSaveError(error, errorText).conflict) setConflict(true) },
-    })
+  const save = async (base: number) => {
+    if (bps === undefined) return false
+    try {
+      await update.mutateAsync({ upload: { bps, enforce: shown.enforce, expectedPolicyRevision: base } })
+    } catch (error) {
+      // Refused because the limit has moved on: the page and Save mine anyway go by what it is now.
+      if (refusal(error)?.conflict) await readAgain()
+      throw error
+    }
+    setEdits(null)
+    return { said: uploadSavedLine(bps, shown.enforce) }
   }
-  const error = update.isError && visibleConfirmationError(update.error) ? uploadSaveError(update.error, errorText) : null
+  const draft = useDraft({
+    name: 'Remote upload limit',
+    dirty,
+    guarded: true,
+    invalid: bps === undefined && 'Fix the limit first.',
+    save: () => save(shown.base),
+    discard: () => { setEdits(null); update.reset() },
+    problem: stale && {
+      why: `${MEANWHILE}.`,
+      fixes: [{ label: 'Use the latest values', discard: true }, { label: 'Save mine anyway', guarded: true, save: () => save(revision) }],
+    },
+    why: (error) => {
+      const refused = refusal(error)
+      return refused && (refused.conflict ? `${MEANWHILE}.` : refused.message)
+    },
+  })
+  const refused = refusal(update.error)
   const warning = dirty ? uploadWarning(upload, bps, shown.enforce) : null
-  const showConflict = conflict || movedUnder
   return (
-    <HubPage crumbs={crumbs} title="Remote upload limit" lede={LEDE} banner={saved ? <Message tone="ok" title="Remote upload limit saved">{saved}</Message> : undefined}>
-      <LeaveCheck when={dirty} what="Your change to the upload limit isn’t saved." />
-      <SaveBar dirty={dirty} guarded saving={update.isPending} onDiscard={discard} onSave={() => save()} />
+    <HubPage crumbs={crumbs} title="Remote upload limit" lede={LEDE}>
       <Section>
         <div className="max-w-md">
-          <Field label="Limit" hint="Streams and downloads away from home share it. 0 means no limit; streams at home don’t count." error={bps === undefined ? 'Enter 0 to 1,000,000 Mbps, with up to three decimal places.' : undefined}>
+          <Field label={<>Limit <Changed when={limitChanged} /></>} hint="Streams and downloads away from home share it. 0 means no limit; streams at home don’t count." error={bps === undefined ? 'Enter 0 to 1,000,000 Mbps, with up to three decimal places.' : undefined}>
             {(p) => (
               <div className="flex items-center gap-2">
-                <input {...p} inputMode="decimal" value={shown.mbps} onChange={(e) => edit({ mbps: e.target.value })} className={`${fieldInput} max-w-[10rem] tabular-nums`} />
+                <input {...p} inputMode="decimal" value={shown.mbps} readOnly={update.isPending} onChange={(e) => edit({ mbps: e.target.value })} onKeyDown={saveOnEnter} className={`${fieldInput} max-w-[10rem] tabular-nums`} />
                 <span className="text-sm text-neutral-400">Mbps</span>
               </div>
             )}
           </Field>
         </div>
         <div className="mt-4 max-w-2xl">
-          <Choice name="enforce" type="checkbox" checked={shown.enforce} onChange={(on) => edit({ enforce: on })} title="Enforce the limit">
+          <Choice name="enforce" type="checkbox" checked={shown.enforce} disabled={update.isPending} onChange={(on) => edit({ enforce: on })} title={<>Enforce the limit <Changed when={enforceChanged} /></>}>
             Off: the server only measures. On: streams are paced to fit, quality steps down, and a play that can’t fit is refused.
           </Choice>
         </div>
+        <SavedLine draft={draft} />
       </Section>
       {warning && <Message tone="warn" title={warning.title}>{warning.body}</Message>}
-      {showConflict && (
-        <Message tone="err" focus title="Someone else changed this while you were here" actions={<>
-          <Button small onClick={discard}>Use the latest values</Button>
-          <Button small guarded busy={update.isPending} onClick={() => save(revision)}>Save mine anyway</Button>
-        </>}>
-          It’s now {uploadTitle(upload)}. Your change wasn’t saved.
-        </Message>
-      )}
-      {error && !error.conflict && <Message tone="err" focus title="The upload limit wasn’t saved">{error.message}</Message>}
+      {stale && <Message tone="err" focus={!!refused} title={MEANWHILE}>It’s now {uploadTitle(upload)}. Your change wasn’t saved.</Message>}
+      {refused && !refused.conflict && <Message tone="err" focus title="The upload limit wasn’t saved">{refused.message}</Message>}
       <Section title="Now">
         <Card>
           <ItemRow title="Reserved for plays" detail={`${upload.reservedBps > 0 ? mbps(upload.reservedBps) : 'None'} · ${upload.activeViews} remote ${upload.activeViews === 1 ? 'stream' : 'streams'}`} />
