@@ -18,6 +18,7 @@ import {
   segmentMarks,
   stepVolume,
   streamStory,
+  subtitleFit,
   subtitleWords,
   timeLeftLine,
   videoLine,
@@ -131,7 +132,49 @@ describe('tracks in words', () => {
     expect(subtitleWords({ language: 'spa', hearingImpaired: true, external: true })).toEqual({ title: 'Spanish', detail: 'For the deaf and hard of hearing · Beside the file' })
     expect(subtitleWords({ language: 'eng', source: 'opensubtitles' }).detail).toBe('Full · Downloaded')
     expect(subtitleWords({ language: 'und', title: 'Signs', burnInOnly: true })).toEqual({ title: 'Signs', detail: 'Full · Drawn into the picture' })
-    expect(onlineWords({ language: 'fr', hashMatch: true, release: 'Some.Release' })).toEqual({ title: 'French', detail: 'Matches this file · Some.Release' })
+    expect(onlineWords({ language: 'fr', hashMatch: true, release: 'Some.Release' })).toEqual({ title: 'French', fit: { words: 'Matches this file', tone: 'ok' }, detail: 'Some.Release' })
+  })
+
+  it('says last that the server put a subtitle’s timing right', () => {
+    expect(subtitleWords({ language: 'eng', external: true, timingFixed: true }).detail).toBe('Full · Beside the file · Timing fixed')
+    expect(subtitleWords({ language: 'eng', external: true, timingFixed: false }).detail).toBe('Full · Beside the file')
+  })
+})
+
+describe('whether a subtitle found online suits the file', () => {
+  const same = { words: 'Made for this file’s frame rate', tone: 'ok' }
+  const other = (made: string, file: string) => ({ words: `Made for ${made} frames a second; this file is ${file}`, tone: 'warn' })
+
+  it('says it was made for this file’s frame rate, however either side rounds it', () => {
+    expect(subtitleFit({ fps: 25 }, 25)).toEqual(same)
+    // A provider's 23.976, 23.98 and 23.97 are all 24000/1001; 29.97 is 30000/1001, and 59.94 is 60000/1001.
+    for (const fps of [23.976, 23.98, 23.97, 24000 / 1001]) expect(subtitleFit({ fps }, 23.976), String(fps)).toEqual(same)
+    expect(subtitleFit({ fps: 29.97 }, 30000 / 1001)).toEqual(same)
+    expect(subtitleFit({ fps: 59.94 }, 59.9401)).toEqual(same)
+    expect(subtitleFit({ fps: 12.5 }, 12.5)).toEqual(same)
+  })
+
+  it('names both rates when they differ, 23.976 and 24 among them', () => {
+    expect(subtitleFit({ fps: 25 }, 24000 / 1001)).toEqual(other('25', '23.976'))
+    expect(subtitleFit({ fps: 24 }, 23.976)).toEqual(other('24', '23.976'))
+    expect(subtitleFit({ fps: 23.98 }, 24)).toEqual(other('23.976', '24'))
+    expect(subtitleFit({ fps: 30 }, 29.97)).toEqual(other('30', '29.97'))
+    expect(subtitleFit({ fps: 60 }, 59.94)).toEqual(other('60', '59.94'))
+    expect(subtitleFit({ fps: 25 }, 18.1234)).toEqual(other('25', '18.123'))
+  })
+
+  it('says nothing when either figure is missing', () => {
+    for (const [fps, file] of [[undefined, 25], [25, undefined], [0, 25], [25, 0], [NaN, 25], [-1, 25]] as const) expect(subtitleFit({ fps }, file)).toBeUndefined()
+    expect(onlineWords({ language: 'en', release: 'Harbor.Lights' }, 25)).toEqual({ title: 'English', detail: 'Harbor.Lights' })
+  })
+
+  it('says only that an exact match matches, whatever rate it gives', () => {
+    expect(subtitleFit({ hashMatch: true, fps: 25 }, 23.976)).toEqual({ words: 'Matches this file', tone: 'ok' })
+    expect(subtitleFit({ hashMatch: true, fps: 25 }, 25)).toEqual({ words: 'Matches this file', tone: 'ok' })
+  })
+
+  it('leaves its kind and release to follow', () => {
+    expect(onlineWords({ language: 'en', fps: 25, hearingImpaired: true, release: 'Harbor.Lights.PAL' }, 23.976)).toEqual({ title: 'English', fit: other('25', '23.976'), detail: 'For the deaf and hard of hearing · Harbor.Lights.PAL' })
   })
 })
 

@@ -278,6 +278,23 @@ the user asks in this conversation; see Authority in the root file.
   second after the last press, Reset, Save for everyone) are
   `src/lib/play/subtitleTiming.ts`; the sound settings' words and patch are
   `src/lib/sound.ts`. All of them need API level 35.
+- **A track's address says which version of it that is** (`?v=`, API level
+  54), and an event playlist's says how far its times are moved
+  (`shift=`), so build on it as given: change `.ass` before the query, add
+  the token after it, and key cues by the whole of it (`trackKey`). A
+  timing is saved with the version it was set on (`trackVersion`), and one
+  set on another version is never put on these cues: the store starts over
+  when the version changes, and the receiver keeps what senders set by
+  track and version (`movedKey`).
+- **Fix timing** and Use original timing, for an admin on a track with
+  `canFixTiming`, are `src/components/useTimingFix.ts`: it has a timing
+  still waiting saved first, asks, and hands the reply's track to the
+  player's `showVersion`. That swaps the cues and their timing in while the
+  video plays on; where they come with the stream (burned in, an event
+  playlist, or the browser drawing the playlist's own in Safari's full
+  screen, picture in picture or AirPlay) it asks for another decision from
+  where the video is. The cast remote has neither: the TV doesn't say which
+  version it plays.
 - **Chapters** (API level 45) are the decision's `chapters`: the seek
   bar's notches, the chapter's name in the seek preview and in the
   slider's words, and the named ones in the media session's

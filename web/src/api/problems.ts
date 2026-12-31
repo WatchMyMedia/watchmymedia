@@ -71,12 +71,15 @@ export type Problem =
   | 'delete-unchecked'
   /** 422: a delete of several whose check lets nothing go: every title is one no app manages, or one left out. Nothing starts. */
   | 'delete-nothing'
+  /** 409: the server doesn't fix subtitles' timing: an admin turned it off. */
+  | 'fix-timing-off'
 
 const KNOWN: ReadonlySet<string> = new Set<Problem>([
   'passkey-unknown', 'passkey-refused', 'passkey-ceremony-gone', 'passkeys-off', 'passkey-limit', 'passkey-taken', 'passkey-not-verified',
   'passkey-address', 'passkey-browser-only', 'sign-in-check-failed', 'sign-in-check-unavailable', 'sign-in-check-over-quota', 'confirm-password',
   'limits-changed', 'push-endpoint', 'push-limit', 'worker-address', 'worker-joined', 'worker-key-configured', 'placement-configured',
   'wrong-code', 'approval-ended', 'approval-needs-admin', 'cross-origin-refused', 'undo-expired', 'selection-too-large', 'delete-running', 'delete-unchecked', 'delete-nothing',
+  'fix-timing-off',
 ])
 
 /** The problem a refusal names, or undefined for none, another error, or a type this page doesn't know. */

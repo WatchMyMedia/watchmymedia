@@ -20,7 +20,7 @@ import { render } from './ui'
 import { publicCastMessage } from './security'
 import { castClient, castServerKey, type CastCredential } from './server'
 import { manualSubtitleSelection, nextEpisodeSubtitles, startingSubtitle, subtitleRequest } from './subtitles'
-import { ReceiverCues, cueSource, loadSize, trackTiming } from './cues'
+import { ReceiverCues, cueSource, loadSize, movedKey, trackTiming } from './cues'
 import { editedAudio, editedSubtitle, statusTrackIds } from './tracks'
 import { BANNER_MS, HEARTBEAT_MS, LIVE_CAST_LEVEL, LiveRefused, START_TIMEOUT_MS, castLiveTransport, liveInfo, nowEnds, receiverFailure, refusedLiveInfo, withCurrentToken, type ReceiverFailure } from './live'
 import { nowAndNext } from '../src/lib/liveGuide'
@@ -94,7 +94,7 @@ type Play = {
   advanced: boolean
   /** Text subtitle ID → the player's track ID. */
   trackIds: Map<string, number>
-  /** Subtitle timings a sender moved tracks to in this play, by track ID: they win over the decision's until it has them. */
+  /** Subtitle timings a sender moved tracks to in this play, by track and version (movedKey): they win over the decision's until it has them. */
   movedTimings: Map<string, number>
   /** Stalls and startup for the heartbeats, across the play's reloads. */
   meter: StallMeter
@@ -1767,9 +1767,11 @@ ctx.addCustomMessageListener(NAMESPACE, (event) => {
       // it decides, so decide again from here, as for a quality change.
       reload({ audioIndex: p.audioIndex ?? null })
       break
-    case 'subtitleTiming':
-      if (p.subtitleId && Number.isFinite(msg.timingMs)) p.movedTimings.set(p.subtitleId, Math.round(msg.timingMs))
+    case 'subtitleTiming': {
+      const on = p.decision.subtitles.find((s) => s.id === p.subtitleId)
+      if (on && Number.isFinite(msg.timingMs)) p.movedTimings.set(movedKey(on), Math.round(msg.timingMs))
       break
+    }
   }
   broadcast()
 })
