@@ -141,6 +141,14 @@ type Session struct {
 	// one asked for when it fell back to software; Fallback then says why.
 	Video    VideoPlan `json:"-"`
 	Fallback string    `json:"-"`
+	// cpu is set while the video is converted on the processor (onCPU),
+	// and landed when that is because the GPU failed (Capabilities.gpuFailed):
+	// the processor's own limit then holds for it.
+	cpu    atomic.Bool
+	landed bool
+	// served is set once Start has handed the session over: a run that
+	// fails after that is started again (recovers).
+	served atomic.Bool
 	// Download is an offline download's session (Spec.Download).
 	Download bool `json:"download,omitempty"`
 	// yielding is set while a download's ffmpeg is being stopped to make
@@ -411,6 +419,9 @@ type Manager struct {
 	// liveCopies counts the Live TV reservations that copy the picture
 	// (LiveReservation.Copies): they hold a process slot and no conversion.
 	liveCopies int
+	// liveOnCPU counts those that encode on the processor
+	// (LiveReservation.OnProcessor).
+	liveOnCPU  int
 	renditions *renditionCache
 	// limit is how many video conversions (and Live TV encoders) may run
 	// at once; remuxes, audio-only conversions and Live TV outputs that
@@ -432,6 +443,10 @@ type Manager struct {
 	// ctx is every session's parent; shutdown ends it.
 	ctx    context.Context
 	cancel context.CancelFunc
+	// recovery remembers conversions that failed (recovery.go), and
+	// cpuLimit is how many the processor may be given for them.
+	recovery recovery
+	cpuLimit atomic.Int64
 
 	// What ffmpeg can do, which may still be being detected (hwcaps.go).
 	capsMu sync.Mutex
@@ -440,14 +455,21 @@ type Manager struct {
 	caps           Capabilities
 	capsReady      chan struct{} // closed once caps holds a detection
 	capsGen        int           // which detection may set caps
-	capsCancel     context.CancelFunc
-	detectWG       sync.WaitGroup
-	capsFile       string              // where the last detection is kept, or ""
-	adapterScan    hwdevice.Scanner    // configured before serving; live, never cached on disk
-	adapters       *hwdevice.Inventory // protected by capsMu
+	// capsPref and capsDevice are what the last detection was asked for.
+	capsPref   string
+	capsDevice *int
+	// forServer is a machine that converts for a server (DetectMachine).
+	forServer   bool
+	capsCancel  context.CancelFunc
+	detectWG    sync.WaitGroup
+	capsFile    string              // where the last detection is kept, or ""
+	adapterScan hwdevice.Scanner    // configured before serving; live, never cached on disk
+	adapters    *hwdevice.Inventory // protected by capsMu
 
 	// vodAhead and vodResume replace the VOD throttle's window in tests.
 	vodAhead, vodResume time.Duration
+	// stallAfter is the constant of its name, shorter in tests.
+	stallAfter time.Duration
 	// placer picks the machine a play converting its video runs on
 	// (SetPlacer); nil runs every play here.
 	placer Placer
@@ -498,7 +520,7 @@ func NewManager(ffmpeg, dir string, caps Capabilities, idle time.Duration, limit
 	ctx, cancel := context.WithCancel(context.Background())
 	ready := make(chan struct{})
 	close(ready)
-	m := &Manager{ffmpeg: ffmpeg, root: filepath.Join(dir, SessionsDir), log: log, idle: idle, downloads: 1, processes: newProcessSlots(processBound(limit)),
+	m := &Manager{stallAfter: stallAfter, ffmpeg: ffmpeg, root: filepath.Join(dir, SessionsDir), log: log, idle: idle, downloads: 1, processes: newProcessSlots(processBound(limit)),
 		autoLimit:  auto,
 		renditions: newRenditionCache(128<<20, limit, 32, 5*time.Minute),
 		resources:  DefaultResourceLimits(),
@@ -877,19 +899,23 @@ func (m *Manager) removeDir(dir string) {
 // served, the play starts again in software (see softwareSpec): a GPU that
 // cannot take one more session, or a driver that refuses a file, then
 // costs a slower transcode rather than the play. A failure later in a
-// session still ends it, because the client already has the hardware
-// encoder's stream.
+// session is recoverLocked's.
 func (m *Manager) Start(ctx context.Context, spec Spec) (*Session, error) {
 	spec = m.pinCaps(spec)
 	if p := placementOf(spec); p != nil {
 		// Decided with another machine's capabilities (PlaceConversion).
-		// The software fallback below is this server's, so a play there
-		// that fails is the placement's to retry.
+		// The software fallback below is this server's.
 		if !placeable(spec) {
 			p.Release()
 			return nil, errNotPlaceable
 		}
-		return m.start(ctx, spec)
+		s, err := m.start(ctx, spec)
+		if err != nil {
+			if s, elseErr, ok := m.startElsewhere(ctx, spec, p.machine, err); ok {
+				return s, elseErr
+			}
+		}
+		return m.serve(s, err)
 	}
 	shareableMode := (spec.Video.Copy && spec.Audio.Copy) || (!spec.Video.Copy && hwaccelOf(m.encoderFor(spec)) == "software")
 	if spec.SharedOutput && !spec.Download && spec.VOD != nil && spec.Growing == nil && shareableMode &&
@@ -901,15 +927,18 @@ func (m *Manager) Start(ctx context.Context, spec Spec) (*Session, error) {
 		spec.sharedKey = key
 	}
 	s, err := m.start(ctx, spec)
-	var exit *ffexec.ExitError
-	if err == nil || !errors.As(err, &exit) || ctx.Err() != nil {
-		return s, err
+	if _, failed := errors.AsType[*runFailure](err); !failed || ctx.Err() != nil {
+		if err == nil && !spec.Video.Copy && converting(spec.Mode) {
+			s.Fallback = m.capsFor(spec).gpuFailed
+		}
+		return m.serve(s, err)
 	}
 	enc := m.encoderFor(spec)
 	if hwaccelOf(enc) == "software" {
 		return nil, err
 	}
-	sw, ok := m.softwareSpec(spec)
+	why := failedAtStart(enc)
+	sw, ok := m.softwareSpec(spec, why)
 	if !ok {
 		return nil, err
 	}
@@ -918,16 +947,36 @@ func (m *Manager) Start(ctx context.Context, spec Spec) (*Session, error) {
 	if swErr != nil {
 		return nil, fmt.Errorf("%w; in software: %w", err, swErr)
 	}
-	s.Fallback = fmt.Sprintf("%s failed, so the transcode runs in software", enc)
+	s.Fallback = why
+	// The processor could convert what the GPU did not, so it was the GPU,
+	// and the play's next session doesn't try it again.
+	if cause := faultOf(err); cause != causeSource && spec.PlayID != "" {
+		m.recovery.onProcessor(s.key(), why)
+		m.gpuFailed(ofFile(s.FileID), cause, enc)
+	}
+	return m.serve(s, nil)
+}
+
+// serve hands a started session over: from now on a failed run of it is
+// started again (Session.recovers).
+func (m *Manager) serve(s *Session, err error) (*Session, error) {
+	if err != nil {
+		return nil, err
+	}
+	s.served.Store(true)
 	return s, nil
 }
 
 // softwareSpec moves spec to libx264: H.264 at 1080p or below, tone mapped
-// on the CPU when the source is HDR (and the filters are there).
-func (m *Manager) softwareSpec(spec Spec) (Spec, bool) {
-	if !slices.Contains(m.capsFor(spec).Encoders, "libx264") {
+// on the CPU when the source is HDR (and the filters are there). why is the
+// reason the play shows.
+func (m *Manager) softwareSpec(spec Spec, why string) (Spec, bool) {
+	caps := m.capsFor(spec)
+	if !slices.Contains(caps.Encoders, "libx264") {
 		return spec, false
 	}
+	caps = caps.onProcessor(why)
+	spec.caps = &caps
 	v := &spec.Video
 	v.Codec, v.Encoder = "h264", "libx264"
 	v.ToneMap = v.HDR != ""
@@ -943,6 +992,13 @@ func (m *Manager) softwareSpec(spec Spec) (Spec, bool) {
 		master := *spec.EventMaster
 		master.Codecs, master.Width, master.Height = "", v.Width, v.Height
 		spec.EventMaster = &master
+	}
+	if spec.VOD != nil {
+		// The same, and the range: the master would otherwise promise HEVC
+		// or HDR, and a player choose its decoder by that.
+		vod := *spec.VOD
+		vod.Codecs, vod.SupplementalCodecs, vod.VideoRange = "", "", "SDR"
+		spec.VOD = &vod
 	}
 	return spec, true
 }
@@ -976,6 +1032,10 @@ func (m *Manager) newSessionLocked(spec Spec, encoder string) (*Session, context
 	if !elsewhere && m.activeLocked(nil) >= m.ProcessLimit() {
 		return nil, nil, m.tooManyProcesses()
 	}
+	landed := spec.caps != nil && spec.caps.gpuFailed != "" && !spec.Video.Copy && converting(spec.Mode)
+	if !elsewhere && landed && m.processorFullLocked(nil) {
+		return nil, nil, m.tooMany()
+	}
 	id := newID()
 	dir := filepath.Join(m.root, id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -983,7 +1043,8 @@ func (m *Manager) newSessionLocked(spec Spec, encoder string) (*Session, context
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	s := &Session{ID: id, FileID: spec.FileID, PlayID: spec.PlayID, UserID: spec.UserID, Mode: spec.Mode, Encoder: encoder, Video: spec.Video,
-		Dir: dir, Started: time.Now(), cancel: cancel, done: make(chan struct{}), reserved: spec.ReserveSlot, elsewhere: elsewhere}
+		Dir: dir, Started: time.Now(), cancel: cancel, done: make(chan struct{}), reserved: spec.ReserveSlot, elsewhere: elsewhere, landed: landed}
+	s.setEncoder(encoder)
 	if spec.EventMaster != nil && spec.VOD == nil {
 		s.eventMaster = spec.EventMaster.Playlist()
 	}
@@ -1018,6 +1079,24 @@ func (m *Manager) claimedLocked(except *Session) int {
 		}
 	}
 	return n
+}
+
+// processorFullLocked reports whether the processor has all the
+// conversions its own speed gives it, for one the GPU failed: a limit
+// measured on the GPU says nothing of how many the processor keeps up with.
+// It counts everything converting there, other than except, and the plays
+// the GPU failed that are being watched while their ffmpeg is paused ahead
+// of the player: with room for one or two, another play let in meanwhile
+// would keep them from going on.
+func (m *Manager) processorFullLocked(except *Session) bool {
+	n, now := m.liveOnCPU, time.Now()
+	for s := range m.ownedSessionsLocked() {
+		if s != except && !s.elsewhere && s.onCPU() && s.converts() &&
+			(s.runningLocked() || s.landed && now.Sub(time.Unix(0, s.last.Load())) <= m.idle) {
+			n++
+		}
+	}
+	return n >= int(m.cpuLimit.Load())
 }
 
 // runningLocked reports whether the session's ffmpeg is running or starting.
@@ -1081,6 +1160,8 @@ func (m *Manager) reserveRun(s *Session) bool {
 		s.yielding.Store(false)
 	case s.converts() && m.claimedLocked(s) >= m.Limit() && !m.yieldLocked():
 		return false
+	case s.landed && m.processorFullLocked(s):
+		return false
 	}
 	s.starting.Store(true)
 	return true
@@ -1117,6 +1198,7 @@ func (m *Manager) OpenDownload(spec Spec) (*Session, error) {
 	s := &Session{ID: spec.SessionID, FileID: spec.FileID, UserID: spec.UserID, Mode: spec.Mode, Encoder: m.encoderFor(spec), Video: spec.Video,
 		Dir: dir, Started: time.Now(), Download: true, cancel: cancel, done: make(chan struct{})}
 	s.Touch()
+	s.setEncoder(s.Encoder)
 	v, err := newVOD(m, s, ctx, spec)
 	if err != nil {
 		cancel()
@@ -1305,6 +1387,30 @@ func (m *Manager) args(spec Spec, dir string) []string {
 	return ffmpegArgs(caps, encoderOf(spec, caps), spec, localFiles(spec, dir))
 }
 
+// reshapesDolbyVision reports whether a play is Dolby Vision with no base
+// layer a decoder shows right (profile 5), mapped to SDR. That is done on
+// the CPU: tonemapx reshapes it through its RPU where ffmpeg has it, and
+// none of the GPU chains here can.
+func reshapesDolbyVision(spec Spec) bool {
+	return !spec.Video.Copy && spec.Video.ToneMap && spec.Video.HDR == "dolbyvision"
+}
+
+// usesGPUFrames reports whether a run made with encoder enc on a machine
+// with caps keeps its frames on the GPU from decoding to encoding, on that
+// path's pipeline (gpu.go).
+func usesGPUFrames(caps Capabilities, enc string, spec Spec) bool {
+	hw := hwaccelOf(enc)
+	p, ok := pipelineOn(hw, caps.Device)
+	// A 10-bit source that isn't tone mapped takes the GPU only where its
+	// own check passed: a chain that takes 8-bit frames may refuse 10-bit
+	// ones, and a play that fails there starts again on the processor.
+	tenBitOff := spec.Video.BitDepth > 8 && !spec.Video.ToneMap && caps.tenBitOnCPU
+	if !ok || spec.Video.Copy || spec.Video.Deinterlace || hw != caps.HWAccel || !caps.GPUFilters || reshapesDolbyVision(spec) || tenBitOff {
+		return false
+	}
+	return (!spec.Video.ToneMap || caps.gpuToneMap) && (p.sizeExpr || spec.Video.Width > 0 || spec.Video.Height == 0)
+}
+
 // ffmpegArgs builds the ffmpeg command line for a spec on a machine with
 // caps, made with encoder enc, opening the files f names. It reads nothing
 // of the Manager, so a machine other than this server builds a run's
@@ -1318,19 +1424,9 @@ func ffmpegArgs(caps Capabilities, enc string, spec Spec, f Files) []string {
 	if hw != caps.HWAccel {
 		caps.Device = nil
 	}
-	p, havePipeline := pipelineOn(hw, caps.Device)
-	gpu := false
-	// Dolby Vision with no base layer a decoder shows right (profile 5) is
-	// tone mapped on the CPU: tonemapx reshapes it through its RPU where
-	// ffmpeg has it, and none of the GPU chains here can.
-	dvToneMap := !spec.Video.Copy && spec.Video.ToneMap && spec.Video.HDR == "dolbyvision"
-	// A 10-bit source that isn't tone mapped takes the GPU only where its
-	// own check passed: a chain that takes 8-bit frames may refuse 10-bit
-	// ones, and a play that fails there starts again on the processor.
-	tenBitOff := spec.Video.BitDepth > 8 && !spec.Video.ToneMap && caps.tenBitOnCPU
-	if !spec.Video.Copy && !spec.Video.Deinterlace && hw == caps.HWAccel && havePipeline && caps.GPUFilters && !dvToneMap && !tenBitOff {
-		gpu = (!spec.Video.ToneMap || caps.gpuToneMap) && (p.sizeExpr || spec.Video.Width > 0 || spec.Video.Height == 0)
-	}
+	p, _ := pipelineOn(hw, caps.Device)
+	gpu := usesGPUFrames(caps, enc, spec)
+	dvToneMap := reshapesDolbyVision(spec)
 	deviceInput, deviceOutput := EncoderDeviceArgs(enc, caps.Device)
 	if !spec.Video.Copy && !gpu {
 		a = append(a, deviceInput...)

@@ -995,6 +995,7 @@ func (m *Sessions) run(s *session) {
 			return
 		}
 		defer rung.Release()
+		_ = rung.OnProcessor(false) // family.args, with or without a GPU
 	}
 	timing.Mark("process_slot")
 	if !s.producer && !m.startAllowed(s) {
@@ -1062,7 +1063,7 @@ func (m *Sessions) run(s *session) {
 	}
 	var caps playback.Capabilities
 	if plan.Mode == "video" || family != nil || s.effects.On() {
-		caps = m.playback.CapabilitiesContext(s.ctx)
+		caps = m.playback.LiveCapabilities(s.ctx)
 		if s.ctx.Err() != nil {
 			return
 		}
@@ -1083,6 +1084,9 @@ func (m *Sessions) run(s *session) {
 	if family == nil && plan.Mode != "video" {
 		reservation.Copies()
 	}
+	if family != nil {
+		_ = reservation.OnProcessor(false)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		m.fail(s, "storage_error")
 		return
@@ -1095,7 +1099,14 @@ func (m *Sessions) run(s *session) {
 	// sound settings choose no encoder and probe none.
 	encoder := "libx264"
 	if !s.producer && plan.Mode == "video" {
-		encoder = selectLiveEncoder(s.ctx, m.opts.FFmpeg, caps, s.profile != nil)
+		failed := m.encodesOnProcessor(s)
+		if !failed {
+			encoder = selectLiveEncoder(s.ctx, m.opts.FFmpeg, caps, s.profile != nil)
+		}
+		if encoder == "libx264" && reservation.OnProcessor(failed || caps.OffGPU()) != nil {
+			m.fail(s, "server_busy")
+			return
+		}
 	}
 	timing.Mark("encoders")
 	step := playback.StepByID(s.view.Quality)
@@ -1161,8 +1172,12 @@ func (m *Sessions) run(s *session) {
 		close(copied)
 	}()
 	done := make(chan string, 1)
+	began := time.Now()
 	go func() {
 		err := cmd.Wait()
+		if at := s.outputAt.Load(); at != 0 && encoder != "libx264" {
+			m.playback.LiveEncoded(began, time.Unix(0, at).Sub(began))
+		}
 		// Keep bounded ffmpeg diagnostics in server logs, never public reasons.
 		// The encoder sees pipe:0, not the tuner's address or credentials.
 		if err != nil && s.ctx.Err() == nil {
@@ -1171,6 +1186,8 @@ func (m *Sessions) run(s *session) {
 		reason := "encoder_failed"
 		if reader.ended.Load() {
 			reason = "signal_lost"
+		} else if err != nil && s.ctx.Err() == nil && encoder != "libx264" {
+			m.hardwareFailed(s, encoder, err)
 		}
 		_ = body.Close()
 		_ = input.Close()
@@ -1249,6 +1266,37 @@ func (m *Sessions) run(s *session) {
 			}
 		}
 	}
+}
+
+// viewerLocked is the Automatic session s is an output of, else s.
+func (m *Sessions) viewerLocked(s *session) *session {
+	if parent := m.items[s.parentID]; parent != nil {
+		return parent
+	}
+	return s
+}
+
+// hardwareFailed notes that encoder failed s part way: a viewer on
+// Automatic is moved to an output made on the processor (tickAutomatic),
+// and the GPU may rest, as after a film's failure.
+func (m *Sessions) hardwareFailed(s *session, encoder string, err error) {
+	m.mu.Lock()
+	viewer := m.viewerLocked(s)
+	if viewer.auto != nil {
+		viewer.auto.onProcessor = true
+	}
+	channel := s.view.Channel.ID
+	m.mu.Unlock()
+	m.playback.LiveEncoderFailed(channel, encoder, err)
+}
+
+// encodesOnProcessor reports whether a hardware encoder already failed the
+// viewer s is for.
+func (m *Sessions) encodesOnProcessor(s *session) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	viewer := m.viewerLocked(s)
+	return viewer.auto != nil && viewer.auto.onProcessor
 }
 
 // Negotiating clients only use hardware after the actual interlaced live HLS

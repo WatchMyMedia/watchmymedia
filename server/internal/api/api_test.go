@@ -1431,8 +1431,8 @@ func TestPlaybackSessionsPerViewer(t *testing.T) {
 	}
 	// The kid can neither read nor stop the admin's session; the admin can.
 	res = doJSON(t, kid, http.MethodGet, srv.URL+a2.URL, "", nil)
-	if res.StatusCode != http.StatusNotFound {
-		t.Errorf("other user's playlist -> %d, want 404", res.StatusCode)
+	if res.StatusCode != http.StatusGone {
+		t.Errorf("other user's playlist -> %d, want 410", res.StatusCode)
 	}
 	stop := func(c *http.Client, session string) int {
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodDelete, srv.URL+"/api/playback/"+session, nil)
@@ -1466,6 +1466,10 @@ func TestPlaybackSessionsPerViewer(t *testing.T) {
 	}
 	if code := stop(srv.client, a2.SessionID); code != http.StatusNoContent || running(a2.SessionID) {
 		t.Errorf("own stop -> %d, running %v", code, running(a2.SessionID))
+	}
+	// Which has the player ask for the play again, and no longer for this.
+	if res := doJSON(t, srv.client, http.MethodGet, srv.URL+a2.URL, "", nil); res.StatusCode != http.StatusGone {
+		t.Errorf("a stopped play's playlist -> %d, want 410", res.StatusCode)
 	}
 	// Play IDs are the server's own.
 	if code := doJSON(t, srv.client, http.MethodPost, srv.URL+fmt.Sprintf("/api/files/%d/playback", f.ID),

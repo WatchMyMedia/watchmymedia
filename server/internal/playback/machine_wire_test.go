@@ -185,8 +185,8 @@ func TestCapabilitiesWire(t *testing.T) {
 		HWAccel: "nvenc", MaxHeight: 2160, Speed4K: 140, Device: &gpu, Diagnostics: []HardwareDiagnostic{{Encoder: "h264_nvenc", Stage: "4k", OK: true, Device: &gpu, Detail: "fine", FPS: 140}},
 		GPUFilters: true, ToneMap: true, LibASS: true, Overlay: true, Detected: time.Date(2026, 12, 18, 9, 30, 0, 0, time.UTC),
 		HardwareUnreachable: "h264_qsv", DoviToneMap: true, zscale: true, gpuToneMap: true, doviStrip: true, tenBitOnCPU: true,
-		audio: AudioFilters{NoDialogueEnhance: true}, speed1080: 310}
-	checkAllSet(t, "Capabilities", caps, "placement")
+		audio: AudioFilters{NoDialogueEnhance: true}, speed1080: 310, processor1080: 90}
+	checkAllSet(t, "Capabilities", caps, "placement", "gpuFailed") // this server's own of a play
 	b, err := MarshalCapabilities(caps)
 	if err != nil {
 		t.Fatal(err)

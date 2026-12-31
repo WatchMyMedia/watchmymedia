@@ -432,7 +432,9 @@ Among the workers that may take a play, the one that gives the device more of wh
 for comes first: subtitles burned in as asked, then the taller picture, HDR kept, colors
 mapped right, and HEVC. Between equals, the one with the most of its limit free takes it. A
 worker is passed over while it is paused, testing, on another version, without a GPU and not
-allowed to convert without one, stopping, or full.
+allowed to convert without one, stopping, or full. So is one whose GPU failed a play a short
+while ago, for 30 seconds at first and up to 15 minutes if it goes on failing, unless only
+workers may convert and no other can take the play.
 
 Each machine converts so many plays at once. This server's limit is
 `transcode.max_sessions`, set from its speed test unless you set it
@@ -490,8 +492,12 @@ When a worker stops or is lost (the server notices within two seconds of its con
 closing, or 15 seconds of silence), each play on it converts its next part on another
 machine, from where it got to. On a machine of the same kind, with the same GPU, driver and
 version, the play carries on without a break. On another kind, or on this server, the video
-can't follow on from what the player has, so that stream ends, and starting the play again
-carries on from where it was. A play no other machine can take ends.
+can't follow on from what the player has, so that stream ends and the app starts another
+where the play was, after a short wait. A play no other machine can take ends.
+
+A play whose conversion fails twice on a worker leaves it the same way and isn't given back to
+it. One that a worker can't start at all starts on another machine, or on this server where
+your setting lets it convert.
 
 When the server restarts, every play ends, as it always has. Workers keep trying to reach it,
 waiting up to 30 seconds between tries, and join again by themselves.

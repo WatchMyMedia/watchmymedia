@@ -172,10 +172,28 @@ func measuredConversions(c Capabilities) (int, bool) {
 // whose GPU was taken out converts on its processor, whose own test may not
 // run for a long while (it waits until nothing plays).
 func (m *Manager) followSpeed(c Capabilities) {
+	defer func() { m.cpuLimit.Store(int64(m.processorLimit(c))) }()
 	if !m.autoLimit {
 		return
 	}
 	m.setLimit(ConversionLimit(c))
+}
+
+// unmeasuredProcessor is how many conversions the processor of a machine
+// with a hardware encoder is given before its own test has run.
+const unmeasuredProcessor = 2
+
+// processorLimit is how many conversions the processor takes when the GPU
+// fails them (processorFullLocked): what its own test gives, within the
+// machine's limit; or that limit where an admin set it.
+func (m *Manager) processorLimit(c Capabilities) int {
+	switch {
+	case !m.autoLimit || c.HWAccel == "software":
+		return m.Limit()
+	case c.processor1080 > 0:
+		return min(ConversionsForSoftwareSpeed(c.processor1080), m.Limit())
+	}
+	return min(unmeasuredProcessor, m.Limit())
 }
 
 // LiveSlotFree reports whether ReserveLive could take a slot now without
@@ -228,8 +246,26 @@ type LiveReservation struct {
 	m       *Manager
 	process func()
 	once    sync.Once
-	// copies and released are guarded by m.mu.
-	copies, released bool
+	// copies, onCPU and released are guarded by m.mu.
+	copies, onCPU, released bool
+}
+
+// OnProcessor says the output's picture is encoded on the processor, which
+// plays the GPU failed then share with it (processorFullLocked). landed says
+// the GPU's failure is why, and it is refused like them, with
+// ErrTooManySessions, when the processor has all it keeps up with.
+func (r *LiveReservation) OnProcessor(landed bool) error {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	if r.onCPU || r.released {
+		return nil
+	}
+	if landed && r.m.processorFullLocked(nil) {
+		return r.m.tooMany()
+	}
+	r.onCPU = true
+	r.m.liveOnCPU++
+	return nil
 }
 
 // Copies says the output sends the broadcast's picture as it is: in
@@ -258,6 +294,9 @@ func (r *LiveReservation) Release() {
 		r.m.liveReservations--
 		if r.copies {
 			r.m.liveCopies--
+		}
+		if r.onCPU {
+			r.m.liveOnCPU--
 		}
 		r.m.mu.Unlock()
 	})

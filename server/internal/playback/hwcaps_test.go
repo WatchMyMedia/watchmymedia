@@ -120,6 +120,32 @@ func TestDetectInBackground(t *testing.T) {
 }
 
 // Shutting down lets requests waiting on detection go.
+// Looking again at a GPU that keeps failing holds no play up: they convert
+// on the processor while it rests, and what the processor's own test said is
+// kept.
+func TestDetectAgain(t *testing.T) {
+	t.Parallel()
+	bin, runs := slowDetectFFmpeg(t, "0.5")
+	caps := Capabilities{Encoders: []string{"libx264", "h264_nvenc"}, Encoder: "h264_nvenc", HWAccel: "nvenc", MaxHeight: 2160, processor1080: 90}
+	m := NewManager(bin, t.TempDir(), caps, time.Minute, 1, slog.New(slog.DiscardHandler))
+	t.Cleanup(m.detectWG.Wait)
+	m.recovery.gpu.failed(ofFile(1), causeDevice)
+	m.detectAgain()
+	start := time.Now()
+	c := m.CapabilitiesFor("p1", 1)
+	if d := time.Since(start); d > 300*time.Millisecond || c.Encoder != "libx264" || c.gpuFailed == "" {
+		t.Errorf("after %v a play converts with %s, saying %q", d, c.Encoder, c.gpuFailed)
+	}
+	eventually(t, "it did not look again", func() bool { return countRuns(t, runs) == 1 && !m.recovery.gpu.Resting() })
+	if c := m.CapabilitiesFor("p1", 1); c.HWAccel != "software" || c.gpuFailed != "" {
+		t.Errorf("found %s, saying %q", c.HWAccel, c.gpuFailed)
+	}
+	found := Capabilities{HWAccel: "nvenc"}
+	if found.keepProcessorSpeed(Capabilities{}, caps); found.processor1080 != 90 {
+		t.Errorf("the processor's speed is %v, want the last one", found.processor1080)
+	}
+}
+
 func TestCapabilitiesDuringShutdown(t *testing.T) {
 	t.Parallel()
 	bin, _ := slowDetectFFmpeg(t, "30")

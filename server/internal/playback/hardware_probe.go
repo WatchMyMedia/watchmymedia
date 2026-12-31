@@ -334,7 +334,7 @@ var (
 	// hdrInput is HEVC Main 10 with HDR10 colour metadata, for the tone
 	// mapping check and the 4K test.
 	hdrInput = probeInput{name: "hevc10-hdr.mkv", codec: "libx265", source: "testsrc2=s=3840x2160:r=24", frames: 12, heavy: true,
-		args: []string{"-preset", "ultrafast", "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc", "-pix_fmt", "yuv420p10le", "-x265-params", "pools=1:frame-threads=1:log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc"}}
+		args: hdrInputArgs("smpte2084")}
 	// filmInput is a second of 1080p H.264 at about a Blu-ray's bitrate
 	// (28 Mb/s), for the 1080p test (speed1080): the processor's, and a
 	// hardware encoder's that has no 4K result. Grain
@@ -346,6 +346,16 @@ var (
 	filmInput = probeInput{name: "h264-1080p.mkv", codec: "libx264", source: "testsrc2=s=1920x1080:r=24,noise=alls=6:allf=t", frames: 24, heavy: true,
 		args: []string{"-preset", "superfast", "-bf", "0", "-crf", "18", "-maxrate", "20M", "-bufsize", "20M", "-pix_fmt", "yuv420p"}}
 )
+
+// hdrInputArgs encode an input as HEVC Main 10 in BT.2020 with a transfer
+// function (smpte2084 for HDR10, arib-std-b67 for HLG), with any more x265
+// options given.
+func hdrInputArgs(transfer string, x265 ...string) []string {
+	params := append([]string{"pools=1:frame-threads=1:log-level=error:colorprim=bt2020:transfer=" + transfer + ":colormatrix=bt2020nc"}, x265...)
+	return []string{"-preset", "ultrafast", "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=" + transfer + ":colorspace=bt2020nc",
+		"-pix_fmt", "yuv420p10le", "-x265-params", strings.Join(params, ":"),
+		"-color_primaries", "bt2020", "-color_trc", transfer, "-colorspace", "bt2020nc"}
+}
 
 // fixture builds in, once a probe.
 func (p *hardwareProbe) fixture(in probeInput) (string, error) {

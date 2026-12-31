@@ -193,8 +193,9 @@ func TestSoftwareSpec(t *testing.T) {
 	t.Parallel()
 	m := NewManager("ffmpeg", t.TempDir(), Capabilities{Encoders: []string{"libx264", "hevc_nvenc"}}, time.Minute, 1, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	master := &OneVariant{Media: PlaylistName, Bandwidth: 9_000_000, Codecs: "hvc1.2.4.L150.90,mp4a.40.2", Width: 3840, Height: 1606, Audio: true}
-	spec := Spec{Video: VideoPlan{Codec: "hevc", Encoder: "hevc_nvenc", Width: 3840, Height: 1606, HDR: "hdr10", BitDepth: 10}, EventMaster: master}
-	got, ok := m.softwareSpec(spec)
+	spec := Spec{Video: VideoPlan{Codec: "hevc", Encoder: "hevc_nvenc", Width: 3840, Height: 1606, HDR: "hdr10", BitDepth: 10}, EventMaster: master,
+		VOD: &VODOptions{Codecs: "hvc1.2.4.L150.90,mp4a.40.2", SupplementalCodecs: "dvh1.08.06/db1p", VideoRange: "PQ"}}
+	got, ok := m.softwareSpec(spec, "why")
 	want := VideoPlan{Codec: "h264", Encoder: "libx264", Width: 2582, Height: 1080, HDR: "hdr10", BitDepth: 10, ToneMap: true}
 	if !ok || got.Video != want {
 		t.Errorf("software spec = %+v, %v", got.Video, ok)
@@ -202,11 +203,14 @@ func TestSoftwareSpec(t *testing.T) {
 	if e := got.EventMaster; e == nil || e.Codecs != "" || e.Width != 2582 || e.Height != 1080 || !e.Audio {
 		t.Errorf("software spec's event master = %+v", e)
 	}
-	if spec.Video.Encoder != "hevc_nvenc" || master.Codecs == "" {
+	if o := got.VOD; o.Codecs != "" || o.SupplementalCodecs != "" || o.VideoRange != "SDR" {
+		t.Errorf("software spec's VOD master still promises codecs %q, %q and range %q", o.Codecs, o.SupplementalCodecs, o.VideoRange)
+	}
+	if spec.Video.Encoder != "hevc_nvenc" || master.Codecs == "" || spec.VOD.VideoRange != "PQ" {
 		t.Error("softwareSpec changed its argument")
 	}
 	m.caps.Encoders = []string{"hevc_nvenc"}
-	if _, ok := m.softwareSpec(spec); ok {
+	if _, ok := m.softwareSpec(spec, "why"); ok {
 		t.Error("software spec without libx264")
 	}
 }

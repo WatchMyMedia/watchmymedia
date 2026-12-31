@@ -180,6 +180,7 @@ func ConversionLimit(c Capabilities) int {
 func DetectMachine(ctx context.Context, ffmpeg, pref string, device *int, cacheFile string, log *slog.Logger) Capabilities {
 	m := NewManager(ffmpeg, "", defaultCaps(ffmpeg), 0, 0, log)
 	defer m.cancel()
+	m.forServer = true
 	stop := context.AfterFunc(ctx, m.cancel)
 	defer stop()
 	m.DetectOnDeviceInBackground(pref, device, cacheFile)

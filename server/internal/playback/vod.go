@@ -232,6 +232,13 @@ type vodState struct {
 	audio     uint32 // 0 when the output has no audio
 	cues      map[string][]vttCue
 	warnInit  bool
+	// stepped is set once the frames moved to the processor part way
+	// (recoverLocked): a run's init segment must then match the first's.
+	stepped bool
+	// waiting counts the requests waiting for a segment (waitChain).
+	waiting int
+	// gaveUp is the segments no way of converting could make.
+	gaveUp *gaveUp
 	// noStart holds the keyframes, µs, that a run of copied video cannot
 	// start at: one that started there had its first piece cut before any
 	// of its audio (startEarlierLocked).
@@ -292,8 +299,10 @@ type vodRun struct {
 	startUs int64
 	cancel  context.CancelFunc
 	done    chan struct{}
-	// exitErr is ffmpeg's failure, set before done closes.
+	// exitErr is ffmpeg's failure (a runFailure), set before done closes.
 	exitErr error
+	// started is when ffmpeg was started.
+	started time.Time
 	// stopped is set before done closes when the server stopped ffmpeg
 	// part way, so that its playlist may not list every piece it finished.
 	stopped bool
@@ -306,9 +315,13 @@ type vodRun struct {
 	playlistMu sync.Mutex
 	// Under vodState.mu:
 	// err is why the server gave up on the run while ffmpeg ran.
-	err     error
-	init    *fmp4Init
-	listed  int
+	err    error
+	init   *fmp4Init
+	listed int
+	// movedTo is how far ffmpeg said it had got when it last got further,
+	// ms, and movedAt when that was (stalledLocked).
+	movedTo int64
+	movedAt time.Time
 	reached int64 // end of the latest piece indexed, µs
 	next    int64 // where the next piece starts, µs
 	// audioFrom is where the run's audio starts, µs, from its init's edit
@@ -546,6 +559,7 @@ func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 	ctx, cancel := context.WithCancel(v.ctx)
 	r.cancel = cancel
 	r.machine = v.machine
+	r.started = v.m.recovery.gpu.clock()
 	v.s.outMs.Store(0)
 	v.s.runStart.Store(spec.StartMs)
 	// A download must never slow a play down, and someone is waiting for it.
@@ -579,8 +593,13 @@ func (v *vodState) launchLocked(r *vodRun, spec Spec, release func()) error {
 			r.exitErr = err
 			v.m.log.Warn("playback run's machine is gone; the play goes on elsewhere", logline.CodeKey, logline.CodeWorkerLeft, "session", v.s.ID, "run", r.n, "err", err)
 		default:
-			r.exitErr = err
-			v.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "run", r.n, "err", err)
+			cause := causeOf(proc.Tail(), spec.Path)
+			if r.machine != nil && cause == causeSource && causeOf("", spec.Path) != causeSource {
+				// The file is here: it is the machine that can't read it.
+				cause = causeUnknown
+			}
+			r.exitErr = &runFailure{err, cause}
+			v.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "run", r.n, "encoder", v.m.encoderFor(spec), "cause", cause.String(), "err", err)
 		}
 		if ctx.Err() != nil {
 			// A run stopped part way leaves the piece it was writing as a
@@ -697,12 +716,21 @@ func (v *vodState) refreshRun(r *vodRun, finished bool) bool {
 	if v.run != r {
 		return false
 	}
-	listed, init, failed := r.listed, r.init, r.err != nil
+	listed, init, failed, reached := r.listed, r.init, r.err != nil, r.reached
 	v.refreshLocked()
 	if v.run != r {
 		// Its first piece had no audio and another run started in its
 		// place (startEarlierLocked), with a watcher of its own.
 		return false
+	}
+	if r.listed != listed {
+		v.madeLocked(r, r.reached-max(reached, r.startUs))
+	}
+	now := time.Now()
+	if !finished && r.err == nil && v.stalledLocked(r, now) {
+		r.err = stalled(now.Sub(r.movedAt))
+		r.cancel()
+		v.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "run", r.n, "encoder", v.m.encoderFor(v.spec), "cause", causeHang.String(), "err", r.err)
 	}
 	if finished && r.stopped {
 		v.dropUnlistedLocked(r)
@@ -1120,7 +1148,11 @@ func (v *vodState) refreshLocked() {
 	}
 	// Seen before its playlist is read: once ffmpeg has exited the playlist
 	// lists every piece, and the last ends where the video does.
-	ended := r.finished() && !r.stopped && r.exitErr == nil
+	ended, failed := false, false
+	if r.finished() && !r.stopped {
+		_, failed = errors.AsType[*runFailure](r.exitErr)
+		ended = r.exitErr == nil
+	}
 	if r.init == nil {
 		// The playlist appears after the first piece, so once it is there
 		// the init segment is whole.
@@ -1152,14 +1184,15 @@ func (v *vodState) refreshLocked() {
 			v.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "run", r.n, "err", r.err)
 			return
 		}
-		if v.init != nil && r.machine != v.initOn && !bytes.Equal(v.init, in.Stripped) {
+		if v.init != nil && (r.machine != v.initOn || v.stepped) && !bytes.Equal(v.init, in.Stripped) {
 			// The play moved to a machine whose encoder writes another init
-			// segment: its pieces can't follow the ones the player has. The
-			// session ends, every request saying so, and the play starts
-			// again as a new one.
+			// segment, or its frames moved to the processor and the encoder
+			// then writes another: its pieces can't follow the ones the
+			// player has. The session ends, every request saying so, and the
+			// play starts again as a new one.
 			r.err = fmt.Errorf("%w: the init segment %s made differs from the one %s made", ErrStopped, v.on(r.machine).Name(), v.on(v.initOn).Name())
 			r.cancel()
-			v.m.log.Warn("playback session ends: its new machine's pieces can't follow the last one's, and the play starts again", "session", v.s.ID, "run", r.n, "err", r.err)
+			v.m.log.Warn("playback session ends: its new pieces can't follow the last ones, and the play starts again", "session", v.s.ID, "run", r.n, "err", r.err)
 			v.m.Stop(v.s.ID)
 			return
 		}
@@ -1231,6 +1264,30 @@ func (v *vodState) refreshLocked() {
 	if ended && r.listed > 0 {
 		v.videoEnd = r.next
 	}
+	if failed {
+		v.dropCutLocked(r)
+	}
+}
+
+// dropCutLocked deletes the last piece of run r, which failed, unless it
+// ends where a segment does. ffmpeg that gives up part way still finishes
+// the piece it was writing and lists it, shorter than it should be: kept, it
+// stands in the place of the whole one another run makes, and its segment
+// can never be put together.
+func (v *vodState) dropCutLocked(r *vodRun) {
+	tol := vodTolerance.Microseconds()
+	i := slices.IndexFunc(v.pieces, func(p *vodPiece) bool { return p.run == r && p.end == r.next })
+	if i < 0 {
+		return
+	}
+	end := v.pieces[i].end
+	b := sort.Search(len(v.bounds), func(b int) bool { return v.bounds[b] >= end-v.slack() })
+	if b < len(v.bounds) && v.bounds[b] <= end+tol {
+		return
+	}
+	v.dropLocked(v.pieces[i])
+	v.pieces = slices.Delete(v.pieces, i, i+1)
+	v.forgetJoinedLocked(nil)
 }
 
 // slack is how late after a boundary a segment's first piece may start: a
@@ -1593,11 +1650,16 @@ func validateRenditionFragment(b []byte) error {
 func (v *vodState) waitChain(ctx context.Context, k int) ([]*vodPiece, error) {
 	deadline := time.NewTimer(vodWait)
 	defer deadline.Stop()
-	restarted := false
+	restarted, waits := false, false
 	for {
 		chain, wake, err := v.tryChain(k, &restarted)
 		if chain != nil || err != nil {
 			return chain, err
+		}
+		if !waits {
+			waits = true
+			v.countWaiting(1)
+			defer v.countWaiting(-1)
 		}
 		select {
 		case <-wake:
@@ -1610,6 +1672,13 @@ func (v *vodState) waitChain(ctx context.Context, k int) ([]*vodPiece, error) {
 			return nil, fmt.Errorf("segment %d not ready after %s", k, vodWait)
 		}
 	}
+}
+
+// countWaiting adds n to the requests waiting for a segment.
+func (v *vodState) countWaiting(n int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.waiting += n
 }
 
 // tryChain returns segment k's pieces, pinned, when they are all there;
@@ -1643,13 +1712,15 @@ func (v *vodState) tryChainLocked(k int, restarted *bool) ([]*vodPiece, <-chan s
 	if r != nil {
 		if err := r.failed(); err != nil {
 			v.run = nil
-			if !errors.Is(err, ErrMachineGone) {
+			if err := v.recoverLocked(r, k, err); err != nil {
 				return nil, nil, err
 			}
-			// Its machine went away part way: the play carries on from the
-			// first piece missing, on another machine (startRunLocked).
+			// The play carries on from the first piece missing.
 			r = nil
 		}
+	}
+	if err := v.gaveUpLocked(k); err != nil {
+		return nil, nil, err
 	}
 	// A run that has ended, or gone on past this segment, without making
 	// it will not make it by waiting.

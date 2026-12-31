@@ -894,7 +894,7 @@ func TestOfflineHLSDownloads(t *testing.T) {
 	// A download's session is not a play's: the playback routes refuse it.
 	var media MediaToken
 	e.as(t, e.admin, http.MethodPost, "/api/auth/media-token", "", &media)
-	if code, _, _ := get(t, e.URL+"/api/playback/o-"+tx.ID+"/video.m3u8?access_token="+media.Token); code != http.StatusNotFound {
+	if code, _, _ := get(t, e.URL+"/api/playback/o-"+tx.ID+"/video.m3u8?access_token="+media.Token); code != http.StatusGone {
 		t.Errorf("download session through the playback route -> %d", code)
 	}
 }
