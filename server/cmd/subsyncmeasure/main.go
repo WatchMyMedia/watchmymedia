@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -52,7 +53,7 @@ func found(files []file, bias int64) {
 				k = subsync.Speech
 				k.Bias = bias
 			}
-			r := subsync.Check(f.Sub, f.Refs[name], []subsync.Span{{From: 0, To: f.Dur}}, k)
+			r := subsync.Check(context.Background(), f.Sub, f.Refs[name], []subsync.Span{{From: 0, To: f.Dur}}, k)
 			t := try{sub: f.Sub, truth: f.Truth}
 			med, p95, before, worse := judge(t, r)
 			fmt.Printf("%d %-16s %-12s before %8.0f after %8.0f p95 %8.0f worse %-5v parts %d/%d stretches %d speed %.4f\n", f.ID, name, r.Answer, before, med, p95, worse, r.Good, r.Judged, len(r.Stretches), r.Speed)
@@ -302,13 +303,13 @@ func main() {
 					began := time.Now()
 					var r subsync.Result
 					if *sampled {
-						r = subsync.CheckSampled(t.sub, f.Dur, subsync.Sampling{Window: *window * 1000, Most: *most}, rf.kind, func(s subsync.Span) []int64 {
+						r = subsync.CheckSampled(context.Background(), t.sub, f.Dur, subsync.Sampling{Window: *window * 1000, Most: *most}, rf.kind, func(s subsync.Span) []int64 {
 							lo, _ := slices.BinarySearch(rf.events, s.From)
 							hi, _ := slices.BinarySearch(rf.events, s.To)
 							return rf.events[lo:hi]
 						})
 					} else {
-						r = subsync.Check(t.sub, rf.events, []subsync.Span{{From: 0, To: f.Dur}}, rf.kind)
+						r = subsync.Check(context.Background(), t.sub, rf.events, []subsync.Span{{From: 0, To: f.Dur}}, rf.kind)
 					}
 					o := outcome{key: rf.key, class: t.class, file: f.ID, name: t.name, answer: r.Answer, took: time.Since(began), read: float64(r.Read) / float64(f.Dur), good: fmt.Sprintf("%d/%d %dst x%.4f", r.Good, r.Judged, len(r.Stretches), r.Speed), fit: r.Fit, score: r.Score, parts: r.Judged, agree: r.Good}
 					o.med, o.p95, o.before, o.worse = judge(t, r)

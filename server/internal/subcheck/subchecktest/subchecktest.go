@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -105,24 +106,38 @@ func cues(head, point string, starts []int64) string {
 	return b.String()
 }
 
+// Signs is a track that only translates what is written in the film: count
+// signs, each drawn frames times over, frame by frame.
+func Signs(seed uint64, count, frames int) []int64 {
+	r := rand.New(rand.NewPCG(seed, 3)) //nolint:gosec // G404: a test's, the same each time
+	var out []int64
+	for range count {
+		at := 1000 + r.Int64N(FilmMs-60_000)
+		for f := range int64(frames) {
+			out = append(out, at+f*1001/24)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // Source is a stand-in ffmpeg and the film it reads.
 type Source struct {
-	Bin  string // what to run
-	dir  string
-	hold string
+	Bin string // what to run
+	dir string
 }
 
 // FFmpeg stands in for ffmpeg: read from a film, every text track holds
-// lines, and every picture track puts something up at pictures; an .srt file
-// is given back as it is. It is a shell script, so the test is skipped on
-// Windows.
+// lines (but see Track), and every picture track puts something up at
+// pictures; a subtitle file is given back with its own lines. It is a shell
+// script, so the test is skipped on Windows.
 func FFmpeg(t testing.TB, lines, pictures []int64) *Source {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("needs a shell")
 	}
 	dir := t.TempDir()
-	s := &Source{Bin: filepath.Join(dir, "ffmpeg"), dir: dir, hold: filepath.Join(dir, "hold")}
+	s := &Source{Bin: filepath.Join(dir, "ffmpeg"), dir: dir}
 	var packets strings.Builder
 	packets.WriteString("#tb 0: 1/1000\n")
 	for _, at := range pictures {
@@ -136,26 +151,39 @@ func FFmpeg(t testing.TB, lines, pictures []int64) *Source {
 	script := `#!/bin/sh
 dir="` + dir + `"
 in=
+what=film
+track=film
+# The lines of a subtitle file as ASS, the first of each cue.
+to_ass() {
+  printf '[Script Info]\nScriptType: v4.00+\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n'
+  awk 'function at(t) { sub(",", ".", t); sub(/^0/, "", t); return substr(t, 1, length(t) - 1) }
+    /-->/ { cue = "Dialogue: 0," at($1) "," at($3) ",Default,,0,0,0,,"; next }
+    cue != "" { print cue $0; cue = "" }' "$1"
+}
 while [ $# -gt 0 ]; do
   case "$1" in
   -i)
     in="$2"
     shift
     case "$in" in
-    *.srt) ;;
-    *)
-      echo read >> "$dir/reads"
-      while [ -e "$dir/hold" ]; do sleep 0.05; done
-      ;;
+    *.srt | *.vtt) what=outside ;;
     esac
+    echo read >> "$dir/$what.reads"
+    while [ -e "$dir/$what.hold" ]; do sleep 0.05; done
+    ;;
+  -map)
+    track=film
+    if [ -e "$dir/${2#0:}.srt" ]; then track="${2#0:}"; fi
+    shift
     ;;
   -f)
     if [ "$3" != "-" ]; then
-      case "$2:$in" in
+      case "$2:$what" in
       framecrc:*) cp "$dir/film.packets" "$3" ;;
-      *:*.srt) cp "$in" "$3" ;;
-      ass:*) cp "$dir/film.ass" "$3" ;;
-      *) cp "$dir/film.srt" "$3" ;;
+      ass:outside) to_ass "$in" > "$3" ;;
+      *:outside) cp "$in" "$3" ;;
+      ass:*) cp "$dir/$track.ass" "$3" ;;
+      *) cp "$dir/$track.srt" "$3" ;;
       esac
     fi
     shift 2
@@ -170,32 +198,57 @@ done
 	return s
 }
 
-// Hold keeps reads of the film from ending until release is called.
-func (s *Source) Hold(t testing.TB) (release func()) {
+// Track has one of the film's text tracks hold other lines.
+func (s *Source) Track(t testing.TB, index int, lines []int64) {
 	t.Helper()
-	if err := os.WriteFile(s.hold, nil, 0o600); err != nil {
+	for ext, text := range map[string]string{".srt": SRT(lines), ".ass": ASS(lines)} {
+		if err := os.WriteFile(filepath.Join(s.dir, strconv.Itoa(index)+ext), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Hold keeps reads of the film from ending until release is called.
+func (s *Source) Hold(t testing.TB) (release func()) { return s.holding(t, "film") }
+
+// HoldOutside is Hold for the reads of subtitle files.
+func (s *Source) HoldOutside(t testing.TB) (release func()) { return s.holding(t, "outside") }
+
+func (s *Source) holding(t testing.TB, what string) (release func()) {
+	t.Helper()
+	hold := filepath.Join(s.dir, what+".hold")
+	if err := os.WriteFile(hold, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	release = func() { _ = os.Remove(s.hold) }
+	release = func() { _ = os.Remove(hold) }
 	t.Cleanup(release)
 	return release
 }
 
 // Reading closes when a read of the film has begun.
-func (s *Source) Reading(t testing.TB) <-chan struct{} {
-	begun := make(chan struct{})
+func (s *Source) Reading(t testing.TB) <-chan struct{} { return begun(t, s.Reads) }
+
+// ReadingOutside closes when a read of a subtitle file has begun.
+func (s *Source) ReadingOutside(t testing.TB) <-chan struct{} {
+	return begun(t, func() int { return s.reads("outside") })
+}
+
+func begun(t testing.TB, reads func() int) <-chan struct{} {
+	done := make(chan struct{})
 	ctx := t.Context()
 	go func() {
-		defer close(begun)
-		for s.Reads() == 0 && ctx.Err() == nil {
+		defer close(done)
+		for reads() == 0 && ctx.Err() == nil {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
-	return begun
+	return done
 }
 
 // Reads is how many times the film was read.
-func (s *Source) Reads() int {
-	b, _ := os.ReadFile(filepath.Join(s.dir, "reads"))
+func (s *Source) Reads() int { return s.reads("film") }
+
+func (s *Source) reads(what string) int {
+	b, _ := os.ReadFile(filepath.Join(s.dir, what+".reads"))
 	return strings.Count(string(b), "read")
 }

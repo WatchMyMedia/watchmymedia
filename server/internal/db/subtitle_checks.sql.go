@@ -181,11 +181,14 @@ func (q *Queries) ListSubtitleCorrections(ctx context.Context, arg ListSubtitleC
 }
 
 const saveSubtitleCheck = `-- name: SaveSubtitleCheck :exec
-INSERT INTO subtitle_checks (file_id, track_key, file_size, subtitle_size, subtitle_mtime, method, answer, reference, tried, base, use_original)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO subtitle_checks (file_id, track_key, file_size, subtitle_size, subtitle_mtime, method, answer, reference, tried, base)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (file_id, track_key) DO UPDATE SET file_size = excluded.file_size, subtitle_size = excluded.subtitle_size,
     subtitle_mtime = excluded.subtitle_mtime, method = excluded.method, answer = excluded.answer, reference = excluded.reference,
-    tried = excluded.tried, base = excluded.base, use_original = excluded.use_original, checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    tried = excluded.tried, base = excluded.base,
+    use_original = CASE WHEN subtitle_checks.file_size = excluded.file_size AND subtitle_checks.subtitle_size = excluded.subtitle_size
+        AND subtitle_checks.subtitle_mtime = excluded.subtitle_mtime THEN subtitle_checks.use_original ELSE 0 END,
+    checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 `
 
 type SaveSubtitleCheckParams struct {
@@ -199,9 +202,11 @@ type SaveSubtitleCheckParams struct {
 	Reference     string `json:"reference"`
 	Tried         string `json:"tried"`
 	Base          int64  `json:"base"`
-	UseOriginal   int64  `json:"use_original"`
 }
 
+// An admin can choose the subtitle as it came while a check of it runs, and
+// its answer doesn't undo that. The choice ends with the files it was made
+// of.
 func (q *Queries) SaveSubtitleCheck(ctx context.Context, arg SaveSubtitleCheckParams) error {
 	_, err := q.db.ExecContext(ctx, saveSubtitleCheck,
 		arg.FileID,
@@ -214,7 +219,6 @@ func (q *Queries) SaveSubtitleCheck(ctx context.Context, arg SaveSubtitleCheckPa
 		arg.Reference,
 		arg.Tried,
 		arg.Base,
-		arg.UseOriginal,
 	)
 	return err
 }

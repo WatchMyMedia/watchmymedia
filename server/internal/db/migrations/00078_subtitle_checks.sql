@@ -4,7 +4,8 @@
 -- match. There is one row a track, so a subtitle is checked once, and again
 -- only when what it was made from changed: file_size is the video's size,
 -- subtitle_size and subtitle_mtime (Unix nanoseconds) the subtitle's, and
--- method the version of the checking itself.
+-- method the version of the checking itself, 0 for a track that wasn't
+-- checked yet and only has a choice made for it.
 --
 -- track_key names the track as subtitle_timing does. answer is in_step,
 -- corrected, not_sure or not_this; reference is what it was found by (text,

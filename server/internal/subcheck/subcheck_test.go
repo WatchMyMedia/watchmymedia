@@ -273,24 +273,103 @@ func TestReferences(t *testing.T) {
 	}
 }
 
-// Of several text tracks the one with the most lines is asked, whatever its
-// place in the file.
-func TestLongestTextTrack(t *testing.T) {
+// Of several text tracks the one with the most lines is asked first, whatever
+// its place in the file: a run of close starts is one line, so a track of
+// signs drawn frame by frame hasn't the most. Of the pictures it is the ones
+// nearest to the subtitle's lines in number. No kind is asked for long.
+func TestOrderOfReferences(t *testing.T) {
 	t.Parallel()
 	r := &references{}
 	r.kinds[0].kind, r.kinds[2].kind = byText, byPicture
-	read := func(n int) *source {
-		return &source{read: func(context.Context) ([]int64, error) { return make([]int64, n), nil }}
+	read := func(n, frames int) *source {
+		return &source{read: func(context.Context) ([]int64, error) {
+			var out []int64
+			for i := range n * frames {
+				out = append(out, int64(i/frames)*10_000+int64(i%frames)*42)
+			}
+			return out, nil
+		}}
 	}
-	r.kinds[0].sources = []*source{read(30), read(900), read(400), {read: func(context.Context) ([]int64, error) { return nil, errors.New("broken") }}}
-	r.kinds[2].sources = []*source{read(5000), read(800), read(20)}
+	r.kinds[0].sources = []*source{read(30, 120), read(20, 1), read(900, 1), read(400, 1), {read: func(context.Context) ([]int64, error) { return nil, errors.New("broken") }}}
+	r.kinds[2].sources = []*source{read(5000, 1), read(800, 3), read(20, 1), read(300, 1)}
 	var got []int
 	for ref := range r.each(t.Context(), 700) {
 		got = append(got, len(ref.starts))
 	}
-	if fmt.Sprint(got) != "[900 800]" {
-		t.Errorf("asked tracks of %v lines, want 900 of text and the pictures nearest to 700", got)
+	if want := "[900 400 30 800 300 5000]"; fmt.Sprint(got) != want {
+		t.Errorf("asked tracks of %v lines, want %s", got, want)
 	}
+}
+
+// A film whose text tracks are its talk and its signs. The signs start
+// thousands of times over, and say nothing about a subtitle of the talk,
+// whichever of the two tracks is asked first.
+func TestSignsBesideTheTalk(t *testing.T) {
+	t.Parallel()
+	streams := []probe.SubtitleStream{{Index: 2, Codec: "ass", Language: "eng", Title: "Signs"}, {Index: 3, Codec: "ass", Language: "eng"}}
+	for _, c := range []struct {
+		name  string
+		signs []int64
+		other Answer // of another film's subtitle, which a few signs leave open
+	}{
+		{"few signs, frame by frame", subchecktest.Signs(1, 60, 60), NotSure},
+		{"more signs than lines", subchecktest.Signs(1, 1600, 3), NotThis},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if len(c.signs) <= len(film) {
+				t.Fatalf("%d starts of signs, %d of talk", len(c.signs), len(film))
+			}
+			e := newEnv(t, streams...)
+			e.src.Track(t, 2, c.signs)
+			late := e.beside("The Long Harbour (2031).es.vtt", subchecktest.Off(film, 1, 3_000))
+			cut := e.beside("The Long Harbour (2031).de.vtt", subchecktest.Cut(film))
+			other := e.beside("The Long Harbour (2031).it.vtt", subchecktest.Film(99))
+			e.read()
+			e.soon()
+			e.want(late, Corrected, byText, 1)
+			if v := e.current(late); !near(v, 1, 3_000) {
+				t.Errorf("late: %+v", v)
+			}
+			e.want(cut, NotSure, "", 0)
+			if c.other == NotThis {
+				e.want(other, NotThis, byText, 0)
+			} else {
+				e.want(other, NotSure, "", 0)
+			}
+		})
+	}
+	// With the signs alone nothing is known.
+	e := newEnv(t, streams[0])
+	e.src.Track(t, 2, subchecktest.Signs(1, 300, 12))
+	fits := e.beside("The Long Harbour (2031).es.vtt", film)
+	e.read()
+	e.soon()
+	e.want(fits, NotSure, "", 0)
+}
+
+// A reference that couldn't be read when a check wasn't sure is asked the
+// next time. Only the ones that were read are done with.
+func TestUnreadReferenceIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cut := e.beside("The Long Harbour (2031).de.vtt", subchecktest.Cut(film))
+	exact := e.download("77", 1, subchecktest.Cut(film))
+	away := exact.File.Path + ".away"
+	if err := os.Rename(exact.File.Path, away); err != nil {
+		t.Fatal(err)
+	}
+	e.read()
+	e.soon()
+	e.want(cut, NotSure, "", 0)
+	if c, _ := e.row(cut); c.Tried != "s2" {
+		t.Errorf("tried %q, though only s2 was read", c.Tried)
+	}
+	if err := os.Rename(away, exact.File.Path); err != nil {
+		t.Fatal(err)
+	}
+	e.soon()
+	e.want(cut, InStep, byDownload, 0)
 }
 
 // Without anything to compare with, nothing is kept: a later play finds it.
@@ -384,9 +463,6 @@ func TestAdminChoices(t *testing.T) {
 	if err := e.Choose(ctx, e.file, track, false); !errors.Is(err, ErrNoCorrection) {
 		t.Errorf("choosing a correction there isn't: %v", err)
 	}
-	if err := e.Choose(ctx, e.file, track, true); err != nil {
-		t.Errorf("choosing the original of a track never checked: %v", err)
-	}
 	// An admin timed it for everyone by hand: that is left alone, unless
 	// they ask.
 	if err := e.q.InsertSubtitleTiming(ctx, db.InsertSubtitleTimingParams{FileID: e.file.ID, TrackKey: track.Key, TimingMs: 2_900, FileSize: e.file.Size}); err != nil {
@@ -431,6 +507,95 @@ func TestAdminChoices(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(Corrected) // asking again takes the choice back
+	e.want(track, Corrected, byText, 1)
+}
+
+// An admin can choose a subtitle as it came before anything was found of it,
+// and a check that comes later leaves it at that, until they ask for one.
+func TestOriginalChosenFirst(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	track := e.beside("The Long Harbour (2031).es.vtt", subchecktest.Off(film, 1, 3_000))
+	if err := e.Choose(ctx, e.file, track, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Choose(ctx, e.file, track, false); !errors.Is(err, ErrNoCorrection) {
+		t.Errorf("choosing a correction there isn't: %v", err)
+	}
+	e.read()
+	e.soon()
+	if row, ok := e.row(track); !ok || row.UseOriginal != 1 || row.Answer == string(Corrected) || e.current(track).Number != 0 {
+		t.Fatalf("a play took back the choice: %+v", row)
+	}
+	// Another subtitle in its place is another matter.
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(track.File.Path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	e.soon()
+	e.want(track, Corrected, byText, 1)
+	if err := os.Chtimes(track.File.Path, later.Add(time.Hour), later.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// Chosen for the new one, whose old row says nothing of it.
+	if err := e.Choose(ctx, e.file, track, true); err != nil {
+		t.Fatal(err)
+	}
+	e.soon()
+	if v := e.current(track); v.Number != 0 {
+		t.Errorf("version %d is served of a subtitle whose original was chosen", v.Number)
+	}
+	if got, err := e.Check(ctx, e.file, track); err != nil || got.Answer != Corrected {
+		t.Fatalf("asked: %+v, %v", got, err)
+	}
+	e.want(track, Corrected, byText, 2)
+}
+
+// So does one chosen while a check of it runs: the check's answer is kept,
+// and so is the choice.
+func TestOriginalChosenDuringACheck(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	track := e.download("77", 0, subchecktest.Off(film, 1, 3_000))
+	e.read()
+	release := e.src.HoldOutside(t)
+	type result struct {
+		Result
+		err error
+	}
+	checked := make(chan result, 1)
+	go func() {
+		r, err := e.Check(ctx, e.file, track)
+		checked <- result{r, err}
+	}()
+	wait10(t, e.src.ReadingOutside(t)) // the check has its turn, and reads the subtitle
+	if err := e.Choose(ctx, e.file, track, true); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if r := <-checked; r.err != nil || r.Answer != Corrected {
+		t.Fatalf("the check: %+v", r)
+	}
+	if row, _ := e.row(track); row.UseOriginal != 1 || row.Base != 1 {
+		t.Errorf("after the check: %+v", row)
+	}
+	if v := e.current(track); v.Number != 0 {
+		t.Errorf("version %d is served though the original was chosen", v.Number)
+	}
+	// The correction it found can be chosen, and asking again undoes the
+	// choice of the original.
+	if err := e.Choose(ctx, e.file, track, false); err != nil {
+		t.Fatal(err)
+	}
+	e.want(track, Corrected, byText, 1)
+	if err := e.Choose(ctx, e.file, track, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Check(ctx, e.file, track); err != nil {
+		t.Fatal(err)
+	}
 	e.want(track, Corrected, byText, 1)
 }
 

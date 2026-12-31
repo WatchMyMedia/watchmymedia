@@ -37,7 +37,7 @@ import (
 // method is the version of how a subtitle is checked. It goes up when a
 // change to that can change an answer, and every track is then checked again
 // at its next play.
-const method = 1
+const method = 2
 
 const (
 	// askWait is how long an admin's request waits for the file's own
@@ -402,7 +402,7 @@ func (s *Service) Referenced(ctx context.Context, f File) bool {
 			return false
 		}
 		refs := s.references(f, downloads)
-		if len(refs.ids) > 0 {
+		if len(refs.ids(false)) > 0 {
 			return true
 		}
 		if len(refs.text) == 0 || wait(ctx, s.subs.Prepare(f.ID, f.Path, refs.text)) != nil {
@@ -444,19 +444,30 @@ func (s *Service) Unproven(ctx context.Context, fileID, fileSize int64) map[stri
 	return out
 }
 
-// Choose has everyone served a track as it came, or corrected again.
+// Choose has everyone served a track as it came, or corrected again. It
+// doesn't wait for a check of the track that is running, which keeps the
+// choice (SaveSubtitleCheck). The original of a track that was never checked
+// can be chosen too: a row of no method holds that, until there is an answer.
 func (s *Service) Choose(ctx context.Context, f File, t Track, original bool) error {
-	row, err := s.q.GetSubtitleCheck(ctx, db.GetSubtitleCheckParams{FileID: f.ID, TrackKey: t.Key})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
+	size, mtime, err := stamp(t.File.Path)
+	if err != nil {
+		return fmt.Errorf("choose a subtitle's timing: %w", err)
 	}
-	if !original {
-		size, mtime, err := stamp(t.File.Path)
-		if err != nil || row.Base == 0 || !sameFiles(row, f, size, mtime) {
+	return s.q.Transaction(ctx, func(q *db.Queries) error {
+		row, err := q.GetSubtitleCheck(ctx, db.GetSubtitleCheckParams{FileID: f.ID, TrackKey: t.Key})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if known := err == nil && sameFiles(row, f, size, mtime); !known && original {
+			if err := q.SaveSubtitleCheck(ctx, db.SaveSubtitleCheckParams{FileID: f.ID, TrackKey: t.Key, FileSize: f.Size,
+				SubtitleSize: size, SubtitleMtime: mtime, Answer: string(NotSure)}); err != nil {
+				return err
+			}
+		} else if !original && (!known || row.Base == 0) {
 			return ErrNoCorrection
 		}
-	}
-	return s.q.SetSubtitleOriginal(ctx, db.SetSubtitleOriginalParams{UseOriginal: int64(b2i(original)), FileID: f.ID, TrackKey: t.Key})
+		return q.SetSubtitleOriginal(ctx, db.SetSubtitleOriginalParams{UseOriginal: int64(b2i(original)), FileID: f.ID, TrackKey: t.Key})
+	})
 }
 
 // sameFiles reports whether a check was made of the video and the subtitle
@@ -499,20 +510,31 @@ func (s *Service) check(ctx context.Context, f File, t Track, refs *references, 
 			return "", err
 		}
 	}
-	if len(refs.ids) == 0 {
+	if len(refs.ids(false)) == 0 {
 		return NoReference, nil
 	}
 	starts, err := s.starts(ctx, t.File)
 	if err != nil {
 		return "", fmt.Errorf("check subtitle: %w", err)
 	}
+	starts = subsync.Firsts(starts)
 	found := NoReference
 	var fix playback.Retime
 	var by string
 	for ref := range refs.each(ctx, len(starts)) {
-		if found, fix = judge(subsync.Check(starts, ref.starts, ref.whole(f.DurationMs), subsync.Lines)); found != NotSure {
-			by = ref.kind
+		var answer Answer
+		answer, fix = judge(subsync.Check(ctx, starts, ref.starts, ref.whole(f.DurationMs), subsync.Lines))
+		if answer == InStep || answer == Corrected {
+			found, by = answer, ref.kind
 			break
+		}
+		// That it belongs to another film is the answer only when all agree:
+		// a track of the film's signs takes any subtitle for another film's.
+		switch {
+		case answer == NotSure || apart(len(ref.starts), len(starts)) > maxUnlike:
+			found, by = NotSure, ""
+		case found == NoReference:
+			found, by = NotThis, ref.kind
 		}
 	}
 	if err := ctx.Err(); err != nil || found == NoReference {
@@ -521,7 +543,7 @@ func (s *Service) check(ctx context.Context, f File, t Track, refs *references, 
 	row := db.SaveSubtitleCheckParams{FileID: f.ID, TrackKey: t.Key, FileSize: f.Size, SubtitleSize: size, SubtitleMtime: mtime,
 		Method: method, Answer: string(found), Reference: by}
 	if found == NotSure {
-		row.Tried = strings.Join(refs.ids, ",")
+		row.Tried = strings.Join(refs.ids(true), ",")
 	}
 	if err := s.save(ctx, row, fix); err != nil {
 		return "", err

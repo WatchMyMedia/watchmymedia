@@ -5,6 +5,7 @@
 package subsync
 
 import (
+	"context"
 	"math"
 	"slices"
 	"sort"
@@ -94,6 +95,20 @@ const (
 	floor     = -4.0 // the most one part can speak against a shift
 	goodBlock = 7.0  // evidence that makes a part agree
 	perBlock  = 6    // shifts each part puts forward
+	// together is how far apart two starts must be to count as two, ms:
+	// closer than twice Near, one line would be on both.
+	together = 500
+	// precise is how well the lines must say what the speed is before a
+	// correction is believed, as a share of it. The rates of film differ by
+	// a thousandth, and at a fifth of that the nearer one is the right one
+	// but for a chance in a hundred.
+	precise = 0.0002
+	// mostLines and mostParts bound the work, which grows with the square of
+	// both: twice the lines of a long film, and eight hours of it. A track
+	// past them says nothing, rather than keep a small server busy for
+	// minutes.
+	mostLines = 6_000
+	mostParts = 320
 )
 
 // speeds are the ratios of two of 23.976, 24 and 25 frames a second.
@@ -107,9 +122,50 @@ type block struct {
 	near []uint16
 }
 
+// Firsts are the starts that count, of a track's or a detector's in order:
+// the first of each run of close ones. A sign drawn frame by frame, a line
+// that builds up word by word and a picture that fades in start many times
+// over in one place. That is one thing said once. Counted one by one, any
+// shift that brings one such run onto another has dozens of lines in its
+// favor, and two films that have nothing to do with each other look alike.
+func Firsts(starts []int64) []int64 {
+	out, _ := firsts(starts)
+	return out
+}
+
+// firsts is Firsts, and where in starts each of them is.
+func firsts(starts []int64) (out []int64, at []int) {
+	for i, t := range starts {
+		if i == 0 || t-starts[i-1] >= together {
+			out, at = append(out, t), append(at, i)
+		}
+	}
+	return out, at
+}
+
 // Check compares lines' starts (sorted, ms) with the events of the parts of
-// the file in known (sorted, not overlapping).
-func Check(starts, events []int64, known []Span, k Kind) Result {
+// the file in known (sorted, not overlapping). It ends early, not sure, when
+// ctx does.
+func Check(ctx context.Context, starts, events []int64, known []Span, k Kind) Result {
+	lines, at := firsts(starts)
+	res := check(ctx, lines, Firsts(events), known, k)
+	// The lines as the caller has them: the rest of a run goes with its first.
+	line := func(i int) int {
+		if i < len(at) {
+			return at[i]
+		}
+		return len(starts)
+	}
+	for i := range res.Stretches {
+		res.Stretches[i].First = line(res.Stretches[i].First)
+	}
+	for i, d := range res.Dropped {
+		res.Dropped[i] = [2]int{line(d[0]), line(d[1])}
+	}
+	return res
+}
+
+func check(ctx context.Context, starts, events []int64, known []Span, k Kind) Result {
 	var read int64
 	var blocks []*block
 	for _, s := range known {
@@ -126,21 +182,22 @@ func Check(starts, events []int64, known []Span, k Kind) Result {
 		}
 	}
 	res := Result{Answer: NotSure, Speed: 1, Judged: len(blocks), Read: read}
-	if len(starts) < 20 || len(blocks) == 0 {
+	if len(starts) < 20 || len(blocks) == 0 || max(len(starts), len(events)) > mostLines || len(blocks) > mostParts {
 		return res
 	}
 	best := path{score: math.Inf(-1)}
 	for _, speed := range speeds {
-		if p := follow(scale(starts, speed), blocks, k); p.score > best.score+1 {
+		if p := follow(ctx, scale(starts, speed), blocks, k); p.score > best.score+1 {
 			p.speed = speed
 			best = p
 		}
 	}
 	// The two rates of film differ by a thousandth, which the lines' own
 	// distances from their events show far better than whole parts do.
-	if s, ok := finer(starts, events, best, blocks, k); ok && s != best.speed {
-		if p := follow(scale(starts, s), blocks, k); p.score > best.score-k.Jump || p.changes() < best.changes() {
-			p.speed = s
+	speed, told := finer(starts, events, best, blocks, k)
+	if told && speed != best.speed {
+		if p := follow(ctx, scale(starts, speed), blocks, k); p.score > best.score-k.Jump || p.changes() < best.changes() {
+			p.speed = speed
 			best = p
 		}
 	}
@@ -148,9 +205,12 @@ func Check(starts, events []int64, known []Span, k Kind) Result {
 	// cut: ask more of every change until none is left.
 	for ask := k; !best.firm(k.Jump) && best.changes() > 0 && ask.Jump < 16*k.Jump; {
 		ask.Jump *= 2
-		p := follow(scale(starts, best.speed), blocks, ask)
+		p := follow(ctx, scale(starts, best.speed), blocks, ask)
 		p.speed = best.speed
 		best = p
+	}
+	if ctx.Err() != nil {
+		return res
 	}
 	for _, g := range best.gain {
 		if g >= goodBlock {
@@ -169,8 +229,16 @@ func Check(starts, events []int64, known []Span, k Kind) Result {
 	at := scale(starts, best.speed)
 	res.Stretches, res.Dropped = stretches(at, events, best, blocks, k)
 	res.Answer = Corrected
-	if len(res.Stretches) == 1 && best.speed == 1 && math.Abs(res.Stretches[0].Shift) <= float64(k.Same) {
-		res.Answer = InStep
+	if len(res.Stretches) == 1 {
+		switch {
+		case best.speed == 1 && math.Abs(res.Stretches[0].Shift) <= float64(k.Same):
+			res.Answer = InStep
+		case !told:
+			// A few minutes of loosely timed lines fit two of the speeds about
+			// as well, and the wrong one leaves a film's ends a third of a
+			// second out.
+			res.Answer = NotSure
+		}
 	}
 	res.Fit = fit(res, starts, events, known, k)
 	return res
@@ -219,23 +287,30 @@ func (p path) firm(least float64) bool {
 	return true
 }
 
-// follow finds the shifts that explain the most parts with the fewest changes.
-func follow(at []int64, blocks []*block, k Kind) path {
+// follow finds the shifts that explain the most parts with the fewest
+// changes: none when ctx ends first.
+func follow(ctx context.Context, at []int64, blocks []*block, k Kind) path {
+	none := path{shift: make([]int64, len(blocks)), gain: make([]float64, len(blocks))}
 	var shifts []int64
 	for _, b := range blocks {
+		if ctx.Err() != nil {
+			return none
+		}
 		b.count(at, k)
 		shifts = append(shifts, b.peaks(at, k)...)
 	}
 	slices.Sort(shifts)
 	shifts = slices.CompactFunc(shifts, func(a, b int64) bool { return max(a-b, b-a) < bin })
-	p := path{shift: make([]int64, len(blocks)), gain: make([]float64, len(blocks))}
 	if len(shifts) == 0 {
-		return p
+		return none
 	}
 	score := make([]float64, len(shifts))
 	from := make([][]int, len(blocks))
 	gains := make([][]float64, len(blocks))
 	for n, b := range blocks {
+		if ctx.Err() != nil {
+			return none
+		}
 		top := 0
 		for s := range score {
 			if score[s] > score[top] {
@@ -254,7 +329,7 @@ func follow(at []int64, blocks []*block, k Kind) path {
 		}
 		score = next
 	}
-	s := 0
+	p, s := none, 0
 	for i := range score {
 		if score[i] > score[s] {
 			s = i
@@ -309,8 +384,14 @@ func (b *block) evidence(at []int64, shift int64, k Kind) float64 {
 	}
 	hits := min(float64(b.near[i]), n)
 	chance := 1 - math.Exp(-float64(len(b.events))*float64(2*k.Near)/float64(b.span.len()))
-	chance = min(chance, k.Hit*0.8)
-	return hits*math.Log(k.Hit/chance) + (n-hits)*math.Log((1-k.Hit)/(1-chance))
+	hit := k.Hit
+	if usual := k.Hit * 0.8; chance > usual {
+		// Events so dense that most shifts put this many lines on one. In
+		// step must then mean more than that, or lines of any film would be
+		// taken for this one's.
+		hit = chance + (1-chance)*(k.Hit-usual)/(1-usual)
+	}
+	return hits*math.Log(hit/chance) + (n-hits)*math.Log((1-hit)/(1-chance))
 }
 
 // peaks are the shifts that explain the part best, a second or more apart.
@@ -378,7 +459,9 @@ func nearest(events []int64, t int64) int64 {
 }
 
 // finer reads a small difference in speed from how the lines' distances from
-// their events change along the longest stretch, and names the known speed.
+// their events change along the longest stretch, and names the known speed. It
+// is false when they don't say which it is, for being too few, too short a
+// time or too loosely timed.
 func finer(starts, events []int64, p path, blocks []*block, k Kind) (float64, bool) {
 	var xs, ys []float64
 	at := scale(starts, p.speed)
@@ -407,10 +490,13 @@ func finer(starts, events []int64, p path, blocks []*block, k Kind) (float64, bo
 			}
 		}
 	}
-	if len(xs) < 20 || xs[len(xs)-1]-xs[0] < 600_000 {
+	if len(xs) < 20 {
 		return 0, false
 	}
-	slope := medianSlope(xs, ys)
+	slope, off := medianSlope(xs, ys)
+	if off > precise {
+		return 0, false
+	}
 	want := p.speed * (1 + slope)
 	best := p.speed
 	for _, s := range speeds {
@@ -422,8 +508,9 @@ func finer(starts, events []int64, p path, blocks []*block, k Kind) (float64, bo
 }
 
 // medianSlope is the median slope between points far apart, which a few wrong
-// points can't pull.
-func medianSlope(xs, ys []float64) float64 {
+// points can't pull, and about how far off it can be: its standard error, from
+// how the slopes spread around it.
+func medianSlope(xs, ys []float64) (slope, off float64) {
 	half := len(xs) / 2
 	var slopes []float64
 	for i := 0; i+half < len(xs); i++ {
@@ -431,7 +518,13 @@ func medianSlope(xs, ys []float64) float64 {
 			slopes = append(slopes, (ys[i+half]-ys[i])/dx)
 		}
 	}
-	return median(slopes)
+	slope = median(slopes)
+	for i, s := range slopes {
+		slopes[i] = math.Abs(s - slope)
+	}
+	// 1.4826 makes a median distance a standard deviation, and 1.2533 one of
+	// those the median's own.
+	return slope, 1.4826 * 1.2533 * median(slopes) / math.Sqrt(float64(max(len(slopes), 1)))
 }
 
 func median(v []float64) float64 {
@@ -566,7 +659,7 @@ type Sampling struct {
 
 // CheckSampled is Check for a reference that costs something to read: three
 // stretches first, and more only between two that disagree.
-func CheckSampled(starts []int64, length int64, s Sampling, k Kind, read func(Span) []int64) Result {
+func CheckSampled(ctx context.Context, starts []int64, length int64, s Sampling, k Kind, read func(Span) []int64) Result {
 	w := min(s.Window, length/4)
 	var known []Span
 	events := map[Span][]int64{}
@@ -585,9 +678,9 @@ func CheckSampled(starts []int64, length int64, s Sampling, k Kind, read func(Sp
 		for _, sp := range known {
 			all = append(all, events[sp]...)
 		}
-		r := Check(starts, all, known, k)
+		r := Check(ctx, starts, all, known, k)
 		gap, ok := widestChange(r, starts, known)
-		if !ok || float64(r.Read+w) > s.Most*float64(length) {
+		if !ok || ctx.Err() != nil || float64(r.Read+w) > s.Most*float64(length) {
 			if ok && gap.len() > w {
 				r.Answer = NotSure // a change is still somewhere in a long unread gap
 			}
