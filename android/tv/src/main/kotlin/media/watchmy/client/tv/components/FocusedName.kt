@@ -16,38 +16,24 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 
 /**
- * A control that is a picture alone shows its [name] above it while it has
- * focus, since a TV has no long press or pointer to ask with. The name
- * takes no room, so nothing around the control moves, and TalkBack reads
- * the control's own description rather than this. [fromStart] lines it up
- * with the control's left edge (a control at the start of a row); otherwise
- * it is centred over it. [beside] puts it to the control's left instead,
- * for a control at the top of the screen, where above would leave the safe
- * area.
+ * A control that is a picture alone shows its [name] while it has focus,
+ * since a TV has no long press or pointer to ask with: to its left, as such
+ * a control is at the top of the screen, where above it would leave the safe
+ * area. The name takes no room, so nothing around the control moves, and
+ * TalkBack reads the control's own description rather than this. (The
+ * player's Pause has room of its own for its name.)
  */
 @Composable
-internal fun BoxScope.NameWhileFocused(name: String, focused: Boolean, fromStart: Boolean = false, beside: Boolean = false) {
+internal fun BoxScope.NameWhileFocused(name: String, focused: Boolean) {
     if (!focused) return
     Text(
         name,
         Modifier
-            .align(
-                when {
-                    beside -> Alignment.CenterStart
-                    fromStart -> Alignment.TopStart
-                    else -> Alignment.TopCenter
-                },
-            )
+            .align(Alignment.CenterStart)
             .clearAndSetSemantics {}
             .layout { measurable, _ ->
                 val tip = measurable.measure(Constraints())
-                val gap = 18.dp.roundToPx()
-                layout(0, 0) {
-                    when {
-                        beside -> tip.place(-tip.width - gap, -tip.height / 2)
-                        else -> tip.place(if (fromStart) 0 else -tip.width / 2, -tip.height - gap)
-                    }
-                }
+                layout(0, 0) { tip.place(-tip.width - 18.dp.roundToPx(), -tip.height / 2) }
             }
             .background(NameGround, RoundedCornerShape(10.dp))
             .padding(horizontal = 14.dp, vertical = 6.dp),

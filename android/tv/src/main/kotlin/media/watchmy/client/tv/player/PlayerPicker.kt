@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -59,11 +60,10 @@ import media.watchmy.client.ui.WmmColors
  */
 internal fun offersSubtitles(tracks: PlayerTracks): Boolean = tracks.subtitles.isNotEmpty() || tracks.online != null
 
-/** The panels' sections in order, each with its rows. Empty sections (no audio tracks listed, say) are left out; Playback info has no rows. */
+/** Audio & subtitles' sections in order, each with its rows. Empty ones (no audio tracks listed, say) are left out. */
 internal fun pickerSections(tracks: PlayerTracks): List<Pair<PickerSection, List<PickerRow>>> = listOf(
     PickerSection.Audio to audioRows(tracks),
     PickerSection.Subtitles to if (offersSubtitles(tracks)) subtitleRows(tracks) else emptyList(),
-    PickerSection.Quality to qualityRows(tracks),
 ).filter { it.second.isNotEmpty() }
 
 /** Whether the Audio & subtitles panel has anything to pick. */
@@ -71,24 +71,24 @@ internal fun offersTracks(tracks: PlayerTracks): Boolean = tracks.audio.isNotEmp
 
 /**
  * The panel a section is in: Audio and Subtitles share Audio & subtitles;
- * Quality and Playback info have their own.
+ * Quality has its menu and Playback info its own panel.
  */
 internal val PickerSection.panel: PickerSection
     get() = if (this == PickerSection.Subtitles) PickerSection.Audio else this
 
 /**
- * Audio & subtitles (Audio and Subtitles groups in one panel), or Quality
- * ([section]), from the right. Each section's selected row (or its first)
- * carries that section's requester in [focus], so the screen can open the
- * panel on the row asked for. Choosing applies at once and keeps the panel
- * open; Back closes it. The rows are built when [tracks] change, not while
- * the countdowns and the Skip button run.
+ * Audio & subtitles, from the right: the Audio and Subtitles groups in one
+ * panel. Each group's selected row (or its first) carries its section's
+ * requester in [focus], so the screen can open the panel on the row asked
+ * for. Choosing applies at once and keeps the panel open; Back closes it.
+ * The rows are built when [tracks] change, not while the countdowns and the
+ * Skip button run. The screen draws the dim beside it, lighter while the
+ * timing has focus ([onTimingFocus]), so its cues can be seen moving.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PickerSheet(
     tracks: PlayerTracks,
-    section: PickerSection,
     focus: Map<PickerSection, FocusRequester>,
     onChoose: (PickerChoice) -> Unit,
     modifier: Modifier = Modifier,
@@ -100,8 +100,8 @@ internal fun PickerSheet(
      */
     choosing: SoundSetting? = null,
     onChoosing: (SoundSetting?) -> Unit = {},
+    onTimingFocus: (Boolean) -> Unit = {},
 ) {
-    val quality = section.panel == PickerSection.Quality
     var area by remember { mutableStateOf(PanelArea.Track) }
     val soundRows = remember { SoundSetting.entries.associateWith { FocusRequester() } }
     val choiceFocus = remember { FocusRequester() }
@@ -117,33 +117,15 @@ internal fun PickerSheet(
             back = null
         }
     }
-    val sound = tracks.sound.takeIf { !quality }
-    val timing = tracks.timing?.takeIf { !quality && it.changeable }
+    val sound = tracks.sound
+    val timing = tracks.timing?.takeIf { it.changeable }
     val open = choosing
-    TvSidePanel(
-        title = when {
-            open != null -> open.label
-            quality -> "Quality"
-            else -> "Audio & subtitles"
-        },
-        modifier = modifier,
-        kicker = if (open != null) "Audio & subtitles · $SOUND_HEADING" else null,
-        context = if (quality) "Lower it if the picture keeps stopping." else null,
-        // Focus on the timing: the cues beside the panel show through.
-        dim = if (area.timing && open == null) TimingDim else TvPalette.Dim,
-    ) {
-        if (open != null && sound != null) {
-            SoundChoices(open, sound.level(open), choiceFocus) { level ->
-                onChoosing(null)
-                if (level != sound.level(open)) extras.onSound(open, level)
-            }
-            Box(Modifier.weight(1f))
-            PickerKeys(onTiming = false, ok = "Chooses", back = "Returns")
-            return@TvSidePanel
-        }
+    val timed = area.timing && open == null
+    LaunchedEffect(timed) { onTimingFocus(timed) }
+    Revealed(rememberReveal(open == null, Slide.Covered)) { TvSidePanel("Audio & subtitles", modifier, dim = Color.Transparent) {
         val sections = remember(tracks) { pickerSections(tracks) }
         // With the keys' line at the foot, the rows take the room down to it (a spacer beside them would take half).
-        val keys = !quality && (sound != null || timing != null)
+        val keys = sound != null || timing != null
         val list = Modifier.weight(1f, fill = keys)
         // The focused row scrolls in with room around it, so its ring and growth aren't cut at the list's edges.
         val density = LocalDensity.current
@@ -153,9 +135,8 @@ internal fun PickerSheet(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for ((s, rows) in sections) {
-                if ((s == PickerSection.Quality) != quality) continue
                 val focusAt = rows.indexOfFirst { it.selected }.coerceAtLeast(0)
-                if (!quality) PanelGroup(if (s == PickerSection.Audio) "Audio" else "Subtitles", Modifier.padding(bottom = GroupGap).semantics { heading() })
+                PanelGroup(if (s == PickerSection.Audio) "Audio" else "Subtitles", Modifier.padding(bottom = GroupGap).semantics { heading() })
                 rows.forEachIndexed { i, row ->
                     key(row.choice) {
                         row.heading?.let {
@@ -183,11 +164,19 @@ internal fun PickerSheet(
                 }
             }
         } }
-        if (quality) {
-            // Every choice here is kept for this TV, as the TV's own Settings keep it.
-            Text("Your choice becomes this TV’s default.", Modifier.padding(horizontal = 24.dp), style = TvType.Second, color = TvPalette.Muted)
-        } else if (keys) {
+        if (keys) {
             PickerKeys(onTiming = area == PanelArea.Timing, ok = area.ok, back = "Closes this panel")
+        }
+    } }
+    // A sound's levels slide in over the panel's rows, and back off them.
+    Sliding(open?.let { o -> sound?.let { o to it.level(o) } }, Slide.Inside) { (setting, now) ->
+        TvSidePanel(setting.label, modifier, kicker = "Audio & subtitles · $SOUND_HEADING", dim = Color.Transparent) {
+            SoundChoices(setting, now, choiceFocus) { level ->
+                onChoosing(null)
+                if (level != now) extras.onSound(setting, level)
+            }
+            Box(Modifier.weight(1f))
+            PickerKeys(onTiming = false, ok = "Chooses", back = "Returns")
         }
     }
 }
@@ -203,8 +192,9 @@ private enum class PanelArea(val timing: Boolean, val ok: String) {
     Saved(true, "Saved"),
 }
 
-/** Lighter over the video while the timing has focus, so its cues can be seen moving (`rgba(0,0,0,.35)`). */
-private val TimingDim = androidx.compose.ui.graphics.Color(0x59000000)
+/** How dark the video is beside a panel, and while the timing in it has focus: the cues beside the panel show through. */
+internal const val PANEL_DIM = 0.45f
+internal const val TIMING_DIM = 0.35f
 
 /** A row of a panel: the choice and its words under it, a gold tick when it is the one in use. Dimmed when it can't be chosen. */
 @Composable
@@ -235,7 +225,7 @@ internal fun PlaybackInfoPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    TvSidePanel(title = "Playback info", modifier = modifier, width = WidePanelWidth) {
+    TvSidePanel(title = "Playback info", modifier = modifier, width = WidePanelWidth, dim = Color.Transparent) {
         Text(playbackStory(tracks), style = TvType.CardTitle.copy(fontWeight = FontWeight.Medium), color = WmmColors.Text)
         val lines = remember(tracks, serverName) { playbackInfo(tracks, serverName) }
         val reading = rememberTvReading()

@@ -14,6 +14,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -74,18 +75,19 @@ internal fun RemoteKey.onThisTv(holdOnly: Boolean = false): RemoteKey = if (this
  * The keys' hints, one bar for every screen and panel: each key in its cap,
  * then what it does, in a line ([vertical] stacks them where a line would
  * run into what is beside it). [strong] draws the words brighter, for a
- * hint inside a card or banner rather than at a screen's foot.
+ * hint inside a card or banner rather than at a screen's foot, and [onVideo]
+ * is for one right on a playing video.
  */
 @Composable
-internal fun HintBar(hints: List<KeyHint>, modifier: Modifier = Modifier, vertical: Boolean = false, strong: Boolean = false) {
+internal fun HintBar(hints: List<KeyHint>, modifier: Modifier = Modifier, vertical: Boolean = false, strong: Boolean = false, onVideo: Boolean = false) {
     val items: @Composable () -> Unit = {
         hints.forEach { hint ->
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                KeyCap(hint.key.onThisTv(hint.holdOnly))
+                KeyCap(hint.key.onThisTv(hint.holdOnly), color = if (onVideo) TvPalette.OnVideo else WmmColors.TextSoft)
                 Text(
                     hint.does,
                     style = if (strong) TvType.Caption.copy(fontWeight = FontWeight.SemiBold) else TvType.Caption,
-                    color = if (strong) WmmColors.Text else TvPalette.Muted,
+                    color = if (strong) WmmColors.Text else if (onVideo) TvPalette.OnVideo else TvPalette.Muted,
                     maxLines = if (vertical) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -107,7 +109,7 @@ internal fun BackClosesHint(modifier: Modifier = Modifier) {
 
 /** A key's cap (`.kc`): a rounded outline at least 44 by 40, holding the key's word or pictures. */
 @Composable
-internal fun KeyCap(key: RemoteKey, modifier: Modifier = Modifier) {
+internal fun KeyCap(key: RemoteKey, modifier: Modifier = Modifier, color: Color = WmmColors.TextSoft) {
     Row(
         modifier
             .defaultMinSize(minWidth = 44.dp)
@@ -118,7 +120,7 @@ internal fun KeyCap(key: RemoteKey, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        key.word?.let { Text(it, style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = WmmColors.TextSoft, maxLines = 1) }
-        key.pictures.forEach { Icon(it, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(22.dp)) }
+        key.word?.let { Text(it, style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = color, maxLines = 1) }
+        key.pictures.forEach { Icon(it, contentDescription = null, tint = color, modifier = Modifier.size(22.dp)) }
     }
 }

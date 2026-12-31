@@ -183,6 +183,12 @@ Lint warnings that were already on `main` are not yours to fix in passing.
   Kotlin targets, test options, Compose) are set by the plugins in
   `build-logic/` (README, "Build conventions"); a module's build file holds
   only its own. Don't copy them back into a module.
+- **Animations in the TV player's tests.** To look at a slide or a glide
+  part way, stop the clock (`compose.mainClock.autoAdvance = false`) and call
+  `waitForIdle()` after each frame: without it a state change made from the
+  test thread hasn't reached the composition. `turnAnimationsOff()` (tv
+  tests) is the TV's Remove animations setting; call it before
+  `setContent`, since the setting is read once.
 - **Compose lint.** compose-lints fails `lintDebug` on new findings in the
   Compose modules. Fix new code rather than adding it to a module's
   `lint-baseline.xml`; that file lists only what predates the rules.

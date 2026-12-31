@@ -52,7 +52,7 @@ class PlayerEpisodesViewModelTest {
         assertEquals("Harbor Lights", s.showTitle)
         assertEquals(3, s.seasonNumber)
         assertTrue(s.season is Load.Ready)
-        assertEquals(episodeCode(3, playing.number), s.playingCode)
+        assertEquals(3, s.playingSeason)
         assertEquals(episodes.map { it.id }, s.episodes.map { it.id })
         val numbers = s.seasons.map { it.number }
         assertEquals("Specials, if any, come last", numbers.filter { it != 0 } + numbers.filter { it == 0 }, numbers)
@@ -72,6 +72,7 @@ class PlayerEpisodesViewModelTest {
         assertEquals(2, vm.state.value.seasonNumber)
         assertTrue(vm.state.value.episodes.all { it.season == 2 })
         assertNull("The playing episode isn't in this season", vm.state.value.playing)
+        assertEquals("What plays is still in its own", 3, vm.state.value.playingSeason)
 
         vm.selectSeason(3)
         advanceUntilIdle()
@@ -81,6 +82,11 @@ class PlayerEpisodesViewModelTest {
         assertEquals(EpisodeContext(HARBOR_LIGHTS, 3), request.episodeContext)
         vm.playing(request.fileId)
         assertEquals(next.id, vm.state.value.playing?.id)
+
+        vm.selectSeason(2)
+        advanceUntilIdle()
+        vm.playing(vm.playRequest(vm.state.value.episodes.first())!!.fileId)
+        assertEquals("An episode of another season takes the season with it", 2, vm.state.value.playingSeason)
     }
 
     @Test
@@ -105,7 +111,7 @@ class PlayerEpisodesViewModelTest {
         vm.load(PlayRequest(MOVIE_FILE, title = "A film"))
         advanceUntilIdle()
         assertFalse(vm.state.value.available)
-        assertNull(vm.state.value.playingCode)
+        assertNull(vm.state.value.playingSeason)
     }
 
     // From the phone's own list, which the phone left for this one (its tests came with it).
@@ -117,6 +123,7 @@ class PlayerEpisodesViewModelTest {
         advanceUntilIdle()
         assertEquals("Harbor Lights", vm.state.value.showTitle)
         assertEquals(3, (vm.state.value.season as Load.Ready).data.season.number)
+        assertNull("The list doesn't hold this file, so what plays has no season to name", vm.state.value.playingSeason)
     }
 
     @Test

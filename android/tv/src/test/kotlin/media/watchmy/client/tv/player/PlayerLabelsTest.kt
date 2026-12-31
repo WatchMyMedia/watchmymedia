@@ -93,8 +93,8 @@ class PlayerLabelsTest {
 
     @Test
     fun pickerSectionsLeaveOutEmptyOnes() {
-        assertEquals(listOf(PickerSection.Audio, PickerSection.Subtitles, PickerSection.Quality), pickerSections(state).map { it.first })
-        assertEquals(listOf(PickerSection.Quality), pickerSections(PlayerTracks()).map { it.first })
+        assertEquals(listOf(PickerSection.Audio, PickerSection.Subtitles), pickerSections(state).map { it.first })
+        assertEquals(emptyList<PickerSection>(), pickerSections(PlayerTracks()).map { it.first })
     }
 
     @Test
@@ -158,7 +158,7 @@ class PlayerLabelsTest {
         // No provider: the list is as it was, without group names.
         assertEquals(listOf(null, null), subtitleRows(PlayerTracks(subtitles = listOf(SubtitleOption("s2", "English", "en", false, false)))).map { it.heading })
         // Results alone are enough to show the section.
-        assertEquals(listOf(PickerSection.Subtitles, PickerSection.Quality), pickerSections(PlayerTracks(online = online)).map { it.first })
+        assertEquals(listOf(PickerSection.Subtitles), pickerSections(PlayerTracks(online = online)).map { it.first })
     }
 }
 

@@ -7,6 +7,7 @@ import media.watchmy.client.model.StreamQuality
 import media.watchmy.client.model.SubtitleEntry
 import media.watchmy.client.model.SubtitleOption
 import media.watchmy.client.model.SubtitleSource
+import media.watchmy.client.model.formatClock
 import media.watchmy.client.model.mbps
 import media.watchmy.client.model.splitLabel
 import media.watchmy.client.model.subtitleEntries
@@ -22,7 +23,24 @@ internal fun audioSummary(tracks: PlayerTracks): String? =
 
 /** The selected subtitles' name, or Off. */
 internal fun subtitleSummary(tracks: PlayerTracks): String =
-    tracks.subtitles.firstOrNull { it.id == tracks.selectedSubtitle }?.let { subtitleName(it) } ?: "Off"
+    tracks.subtitles.firstOrNull { it.id == tracks.selectedSubtitle }?.let { subtitleName(it) } ?: SUBTITLES_OFF
+
+/** Audio & subtitles' value: "English · Subtitles off", "English · Spanish subtitles"; without subtitles to offer, the audio alone. */
+internal fun tracksSummary(tracks: PlayerTracks): String? {
+    val subtitles = if (offersSubtitles(tracks)) subtitleSummary(tracks).let { if (it == SUBTITLES_OFF) "Subtitles off" else "$it subtitles" } else null
+    return listOfNotNull(audioSummary(tracks), subtitles).joinToString(SEP).ifEmpty { null }
+}
+
+/** Playback info's value, [playbackStory] in a few words: how the server is sending the file. */
+internal fun playbackSummary(tracks: PlayerTracks): String = when (tracks.mode) {
+    null -> "Starting"
+    PlaybackMode.Direct, PlaybackMode.Remux -> "Playing as it is"
+    PlaybackMode.AudioTranscode -> "Sound converted"
+    PlaybackMode.Transcode -> "Video converted"
+}
+
+/** Go live's value, "0:31 behind": how far a paused or rewound play is behind what is on, or being recorded, now. */
+internal fun behindLabel(behindMs: Long?): String = if (behindMs == null || behindMs < 1_000) "Behind" else "${formatClock(behindMs)} behind"
 
 internal fun qualitySummary(quality: StreamQuality): String = when (quality) {
     StreamQuality.Auto -> "Automatic"
@@ -266,5 +284,7 @@ private fun qualityLine(tracks: PlayerTracks): String = when (tracks.quality) {
 
 /** "Skip Intro" in the TV's sentence case: "Skip intro". */
 internal fun sentenceCase(label: String): String = label.lowercase().replaceFirstChar(Char::uppercase)
+
+private const val SUBTITLES_OFF = "Off"
 
 private const val SEP = " · "

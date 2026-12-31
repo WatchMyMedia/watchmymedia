@@ -1,6 +1,5 @@
 package media.watchmy.client.tv.live
 
-import android.animation.ValueAnimator
 import android.view.KeyEvent as AndroidKey
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
@@ -69,6 +68,7 @@ import media.watchmy.client.presentation.live.editLiveNumber
 import media.watchmy.client.presentation.live.nextLiveChannel
 import media.watchmy.client.tv.components.HintBar
 import media.watchmy.client.tv.components.KeyHint
+import media.watchmy.client.tv.components.PointerShield
 import media.watchmy.client.tv.components.RemoteKey
 import media.watchmy.client.tv.components.SafeX
 import media.watchmy.client.tv.components.SafeY
@@ -77,12 +77,24 @@ import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.rememberFocusMemory
 import media.watchmy.client.tv.navigation.TvRoutes
+import media.watchmy.client.tv.player.ControlAnchor
+import media.watchmy.client.tv.player.PickerChoice
 import media.watchmy.client.tv.player.PlayerShell
+import media.watchmy.client.tv.player.QualityMenu
+import media.watchmy.client.tv.player.Revealed
+import media.watchmy.client.tv.player.ScreenDim
+import media.watchmy.client.tv.player.Shade
+import media.watchmy.client.tv.player.Slide
+import media.watchmy.client.tv.player.Sliding
+import media.watchmy.client.tv.player.VideoShade
 import media.watchmy.client.tv.player.rememberPlayerShellState
+import media.watchmy.client.tv.player.rememberReveal
+import media.watchmy.client.tv.player.rising
 import media.watchmy.client.ui.ShowsLiveChannels
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
+import media.watchmy.client.ui.components.rememberReducedMotion
 
 /** The player's picture, full screen or in the guide's corner, for tests. */
 internal const val LIVE_PICTURE = "live-picture"
@@ -150,6 +162,9 @@ private class LiveFocus(val root: FocusRequester) {
     val channels = FocusRequester()
     val quality = FocusRequester()
     val panel = FocusRequester()
+
+    /** Where Quality's button is, which its menu opens from. */
+    val qualityButton = ControlAnchor()
     val prompt = FocusRequester()
 
     /** The guide over the picture's first button, and its Go to channel. */
@@ -189,6 +204,8 @@ private fun LivePlayerContent(
     var controls by remember { mutableStateOf(false) }
     var banner by remember { mutableStateOf(true) }
     var panel by remember { mutableStateOf<LivePanel?>(null) }
+    // Quality's menu belongs to its button: its key brings the controls up with it, and they go again with it.
+    var controlsForQuality by remember { mutableStateOf(false) }
     // The guide over the picture: a layer of the player, under Go to channel when that is opened from it.
     var guide by remember { mutableStateOf(false) }
     var numeric by remember { mutableStateOf("") }
@@ -230,8 +247,8 @@ private fun LivePlayerContent(
     var pictureSlot by remember { mutableStateOf<Rect?>(null) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     // One short move each way, none when the TV's animations are off.
-    val motion = remember { ValueAnimator.areAnimatorsEnabled() }
-    val small by animateFloatAsState(if (guide && pictureSlot != null) 1f else 0f, if (motion) tween(250) else snap(), label = "picture")
+    val still = rememberReducedMotion()
+    val small by animateFloatAsState(if (guide && pictureSlot != null) 1f else 0f, if (still) snap() else tween(250), label = "picture")
     // What is on, and whether it records: the mark the polled list carries, or the press just made.
     val onNow = shown.onAt(now)
     val mark = onNow?.recording?.takeIf { it.active }
@@ -267,12 +284,16 @@ private fun LivePlayerContent(
     }
     fun openPanel(next: LivePanel) {
         interact()
+        controlsForQuality = next == LivePanel.Quality && !controls
+        if (controlsForQuality) controls = true
         panel = next
         if (next != LivePanel.Number) shell.wanted = focus.panel
     }
     fun closePanel() {
         val closed = panel
         panel = null
+        if (controlsForQuality) controls = false
+        controlsForQuality = false
         shell.wanted = when {
             guide -> if (closed == LivePanel.Number) focus.goTo else focus.guide
             !controls -> focus.root
@@ -486,49 +507,70 @@ private fun LivePlayerContent(
         // Nothing playing to put in the guide's corner: the guide covers the picture.
         if (guide && watching == null) Box(Modifier.fillMaxSize().background(WmmColors.Ground))
         val playing = !terminal && !state.askStillWatching
-        if (playing && !guide) {
-            // A change tuning: the new channel's banner over the dimmed picture of the one being left.
-            val leaving = state.change?.from?.takeIf { changing }
-            if (leaving != null && panel == null) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)))
-                Text(
-                    "Still showing ${leaving.number} ${leaving.name}", style = TvType.Caption, color = WmmColors.TextSoft,
-                    modifier = Modifier.padding(start = SafeX, top = SafeY).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            val chrome = (banner || controls || leaving != null) && panel == null
-            if (chrome) {
-                LiveChromeScrim(Modifier.align(Alignment.BottomStart))
-                TvClock()
-                LiveChannelBanner(
-                    state, shown, controls, Modifier.align(Alignment.BottomStart), listings = listings, now = now, format = format, cast = cast, behindMs = behindMs,
-                    tuning = leaving != null, stayOn = leaving,
-                )
-            }
-            if (leaving == null && state.status in listOf(PlayerStatus.Loading, PlayerStatus.Buffering)) LiveTuning(state, current, Modifier.align(Alignment.Center))
-            if (controls && panel == null) LiveControls(
+        val open = playing && !guide
+        // A change tuning: the new channel's banner over the dimmed picture of the one being left.
+        val leaving = state.change?.from?.takeIf { changing }
+        val onNowOpen = (playing || failed != null) && !guide && panel == LivePanel.Channels
+        val choosing = open && panel == LivePanel.Quality
+        val clear = open && (panel == null || choosing)
+        ScreenDim(if (onNowOpen) TvPalette.Dim.alpha else if (clear && leaving != null) TUNING_DIM else 0f)
+        val chrome = clear && (banner || controls || leaving != null)
+        val top = rememberReveal(chrome, Slide.Title)
+        // For the clock, and what is still showing while another channel tunes.
+        Shade(top, VideoShade.Title, Modifier.align(Alignment.TopCenter))
+        if (clear && leaving != null) {
+            Text(
+                "Still showing ${leaving.number} ${leaving.name}", style = TvType.Caption, color = TvPalette.OnVideo,
+                modifier = Modifier.padding(start = SafeX, top = SafeY).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        val foot = rememberReveal(chrome, Slide.Controls)
+        Shade(foot, VideoShade.Live, Modifier.align(Alignment.BottomCenter))
+        Revealed(top, Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) { TvClock() } }
+        Revealed(foot, Modifier.align(Alignment.BottomStart)) {
+            LiveChannelBanner(
+                state, shown, controls, listings = listings, now = now, format = format, cast = cast, behindMs = behindMs,
+                tuning = leaving != null, stayOn = leaving,
+            )
+        }
+        if (open && leaving == null && state.status in listOf(PlayerStatus.Loading, PlayerStatus.Buffering)) LiveTuning(state, current, Modifier.align(Alignment.Center))
+        Revealed(rememberReveal(clear && controls, Slide.Controls), Modifier.align(Alignment.BottomCenter)) {
+            LiveControls(
                 state = state, channels = channels, current = current,
                 playFocus = focus.playPause, channelFocus = focus.channels, qualityFocus = focus.quality,
                 onToggle = { interact(); controller.togglePlayPause() }, onLive = { interact(); controller.goLive() },
                 onPrevious = { step(-1) }, onNext = { step(1) }, onChannels = { openOnNow() },
                 onQuality = { openPanel(LivePanel.Quality) },
-                onGuide = { if (cast != null) stopAndLeave() else openGuide() }, modifier = Modifier.align(Alignment.BottomCenter), listings = listings, cast = cast != null,
-                record = if (recordable) LiveRecordButton(recording = mark != null || recordedHere, busy = recording.busy, onClick = ::record) else null,
-                recordFocus = focus.record,
+                onGuide = { if (cast != null) stopAndLeave() else openGuide() }, listings = listings, cast = cast != null,
+                record = if (recordable) LiveRecordButton(recording = mark != null || recordedHere, busy = recording.busy, until = onNow?.let { format.time(it.endMs) }, onClick = ::record) else null,
+                recordFocus = focus.record, behindMs = behindMs, quality = focus.qualityButton, choosing = choosing,
             )
+        }
+        if (open) {
             val notice = if (cast != null && state.status == PlayerStatus.Paused) castPausedNote(cast) else state.message ?: state.liveSwitchMessage()
             notice?.let { LiveNotice(it, Modifier.align(Alignment.TopCenter).padding(top = 110.dp)) }
-            if (panel == LivePanel.Quality) LiveQualityPanel(state.quality, focus.panel, onSelect = {
-                interact(); controller.selectQuality(it); closePanel()
-            }, automatic = state.automaticAvailable)
+        }
+        if (choosing) PointerShield(Modifier.fillMaxSize())
+        Sliding(Unit.takeIf { choosing }, Slide.Menu) {
+            // Chooses at once and stays open, so another can be tried; the channel starts again under it.
+            QualityMenu(
+                remember(state.quality, state.automaticAvailable) { liveQualityRows(state.quality, state.automaticAvailable) }, focus.qualityButton, focus.panel,
+                onChoose = { choice ->
+                    interact()
+                    if (choice is PickerChoice.Quality) controller.selectQuality(choice.quality)
+                },
+                notes = remember(state.automaticAvailable) { liveQualityNotes(state.automaticAvailable) },
+            )
         }
         // On now opens from a change that failed too, where a pick replaces it.
-        if ((playing || failed != null) && !guide && panel == LivePanel.Channels) LiveChannelsPanel(
-            channels, onNowCurrent(), focus.panel, channelMemory, ::watch,
-            // OK on the channel marked Watching closes On now; after a failed change that channel is the way back.
-            onClose = { failed?.let { watch(it.from) } ?: closePanel() },
-            listings = listings, now = now, format = format, last = onNowLast(),
-        )
+        Sliding(Unit.takeIf { onNowOpen }, Slide.PanelLeft) {
+            LiveChannelsPanel(
+                channels, onNowCurrent(), focus.panel, channelMemory, ::watch,
+                // OK on the channel marked Watching closes On now; after a failed change that channel is the way back.
+                onClose = { failed?.let { watch(it.from) } ?: closePanel() },
+                listings = listings, now = now, format = format, last = onNowLast(),
+            )
+        }
         if (guide) TvGuideContent(
             selectedId = watching?.id ?: current.id,
             extras = extras,
@@ -550,22 +592,13 @@ private fun LivePlayerContent(
             backHint = "The picture",
             picture = watching?.let { channel -> { LiveGuidePicture(channel, state, now, onPlaced = { pictureSlot = it }) } },
         )
-        if (cast != null && (terminal || state.askStillWatching)) CastPrompt(
-            state = state, channel = current, sender = cast.name, focus = focus.prompt,
-            onKeepWatching = {
-                interact()
-                controller.answerStillWatching(true)
-                resume()
-            },
-            onRetry = {
-                interact()
-                controller.retry()
-                resume()
-            },
-            onStop = { stopAndLeave() },
-        ) else if (failed != null && !state.askStillWatching) {
-            if (panel == null) LiveChangeFailed(
-                liveProblem(state, current, state.session?.takeoverTitle), failed.from, current,
+        val asking = terminal || state.askStillWatching
+        val changeFailed = failed?.takeIf { cast == null && !state.askStillWatching }
+        val prompt = rememberReveal(if (changeFailed != null) panel == null else asking, Slide.Prompt)
+        Revealed(prompt, Modifier.fillMaxSize()) {
+            val rise = Modifier.rising(prompt)
+            if (changeFailed != null) LiveChangeFailed(
+                liveProblem(state, current, state.session?.takeoverTitle), changeFailed.from, current,
                 ChangeFailedActions(
                     onBack = { interact(); holder.stay() },
                     onOnNow = { openOnNow() },
@@ -573,25 +606,41 @@ private fun LivePlayerContent(
                 ),
                 focus.prompt,
                 listings = listings,
-            )
-        } else if (terminal || state.askStillWatching) {
-            val problem = liveProblem(state, current, state.session?.takeoverTitle)
-            LivePlayerProblem(
-                problem, current,
-                onAction = {
+                rise = rise,
+            ) else if (cast != null) CastPrompt(
+                state = state, channel = current, sender = cast.name, focus = focus.prompt,
+                onKeepWatching = {
                     interact()
-                    when (problem.action) {
-                        ProblemAction.WatchRecording -> state.takeoverRecording?.let(currentExits.playRecording)
-                        ProblemAction.OpenRecordings -> currentExits.recordings()
-                        ProblemAction.KeepWatching -> controller.answerStillWatching(true)
-                        ProblemAction.Retry -> controller.retry()
-                    }
+                    controller.answerStillWatching(true)
                     resume()
                 },
-                // Still watching's Stop stops; a channel that stopped goes back to the guide.
-                onLeave = { if (state.askStillWatching) stopAndLeave() else leave(toGuide = true) },
-                focus = focus.prompt,
-            )
+                onRetry = {
+                    interact()
+                    controller.retry()
+                    resume()
+                },
+                onStop = { stopAndLeave() },
+                rise = rise,
+            ) else {
+                val problem = liveProblem(state, current, state.session?.takeoverTitle)
+                LivePlayerProblem(
+                    problem, current,
+                    onAction = {
+                        interact()
+                        when (problem.action) {
+                            ProblemAction.WatchRecording -> state.takeoverRecording?.let(currentExits.playRecording)
+                            ProblemAction.OpenRecordings -> currentExits.recordings()
+                            ProblemAction.KeepWatching -> controller.answerStillWatching(true)
+                            ProblemAction.Retry -> controller.retry()
+                        }
+                        resume()
+                    },
+                    // Still watching's Stop stops; a channel that stopped goes back to the guide.
+                    onLeave = { if (state.askStillWatching) stopAndLeave() else leave(toGuide = true) },
+                    focus = focus.prompt,
+                    rise = rise,
+                )
+            }
         }
         takeover?.let { session -> TvRecordingTakeover(session, recorder, format, Modifier.align(Alignment.TopCenter).padding(top = 100.dp)) }
         stopping?.let { set ->
@@ -609,6 +658,9 @@ private fun LivePlayerContent(
         channelProblem?.let { channel -> LiveMessageDialog("${channel.number} · ${channel.name}", liveTVError(channel.reason), onDismiss = { channelProblem = null; shell.wanted = focus.panel }, onStop = { stopAndLeave() }) }
     }
 }
+
+/** How dark the channel being left is while another tunes. */
+private const val TUNING_DIM = 0.55f
 
 /**
  * The warning before a recording takes this tuner.

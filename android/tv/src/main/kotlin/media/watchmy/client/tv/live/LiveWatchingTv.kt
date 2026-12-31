@@ -24,10 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -53,14 +51,15 @@ import media.watchmy.client.model.liveMinutesLeft
 import media.watchmy.client.model.onAt
 import media.watchmy.client.model.progressAt
 import media.watchmy.client.presentation.live.LiveWatching
-import media.watchmy.client.tv.components.TvButton
-import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.LiveProgress
 import kotlin.math.roundToInt
+import media.watchmy.client.tv.player.ProblemButton
+import media.watchmy.client.tv.player.PromptControls
+import media.watchmy.client.tv.player.PromptInset
 
 /**
  * The channel playing while Live TV is open, held by the nav host for as
@@ -216,7 +215,7 @@ internal fun TuningTag(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CircularProgressIndicator(Modifier.size(26.dp), color = WmmColors.Accent, trackColor = Color.White.copy(alpha = .25f), strokeWidth = 4.dp)
-        Text("Tuning", style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = WmmColors.TextSoft, maxLines = 1)
+        Text("Tuning", style = TvType.Caption.copy(fontWeight = FontWeight.Bold), color = TvPalette.OnVideo, maxLines = 1)
     }
 }
 
@@ -225,9 +224,9 @@ internal class ChangeFailedActions(val onBack: () -> Unit, val onOnNow: () -> Un
 
 /**
  * A change of channel that failed, over the dimmed picture of the channel
- * it was leaving: why, in the player's usual words, then the way back
- * first and focused ("Back to 4.1 NFLD"), On now, and Try again on the
- * channel that failed.
+ * it was leaving: why, in the player's usual words on a card ([rise]
+ * brings it in), then the way back first and focused ("Back to 4.1 NFLD"),
+ * On now, and Try again on the channel that failed.
  */
 @Composable
 internal fun LiveChangeFailed(
@@ -237,22 +236,27 @@ internal fun LiveChangeFailed(
     actions: ChangeFailedActions,
     focus: FocusRequester,
     modifier: Modifier = Modifier,
+    rise: Modifier = Modifier,
     listings: Boolean = true,
 ) {
     val shape = RoundedCornerShape(28.dp)
     Box(modifier.fillMaxSize().background(Color.Black.copy(alpha = .62f)), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.width(1040.dp).background(Color(0xFF151517), shape).border(2.dp, WmmColors.Line2, shape).padding(56.dp)
+            rise.width(1040.dp).background(Color(0xFF151517), shape).border(2.dp, WmmColors.Line2, shape).padding(56.dp)
                 .focusGroup().semantics { liveRegion = LiveRegionMode.Assertive },
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Text(problem.title, style = TvType.Title, color = WmmColors.Text)
             Text(problem.body, style = TvType.Body, color = WmmColors.TextSoft)
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                TvButton("Back to ${from.number} ${from.name}", actions.onBack, Modifier.focusRequester(focus), style = TvButtonStyle.Primary, growFrom = TransformOrigin(0f, 0.5f))
-                TvButton(if (listings) "On now" else "Channels", actions.onOnNow)
-                TvButton("Try ${to.number} again", actions.onRetry)
-            }
+            PromptControls(
+                listOf(
+                    ProblemButton("Back to ${from.number} ${from.name}", actions.onBack),
+                    ProblemButton(if (listings) "On now" else "Channels", actions.onOnNow),
+                    ProblemButton("Try ${to.number} again", actions.onRetry),
+                ),
+                focus,
+                Modifier.padding(start = PromptInset, top = 10.dp),
+            )
         }
     }
 }
