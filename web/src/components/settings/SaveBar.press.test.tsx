@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createRootRoute, createRoute, Outlet } from '@tanstack/react-router'
 import { act, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConfirmationCancelled } from '../../api/withConfirm'
@@ -10,6 +11,13 @@ import { SAVE_BAR_SLOT } from './saveBarSlot'
 // A page of two drafts, as General has, with saves the test answers.
 let sent: string[]
 let refuse: Record<string, unknown>
+/** Holds every save until the test lets it go. */
+let gate: Promise<void> | null
+const hold = () => {
+  let go = () => {}
+  gate = new Promise<void>((done) => { go = done })
+  return async () => { await act(async () => { go() }); await settle() }
+}
 
 function Typed({ label, guarded, saveLabel, saved, read, fixes }: { label: string; guarded?: boolean; saveLabel?: string; saved?: string; read?: boolean; fixes?: (save: () => Promise<void>) => DraftFix[] }) {
   const [kept, setKept] = useState('den')
@@ -19,7 +27,7 @@ function Typed({ label, guarded, saveLabel, saved, read, fixes }: { label: strin
   const dirty = text !== null && text !== kept
   const send = async (force = false) => {
     sent.push(`${label}=${value}`)
-    await Promise.resolve()
+    await (gate ?? Promise.resolve())
     if (refuse[label] === 'stale' && !force) { setStale(true); throw new Error('Someone else changed this while you were here.') }
     if (refuse[label] && refuse[label] !== 'stale') throw refuse[label]
     setKept(value); setText(null); setStale(false)
@@ -71,8 +79,25 @@ const keyS = async (init: KeyboardEventInit) => {
   return e.defaultPrevented
 }
 
-beforeEach(() => { sent = []; refuse = {} })
-afterEach(() => { vi.useRealTimers() })
+beforeEach(() => { sent = []; refuse = {}; gate = null })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+/**
+ * Settings as the app has it: the bar drawn once beside its pages, each page
+ * drawn only at its own address, and a page outside Settings.
+ */
+const app = (props: Partial<Parameters<typeof Typed>[0]> = {}) => {
+  const root = createRootRoute({ component: Outlet })
+  const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: () => <><Outlet /><SaveBarHost /></> })
+  const general = createRoute({ getParentRoute: () => settings, path: 'general', component: () => <Typed label={NAME} saved="The apps see the new name within a minute." {...props} /> })
+  const lists = createRoute({ getParentRoute: () => settings, path: 'lists', component: () => <p>Lists</p> })
+  const home = createRoute({ getParentRoute: () => root, path: '/home', component: () => <p>Home</p> })
+  return draw(root.addChildren([settings.addChildren([general, lists]), home]), { path: '/settings/general' })
+}
+const enter = async (field: HTMLInputElement) => {
+  await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+  await settle()
+}
 
 describe('The save bar, from a page that only declares its drafts', () => {
   it('is not there until something changes, then names it, and Discard puts it back', async () => {
@@ -140,9 +165,14 @@ describe('The save bar, from a page that only declares its drafts', () => {
     await type(d.input(NAME), 'attic')
     await type(d.input(ADDRESS), 'tv.example.net')
     refuse[ADDRESS] = new TypeError('Failed to fetch')
+    const waiting = bar()!.firstElementChild
+    expect(waiting!.textContent).toContain('Unsaved changes')
     await press(d.button('Save'))
-    expect(barWords()).toBe('Saved Server name. Address wasn’t saved. The server didn’t answer, so nothing was changed. Check the connection and try again. Discard Try again')
+    // One draft did save, so the reason doesn't say that nothing was changed.
+    expect(barWords()).toBe('Saved Server name. Address wasn’t saved. The server didn’t answer. Check the connection and try again. Discard Try again')
     expect(bar()!.querySelector('[role="alert"]')).not.toBeNull()
+    // Put on the page as an alert, which is what gets it announced: not the words that were there, given the role.
+    expect(bar()!.querySelector('[role="alert"]')).not.toBe(waiting)
     expect(d.input(ADDRESS).value).toBe('tv.example.net')
     refuse = {}
     await press(d.button('Try again'))
@@ -219,8 +249,7 @@ describe('Keys', () => {
   it('saves on Enter in a one-line field', async () => {
     const d = await page()
     await type(d.input(NAME), 'attic')
-    await act(async () => { d.input(NAME).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
-    await settle()
+    await enter(d.input(NAME))
     expect(sent).toEqual(['Server name=attic'])
   })
 
@@ -231,8 +260,40 @@ describe('Keys', () => {
     expect(await keyS({ ctrlKey: true, shiftKey: true })).toBe(false)
     expect(await keyS({ metaKey: true })).toBe(true)
     expect(sent).toEqual(['Server name=attic'])
+  })
+
+  it('keeps Ctrl+S from the browser’s own Save dialog while the bar can’t save, and sends nothing', async () => {
+    const d = await page()
+    // A mistake in a field.
     await type(d.input(NAME), 'bad')
-    expect(await keyS({ ctrlKey: true })).toBe(false)
+    expect(await keyS({ ctrlKey: true })).toBe(true)
+    // A dialog over the page.
+    await type(d.input(NAME), 'attic')
+    await goTo(d, '/settings/lists')
+    expect(dialog()).not.toBeNull()
+    expect(await keyS({ ctrlKey: true })).toBe(true)
+    expect(sent).toEqual([])
+    await press(d.button('Keep editing'))
+    // A save on its way, then Saved.
+    const land = hold()
+    await press(d.button('Save'))
+    expect(barWords()).toContain('Saving…')
+    expect(await keyS({ metaKey: true })).toBe(true)
+    await land()
+    expect(barWords()).toContain('Saved')
+    expect(await keyS({ metaKey: true })).toBe(true)
+    expect(sent).toEqual(['Server name=attic'])
+  })
+
+  it('sends nothing on Enter or Ctrl+S while a draft waits for one of its ways out', async () => {
+    const d = await page({ fixes: (save) => [{ label: 'Use the latest values', discard: true }, { label: 'Save mine anyway', save }] })
+    await type(d.input(NAME), 'attic')
+    refuse[NAME] = 'stale'
+    await press(d.button('Save'))
+    await enter(d.input(NAME))
+    expect(await keyS({ ctrlKey: true })).toBe(true)
+    expect(sent).toEqual(['Server name=attic'])
+    expect(barWords()).toBe('Not saved Someone else changed this while you were here. Use the latest values Save mine anyway')
   })
 })
 
@@ -281,6 +342,196 @@ describe('Leaving a page with a draft', () => {
     expect(d.path()).toBe('/settings/general')
     expect(dialog()).toBeNull()
     expect(barWords()).toBe('Not saved That name is taken. Discard Try again')
+  })
+
+  it('has Save and leave off while a field has a mistake, and says which', async () => {
+    const d = await page()
+    await type(d.input(NAME), 'bad')
+    await goTo(d, '/settings/lists')
+    expect(dialog()!.textContent).toContain('Fix the name first.')
+    expect(isOff(d.button('Save and leave'))).toBe(true)
+    await press(d.button('Keep editing'))
+    expect(d.path()).toBe('/settings/general')
+  })
+
+  it('waits for a save already on its way when asked to save and leave, and sends it once', async () => {
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    const land = hold()
+    await press(d.button('Save'))
+    await goTo(d, '/settings/lists')
+    expect(dialog()!.textContent).toContain('Your changes to Server name aren’t saved.')
+    await press(d.button('Save and leave'))
+    expect(d.path()).toBe('/settings/general')
+    await land()
+    expect(sent).toEqual(['Server name=attic'])
+    expect(d.path()).toBe('/settings/lists')
+  })
+
+  it('goes on by itself when the save lands while it is asking', async () => {
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    const land = hold()
+    await press(d.button('Save'))
+    await goTo(d, '/settings/lists')
+    expect(dialog()).not.toBeNull()
+    await land()
+    expect(dialog()).toBeNull()
+    expect(d.path()).toBe('/settings/lists')
+  })
+
+  it('keeps asking when that save is refused', async () => {
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    refuse[NAME] = new Error('That name is taken')
+    const land = hold()
+    await press(d.button('Save'))
+    await goTo(d, '/settings/lists')
+    await land()
+    expect(dialog()!.textContent).toContain('Your changes to Server name aren’t saved.')
+    expect(d.path()).toBe('/settings/general')
+  })
+})
+
+describe('What a save leaves to say, once its page is left', () => {
+  it('says Saved on the page that was saved, and not on the next', async () => {
+    const d = await app()
+    await type(d.input(NAME), 'attic')
+    await press(d.button('Save'))
+    expect(barWords()).toBe('Saved The apps see the new name within a minute.')
+    await goTo(d, '/settings/lists')
+    expect(d.words()).toContain('Lists')
+    expect(bar()).toBeNull()
+  })
+
+  it('keeps what waits for Got it through Settings, and not past it', async () => {
+    const d = await app({ read: true })
+    await type(d.input(NAME), 'attic')
+    await goTo(d, '/settings/lists')
+    await press(d.button('Save and leave'))
+    expect(d.path()).toBe('/settings/lists')
+    expect(barWords()).toBe('Saved Subtitles now start. Got it')
+    await goTo(d, '/home')
+    await goTo(d, '/settings/general')
+    expect(bar()).toBeNull()
+  })
+
+  it('says nothing, then or on the next visit, about a save that lands after its page was left', async () => {
+    const d = await app()
+    await type(d.input(NAME), 'attic')
+    const land = hold()
+    await press(d.button('Save'))
+    await goTo(d, '/settings/lists')
+    await press(d.button('Leave without saving'))
+    expect(d.path()).toBe('/settings/lists')
+    await land()
+    expect(bar()).toBeNull()
+    await goTo(d, '/settings/general')
+    expect(bar()).toBeNull()
+  })
+
+  it('says nothing on the next visit about a save that lands after Settings was left', async () => {
+    const d = await app()
+    await type(d.input(NAME), 'attic')
+    const land = hold()
+    await press(d.button('Save'))
+    await goTo(d, '/home')
+    await press(d.button('Leave without saving'))
+    expect(d.words()).toContain('Home')
+    await land()
+    await goTo(d, '/settings/general')
+    expect(bar()).toBeNull()
+  })
+
+  it('drops a refusal that arrives after its page was left, so it doesn’t meet the next change', async () => {
+    const d = await app()
+    await type(d.input(NAME), 'attic')
+    refuse[NAME] = new Error('That name is taken')
+    const land = hold()
+    await press(d.button('Save'))
+    await goTo(d, '/settings/lists')
+    await press(d.button('Leave without saving'))
+    await land()
+    expect(bar()).toBeNull()
+    await goTo(d, '/settings/general')
+    await type(d.input(NAME), 'loft')
+    expect(barWords()).toBe('Unsaved changes Server name Discard Save')
+  })
+})
+
+describe('A change made while a save is on its way', () => {
+  it('drops a refusal for a draft put back by hand meanwhile', async () => {
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    refuse[NAME] = new Error('That name is taken')
+    const land = hold()
+    await press(d.button('Save'))
+    await type(d.input(NAME), 'den')
+    await land()
+    expect(bar()).toBeNull()
+    refuse = {}
+    await type(d.input(NAME), 'loft')
+    expect(barWords()).toBe('Unsaved changes Server name Discard Save')
+  })
+
+  it('doesn’t keep Saved back to show once another change is undone', async () => {
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    const land = hold()
+    await press(d.button('Save'))
+    await type(d.input(ADDRESS), 'tv.example.net')
+    await land()
+    expect(barWords()).toBe('Unsaved changes Address Discard Save address')
+    // The field itself says it saved.
+    expect(d.words()).toContain('Saved. The apps see the new name within a minute.')
+    await type(d.input(ADDRESS), 'den')
+    expect(bar()).toBeNull()
+  })
+
+  it('saves what was changed meanwhile when Save is asked for again', async () => {
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    const land = hold()
+    await press(d.button('Save'))
+    await type(d.input(ADDRESS), 'tv.example.net')
+    await enter(d.input(ADDRESS))
+    expect(sent).toEqual(['Server name=attic'])
+    await land()
+    expect(sent).toEqual(['Server name=attic', 'Address=tv.example.net'])
+    expect(barWords()).toBe('Saved')
+  })
+})
+
+describe('How long Saved stays', () => {
+  const pointer = (hovers: boolean) => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: hovers && query === '(hover: hover)' }) as MediaQueryList)
+    const real = Element.prototype.matches
+    return vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector === ':hover' ? this.getAttribute('role') === 'region' : real.call(this, selector)
+    })
+  }
+
+  it('stays while a mouse is over it, and goes once the mouse has left', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const over = pointer(true)
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    await press(d.button('Save'))
+    await pass(11_000)
+    expect(barWords()).toBe('Saved The apps see the new name within a minute.')
+    over.mockRestore()
+    await pass(5000)
+    expect(bar()).toBeNull()
+  })
+
+  it('goes on a touch screen, where the bar stays “hovered” after the tap on Save', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    pointer(false)
+    const d = await page()
+    await type(d.input(NAME), 'attic')
+    await press(d.button('Save'))
+    await pass(5500)
+    expect(bar()).toBeNull()
   })
 })
 

@@ -7,7 +7,7 @@ import { ConfirmDialog } from '../../components/settings/Dialogs'
 import { MdblistKeyPill } from '../../components/settings/MdblistKeyPill'
 import { Button, Card, HrefLink, HubPage, ItemRow, LoadingRows, Message, Pill, Section, fieldInput } from '../../components/settings/Frame'
 import { Changed, SavedLine } from '../../components/settings/SaveBar'
-import { useDraft } from '../../components/settings/drafts'
+import { dismissSaved, useDraft } from '../../components/settings/drafts'
 import { errorText } from '../../components/settings/hooks'
 import { relativeTime } from '../../lib/format'
 import { mdblistKeyState, missingRow, type MissingRow } from '../../lib/listsSettings'
@@ -146,8 +146,9 @@ function DefaultRowsEditor({ screen, name, onDirty }: { screen: string; name: st
       } catch (error) {
         const missing = missingRow(error, saved)
         setRefused(missing)
-        // Read again, the rows come without the deleted list, and the draft drops it with them.
-        if (missing) void layout.refetch()
+        // Read again, the rows come without the deleted list, and the draft drops it with them: before
+        // the bar offers Try again, or a quick press would send the deleted list once more.
+        if (missing) await layout.refetch()
         throw error
       }
       setEdited(null)
@@ -173,8 +174,9 @@ function DefaultRowsEditor({ screen, name, onDirty }: { screen: string; name: st
       <div className="px-5 pt-4">
         <RowLayoutEditor compact rows={rows} lineOf={lineOf} screenName={name} label={`Default rows on ${name}, in order`} disabled={busy}
           onChange={(next) => { setEdited(next); setBuiltIn(false); setRefused(null) }} />
-        {/* Where the deleted list was the only change, nothing is left to try. */}
-        {refused && <Message tone="err" focus className="mt-3" title={refused.title}>{refused.body}{dirty && ' Choose Try again.'}</Message>}
+        {/* While the bar is up it has announced this, and here is the rest. Where the deleted list was the only
+            change, nothing is left to try and there is no bar: this is then all that says it, drawn anew so it is announced. */}
+        {refused && <Message key={dirty ? 'rest' : 'all'} tone="err" quiet={dirty} focus={!dirty} className="mt-3" title={refused.title}>{refused.body}{dirty && ' Choose Try again.'}</Message>}
         {builtIn
           ? <p role="status" className="settings-fade mt-3 text-sm text-emerald-300"><DoneTick />Back to the built-in order and formats, with the household’s lists after it.</p>
           : <SavedLine draft={draft} className="mt-3" />}
@@ -192,7 +194,7 @@ function DefaultRowsEditor({ screen, name, onDirty }: { screen: string; name: st
           busy={reset.isPending}
           error={reset.isError ? errorText(reset.error) : undefined}
           onClose={() => setResetting(false)}
-          onConfirm={() => reset.mutate(undefined, { onSuccess: () => { setResetting(false); setEdited(null); setRefused(null); setBuiltIn(true) } })}
+          onConfirm={() => reset.mutate(undefined, { onSuccess: () => { setResetting(false); setEdited(null); setRefused(null); setBuiltIn(true); dismissSaved() } })}
         />
       )}
     </>

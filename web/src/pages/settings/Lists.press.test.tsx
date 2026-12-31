@@ -53,7 +53,10 @@ const order = () => [...section().querySelectorAll<HTMLElement>('[data-row]')].m
 const screen = () => section().querySelector('select')!
 const named = (name: string) => section().querySelector(`[aria-label="${name}"]`)!
 /** The refusal under the rows; the bar's own is outside the section. */
-const refusal = () => said(section().querySelector('[role="alert"]'))
+/** What the page says under the rows about a refusal, and whether it is announced there as well as by the bar. */
+const refusalBox = () => [...section().querySelectorAll('div')].find((el) => el.firstElementChild?.tagName === 'B' && said(el).startsWith('Couldn’t save'))
+const refusal = () => said(refusalBox())
+const alerts = () => document.querySelectorAll('[role="alert"]').length
 
 const SAVED = 'People who follow the default rows see this order now, and each format is used by everyone who hasn’t chosen their own for that row.'
 
@@ -122,6 +125,9 @@ describe('Settings › Lists: Default rows', () => {
     await press(d.button('Save'))
     expect(bar()).toBe('Not saved “Staff picks” no longer exists.DiscardTry again')
     expect(refusal()).toBe('Couldn’t save: “Staff picks” no longer existsThat list was deleted while you were here. It’s been taken out of the draft. Choose Try again.')
+    // Announced once, by the bar, and the focus isn't taken from where it was.
+    expect(alerts()).toBe(1)
+    expect(document.activeElement).not.toBe(refusalBox())
     expect(order()).toEqual(['recent', 'continue'])
     expect(screen().disabled).toBe(true)
 
@@ -139,6 +145,9 @@ describe('Settings › Lists: Default rows', () => {
     expect(order()).toEqual(['continue', 'recent'])
     expect(bar()).toBe('')
     expect(refusal()).toMatch(/It’s been taken out of the draft\.$/)
+    // With no bar left to say it, the page's message is the alert, and takes the focus.
+    expect(refusalBox()!.getAttribute('role')).toBe('alert')
+    expect(document.activeElement).toBe(refusalBox())
     expect(heading()).toBe('Default rows')
     expect(screen().disabled).toBe(false)
   })
@@ -147,10 +156,13 @@ describe('Settings › Lists: Default rows', () => {
     const { d } = await page()
     await press(named('Move Recently added up'))
     await press(d.button('Save'))
+    expect(bar()).toBe(`Saved ${SAVED}`)
     await press(d.button('Back to built-in…'))
     await answerDialog(/^Use built-in rows/)
     expect(order()).toEqual(['continue', 'recent', 'list:12'])
     expect(said(section())).toContain('Back to the built-in order and formats, with the household’s lists after it.')
     expect(said(section())).not.toContain('Saved.')
+    // The bar doesn't go on saying the order that was just replaced is saved.
+    expect(bar()).toBe('')
   })
 })

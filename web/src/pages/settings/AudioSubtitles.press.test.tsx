@@ -118,20 +118,20 @@ describe('Your choices on Audio & subtitles', () => {
     expect(d.words()).not.toContain(BANNER)
   })
 
-  it('are kept when the save is refused, with why on the page and in the bar, and can be tried again', async () => {
+  it('are kept when the save is refused, with why said once, by the bar, and can be tried again', async () => {
     const s = stand(chosen)
     const d = await page()
     await press(starts('off'))
     s.answer.refuse = () => { throw new TypeError('Failed to fetch') }
     await press(d.button('Save'))
-    expect(bar()).toBe('Not saved The server didn’t answer, so nothing was changed. Check the connection and try again.DiscardTry again')
-    expect(d.words()).toContain('Couldn’t save your choicesThe server didn’t answer. Your changes are still here and nothing was saved. Check your connection and choose Try again.')
+    expect(bar()).toBe('Not saved The server didn’t answer. Check the connection and try again.DiscardTry again')
+    expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1)
     expect(starts('off').checked).toBe(true)
     s.answer.refuse = null
     await press(d.button('Try again'))
     expect(s.sent()).toEqual([{ subtitles: { mode: 'off', foreignAudio: false } }, { subtitles: { mode: 'off', foreignAudio: false } }])
     expect(bar()).toBe('Saved Your choices follow your account on every device.')
-    expect(d.words()).not.toContain('Couldn’t save your choices')
+    expect(document.querySelectorAll('[role="alert"]')).toHaveLength(0)
   })
 
   it('go back when a refused save is discarded, and the page’s message with it', async () => {

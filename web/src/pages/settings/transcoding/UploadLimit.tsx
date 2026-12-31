@@ -6,7 +6,7 @@ import { visibleConfirmationError } from '../../../api/withConfirm'
 import { Card, Choice, Field, HubPage, ItemRow, LoadingRows, Message, Section, fieldInput } from '../../../components/settings/Frame'
 import { Changed, SavedLine } from '../../../components/settings/SaveBar'
 import { saveOnEnter, useDraft } from '../../../components/settings/drafts'
-import { errorText } from '../../../components/settings/hooks'
+import { errorText, refusalText } from '../../../components/settings/hooks'
 import { settingsCrumbs } from '../../../lib/settingsRoutes'
 import { mbps, uploadSaveError, uploadSavedLine, uploadTitle, uploadWarning } from '../../../lib/transcodingSettings'
 import { parseUploadMbps, uploadMbps } from '../../../lib/uploadSettings'
@@ -20,7 +20,7 @@ const LEDE = 'How much of your internet upload the server may use for people awa
 const MEANWHILE = 'Someone else changed this while you were here'
 
 /** Why a save was refused; null when the password dialog was canceled, which says nothing. */
-const refusal = (error: unknown) => (visibleConfirmationError(error) ? uploadSaveError(error, errorText) : null)
+const refusal = (error: unknown) => (visibleConfirmationError(error) ? uploadSaveError(error, refusalText) : null)
 
 /** Remote upload limit: one draft, whose save asks for the password away from home. */
 export function UploadLimitPage() {
@@ -84,7 +84,6 @@ function UploadDraft({ upload, readAgain }: { upload: Snapshot; readAgain: () =>
       return refused && (refused.conflict ? `${MEANWHILE}.` : refused.message)
     },
   })
-  const refused = refusal(update.error)
   const warning = dirty ? uploadWarning(upload, bps, shown.enforce) : null
   return (
     <HubPage crumbs={crumbs} title="Remote upload limit" lede={LEDE}>
@@ -107,8 +106,8 @@ function UploadDraft({ upload, readAgain }: { upload: Snapshot; readAgain: () =>
         <SavedLine draft={draft} />
       </Section>
       {warning && <Message tone="warn" title={warning.title}>{warning.body}</Message>}
-      {stale && <Message tone="err" focus={!!refused} title={MEANWHILE}>It’s now {uploadTitle(upload)}. Your change wasn’t saved.</Message>}
-      {refused && !refused.conflict && <Message tone="err" focus title="The upload limit wasn’t saved">{refused.message}</Message>}
+      {/* The bar has said it and holds the two ways out; this adds what the limit is now. */}
+      {stale && <Message tone="err" quiet title={MEANWHILE}>It’s now {uploadTitle(upload)}. Your change wasn’t saved.</Message>}
       <Section title="Now">
         <Card>
           <ItemRow title="Reserved for plays" detail={`${upload.reservedBps > 0 ? mbps(upload.reservedBps) : 'None'} · ${upload.activeViews} remote ${upload.activeViews === 1 ? 'stream' : 'streams'}`} />

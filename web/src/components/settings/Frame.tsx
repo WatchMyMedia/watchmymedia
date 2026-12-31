@@ -317,14 +317,16 @@ const messageLook: Record<MessageTone, { box: string; title: string }> = {
  * do, with the fix as a button. Refusals are alerts; reports are statuses.
  * `focus` moves focus to it when it appears, and not again when the page
  * around it is drawn again: typing in a field under a refusal stays there.
+ * `quiet` is for the rest of a refusal the save bar has already announced:
+ * seen, but not announced a second time, and the focus stays on the bar.
  */
-export function Message({ tone = 'info', title, children, actions, focus, className = '' }: { tone?: MessageTone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; focus?: boolean; className?: string }) {
+export function Message({ tone = 'info', title, children, actions, focus, quiet, className = '' }: { tone?: MessageTone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; focus?: boolean; quiet?: boolean; className?: string }) {
   const look = messageLook[tone]
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { if (focus) box.current?.focus() }, [focus])
   return (
     <div
-      role={tone === 'err' ? 'alert' : 'status'}
+      role={quiet ? undefined : tone === 'err' ? 'alert' : 'status'}
       tabIndex={focus ? -1 : undefined}
       ref={box}
       className={`settings-fade rounded-[10px] border px-4 py-3 text-sm outline-none ${look.box} ${className}`}

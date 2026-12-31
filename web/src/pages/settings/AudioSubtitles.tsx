@@ -4,14 +4,14 @@ import { preferencesQuery, serverQuery, useUpdatePreferences } from '../../api/q
 import { Button, Card, Choice, HubPage, ItemRow, LoadingRows, Message, Section } from '../../components/settings/Frame'
 import { Changed } from '../../components/settings/SaveBar'
 import { useDraft } from '../../components/settings/drafts'
-import { errorText, useSettingsPage } from '../../components/settings/hooks'
+import { useSettingsPage } from '../../components/settings/hooks'
 import { sameValue } from '../../lib/drafts'
 import { draftOf, EMPTY_AUDIO_TEXT, emptySubtitleText, foreignAudioTurnedOn, joinPatches, languagePatch, soundSizeOf, soundSizePatch, subtitleChoices, type LanguageDraft, type SoundSizeDraft } from '../../lib/languagePreferences'
 import { SOUND_LEVELS, SOUND_NOTE, SOUND_ROWS, soundAndSubtitlesOn, type SoundLevel, type SoundSetting } from '../../lib/sound'
 import { PREVIEW_LINE, SIZE_KEEPS, SUBTITLE_SCALE, SUBTITLE_SIZES, subtitleSizeLabel, type SubtitleSize } from '../../lib/subtitleSize'
 import { settingsCrumbs } from '../../lib/settingsRoutes'
 import { suggestedSubtitleLanguage } from '../../lib/subtitleIntent'
-import { automaticReason, languageLede, languageSaveError, type Notice } from '../../lib/youSettings'
+import { automaticReason, languageLede } from '../../lib/youSettings'
 import { LanguageList } from './you/LanguageList'
 import { FallbackLanguagesFlow, ForTheHousehold, OpenSubtitlesFlow, SubtitleService } from './you/SubtitleService'
 import { HouseholdLanguagesFlow } from './you/HouseholdLanguages'
@@ -47,7 +47,6 @@ function AudioSubtitlesHub() {
   const [extra, setExtra] = useState<SoundSizeDraft | null>(null)
   // Set by the one save that did more than was asked, until something is changed again.
   const [startsNow, setStartsNow] = useState(false)
-  const [error, setError] = useState<Notice | null>(null)
   // Someone playing with the household's languages sees them as the household's until Choose my own.
   const [choosing, setChoosing] = useState(false)
   const [flash, clearFlash] = useFlash('subtitles')
@@ -59,9 +58,9 @@ function AudioSubtitlesHub() {
   const dirty = !!patch
   const following = !!(query.data?.audio?.languagesFromHousehold || query.data?.subtitles?.languagesFromHousehold)
 
-  const edited = () => { setStartsNow(false); setError(null) }
+  const edited = () => setStartsNow(false)
   // Back to what is saved. A list saved empty is the household's again, and drawn as theirs.
-  const drop = () => { setDraft(null); setExtra(null); setChoosing(false); setError(null) }
+  const drop = () => { setDraft(null); setExtra(null); setChoosing(false) }
   useDraft({
     name: 'Audio & subtitles',
     dirty,
@@ -70,23 +69,18 @@ function AudioSubtitlesHub() {
     save: async () => {
       if (!savedDraft || !patch) return
       edited()
-      try {
-        const after = await update.mutateAsync(patch)
-        drop()
-        clearFlash()
-        if (!foreignAudioTurnedOn(savedDraft, patch, after)) return
-        setStartsNow(true)
-        return { said: 'Subtitles now start when the audio isn’t in your languages.', read: true }
-      } catch (e) {
-        setError(languageSaveError(e, errorText(e)))
-        throw e
-      }
+      // A refusal is the bar's to say, with Try again beside it; the draft stays as it is.
+      const after = await update.mutateAsync(patch)
+      drop()
+      clearFlash()
+      if (!foreignAudioTurnedOn(savedDraft, patch, after)) return
+      setStartsNow(true)
+      return { said: 'Subtitles now start when the audio isn’t in your languages.', read: true }
     },
   })
 
   const banner = (
     <>
-      {error && <Message tone="err" title={error.title} focus>{error.body}</Message>}
       {startsNow && (
         <Message tone="ok" title="Saved for your account">
           Subtitles now start when the audio isn’t in your languages, because you hadn’t chosen when they start. You can change this under Start subtitles.

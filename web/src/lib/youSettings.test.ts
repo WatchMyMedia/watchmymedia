@@ -3,7 +3,7 @@ import { ApiError } from '../api/client'
 import type { components } from '../api/schema'
 import {
   accountLede, accountLine, andList, approveError, automaticReason, cancelError, cancelLine, changePasswordLabel, choiceSaveError, codeHint,
-  downloadsLine, fallbackCodes, fallbackRefusal, fallbackTags, languageLede, languageSaveError, linkHref, linkRedirect, linkStep, lookupError,
+  downloadsLine, fallbackCodes, fallbackRefusal, fallbackTags, languageLede, linkHref, linkRedirect, linkStep, lookupError,
   openSubtitlesError, passwordChangeError, passwordChangedBanner, passwordFieldErrors, playbackLede, requestsOff, requestsSummary, serviceLede,
   serviceState, sessionLine, signOutError, signOutTitle, restoreKeyError, restoreKeyTitle, skipModeOf, skipSavedLine, versionChanged, addOff, canRename, cantUseHere,
   passkeyLine, passkeyPill, removeWords, resolveAddPasskeyStep, addConfirmed, createAgain, removeTellsBrowser, changeViaPasskey,
@@ -51,10 +51,6 @@ describe('Audio & subtitles, yours', () => {
     expect(automaticReason({ ...draft, choice: 'forced', subtitles: [] })).toBe('Off because subtitles don’t start by themselves. Choose On or When the audio isn’t in my languages, and add a subtitle language.')
     expect(automaticReason({ ...draft, choice: 'off' })).toBe('Off because subtitles don’t start by themselves. Choose On or When the audio isn’t in my languages.')
     expect(automaticReason({ ...draft, subtitles: [] })).toBe('Off because there’s no subtitle language to look for. Add a subtitle language.')
-  })
-  it('keeps the draft when a save fails, and says so', () => {
-    expect(languageSaveError(offline, '')).toEqual({ title: 'Couldn’t save your choices', body: 'The server didn’t answer. Your changes are still here and nothing was saved. Check your connection and choose Try again.' })
-    expect(languageSaveError(refused(422), 'Unknown language.').body).toBe('Unknown language. Your changes are still here and nothing was saved.')
   })
 })
 

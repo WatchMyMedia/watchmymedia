@@ -31,11 +31,12 @@ const page = (auth = person(true)) => draw(<><UploadLimitPage /><SaveBarHost /><
 const bar = () => saveBar()?.textContent
 const limit = (d: Drawn) => d.input(/^Limit/)
 const enforce = () => document.querySelector<HTMLInputElement>('input[name="enforce"]')!
-/** The page's message, apart from the bar's: its words and how many buttons it has. */
+/** What the page adds to the bar's refusal: its words, how many buttons it has, and whether it is announced a second time. */
 const message = () => {
-  const el = [...document.querySelectorAll('[role="alert"]')].find((a) => !a.closest('[role="region"]'))
-  return el && { words: el.textContent, buttons: el.querySelectorAll('button').length }
+  const el = [...document.querySelectorAll('div')].find((x) => x.firstElementChild?.tagName === 'B' && x.firstElementChild.textContent === 'Someone else changed this while you were here')
+  return el && { words: el.textContent, buttons: el.querySelectorAll('button').length, alert: el.matches('[role="alert"]') }
 }
+const alerts = () => document.querySelectorAll('[role="alert"]').length
 
 const MEANWHILE = 'Not saved Someone else changed this while you were here.Use the latest valuesSave mine anyway'
 
@@ -97,19 +98,19 @@ describe('Remote upload limit', () => {
     expect(s.sent()).toEqual([])
   })
 
-  it('keeps the draft when it is refused, with why on the page and in the bar, and tries again', async () => {
+  it('keeps the draft when it is refused, with why said once, by the bar, and tries again', async () => {
     const s = stand()
     const d = await page()
     await type(limit(d), '35')
     s.answer.refuse = { status: 500, body: { title: 'Internal Server Error', status: 500, detail: 'the settings file could not be written' } }
     await press(d.button('Save'))
     expect(bar()).toBe('Not saved The settings file could not be written.DiscardTry again')
-    expect(message()!.words).toBe('The upload limit wasn’t savedThe settings file could not be written.')
+    expect(alerts()).toBe(1)
     expect(limit(d).value).toBe('35')
     s.answer.refuse = null
     await press(d.button('Try again'))
     expect(bar()).toContain('Saved Remote streams now share 35 Mbps')
-    expect(message()).toBeUndefined()
+    expect(alerts()).toBe(0)
   })
 
   it('says a refusal for someone else’s change with both ways out in the bar, and saves mine against what is there now', async () => {
@@ -119,7 +120,8 @@ describe('Remote upload limit', () => {
     s.elsewhere(20_000_000, true)
     await press(d.button('Save'))
     expect(bar()).toBe(MEANWHILE)
-    expect(message()).toEqual({ words: 'Someone else changed this while you were hereIt’s now 20 Mbps, enforced. Your change wasn’t saved.', buttons: 0 })
+    expect(message()).toEqual({ words: 'Someone else changed this while you were hereIt’s now 20 Mbps, enforced. Your change wasn’t saved.', buttons: 0, alert: false })
+    expect(alerts()).toBe(1)
     expect(limit(d).value).toBe('35')
     await press(d.button('Save mine anyway'))
     expect(s.sent().map((u) => u.expectedPolicyRevision)).toEqual([3, 4])
@@ -162,7 +164,7 @@ describe('Remote upload limit', () => {
     expect(s.sent()[1]).toEqual({ bps: 30_000_000, enforce: true, expectedPolicyRevision: 4 })
   })
 
-  it('says nothing when the password dialog is cancelled, and keeps the draft', async () => {
+  it('says nothing when the password dialog is canceled, and keeps the draft', async () => {
     const s = stand()
     const d = await page(person(true, { onAdminNetwork: false }))
     await type(limit(d), '35')

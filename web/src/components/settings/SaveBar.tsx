@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { createPortal } from 'react-dom'
 import { useBlocker } from '@tanstack/react-router'
 import { shouldAskToLeave } from '../../lib/drafts'
-import { SAVED_MS, leaveWords, saveBar, type Bar, type BarAct, type BarButton } from '../../lib/saveBar'
+import { SAVED_MS, cantSave, leaveWords, saveBar, type Bar, type BarAct, type BarButton } from '../../lib/saveBar'
 import { Dialog } from '../Dialog'
 import { DoneTick } from '../Icon'
 import { Button, GuardedCaption, LockIcon, Pill, Spinner } from './Frame'
-import { discardAll, dismissSaved, saveAll, takeFix, useDrafts, type Draft } from './drafts'
+import { discardAll, dismissSaved, forgetRun, saveAll, takeFix, useDrafts, type Draft } from './drafts'
 import { useAway } from './hooks'
 import { SAVE_BAR_SLOT } from './saveBarSlot'
 
@@ -59,10 +59,9 @@ export function SaveBarHost() {
   const rule = useRef<HTMLDivElement>(null)
   const column = useColumn(rule, !!slot)
   const shown = !!bar
-  const canSave = !!bar?.canSave
 
-  // Saved leaves with the page it was said on.
-  useEffect(() => dismissSaved, [])
+  // Whatever the last save left to say ends when Settings is left: kept, it would greet the next visit.
+  useEffect(() => forgetRun, [])
 
   // The focus never ends on nothing. When the button that held it goes as the
   // bar changes (Saved has none) or the bar itself goes (Discard), the focus
@@ -77,18 +76,20 @@ export function SaveBarHost() {
     if (f.from?.isConnected) f.from.focus()
   })
 
-  // Ctrl+S, or ⌘S on a Mac, saves while the bar has something to save; otherwise the browser keeps the key.
+  // Ctrl+S, or ⌘S on a Mac, saves while the bar is showing. The key is the
+  // bar's for as long as it shows: the browser's own Save dialog has no
+  // place over a page that is saving, has just saved, or can't be saved
+  // yet. With no bar the browser keeps the key.
   useEffect(() => {
-    if (!canSave) return
+    if (!shown) return
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return
-      if (document.querySelector('dialog[open], [role="dialog"]')) return
       e.preventDefault()
-      void saveAll()
+      if (!document.querySelector('dialog[open], [role="dialog"]')) void saveAll()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [canSave])
+  }, [shown])
 
   // What sits at the foot of the window keeps clear of the bar: a toast rises
   // above it, and a field that takes the focus scrolls to above it.
@@ -134,7 +135,7 @@ export function SaveBarHost() {
       {/* Always here, so a screen reader hears each change without the focus moving. */}
       <p role="status" className="sr-only">{bar?.announce}</p>
       {slot ? createPortal(drawn, slot) : drawn}
-      <LeaveDrafts names={open.map((d) => d.name)} guarded={open.some((d) => d.guarded)} save={saveAll} />
+      <LeaveDrafts names={open.map((d) => d.name)} guarded={open.some((d) => d.guarded)} cantSave={cantSave(drafts)} save={saveAll} />
     </>
   )
 }
@@ -173,7 +174,9 @@ function TheBar({ bar }: { bar: Bar }) {
   useEffect(() => {
     if (!passing) return
     const timer = window.setInterval(() => {
-      if (!root.current?.matches(':hover')) dismissSaved()
+      // Only a pointer that hovers counts: after a tap, a touch screen keeps the bar "hovered" until the next tap.
+      const under = window.matchMedia?.('(hover: hover)').matches && root.current?.matches(':hover')
+      if (!under) dismissSaved()
     }, SAVED_MS)
     return () => window.clearInterval(timer)
   }, [passing, bar.what])
@@ -185,7 +188,8 @@ function TheBar({ bar }: { bar: Bar }) {
       aria-label={bar.head}
       className={`settings-fade pointer-events-auto flex flex-col gap-x-3.5 gap-y-2 border-t px-4 py-2.5 text-sm shadow-[0_-8px_30px_rgba(0,0,0,.45)] md:flex-row md:flex-wrap md:items-center md:rounded-xl md:border md:py-2.5 md:pr-3 md:pl-[18px] md:shadow-[0_18px_40px_rgba(0,0,0,.6)] ${look[bar.tone]}`}
     >
-      <div role={bar.tone === 'err' ? 'alert' : undefined} className="min-w-0 md:flex-[1_1_12rem]">
+      {/* Drawn anew with each look: an alert is announced when it is put on the page, not when a role is added to what was there. */}
+      <div key={bar.tone} role={bar.tone === 'err' ? 'alert' : undefined} className="min-w-0 md:flex-[1_1_12rem]">
         <b className={`mr-2 inline-flex items-baseline gap-1.5 font-semibold ${bar.short ? 'max-md:hidden' : ''}`}>
           {bar.busy && <Spinner />}
           {bar.tone === 'ok' && <DoneTick />}
@@ -228,9 +232,10 @@ function BarButtonView({ button, lock }: { button: BarButton; lock: boolean }) {
  * The leave check on a page with drafts, made from the list the save bar
  * keeps: it names what isn't saved, and can save it. Save and leave leaves
  * only when every draft saved; when one is refused the page stays, and the
- * bar says why. A task keeps `LeaveCheck`: a step half filled in can't be saved.
+ * bar says why. While the drafts can't be sent as they are, it is off and
+ * says why. A task keeps `LeaveCheck`: a step half filled in can't be saved.
  */
-function LeaveDrafts({ names, guarded, save }: { names: string[]; guarded?: boolean; save: () => Promise<boolean> }) {
+function LeaveDrafts({ names, guarded, cantSave, save }: { names: string[]; guarded?: boolean; cantSave?: string; save: () => Promise<boolean> }) {
   const when = names.length > 0
   const [saving, setSaving] = useState(false)
   const blocker = useBlocker({
@@ -238,25 +243,32 @@ function LeaveDrafts({ names, guarded, save }: { names: string[]; guarded?: bool
     enableBeforeUnload: when,
     withResolver: true,
   })
-  if (blocker.status !== 'blocked') return null
+  // Nothing is unsaved any more: Save and leave went through, or a save that was on its way when the
+  // person turned to go has landed. Either way there is nothing left to ask, and they go where they meant to.
+  const asked = blocker.status === 'blocked'
+  const proceed = blocker.proceed
+  useEffect(() => {
+    if (asked && !when) proceed?.()
+  }, [asked, when, proceed])
+  if (!asked || !when) return null
   const words = leaveWords(names)
   const close = () => { if (!saving) blocker.reset() }
   const saveAndLeave = async () => {
     setSaving(true)
     const saved = await save()
     setSaving(false)
-    if (saved) blocker.proceed()
-    else blocker.reset()
+    if (!saved) blocker.reset()
   }
   return (
     <Dialog title={words.title} onClose={close} width="max-w-[34rem]">
       <div className="px-6 pt-2 pb-6">
         <p className="text-sm text-neutral-300">{words.body}</p>
+        {cantSave && <p className="mt-2 text-sm text-warn">{cantSave}</p>}
         <div className="mt-5 flex flex-col-reverse gap-3 border-t border-line pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
           {guarded && <GuardedCaption className="sm:order-last sm:basis-full sm:text-right" />}
           <Button onClick={close} disabled={saving}>Keep editing</Button>
           <Button onClick={() => blocker.proceed()} disabled={saving}>Leave without saving</Button>
-          <Button variant="primary" guarded={guarded} busy={saving} busyLabel="Saving…" onClick={() => void saveAndLeave()}>Save and leave</Button>
+          <Button variant="primary" guarded={guarded} busy={saving} busyLabel="Saving…" disabled={!!cantSave} onClick={() => void saveAndLeave()}>Save and leave</Button>
         </div>
       </div>
     </Dialog>

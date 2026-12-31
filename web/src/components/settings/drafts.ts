@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { visibleConfirmationError } from '../../api/withConfirm'
-import { IDLE, allSaved, runAfter, saveDrafts, type DraftView, type Run, type Saved } from '../../lib/saveBar'
-import { errorText } from './hooks'
+import { IDLE, allSaved, cantSave, runAfter, saveDrafts, type DraftView, type Run, type Saved } from '../../lib/saveBar'
+import { refusalText } from './hooks'
 
 // The drafts open on the Settings page in view, and the one way they are
 // saved. A page declares a draft with `useDraft`; the save bar, the leave
@@ -84,46 +84,90 @@ function sync(e: Entry) {
     e.setSaved(null)
     if (run.status === 'saved') run = IDLE
   }
-  // A refusal whose draft was put back by hand has nothing left to say.
-  if (run.status === 'failed' && !entries.some((x) => x.view.dirty)) run = IDLE
+  prune()
   emit()
-}
-
-const refusal = (error: unknown) => (visibleConfirmationError(error) ? errorText(error) : null)
-
-async function runSaves(jobs: { entry: Entry; save: () => Promise<Saved> | Saved }[]): Promise<boolean> {
-  if (run.status === 'saving') return false
-  if (!jobs.length) return true
-  if (jobs.some((j) => j.entry.view.invalid)) return false
-  run = { status: 'saving', names: jobs.map((j) => j.entry.view.name), saveLabel: jobs.length === 1 ? jobs[0].entry.view.saveLabel : undefined }
-  emit()
-  const outcome = await saveDrafts(
-    jobs.map((j) => ({ ...j, name: j.entry.view.name, said: j.entry.get().saved })),
-    async (job) => {
-      const answer = await job.save()
-      if (answer !== false) {
-        const e = job.entry
-        e.settled = true
-        e.view = viewOf(e.get(), true)
-        e.key = JSON.stringify(e.view)
-        e.setSaved(answer?.said ?? job.said ?? '')
-      }
-      return answer
-    },
-    (error, job) => {
-      const own = job.entry.get().why?.(error)
-      return own === undefined ? refusal(error) : own
-    },
-  )
-  run = runAfter(outcome)
-  emit()
-  return allSaved(outcome)
 }
 
 const open = () => entries.filter((e) => e.view.dirty)
 
-/** Saves every open draft, in the page's order. True when all of them saved. */
-export function saveAll(): Promise<boolean> {
+/**
+ * A refusal is kept only for a draft that is still open. One put back by
+ * hand, or whose page has gone, has nothing left to say, and would otherwise
+ * come back with the next change, long after.
+ */
+function prune() {
+  if (run.status !== 'failed') return
+  const names = new Set(open().map((e) => e.view.name))
+  const failed = run.failed.filter((f) => names.has(f.name))
+  if (!failed.length) run = IDLE
+  else if (failed.length !== run.failed.length) run = { ...run, failed }
+}
+
+const refusal = (error: unknown) => (visibleConfirmationError(error) ? refusalText(error) : null)
+
+/** The save on its way, if one is. */
+let running: Promise<boolean> | null = null
+/** The drafts the last save was for. */
+let ran: Entry[] = []
+
+function runSaves(jobs: { entry: Entry; save: () => Promise<Saved> | Saved }[]): Promise<boolean> {
+  if (running) return running
+  if (!jobs.length) return Promise.resolve(true)
+  if (jobs.some((j) => j.entry.view.invalid)) return Promise.resolve(false)
+  const going = (async () => {
+    run = { status: 'saving', names: jobs.map((j) => j.entry.view.name), saveLabel: jobs.length === 1 ? jobs[0].entry.view.saveLabel : undefined }
+    emit()
+    try {
+      const outcome = await saveDrafts(
+        jobs.map((j) => ({ ...j, name: j.entry.view.name, said: j.entry.get().saved })),
+        async (job) => {
+          const answer = await job.save()
+          if (answer !== false) {
+            const e = job.entry
+            e.settled = true
+            e.view = viewOf(e.get(), true)
+            e.key = JSON.stringify(e.view)
+            e.setSaved(answer?.said ?? job.said ?? '')
+          }
+          return answer
+        },
+        (error, job) => {
+          const own = job.entry.get().why?.(error)
+          return own === undefined ? refusal(error) : own
+        },
+      )
+      // The result is said to the page it was saved on, while something draws the bar. One that arrives after
+      // its page has gone, or after Settings was left, is nobody's: kept, it would greet the next visit.
+      const gone = !listeners.size || jobs.some((j) => !entries.includes(j.entry))
+      run = gone ? IDLE : runAfter(outcome)
+      ran = jobs.map((j) => j.entry)
+      // A change made meanwhile comes first. Saved would wait behind it and show up when that change is undone.
+      if (run.status === 'saved' && open().length) run = IDLE
+      prune()
+      return allSaved(outcome)
+    } catch (error) {
+      // A page's own code threw where it shouldn't. The bar doesn't stay on Saving… for it, and the error is still reported.
+      run = IDLE
+      queueMicrotask(() => { throw error })
+      return false
+    } finally {
+      running = null
+      emit()
+    }
+  })()
+  running = going
+  return going
+}
+
+/**
+ * Saves every open draft, in the page's order. True when all of them saved.
+ * A save already on its way counts: this waits for it, then sends whatever
+ * is still open. Nothing is sent while a field has a mistake, or while a
+ * draft needs one of its ways out chosen.
+ */
+export async function saveAll(): Promise<boolean> {
+  if (running && !(await running)) return false
+  if (cantSave(entries.map((e) => e.view))) return false
   return runSaves(open().map((entry) => ({ entry, save: () => entry.get().save() })))
 }
 
@@ -148,6 +192,13 @@ export function takeFix(index: number): Promise<boolean> | void {
 /** Ends Saved: Got it, or its time is up. */
 export function dismissSaved() {
   if (run.status !== 'saved') return
+  run = IDLE
+  emit()
+}
+
+/** Ends whatever the last save left to say, as Settings is left. A save still on its way ends itself. */
+export function forgetRun() {
+  if (run.status === 'saving' || run.status === 'idle') return
   run = IDLE
   emit()
 }
@@ -186,7 +237,10 @@ export function useDraft(options: DraftOptions) {
     return () => {
       entry.current = null
       entries.splice(entries.indexOf(e), 1)
-      if (run.status === 'failed' && !entries.some((x) => x.view.dirty)) run = IDLE
+      prune()
+      // Saved is said on the page that was saved, and goes with it. News that waits for Got it stays for the
+      // rest of Settings: after Save and leave, the bar is the only place left to read it.
+      if (run.status === 'saved' && !run.read && ran.includes(e)) run = IDLE
       emit()
     }
   }, [])

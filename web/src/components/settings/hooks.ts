@@ -97,6 +97,16 @@ export function errorText(error: unknown, fallback = 'Something went wrong, and 
   return error instanceof Error && error.message ? sentence(error.message) : fallback
 }
 
+/**
+ * The same for the save bar. Its "Not saved" already says nothing changed,
+ * and it can stand beside a draft that did save, so these words don't say
+ * that nothing was changed.
+ */
+export function refusalText(error: unknown) {
+  if (error instanceof TypeError) return 'The server didn’t answer. Check the connection and try again.'
+  return errorText(error, 'Something went wrong. Try again.')
+}
+
 /** Moves focus to an element when it appears: a step's heading when the step
  * changes, a refusal when a step is refused. */
 export function useFocusOnChange<T extends HTMLElement>(key: unknown) {

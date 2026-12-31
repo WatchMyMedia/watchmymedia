@@ -63,6 +63,12 @@ const UNSAVED = 'Unsaved changes'
 const HEARD = `${UNSAVED}. Save and Discard are at the end of the page.`
 
 /** The bar for these drafts after this run, or null when there is nothing to say. */
+/** Why the open drafts can't be sent as they are: a mistake in a field, or a draft that needs one of its ways out chosen. */
+export function cantSave(drafts: DraftView[]): string | undefined {
+  const open = drafts.filter((d) => d.dirty)
+  return open.find((d) => d.invalid)?.invalid ?? open.find((d) => d.problem)?.problem?.why
+}
+
 export function saveBar(drafts: DraftView[], run: Run): Bar | null {
   const open = drafts.filter((d) => d.dirty)
   const names = open.map((d) => d.name)
