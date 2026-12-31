@@ -6,7 +6,7 @@
    red is kept for the Live and recording marks only. */
 .lp { --lp-plate: rgba(21, 21, 24, .96); }
 /* The note under the controls sits lower than the library player's foot: its shade is deeper. */
-.lp .pc-shade--bottom { height: 35rem; background: linear-gradient(0deg, rgba(0, 0, 0, .94) 12%, rgba(0, 0, 0, .62) 58%, rgba(0, 0, 0, 0)); }
+.lp .pc-shade--bottom { height: 35rem; background: linear-gradient(0deg, rgba(0, 0, 0, .94) 12%, rgba(0, 0, 0, .64) 61%, rgba(0, 0, 0, 0)); }
 
 .lp-clock { position: absolute; right: var(--safe-x); top: var(--safe-y); z-index: 4; font-size: var(--t-label); font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; pointer-events: none; }
 
@@ -34,36 +34,38 @@
 .lp-banner__time { display: flex; align-items: center; gap: 1.375rem; margin-top: .625rem; font-size: var(--t-body); white-space: nowrap; }
 .lp-banner__time b { font-weight: 600; }
 .lp-banner__bar { width: 26.25rem; flex: none; }
-.lp-banner__next { margin-top: .625rem; font-size: var(--t-label); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lp-banner__hints { flex: none; }
+.lp-banner__hours { color: var(--over-video); }
+.lp-banner__next { margin-top: .625rem; font-size: var(--t-label); color: var(--over-video); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-banner__hints { flex: none; color: var(--over-video); }
 
 /* The controls: the channel and programme top left; the bar and controls at the foot */
 .lp-head { pointer-events: none; position: absolute; left: var(--safe-x); top: var(--safe-y); right: 30rem; z-index: 2; display: flex; align-items: center; gap: 1.25rem; }
 .lp-head > .pc { pointer-events: auto; }
 .lp-head__text { min-width: 0; }
 .lp-head__title { font-size: var(--t-head); font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lp-head__line { margin-top: .25rem; font-size: var(--t-label); color: var(--muted); }
+.lp-head__line { margin-top: .25rem; font-size: var(--t-label); color: var(--over-video); }
 .lp-foot { position: absolute; left: var(--safe-x); right: var(--safe-x); bottom: var(--safe-y); z-index: 2; }
 .lp-foot > :not(.pc-row) { transition: opacity 150ms linear; }
 .lp-foot--back > :not(.pc-row) { opacity: .4; }
 .lp-foot__line { display: flex; justify-content: space-between; align-items: center; gap: 2rem; font-size: var(--t-body); white-space: nowrap; }
 .lp-foot__left b { font-weight: 600; }
-.lp-foot__left span { margin-left: 1.125rem; color: var(--muted); }
+.lp-foot__left span { margin-left: 1.125rem; color: var(--over-video); }
 .lp-bar { position: relative; height: .75rem; margin-top: 1.125rem; border-radius: .375rem; background: rgba(255, 255, 255, .28); }
 .lp-bar > i { position: absolute; top: 0; }
 .lp-bar__got { left: 0; height: 100%; border-radius: .375rem; background: var(--accent); }
 .lp-bar__knob { top: -.75rem !important; width: 2.25rem; height: 2.25rem; margin-left: -1.125rem; border-radius: 50%; background: var(--accent); border: .25rem solid var(--ground); }
-.lp-note { margin-top: 1.125rem; font-size: var(--t-small); color: var(--muted); }
+/* Over the focused control's shadow, as is a file's line there. */
+.lp-note { position: relative; margin-top: 1.125rem; font-size: var(--t-small); color: var(--over-video); }
 
 /* On now, from the left */
 .tv-panel.lp-onnow { width: 50rem; }
 .lp-onnow__head { display: flex; align-items: baseline; gap: 1.25rem; }
 .lp-onnow__head .tv-panel__title { flex: 1; }
-.lp-onnow .tv-panel__read { margin-top: 1.625rem; }
+/* What is left of the panel, which the list scrolls in, far enough under the heading for the first row's ring. */
+.lp-onnow .tv-panel__body { flex: 1 1 auto; min-height: 0; margin-top: 1.625rem; }
 .tv-option.lp-crow--last { min-height: 5.75rem; margin-bottom: .5rem; }
 .lp-crow__icon { display: flex; justify-content: center; width: 5.375rem; flex: none; }
 .lp-crow__icon svg { width: 2.375rem; height: 2.375rem; }
-.lp-onnow__list { height: 100%; }
 .tv-option.lp-crow { min-height: 6.75rem; gap: 1.5rem; }
 .lp-crow__text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .lp-crow__title { font-size: var(--t-body); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

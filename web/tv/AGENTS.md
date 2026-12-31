@@ -618,7 +618,10 @@ of its own.
 - `Control` (`Control.tsx`): a picture, a name and what it is set to,
   straight on the shade with no box, so the shade behind it (`Shade`) is part
   of what makes it readable: check a new place for controls over a white
-  picture. `main` is burgundy at rest: Pause, Skip, and the first answer of
+  picture. Quiet words on the picture (the line under a title, Ends at, a
+  key hint) are `--over-video`, never `--muted`, which is for the app's dark
+  grounds; `controlsCss.test.ts` holds each at 4.5:1 there, so add a new one
+  to its list. `main` is burgundy at rest: Pause, Skip, and the first answer of
   Up next and of a prompt. `open` tints it while its menu or panel is open,
   and one that can't be used is dimmed, takes focus and says why.
 - The ring (`ring.ts`, turned on by `useRing()` in the player): one gold ring

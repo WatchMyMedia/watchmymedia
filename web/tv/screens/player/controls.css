@@ -4,10 +4,11 @@
    rest, so the shade gives its words their contrast. Only `transform` and
    `opacity` ever move. */
 
-/* Shades behind the controls. They fade where they are. */
+/* Shades behind the controls. They fade where they are. Over a white picture they leave quiet words (--over-video)
+   4.5:1 as far as those go: the line under the title, and the times over the bar. */
 .pc-shade { position: absolute; left: 0; right: 0; pointer-events: none; }
-.pc-shade--top { top: 0; height: 18.75rem; background: linear-gradient(180deg, rgba(0, 0, 0, .82), rgba(0, 0, 0, 0)); }
-.pc-shade--bottom { bottom: 0; height: 32.5rem; background: linear-gradient(0deg, rgba(0, 0, 0, .92) 10%, rgba(0, 0, 0, .6) 55%, rgba(0, 0, 0, 0)); }
+.pc-shade--top { top: 0; height: 18.75rem; background: linear-gradient(180deg, rgba(0, 0, 0, .82), rgba(0, 0, 0, .64) 8.25rem, rgba(0, 0, 0, 0)); }
+.pc-shade--bottom { bottom: 0; height: 32.5rem; background: linear-gradient(0deg, rgba(0, 0, 0, .92) 10%, rgba(0, 0, 0, .64) 61%, rgba(0, 0, 0, 0)); }
 /* A side panel is open: the picture dims, and more behind an answer, whose words are read for a while. */
 .pc-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, .45); pointer-events: none; }
 .pc-dim--deep { z-index: 2; background: var(--scrim); }
@@ -22,7 +23,7 @@
 .pc > svg { flex: none; width: 2.125rem; height: 2.125rem; filter: drop-shadow(0 .125rem .5rem rgba(0, 0, 0, .85)); }
 .pc__text { min-width: 0; }
 .pc__name, .pc__value { display: block; }
-.pc__value { max-width: 17rem; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-small); font-weight: 500; line-height: 1.75rem; color: var(--text-3); }
+.pc__value { max-width: 17rem; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-small); font-weight: 500; line-height: 1.75rem; color: var(--over-video); }
 .pc--end { flex-direction: row-reverse; text-align: right; }
 .pc--coin { width: 5.25rem; padding: 0; justify-content: center; }
 .pc--coin > svg { width: 2.25rem; height: 2.25rem; }
@@ -109,7 +110,8 @@
 .pc-prompt { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 8; display: grid; place-items: center; background: var(--scrim); }
 .pc-prompt .tv-dialog { width: 65rem; }
 .pc-answers { position: relative; z-index: 0; display: flex; gap: 1.125rem; }
-.pc-answers .pc { text-shadow: none; }
+/* One short word still makes a pill: a circle is a control with a picture and no name. */
+.pc-answers .pc { justify-content: center; min-width: 10rem; text-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .pc, .pc-ring, .pc-wash > i, .pc-menu .tv-option { transition: none; }

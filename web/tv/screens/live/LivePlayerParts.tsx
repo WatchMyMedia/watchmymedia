@@ -75,7 +75,7 @@ export function ChannelBanner({ channel, state, now, listings, tuning, stayOn }:
         <div className="lp-banner__time">
           <b>{leftWords(ms(on.end), now)}</b>
           <span className="tv-bar lp-banner__bar" role="img" aria-label={`${Math.round(progress(on, now))}% through`}><i style={{ width: `${progress(on, now)}%` }}/></span>
-          <span className="tv-muted">{timeRange(ms(on.start), ms(on.end), ' – ')}</span>
+          <span className="lp-banner__hours">{timeRange(ms(on.start), ms(on.end), ' – ')}</span>
         </div>
         {nextWords(next) && <p className="lp-banner__next">{nextWords(next)}</p>}
       </> : <p className="lp-banner__next">No listings for this channel</p>}
@@ -181,7 +181,7 @@ export function OnNowPanel({ channels, current, last, listings, now, onWatch, on
   return <Slide as="aside" how="panelLeft" className="tv-panel tv-panel--left lp-onnow" aria-label={listings ? 'On now' : 'Channels'} onFocus={(e) => setFocused((e.target as HTMLElement).dataset?.focus)}>
     <div className="lp-onnow__head"><h2 className="tv-panel__title">{listings ? 'On now' : 'Channels'}</h2>{favourites && <p className="tv-panel__sub">Favorites first</p>}</div>
     <div className="tv-panel__body">
-      <VScroll className="lp-onnow__list" pad={24}>
+      <VScroll pad={24}>
         {last && <button type="button" className="tv-option lp-crow lp-crow--last" data-focus="onnow/last" aria-label={`Last channel, ${channelLabel(last)}${lastOn ? `, ${lastOn.title}` : ''}`} onClick={() => onWatch(last)}>
           <span className="lp-crow__icon" aria-hidden="true"><Icon name="last-channel"/></span>
           <span className="lp-crow__text">

@@ -74,11 +74,11 @@
 .ai-qname { margin-right: 1.625rem; font-size: var(--t-label); font-weight: 600; color: var(--accent); text-shadow: 0 .125rem .75rem rgba(0, 0, 0, .85); white-space: nowrap; }
 /* Over the top shade while the questions are out: together never under .64 down to the keys' line, which is what bare
    words need over a white picture, and gone below it. */
-.pc-shade--questions { top: 0; height: 28rem; background: linear-gradient(180deg, rgba(0, 0, 0, .1), rgba(0, 0, 0, .5) 10rem, rgba(0, 0, 0, .62) 15.75rem, rgba(0, 0, 0, .66) 19.25rem, rgba(0, 0, 0, 0)); }
+.pc-shade--questions { top: 0; height: 28rem; background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, .36) 10rem, rgba(0, 0, 0, .62) 15.75rem, rgba(0, 0, 0, .66) 19.25rem, rgba(0, 0, 0, 0)); }
 .ai-qhint { position: absolute; left: var(--safe-x); top: 17rem; z-index: 1; display: flex; align-items: center; gap: 2.25rem; font-size: var(--t-small); color: var(--text-2); text-shadow: 0 .125rem .75rem rgba(0, 0, 0, .8); white-space: nowrap; }
 /* The keys' line is for the keys: the pointer clicks. */
 .tv-pointer .ai-qhint { display: none; }
-.ai-uphint { display: flex; justify-content: flex-end; margin-top: 1.125rem; font-size: var(--t-small); color: var(--muted); white-space: nowrap; transition: opacity 150ms linear; }
+.ai-uphint { position: relative; display: flex; justify-content: flex-end; margin-top: 1.125rem; font-size: var(--t-small); color: var(--over-video); white-space: nowrap; transition: opacity 150ms linear; }
 .ai-uphint--off { opacity: 0; }
 .ai-paused { position: absolute; left: var(--safe-x); bottom: var(--safe-y); z-index: 1; font-size: var(--t-small); color: var(--text-2); }
 

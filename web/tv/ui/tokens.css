@@ -53,6 +53,8 @@
   --text-2: #e4e4e8;
   --text-3: #d8d8dc;
   --muted: #b8b8bd;
+  /* Quiet words on the picture itself, where --muted is too dark: a line under a title, an hour, a hint. */
+  --over-video: var(--text-3);
   --faint: #9a9aa2;
   --dim: #7c7c85;
   --quiet: #26262b;

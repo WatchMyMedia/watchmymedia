@@ -285,7 +285,7 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
     {controlsShown && <Shade at="top"/>}
     {tuning && !state.holding && !guideOpen && <Tuning number={channel?.number}/>}
     {changing && changedFrom && !guideOpen && panel !== 'onNow' && <StillShowing label={channelLabel(changedFrom)}/>}
-    {(showBanner || controlsShown || panel === 'onNow' || panel === 'quality') && !(changing && changedFrom) && <TopClock now={now} withControls={controlsShown}/>}
+    {(showBanner || controlsShown) && !(changing && changedFrom) && <TopClock now={now} withControls={controlsShown}/>}
     {note && !problem && !guideOpen && <div className="lp-toast" role="status">{note}</div>}
     {showBanner && !controlsShown && channel && <ChannelBanner channel={channel} state={state} now={now} listings={listings} tuning={tuning}
       stayOn={changing && changedFrom ? changedFrom.number : undefined}/>}

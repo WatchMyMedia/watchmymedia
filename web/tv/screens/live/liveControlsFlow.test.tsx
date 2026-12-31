@@ -66,9 +66,12 @@ it('a quality closes the menu, which says a fixed one starts again at live, and 
 
 it('On now slides in from the left with a channel focused, and leaves nothing that takes focus', async () => {
   await watch()
+  expect(document.querySelector('.lp-clock')).toBeTruthy()
   await press('live/onnow')
   expect(focused()).toMatch(/^onnow\//)
   await act(async () => { moves.filter((m) => m.running).forEach((m) => m.finish()) })
+  // The clock goes with the controls, whose shade it needs.
+  expect(document.querySelector('.lp-clock')).toBeNull()
   await key('Escape')
   expect(document.querySelector('.lp-onnow:not(.pc-leaving)')).toBeNull()
   expect(document.querySelector('.lp-onnow.pc-leaving')?.querySelector('[data-focus]')).toBeNull()
