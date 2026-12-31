@@ -5,7 +5,8 @@ import type { UserLimits } from '../../lib/limits'
 import recorded from '../../lib/features.replies.json'
 import { serverAI } from '../../lib/ai/standIns'
 import { CONFIRM_PASSWORD_TYPE, ConfirmationCancelled, registerPasswordPrompt } from '../../api/withConfirm'
-import { answerDialog, draw, fakeServer, held, json, pick, press, select, toggle } from '../../testing/press'
+import { answerDialog, draw, fakeServer, held, json, person, pick, press, select, toggle, type } from '../../testing/press'
+import { AudioSubtitlesSettings } from './AudioSubtitles'
 import { HistorySettings } from './History'
 import { IntegrationsHub } from './integrations/Hub'
 import { ChannelsPage } from './liveTV/Channels'
@@ -14,6 +15,7 @@ import { NotificationsSettings } from './Notifications'
 import { PlaybackSettings } from './Playback'
 import { SecurityHub } from './security/Hub'
 import { ServerAiHub } from './serverAi/Hub'
+import { SettingsLayout } from './SettingsLayout'
 import { PersonPage } from './users/Person'
 
 // Settings pages pressed against a stand-in server: a switch or a choice
@@ -157,6 +159,115 @@ describe('Notifications', () => {
     await press(toggle('New episodes'))
     expect(page.words()).toContain('This browser keeps nothing for this site, so the choice can’t be saved. It’s back as it was.')
     expect(on(toggle('New episodes'))).toBe(true)
+  })
+})
+
+describe('Audio & subtitles, for the household', () => {
+  const FIX = 'Fix subtitle timing'
+  const row = () => words(document.querySelector('[data-setting="fix-subtitle-timing"]'))
+  const OFF = 'Off. Subtitles show with the timing they came with. You can still move one by hand in the player.'
+  const ON = 'When a subtitle runs early, late or too fast for a video, the server shows it in step. Your subtitle files aren’t changed.'
+  /** Audio & subtitles on a server that has the setting at `fixTiming`, or doesn't know it. */
+  const stand = (fixTiming: boolean | undefined, { put = () => undefined, household = true, available = true }: { put?: () => unknown; household?: boolean; available?: boolean } = {}) => {
+    const settings = {
+      ...recorded.settings,
+      householdLanguages: household ? { audio: ['en'], subtitles: ['en'] } : undefined,
+      subtitles: { available, username: '', languages: ['en'], downloads: 'admins', fixTiming },
+    }
+    server.on('GET', '/api/me/preferences', () => ({ status: 200, body: { audio: { languages: [] }, subtitles: { languages: [], mode: 'forced', automaticDownload: false }, skip: {}, autoplayNext: true } }))
+    server.on('GET', '/api/settings', () => ({ status: 200, body: settings }))
+    server.on('PUT', '/api/settings', async ({ body }) => {
+      const no = await put()
+      if (no) return no as never
+      Object.assign(settings.subtitles, (body as { subtitles: object }).subtitles)
+      return { status: 200, body: settings }
+    })
+  }
+  const page = (auth = person(true)) => draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles', auth })
+
+  it('turning it on says Saving…, then when subtitles are checked, and sends only that', async () => {
+    const reply = held()
+    stand(false, { put: () => reply.wait })
+    const d = await page()
+    expect(row()).toBe(`${FIX}${OFF}`)
+    expect(on(toggle(FIX))).toBe(false)
+    // Under the household's languages, in the same box.
+    expect(d.words()).toMatch(/For the householdLanguages for the household.*Fix subtitle timing/)
+    await press(toggle(FIX))
+    expect(row()).toBe(`${FIX}Saving…`)
+    expect(on(toggle(FIX))).toBe(true)
+    expect(toggle(FIX).disabled).toBe(true)
+    await reply.go()
+    expect(row()).toBe(`${FIX}Saved. Each subtitle is checked the next time its video is played.`)
+    expect(on(toggle(FIX))).toBe(true)
+    expect(server.to('PUT', '/api/settings').map((r) => r.body)).toEqual([{ subtitles: { fixTiming: true } }])
+  })
+
+  it('says what it does while it is on, and that subtitles are as they came once turned off', async () => {
+    stand(true)
+    await page()
+    expect(row()).toBe(`${FIX}${ON}`)
+    await press(toggle(FIX))
+    expect(row()).toBe(`${FIX}Saved. Subtitles show with the timing they came with.`)
+    expect(on(toggle(FIX))).toBe(false)
+    expect(server.to('PUT', '/api/settings').map((r) => r.body)).toEqual([{ subtitles: { fixTiming: false } }])
+  })
+
+  it('that couldn’t be saved says why, and that it is still as it was', async () => {
+    const unreachable = () => { throw new TypeError('Failed to fetch') }
+    stand(false, { put: unreachable })
+    await page()
+    await press(toggle(FIX))
+    expect(row()).toBe(`${FIX}Not saved. The server didn’t answer. It’s still off.`)
+    expect(on(toggle(FIX))).toBe(false)
+    stand(true, { put: unreachable })
+    await page()
+    await press(toggle(FIX))
+    expect(row()).toBe(`${FIX}Not saved. The server didn’t answer. It’s still on.`)
+    expect(on(toggle(FIX))).toBe(true)
+    stand(false, { put: () => refuse(500, 'the database is busy') })
+    await page()
+    await press(toggle(FIX))
+    expect(row()).toBe(`${FIX}Not saved. The database is busy. It’s still off.`)
+  })
+
+  it('is there on a server that keeps no household languages, and in a build with no OpenSubtitles key', async () => {
+    stand(false, { household: false, available: false })
+    const d = await page()
+    expect(row()).toBe(`${FIX}${OFF}`)
+    expect(d.words()).toContain('For the household')
+    expect(d.words()).not.toContain('Languages for the household')
+  })
+
+  it('isn’t there on an older server, for a member, or for an admin away from home', async () => {
+    stand(undefined)
+    const older = await page()
+    expect(older.words()).toContain('Languages for the household')
+    expect(row()).toBe('')
+    stand(undefined, { household: false })
+    expect((await page()).words()).not.toContain('For the household')
+    stand(true)
+    const { qc } = await page()
+    expect(row()).toContain(FIX)
+    // Not even with the settings still at hand from when they were let in.
+    for (const auth of [person(false), person(true, { adminAllowed: false, adminLimit: 'network' })]) {
+      const d = await draw(<AudioSubtitlesSettings />, { path: '/settings/subtitles', auth, qc })
+      expect(d.words()).not.toContain(FIX)
+      expect(d.words()).not.toContain('For the household')
+    }
+  })
+
+  it('is found by Search settings only where its row is', async () => {
+    const found = async (auth = person(true)) => {
+      const d = await draw(<SettingsLayout />, { path: '/settings/subtitles', auth })
+      await type(document.querySelector<HTMLInputElement>('input[type="search"]')!, 'out of sync')
+      return d.words().includes(FIX)
+    }
+    stand(false)
+    expect(await found()).toBe(true)
+    expect(await found(person(false))).toBe(false)
+    stand(undefined)
+    expect(await found()).toBe(false)
   })
 })
 

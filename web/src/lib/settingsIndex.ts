@@ -59,6 +59,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { tab: 'subtitles', id: 'opensubtitles', name: 'OpenSubtitles account', heading: 'Server subtitle service', when: 'admin' },
   { tab: 'subtitles', id: 'fallback-languages', name: 'Fallback languages', heading: 'Server subtitle service', when: 'admin' },
   { tab: 'subtitles', id: 'household-languages', name: 'Languages for the household', heading: 'For the household', words: ['default language', 'household', 'family'], when: 'admin' },
+  { tab: 'subtitles', id: 'fix-subtitle-timing', name: 'Fix subtitle timing', heading: 'For the household', words: ['captions', 'CC', 'sync', 'out of sync', 'early', 'late', 'drift', 'frame rate'], when: 'fixTiming' },
   { tab: 'subtitles', id: 'who-can-download-subtitles', name: 'Who can download', heading: 'Server subtitle service', when: 'admin' },
 
   { tab: 'notifications', id: 'new-episodes', name: 'New episodes', heading: 'On this browser', words: ['alerts'] },

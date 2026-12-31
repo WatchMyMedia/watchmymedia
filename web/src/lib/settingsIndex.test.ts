@@ -8,7 +8,8 @@ import { CARDS } from './features'
 // point at a row that isn't on its page.
 
 const everything = () => true
-const member = (c: SettingsCondition) => c !== 'admin'
+/** An admin's settings are read only by an admin, so what they say never holds for a member. */
+const member = (c: SettingsCondition) => c !== 'admin' && c !== 'fixTiming'
 
 describe('settingsSearchGroups', () => {
   it('has every tab, in the sidebar’s order, when every condition holds', () => {
@@ -19,6 +20,7 @@ describe('settingsSearchGroups', () => {
     const groups = settingsSearchGroups(member)
     expect(groups.map((g) => g.id)).toEqual(['playback', 'subtitles', 'notifications', 'ai', 'account', 'requests', 'plex-sending', 'about'])
     expect(groups.flatMap((g) => g.items.map((i) => i.id))).not.toContain('opensubtitles')
+    expect(groups.flatMap((g) => g.items.map((i) => i.id))).not.toContain('fix-subtitle-timing')
   })
 
   it('leaves out what an older server or this person doesn’t have', () => {
@@ -36,6 +38,8 @@ describe('settingsSearchGroups', () => {
     // Network sign-ins are only on a server that runs as a Windows service.
     expect(ids(without('service'))).not.toContain('network-sign-ins')
     expect(ids(everything)).toContain('network-sign-ins')
+    expect(ids(without('fixTiming'))).not.toContain('fix-subtitle-timing')
+    expect(ids(everything)).toContain('fix-subtitle-timing')
     expect(ids(without('push'))).not.toContain('new-episodes-closed')
     expect(ids(everything)).toContain('new-episodes-closed')
   })
@@ -50,9 +54,9 @@ describe('settingsSearchGroups', () => {
   it('finds every subtitle setting for “sub”, and only those', () => {
     const r = searchGroups(settingsSearchGroups(everything), 'sub')
     expect(r.groups.map((g) => [g.id, g.items.map((i) => i.name.text)])).toEqual([
-      ['subtitles', ['Subtitle languages', 'Start subtitles', 'Automatic download', 'Subtitle size', 'OpenSubtitles account', 'Fallback languages', 'Who can download']],
+      ['subtitles', ['Subtitle languages', 'Start subtitles', 'Automatic download', 'Subtitle size', 'OpenSubtitles account', 'Fallback languages', 'Fix subtitle timing', 'Who can download']],
     ])
-    expect(r.count).toBe(8)
+    expect(r.count).toBe(9)
   })
 
   it('finds the three tasks Setup & features opens by their names, on their tabs', () => {

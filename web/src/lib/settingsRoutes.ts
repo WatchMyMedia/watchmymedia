@@ -22,9 +22,11 @@ export type SettingsPageKind = 'hub' | 'item' | 'flow'
  * settings and Subtitle size (API level 35), passkeys are on, an admin turned
  * on sending what this person watches to Plex, an admin turned on AI
  * features for the server (API level 44: the person's `ai` is there), the
- * server runs as a Windows service (its network sign-ins say so).
+ * server runs as a Windows service (its network sign-ins say so), the server
+ * can fix subtitles' timing (API level 54: an admin's settings say whether it
+ * does).
  */
-export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending' | 'ai' | 'push' | 'service'
+export type SettingsCondition = 'admin' | 'follows' | 'requests' | 'reminders' | 'sound' | 'passkeys' | 'sending' | 'ai' | 'push' | 'service' | 'fixTiming'
 
 /** Every tab in the sidebar's order. The Server group is for admins; `when` is any other condition a tab is shown under. */
 export const SETTINGS_TABS: readonly { tab: SettingsTab; label: string; group: SettingsGroup; when?: SettingsCondition }[] = [
