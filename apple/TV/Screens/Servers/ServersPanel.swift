@@ -309,7 +309,7 @@ struct ServerNoteBanner: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(note)
         .accessibilityIdentifier("server-note")
-        .transition(.move(edge: .trailing).combined(with: .opacity))
+        .slidesIn(from: .trailing)
     }
 }
 

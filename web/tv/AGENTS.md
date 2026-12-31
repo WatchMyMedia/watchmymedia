@@ -119,6 +119,12 @@ checks and tests see Samsung's.
   properties, `color-mix`, `oklch` or nesting. Tailwind v4's CSS is beyond
   it, so this app is plain CSS. `pnpm check:tizen` catches some of this, not
   all.
+- **Only `transform`, `opacity` and `background` change over time**, in
+  transitions and keyframes: anything that lays the page out again on every
+  frame drops frames on a TV. A new slide, nudge or pulse also gets a
+  `prefers-reduced-motion: reduce` rule in the same sheet, after its own, that
+  turns it off; a focused card's growth and fades stay. `motion.test.ts` holds
+  the sheets to both.
 - **Logic outside React**, tested with Vitest: rules that decide something go
   in a `.ts` file with a test beside it, as the web's `../src/lib/` does.
   Reuse `../src/lib/` (clock, images, screenRows, browseOptions, liveTV, the

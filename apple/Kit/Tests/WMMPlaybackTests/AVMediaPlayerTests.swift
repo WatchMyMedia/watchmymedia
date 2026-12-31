@@ -4,6 +4,7 @@ import CoreVideo
 import Foundation
 import Network
 import Testing
+import UniformTypeIdentifiers
 @testable import WMMPlayback
 
 /// The real AVPlayer path, on the Mac and on the iPhone simulator (where CI
@@ -159,9 +160,67 @@ import Testing
     }
 
     #if os(macOS) // The iOS test runner has no app, and so no say in loading over plain HTTP.
+    /// The Apple TV's transport bar plays a paused film when the viewer skips, on the AVPlayer
+    /// itself. The skip has a wait first, and a stream that ends in it is still wanted.
+    @Test func aPlayStartedElsewhereIsWantedWhileItWaits() async throws {
+        let (server, film) = try await Self.film(segments: 100, served: 3)
+        defer { server.stop() }
+        let p = AVMediaPlayer()
+        p.load(PlayerSource(url: film, mimeType: "application/vnd.apple.mpegurl", hls: true, live: false, startPositionMs: 0, playWhenReady: false, title: "Test"))
+        try await until { p.phase == .ready }
+        #expect(!p.playWhenReady)
+        // Nothing there to play: it waits.
+        skip(p, toSeconds: 200)
+        p.player.play()
+        try await until { p.playWhenReady }
+        #expect(p.player.timeControlStatus == .waitingToPlayAtSpecifiedRate)
+        // The viewer's own pause holds.
+        p.pause()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!p.playWhenReady)
+        p.release()
+    }
+
+    /// AVPlayer forgets a skip it never got to as it fails: it says where it was before.
+    /// The stream loaded after it starts where the viewer went.
+    @Test(arguments: [false, true]) func aPlayThatFailsOnASkipIsWhereTheViewerWent(ours: Bool) async throws {
+        let (server, film) = try await Self.film(segments: 100, served: 3)
+        defer { server.stop() }
+        let p = AVMediaPlayer()
+        var failures: [PlayerFailure] = []
+        p.setListener(MediaPlayerListener(changed: {}, failed: { failures.append($0) }, time: {}))
+        p.load(PlayerSource(url: film, mimeType: "application/vnd.apple.mpegurl", hls: true, live: false, startPositionMs: 0, playWhenReady: true, title: "Test"))
+        try await until { p.positionMs >= 500 }
+        if ours { p.seek(toMs: 200_000) } else { skip(p, toSeconds: 200) }
+        try await until { p.player.timeControlStatus == .waitingToPlayAtSpecifiedRate && p.positionMs == 200_000 }
+        fail(p, fallingBackTo: 1)
+        try await until { !failures.isEmpty }
+        #expect(p.positionMs == 200_000)
+        // The next stream is somewhere else.
+        p.load(PlayerSource(url: film, mimeType: "application/vnd.apple.mpegurl", hls: true, live: false, startPositionMs: 4_000, playWhenReady: false, title: "Test"))
+        #expect(p.positionMs == 4_000)
+        p.release()
+    }
+
+    /// Once it plays from where the viewer went, a failure is where it had got to.
+    @Test func aPlayThatFailsAfterASkipIsWhereItGotTo() async throws {
+        let movie = try await Self.movie()
+        let p = AVMediaPlayer()
+        var failures: [PlayerFailure] = []
+        p.setListener(MediaPlayerListener(changed: {}, failed: { failures.append($0) }, time: {}))
+        p.load(PlayerSource(url: movie, mimeType: "video/mp4", hls: false, live: false, startPositionMs: 0, playWhenReady: true, title: "Test"))
+        try await until { p.positionMs >= 200 }
+        skip(p, toSeconds: 1)
+        try await until { p.positionMs >= 1_500 }
+        fail(p, fallingBackTo: 2)
+        try await until { !failures.isEmpty }
+        #expect(p.positionMs == 2_000)
+        p.release()
+    }
+
     /// The error log keeps what the player got past: what it stops on is the last of it.
     @Test func aFailureIsTheLastThingThatWentWrong() async throws {
-        let server = try await TinyServer(files: ["/film.m3u8": Self.playlist(segments: 1)], refusals: ["/segment0.ts": [500, 0]])
+        let server = try await TinyServer(files: ["/film.m3u8": Data(Self.playlist(segments: 1).utf8)], refusals: ["/segment0.ts": [500, 0]])
         defer { server.stop() }
         let p = AVMediaPlayer()
         p.load(PlayerSource(url: server.url("film.m3u8"), mimeType: "application/vnd.apple.mpegurl", hls: true, live: false, startPositionMs: 0, playWhenReady: true, title: "Test"))
@@ -194,7 +253,7 @@ import Testing
     }
 
     @Test func aLivePlayerPassesOnTheErrorsItTriesAgainAfter() async throws {
-        let server = try await TinyServer(files: ["/live.m3u8": Self.playlist(segments: 2)])
+        let server = try await TinyServer(files: ["/live.m3u8": Data(Self.playlist(segments: 2).utf8)])
         defer { server.stop() }
         let p = AVLiveMediaPlayer()
         var heard: [PlayerFault] = []
@@ -207,7 +266,7 @@ import Testing
 
     @Test func theErrorsItTriesAgainAfterAreHeardOnlyWhileSomebodyAsks() async throws {
         // A playlist whose segments aren't there: AVPlayer asks for them again before it gives up.
-        let server = try await TinyServer(files: ["/live.m3u8": Self.playlist(segments: 2)])
+        let server = try await TinyServer(files: ["/live.m3u8": Data(Self.playlist(segments: 2).utf8)])
         defer { server.stop() }
         let p = AVMediaPlayer()
         var failures: [PlayerFailure] = []
@@ -246,6 +305,61 @@ import Testing
         try await Task.sleep(for: .milliseconds(100))
         #expect(heard.isEmpty)
         p.release()
+    }
+
+    /// A skip on the AVPlayer itself, as the Apple TV's transport bar makes it.
+    private func skip(_ p: AVMediaPlayer, toSeconds seconds: Int) {
+        p.player.seek(to: CMTime(value: CMTimeValue(seconds), timescale: 1), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    /// Its AVPlayer fails, and says it is at `seconds`.
+    private func fail(_ p: AVMediaPlayer, fallingBackTo seconds: Int) {
+        p.playerTime = { CMTime(value: CMTimeValue(seconds), timescale: 1) }
+        NotificationCenter.default.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: p.core.item,
+                                        userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist)])
+    }
+
+    /// A film of 2 s pieces on a server that has the first `served` of them and says the rest are gone.
+    private static func film(segments: Int, served: Int) async throws -> (TinyServer, URL) {
+        let pieces = try await movie(piecesOf: 2, seconds: served * 2)
+        try #require(pieces.count == served + 1)
+        let list = (0..<segments).map { "#EXTINF:2,\npiece\($0 + 1).m4s\n" }.joined()
+        let playlist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"piece0.m4s\"\n\(list)#EXT-X-ENDLIST\n"
+        var files = ["/film.m3u8": Data(playlist.utf8)]
+        for (i, piece) in pieces.enumerated() { files["/piece\(i).m4s"] = piece }
+        let gone = (served..<segments).map { ("/piece\($0 + 1).m4s", [410]) }
+        let server = try await TinyServer(files: files, refusals: Dictionary(uniqueKeysWithValues: gone))
+        return (server, server.url("film.m3u8"))
+    }
+
+    /// The test movie as HLS pieces, the first of them its header.
+    private static func movie(piecesOf seconds: Int, seconds length: Int) async throws -> [Data] {
+        let writer = AVAssetWriter(contentType: .mpeg4Movie)
+        writer.outputFileTypeProfile = .mpeg4AppleHLS
+        writer.preferredOutputSegmentInterval = CMTime(value: CMTimeValue(seconds), timescale: 1)
+        writer.initialSegmentStartTime = .zero
+        let pieces = Pieces()
+        writer.delegate = pieces
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64,
+            AVVideoCompressionPropertiesKey: [AVVideoMaxKeyFrameIntervalDurationKey: seconds],
+        ])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        #expect(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for frame in 0..<(length * 10) {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            adaptor.append(try picture(frame), withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 10))
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: CMTime(value: CMTimeValue(length), timescale: 1))
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            writer.finishWriting { done.resume() }
+        }
+        #expect(writer.status == .completed)
+        return pieces.all
     }
 
     private static func playlist(segments: Int) -> String {
@@ -383,13 +497,7 @@ import Testing
         }
         for frame in 0..<30 {
             while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
-            var buffer: CVPixelBuffer?
-            CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer)
-            guard let buffer else { throw CocoaError(.fileWriteUnknown) }
-            CVPixelBufferLockBaseAddress(buffer, [])
-            memset(CVPixelBufferGetBaseAddress(buffer), Int32(frame * 8), CVPixelBufferGetDataSize(buffer))
-            CVPixelBufferUnlockBaseAddress(buffer, [])
-            adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 10))
+            adaptor.append(try picture(frame), withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 10))
         }
         input.markAsFinished()
         writer.endSession(atSourceTime: CMTime(value: 30, timescale: 10))
@@ -398,6 +506,17 @@ import Testing
         }
         #expect(writer.status == .completed)
         return url
+    }
+
+    /// The movie's picture number `frame`: one gray, a little lighter each time.
+    private static func picture(_ frame: Int) throws -> CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer)
+        guard let buffer else { throw CocoaError(.fileWriteUnknown) }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        memset(CVPixelBufferGetBaseAddress(buffer), Int32(frame * 8 % 256), CVPixelBufferGetDataSize(buffer))
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        return buffer
     }
 
     /// `frames` of 16-bit mono silence starting at frame `start`.
@@ -423,16 +542,27 @@ import Testing
     }
 }
 
+/// The pieces an asset writer makes, in order.
+private final class Pieces: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var made: [Data] = []
+    var all: [Data] { lock.withLock { made } }
+
+    func assetWriter(_ writer: AVAssetWriter, didOutputSegmentData segmentData: Data, segmentType: AVAssetSegmentType) {
+        lock.withLock { made.append(segmentData) }
+    }
+}
+
 #if os(macOS)
 /// A web server on this Mac's own address, for a player that loads over HTTP: the files given, and 404 for the rest.
 @MainActor
 private final class TinyServer {
     private let listener: NWListener
-    private let files: [String: String]
+    private let files: [String: Data]
     /// The statuses a path is refused with, in turn, and the last from then on; 0 hangs up without one.
     private var refusals: [String: [Int]]
 
-    init(files: [String: String], refusals: [String: [Int]] = [:]) async throws {
+    init(files: [String: Data], refusals: [String: [Int]] = [:]) async throws {
         self.files = files
         self.refusals = refusals
         let parameters = NWParameters.tcp
@@ -468,8 +598,8 @@ private final class TinyServer {
                     guard next != 0 else { connection.cancel(); return }
                     status = next
                 }
-                let reply = "HTTP/1.1 \(status) \(HTTPURLResponse.localizedString(forStatusCode: status))\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: \(body?.utf8.count ?? 0)\r\nConnection: close\r\n\r\n\(body ?? "")"
-                connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+                let reply = "HTTP/1.1 \(status) \(HTTPURLResponse.localizedString(forStatusCode: status))\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: \(body?.count ?? 0)\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(reply.utf8) + (status == 200 ? body ?? Data() : Data()), completion: .contentProcessed { _ in connection.cancel() })
             }
         }
     }

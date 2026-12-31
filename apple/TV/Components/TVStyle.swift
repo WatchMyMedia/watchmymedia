@@ -713,9 +713,24 @@ extension View {
         }
     }
 
+    /// Comes in from `edge` as it fades in, and goes back the same way: a side
+    /// panel, a note. With less motion asked for it fades where it is.
+    func slidesIn(from edge: Edge) -> some View {
+        modifier(SlidesIn(edge: edge))
+    }
+
     /// Fills the parent and sits at `alignment`, inset by `padding`: a badge in a corner of artwork.
     func pinned(_ alignment: Alignment, padding: CGFloat = 12) -> some View {
         self.padding(padding).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+    }
+}
+
+private struct SlidesIn: ViewModifier {
+    let edge: Edge
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.transition(reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity))
     }
 }
 
@@ -736,7 +751,7 @@ private struct MessagePill: ViewModifier {
                         .shadow(color: .black.opacity(0.6), radius: 25, y: 20)
                         .frame(maxWidth: 1500)
                         .padding(.bottom, TVLayout.safeBottom)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .slidesIn(from: .bottom)
                         .task(id: message) {
                             AccessibilityNotification.Announcement(message).post()
                             // Cancelled while the page settles in (after Back, say): the

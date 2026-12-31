@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -167,6 +168,35 @@ class TitlePageFocusTest {
         assertTrue("and never plays", played.isEmpty())
     }
 
+    @Test fun `OK on an episode puts focus on Play at once, while the page is still scrolling up to it`() {
+        show()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        assertTrue("▼ past the episodes scrolls the page to About", scrolled() > 0)
+        compose.mainClock.autoAdvance = false
+        press(Key.DirectionUp)
+        compose.mainClock.advanceTimeBy(48)
+        assertTrue("${focused()} is an episode card", focused().first().isDigit())
+        assertTrue("the page is on its way up", scrolled() > 0)
+
+        press(Key.DirectionCenter)
+        val from = scrolled()
+        assertTrue("the page is still on its way up", from > 0)
+        assertTrue("and focus is on Play already: ${focused()}", focused().startsWith("Play") || focused().startsWith("Resume"))
+
+        // Play asks the page to bring it into view as the page scrolls to its top: one smooth move, never back down.
+        var last = from
+        repeat(120) {
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("the page went back down, from $last to ${scrolled()}", scrolled() <= last)
+            last = scrolled()
+        }
+        assertEquals("the page ends at its top", 0f, last)
+        assertTrue("focus stays on Play: ${focused()}", focused().startsWith("Play") || focused().startsWith("Resume"))
+        assertTrue("and OK never plays", played.isEmpty())
+    }
+
     @Test fun `up from the season tabs goes back to the button focus was on`() {
         show()
         press(Key.DirectionRight)
@@ -205,6 +235,10 @@ class TitlePageFocusTest {
         assertTrue(exists("Up to Play"))
         assertTrue(!exists("Hold OK"))
     }
+
+    /** How far down the page has scrolled, in pixels. */
+    private fun scrolled(): Float =
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     private fun spoken(words: String, substring: Boolean = false): Boolean =
         compose.onAllNodes(hasContentDescription(words, substring = substring)).fetchSemanticsNodes().isNotEmpty()
