@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/playback"
-	"watchmymedia/server/internal/settings"
+	"watchmymedia/server/internal/probe"
+	"watchmymedia/server/internal/subcheck"
 )
 
 // The server can put right the timing of a subtitle from outside the video,
@@ -46,11 +49,21 @@ func registerSubtitleSync(h huma.API, deps Deps) {
 		Description: "From apiLevel 54, for a track with canFixTiming. Works out whether the subtitle's lines fall where the file's do, and if they are off by one speed and one shift, serves everyone a corrected copy from their next play on. An admin's earlier choice of the original timing is cleared. 409 (fix-timing-off) while the server doesn't fix subtitles' timing.",
 		Tags:        []string{"playback"},
 	}), func(ctx context.Context, in *SubtitleTimingPath) (*SubtitleCheckOutput, error) {
-		track, err := syncTrack(ctx, deps, *in)
+		user, err := currentUser(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return &SubtitleCheckOutput{Body: SubtitleCheck{Answer: "noReference", Track: track}}, nil
+		file, row, track, err := syncTrack(ctx, deps, *in)
+		if err != nil {
+			return nil, err
+		}
+		found, err := deps.SubtitleChecks.Check(ctx, file, outsideTrack(track))
+		if err != nil {
+			return nil, err
+		}
+		return &SubtitleCheckOutput{Body: SubtitleCheck{
+			Answer: checkAnswers[found.Answer], Reading: found.Reading, Track: handTrack(ctx, deps, user, row, track, nil),
+		}}, nil
 	})
 
 	huma.Register(h, adminOp(h, huma.Operation{
@@ -61,22 +74,54 @@ func registerSubtitleSync(h huma.API, deps Deps) {
 		Description: "From apiLevel 54. The choice holds for this subtitle until the track is checked again on purpose (fixSubtitleTiming). Timings people saved belong to the version they were made on, so choosing one brings its timings back. 409 (fix-timing-off) while the server doesn't fix subtitles' timing, and 409 for corrected when there is no corrected timing.",
 		Tags:        []string{"playback"},
 	}), func(ctx context.Context, in *UseSubtitleTimingInput) (*SubtitleChoiceOutput, error) {
-		track, err := syncTrack(ctx, deps, in.SubtitleTimingPath)
+		user, err := currentUser(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return &SubtitleChoiceOutput{Body: SubtitleChoice{Track: track}}, nil
+		file, row, track, err := syncTrack(ctx, deps, in.SubtitleTimingPath)
+		if err != nil {
+			return nil, err
+		}
+		err = deps.SubtitleChecks.Choose(ctx, file, outsideTrack(track), in.Body.Use == "original")
+		if errors.Is(err, subcheck.ErrNoCorrection) {
+			return nil, huma.Error409Conflict("this subtitle has no corrected timing")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &SubtitleChoiceOutput{Body: SubtitleChoice{Track: handTrack(ctx, deps, user, row, track, nil)}}, nil
 	})
 }
 
-// syncTrack finds the track of a request about its timing.
-func syncTrack(ctx context.Context, deps Deps, in SubtitleTimingPath) (playback.SubtitleTrack, error) {
-	if mustGet(ctx, deps, settings.KeySubtitleFixTiming, "") != "1" {
-		return playback.SubtitleTrack{}, problem(http.StatusConflict, fixTimingOffType, "this server doesn't fix subtitles' timing; it is turned on in Settings › Subtitles")
+// checkAnswers are a check's answers as the API names them.
+var checkAnswers = map[subcheck.Answer]string{
+	subcheck.InStep: "inStep", subcheck.Corrected: "corrected", subcheck.NotSure: "notSure", subcheck.NotThis: "notThis", subcheck.NoReference: "noReference",
+}
+
+// syncTrack finds the track of a request about its timing: one whose timing
+// can be off, in the format the caller's app plays it in.
+func syncTrack(ctx context.Context, deps Deps, in SubtitleTimingPath) (subcheck.File, db.MediaFile, playback.SubtitleTrack, error) {
+	fail := func(err error) (subcheck.File, db.MediaFile, playback.SubtitleTrack, error) {
+		return subcheck.File{}, db.MediaFile{}, playback.SubtitleTrack{}, err
 	}
-	row, _, err := timingTrack(ctx, deps, in)
+	if !deps.SubtitleChecks.On(ctx) {
+		return fail(problem(http.StatusConflict, fixTimingOffType, "this server doesn't fix subtitles' timing; it is turned on in Settings › Subtitles"))
+	}
+	user, err := currentUser(ctx)
 	if err != nil {
-		return playback.SubtitleTrack{}, err
+		return fail(err)
 	}
-	return playback.SubtitleTrack{ID: in.Track, URL: subtitleTrackURL(row.ID, in.Track), Format: "webvtt", Codec: "subrip"}, nil
+	row, track, err := timingTrack(ctx, deps, in)
+	if err != nil {
+		return fail(err)
+	}
+	if !track.External || track.Exact {
+		return fail(huma.Error422UnprocessableEntity("this subtitle was made for this file, so its timing isn't checked"))
+	}
+	info, err := probe.Parse(deref(row.Probe))
+	if err != nil {
+		return fail(err)
+	}
+	track.Format = deps.handedSubtitles.format(user.ID, row.ID, subtitleKey(track))
+	return subcheck.NewFile(row, info, playback.SidecarsFor(deps.Sidecars, row.Path)), row, track, nil
 }

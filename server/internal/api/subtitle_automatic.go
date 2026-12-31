@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 
@@ -236,7 +235,7 @@ func automaticSubtitle(ctx context.Context, deps Deps, user auth.User, fileID in
 				if track.Format == "image" {
 					return AutomaticSubtitleResult{}
 				}
-				track.URL = subtitleTrackURL(fileID, track.ID)
+				track = handTrack(ctx, deps, user, row, track, deps.handedSubtitles.play(user.ID, fileID, playID))
 				return AutomaticSubtitleResult{Track: &track}
 			}
 		}
@@ -280,7 +279,8 @@ func automaticSubtitle(ctx context.Context, deps Deps, user auth.User, fileID in
 		return AutomaticSubtitleResult{}
 	}
 	track := downloadedTrack(kept)
-	track.URL = subtitleTrackURL(fileID, track.ID)
+	checkDownload(ctx, deps, row, track)
+	track = handTrack(ctx, deps, user, row, track, deps.handedSubtitles.play(user.ID, fileID, playID))
 	return AutomaticSubtitleResult{Track: &track}
 }
 
@@ -310,10 +310,6 @@ func automaticSubtitleStillAllowed(ctx context.Context, deps Deps, user auth.Use
 	defer s.mu.Unlock()
 	current := s.plays[playID]
 	return current != nil && current.eligible && current.owns(user, fileID)
-}
-
-func subtitleTrackURL(fileID int64, trackID string) string {
-	return Prefix + "/files/" + strconv.FormatInt(fileID, 10) + "/subtitles/" + trackID + ".vtt"
 }
 
 // providerSubtitleLanguage is how OpenSubtitles names a preference.

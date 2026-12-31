@@ -2,6 +2,7 @@ package subtitles
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -37,7 +38,7 @@ func newFakeProvider(t *testing.T) *fakeProvider {
 		p.searches.Add(1)
 		time.Sleep(50 * time.Millisecond) // long enough for searches to overlap
 		_, _ = w.Write([]byte(`{"data":[
-			{"attributes":{"language":"en","download_count":10,"release":"Clip.1080p","moviehash_match":true,"files":[{"file_id":77}]}},
+			{"attributes":{"language":"en","download_count":10,"release":"Clip.1080p","moviehash_match":true,"fps":23.976,"files":[{"file_id":77}]}},
 			{"attributes":{"language":"en","download_count":99,"release":"Clip.720p","files":[{"file_id":78}]}}]}`))
 	})
 	mux.HandleFunc("POST /api/v1/download", func(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +72,8 @@ func newTestService(t *testing.T, p *fakeProvider, n int) ([]*Service, int64) {
 		t.Fatal(err)
 	}
 	now := db.FormatTime(time.Now())
-	f, err := q.UpsertMediaFile(ctx, db.UpsertMediaFileParams{LibraryID: lib.ID, Path: path, Size: 300_000, Mtime: now, AddedAt: now, Parsed: "{}", LastSeenAt: now, SeenInScan: 1})
+	probe := `{"container":"mov","video":[{"index":0,"codec":"h264","frameRate":25}]}`
+	f, err := q.UpsertMediaFile(ctx, db.UpsertMediaFileParams{LibraryID: lib.ID, Path: path, Size: 300_000, Mtime: now, AddedAt: now, Parsed: "{}", Probe: &probe, LastSeenAt: now, SeenInScan: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +166,53 @@ func TestDownloadOnce(t *testing.T) {
 	}
 	if _, err := s.Download(ctx, file, "12345", 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unsearched result: %v", err)
+	}
+}
+
+// What a result was made for is said beside the file's own frame rate, and
+// kept with a download. One downloaded again, because its file went, starts
+// anew: nothing found or saved for the old one is taken for the new.
+func TestFrameRates(t *testing.T) {
+	t.Parallel()
+	p := newFakeProvider(t)
+	svcs, file := newTestService(t, p, 1)
+	s, ctx := svcs[0], t.Context()
+	for range 2 { // the second from what was kept of the first
+		got := s.Search(ctx, file, nil)
+		if len(got.Results) != 2 || got.FileFPS != 25 || got.Results[0].FPS != 23.976 || got.Results[1].FPS != 0 {
+			t.Fatalf("search: %+v", got)
+		}
+	}
+	row, err := s.Download(ctx, file, "77", 0)
+	if err != nil || row.Fps != 23.976 {
+		t.Fatalf("download: %+v, %v", row, err)
+	}
+	key := TrackID(row.ID)
+	if err := s.q.InsertSubtitleTiming(ctx, db.InsertSubtitleTimingParams{FileID: file, TrackKey: key, TimingMs: 500, FileSize: 300_000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.q.SaveSubtitleCheck(ctx, db.SaveSubtitleCheckParams{FileID: file, TrackKey: key, FileSize: 300_000, Answer: "corrected", Base: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.q.InsertSubtitleCorrection(ctx, db.InsertSubtitleCorrectionParams{FileID: file, TrackKey: key, Base: 1, Speed: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(row.Path); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.Download(ctx, file, "77", 0)
+	if err != nil || again.ID != row.ID {
+		t.Fatalf("downloaded again: %+v, %v: this test needs the ID used again", again, err)
+	}
+	timings, err := s.q.ListSubtitleTimings(ctx, db.ListSubtitleTimingsParams{FileID: file, FileSize: 300_000})
+	if err != nil || len(timings) != 0 {
+		t.Errorf("timings left: %+v, %v", timings, err)
+	}
+	if _, err := s.q.GetSubtitleCheck(ctx, db.GetSubtitleCheckParams{FileID: file, TrackKey: key}); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("a check is left: %v", err)
+	}
+	if n, err := s.q.LastSubtitleCorrection(ctx, db.LastSubtitleCorrectionParams{FileID: file, TrackKey: key}); err != nil || n != 0 {
+		t.Errorf("corrections left up to %d, %v", n, err)
 	}
 }
 

@@ -480,6 +480,33 @@ for them. Subtitles the server burns into the picture (image tracks) get the tim
 conversion, so changing it restarts the play there. When a file is replaced by another (its
 size changes), the timings saved for it no longer apply.
 
+**Fix subtitle timing** has the server put a subtitle's timing right by itself (from API level
+54). It is off by default until it has been measured on more films, and an admin turns it on for
+the server; the setting is `subtitles.fixTiming` in the API's settings. It is for subtitles from
+outside the video: files beside it, and downloads that aren't an exact match for the file.
+
+- The server compares when the subtitle's lines start with something known to fit the file: a
+  text track inside it, in any language, else a downloaded subtitle that is an exact match, else
+  the times at which a Blu-ray (PGS) or DVB picture track shows its pictures. It doesn't listen
+  to the sound. A file with none of these can't be checked.
+- It corrects one thing: a subtitle that runs at another speed, because it was made for another
+  frame rate, that starts early or late, or both. One made for another cut of the film, where
+  the difference changes part way, is served as it came, and so is any it isn't sure of.
+- A subtitle is checked once, in the background, the first time its video is played, and again
+  only when the video or the subtitle is replaced or there is something new to compare it with.
+  Nothing is checked on a schedule or for a whole library. The play under way keeps the subtitle
+  it started with; the next one gets the corrected copy. A subtitle downloaded while watching is
+  checked before it is handed over, when the file has something to compare it with already.
+- The file on disk isn't changed. An admin can go back to the original for everyone, and can
+  have a subtitle checked on purpose. A subtitle an admin timed for everyone by hand isn't
+  checked unless they ask.
+- Timings people saved by hand belong to the version they were made on: they don't move a
+  corrected subtitle, and they are back when the original is.
+- A video downloaded to a phone or tablet keeps the version it was downloaded with.
+
+A search for subtitles online lists an exact match first, then the ones made for the file's
+frame rate, when the service says which that is (23.976 and 24 are different).
+
 Automatic download is off until that person enables it with On or When the
 audio isn’t in my languages, and a subtitle language; it looks for an exact-file match after
 video starts. A player choice, including Off, always wins. Without online subtitles or allowance, video continues

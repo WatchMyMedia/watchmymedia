@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -22,6 +20,11 @@ import (
 // one for everyone who plays the file, which a person's own timing (0
 // included) overrides for them. Apps apply it where they draw the cues; the
 // server applies it only to the subtitles it burns into the picture.
+//
+// A timing belongs to the version of the track it was made on
+// (subtitle_versions.go), and counts only there: one saved for a subtitle as
+// it came says nothing of the copy the server put right. It is kept, for
+// when an admin chooses the subtitle as it came again.
 
 type SubtitleTimingPath struct {
 	ID    int64  `path:"id" doc:"Media file ID."`
@@ -71,32 +74,33 @@ func registerSubtitleTiming(h huma.API, deps Deps) {
 		if in.Body.Everyone && !effectiveAdmin(ctx, user) {
 			return nil, huma.Error403Forbidden("only admins can save a subtitle timing for everyone")
 		}
-		row, key, err := timingTrack(ctx, deps, in.SubtitleTimingPath)
+		row, track, err := timingTrack(ctx, deps, in.SubtitleTimingPath)
 		if err != nil {
 			return nil, err
 		}
+		key, base := subtitleKey(track), timedVersion(ctx, deps, user.ID, row, track, in.V)
 		ms := int64(in.Body.TimingMs)
 		err = inTx(ctx, deps, func(q *db.Queries) error {
 			if in.Body.Everyone {
-				if err := q.DeleteSharedSubtitleTiming(ctx, db.DeleteSharedSubtitleTimingParams{FileID: row.ID, TrackKey: key}); err != nil {
+				if err := q.DeleteSharedSubtitleTiming(ctx, db.DeleteSharedSubtitleTimingParams{FileID: row.ID, TrackKey: key, Base: base}); err != nil {
 					return err
 				}
 				if ms != 0 {
-					if err := q.InsertSubtitleTiming(ctx, db.InsertSubtitleTimingParams{FileID: row.ID, TrackKey: key, TimingMs: ms, FileSize: row.Size}); err != nil {
+					if err := q.InsertSubtitleTiming(ctx, db.InsertSubtitleTimingParams{FileID: row.ID, TrackKey: key, Base: base, TimingMs: ms, FileSize: row.Size}); err != nil {
 						return err
 					}
 				}
-				return q.DeleteSubtitleTiming(ctx, db.DeleteSubtitleTimingParams{FileID: row.ID, TrackKey: key, UserID: &user.ID})
+				return q.DeleteSubtitleTiming(ctx, db.DeleteSubtitleTimingParams{FileID: row.ID, TrackKey: key, Base: base, UserID: &user.ID})
 			}
-			if err := q.DeleteSubtitleTiming(ctx, db.DeleteSubtitleTimingParams{FileID: row.ID, TrackKey: key, UserID: &user.ID}); err != nil {
+			if err := q.DeleteSubtitleTiming(ctx, db.DeleteSubtitleTimingParams{FileID: row.ID, TrackKey: key, Base: base, UserID: &user.ID}); err != nil {
 				return err
 			}
-			return q.InsertSubtitleTiming(ctx, db.InsertSubtitleTimingParams{UserID: &user.ID, FileID: row.ID, TrackKey: key, TimingMs: ms, FileSize: row.Size})
+			return q.InsertSubtitleTiming(ctx, db.InsertSubtitleTimingParams{UserID: &user.ID, FileID: row.ID, TrackKey: key, Base: base, TimingMs: ms, FileSize: row.Size})
 		})
 		if err != nil {
 			return nil, err
 		}
-		return effectiveTiming(ctx, deps, user.ID, row, key)
+		return effectiveTiming(ctx, deps, user.ID, row, key, base)
 	})
 
 	huma.Register(h, huma.Operation{
@@ -111,14 +115,15 @@ func registerSubtitleTiming(h huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		row, key, err := timingTrack(ctx, deps, in.SubtitleTimingPath)
+		row, track, err := timingTrack(ctx, deps, in.SubtitleTimingPath)
 		if err != nil {
 			return nil, err
 		}
-		if err := deps.Queries.DeleteSubtitleTiming(ctx, db.DeleteSubtitleTimingParams{FileID: row.ID, TrackKey: key, UserID: &user.ID}); err != nil {
+		key, base := subtitleKey(track), timedVersion(ctx, deps, user.ID, row, track, in.V)
+		if err := deps.Queries.DeleteSubtitleTiming(ctx, db.DeleteSubtitleTimingParams{FileID: row.ID, TrackKey: key, Base: base, UserID: &user.ID}); err != nil {
 			return nil, err
 		}
-		return effectiveTiming(ctx, deps, user.ID, row, key)
+		return effectiveTiming(ctx, deps, user.ID, row, key, base)
 	})
 }
 
@@ -135,55 +140,58 @@ func inTx(ctx context.Context, deps Deps, fn func(*db.Queries) error) error {
 	return tx.Commit()
 }
 
-// timingTrack finds a present file's track by its decision id and names its
-// timing's key.
-func timingTrack(ctx context.Context, deps Deps, in SubtitleTimingPath) (db.MediaFile, string, error) {
+// timingTrack finds a present file's track by its decision id. Of a track in
+// the file it says no more than which one it is.
+func timingTrack(ctx context.Context, deps Deps, in SubtitleTimingPath) (db.MediaFile, playback.SubtitleTrack, error) {
+	none := playback.SubtitleTrack{}
 	row, _, info, err := playableFile(ctx, deps, in.ID)
 	if err != nil {
-		return row, "", err
+		return row, none, err
 	}
 	missing := huma.Error404NotFound("no such subtitle track")
 	if len(in.Track) < 2 {
-		return row, "", missing
+		return row, none, missing
 	}
 	n, err := strconv.ParseInt(in.Track[1:], 10, 64)
 	if err != nil || n < 0 || strconv.FormatInt(n, 10) != in.Track[1:] {
-		return row, "", missing
+		return row, none, missing
 	}
 	switch in.Track[0] {
 	case 's':
 		for _, s := range info.Subtitles {
 			if int64(s.Index) == n {
-				return row, in.Track, nil
+				return row, playback.SubtitleTrack{ID: in.Track}, nil
 			}
 		}
 	case 'x':
 		if sidecars := playback.SidecarsFor(deps.Sidecars, row.Path); n < int64(len(sidecars)) {
-			return row, sidecarTimingKey(sidecars[n]), nil
+			return row, playback.SidecarTrack(int(n), sidecars[n], nil), nil
 		}
 	case 'd':
 		if deps.OnlineSubtitles != nil {
-			if _, err := deps.OnlineSubtitles.Get(ctx, row.ID, n); err == nil {
-				return row, in.Track, nil
+			if r, err := deps.OnlineSubtitles.Get(ctx, row.ID, n); err == nil {
+				return row, downloadedTrack(r), nil
 			}
 		}
 	}
-	return row, "", missing
+	return row, none, missing
 }
 
-// sidecarTimingKey keys a subtitle file beside the video by its name: its
-// x<n> id counts the files beside the video, which another file moves.
-func sidecarTimingKey(s playback.Sidecar) string { return "x:" + filepath.Base(s.Path) }
-
-// trackTimingKey is the key of a decision's track; "" when unknown.
-func trackTimingKey(id string, sidecars []playback.Sidecar) string {
-	if n, ok := strings.CutPrefix(id, "x"); ok {
-		if i, err := strconv.Atoi(n); err == nil && i >= 0 && i < len(sidecars) {
-			return sidecarTimingKey(sidecars[i])
-		}
-		return ""
+// timedVersion is the version of a track a timing is about: the one named
+// (v), else the one the person was last handed for the file, since an app
+// that doesn't say adds its timing to what it fetched then.
+func timedVersion(ctx context.Context, deps Deps, userID int64, row db.MediaFile, t playback.SubtitleTrack, v string) int64 {
+	if !t.External {
+		return 0
 	}
-	return id
+	number, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		var ok bool
+		if number, ok = deps.handedSubtitles.last(userID, row.ID)[subtitleKey(t)]; !ok {
+			number = currentSubtitle
+		}
+	}
+	return subtitleVersion(ctx, deps, row, outsideTrack(t), number).Number
 }
 
 type savedTiming struct {
@@ -191,53 +199,56 @@ type savedTiming struct {
 	shared bool
 }
 
-// fileTimings are a person's timings for a file's tracks, by key: their own
-// where they have one, else the shared one.
-func fileTimings(ctx context.Context, deps Deps, userID int64, row db.MediaFile) (map[string]savedTiming, error) {
+// timedTrack is one version of a track, as timings are kept.
+type timedTrack struct {
+	key  string
+	base int64
+}
+
+// fileTimings are a person's timings for a file's tracks: their own where
+// they have one, else the shared one.
+func fileTimings(ctx context.Context, deps Deps, userID int64, row db.MediaFile) (map[timedTrack]savedTiming, error) {
 	rows, err := deps.Queries.ListSubtitleTimings(ctx, db.ListSubtitleTimingsParams{FileID: row.ID, FileSize: row.Size, UserID: &userID})
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]savedTiming{}
+	out := map[timedTrack]savedTiming{}
 	for _, r := range rows {
+		t := timedTrack{r.TrackKey, r.Base}
 		if r.UserID == nil {
-			if _, own := out[r.TrackKey]; !own {
-				out[r.TrackKey] = savedTiming{ms: r.TimingMs, shared: true}
+			if _, own := out[t]; !own {
+				out[t] = savedTiming{ms: r.TimingMs, shared: true}
 			}
 			continue
 		}
-		out[r.TrackKey] = savedTiming{ms: r.TimingMs}
+		out[t] = savedTiming{ms: r.TimingMs}
 	}
 	return out, nil
 }
 
-func effectiveTiming(ctx context.Context, deps Deps, userID int64, row db.MediaFile, key string) (*SubtitleTimingOutput, error) {
+func effectiveTiming(ctx context.Context, deps Deps, userID int64, row db.MediaFile, key string, base int64) (*SubtitleTimingOutput, error) {
 	timings, err := fileTimings(ctx, deps, userID, row)
 	if err != nil {
 		return nil, err
 	}
-	t := timings[key]
+	t := timings[timedTrack{key, base}]
 	return &SubtitleTimingOutput{Body: SubtitleTiming{TimingMs: t.ms, TimingShared: t.shared}}, nil
 }
 
-// withSubtitleTimings puts the person's saved timings on a decision's
-// tracks.
-func withSubtitleTimings(ctx context.Context, deps Deps, userID int64, row db.MediaFile, sidecars []playback.Sidecar, d *playback.Decision) {
+// withSubtitleTimings puts the person's saved timings on a file's tracks,
+// each for the version of it they get.
+func withSubtitleTimings(ctx context.Context, deps Deps, userID int64, row db.MediaFile, tracks []playback.SubtitleTrack) {
 	timings, err := fileTimings(ctx, deps, userID, row)
 	if err != nil {
 		deps.Log.Warn("could not read subtitle timings", "file", row.ID, "err", err)
 		return
 	}
-	if len(timings) == 0 {
-		return
-	}
-	for i := range d.Subtitles {
-		t := &d.Subtitles[i]
-		if saved := timings[trackTimingKey(t.ID, sidecars)]; saved.ms != 0 {
+	for i := range tracks {
+		t := &tracks[i]
+		if saved := timings[timedTrack{subtitleKey(*t), t.Version}]; saved.ms != 0 {
 			t.TimingMs, t.TimingShared = saved.ms, saved.shared
 		}
 	}
-	syncBurnIn(d)
 }
 
 // syncBurnIn points the decision's burnIn at its entry among the
@@ -259,58 +270,57 @@ func syncBurnIn(d *playback.Decision) {
 // Past it the track is burned in as it is.
 const shiftWait = 20 * time.Second
 
-// withBurnInTiming applies the burned-in track's saved timing in the
-// session: an image track's input is offset; a text track is burned from a
-// copy with its cues moved. timingApplied says it was.
-func withBurnInTiming(ctx context.Context, deps Deps, row db.MediaFile, sidecars []playback.Sidecar, caps playback.Capabilities, d *playback.Decision, spec *playback.Spec) {
-	if d.BurnIn == nil || d.BurnIn.TimingMs == 0 || d.Video.Copy {
+// withBurnInTiming applies the burned-in track's timing in the session, the
+// server's own correction of it and what the person saved on top: an image
+// track's input is offset; a text track is burned from a copy with its cues
+// moved. timingApplied says the person's was.
+func withBurnInTiming(ctx context.Context, deps Deps, row db.MediaFile, caps playback.Capabilities, d *playback.Decision, spec *playback.Spec) {
+	if d.BurnIn == nil || d.Video.Copy {
 		return
 	}
-	ms := d.BurnIn.TimingMs
-	applied := false
+	t := *d.BurnIn
+	move := t.Fix.Later(t.TimingMs)
+	if move.None() {
+		return
+	}
 	switch {
 	case spec.BurnInImage:
-		if caps.Overlay {
-			spec.BurnInTimingMs, applied = ms, true
+		if !caps.Overlay {
+			return
 		}
+		spec.BurnInTimingMs, t.TimingApplied = t.TimingMs, true
 	case !caps.LibASS || deps.Subtitles == nil:
+		return
 	default:
 		format := "webvtt"
-		if c := d.BurnIn.Codec; c == "ass" || c == "ssa" {
+		if t.Codec == "ass" || t.Codec == "ssa" {
 			format = "ass"
 		}
 		wait, cancel := context.WithTimeout(ctx, shiftWait)
 		defer cancel()
-		var data []byte
+		var path string
 		var err error
 		switch {
-		case spec.BurnIn >= 0:
-			data, err = deps.Subtitles.Embedded(wait, row.ID, row.Path, spec.BurnIn, format)
-		case spec.BurnInFile != "":
-			n, _ := strconv.Atoi(strings.TrimPrefix(d.BurnIn.ID, "x"))
-			if n < 0 || n >= len(sidecars) {
-				return
+		case t.External && spec.BurnInFile != "":
+			path, err = deps.Subtitles.OutsideFile(wait, t.File, format, move)
+		case !t.External && spec.BurnIn >= 0:
+			var data []byte
+			if data, err = deps.Subtitles.Embedded(wait, row.ID, row.Path, spec.BurnIn, format); err == nil {
+				path, err = deps.Subtitles.Shifted(fmt.Sprintf("%d-%s", row.ID, t.ID), data, format, t.TimingMs)
 			}
-			data, err = deps.Subtitles.Sidecar(wait, row.ID, n, sidecars[n], format)
 		default:
 			return
 		}
-		var path string
-		if err == nil {
-			path, err = deps.Subtitles.Shifted(fmt.Sprintf("%d-%s", row.ID, d.BurnIn.ID), data, format, ms)
-		}
 		if err != nil {
-			deps.Log.Warn("subtitles burned in without their timing", "file", row.ID, "track", d.BurnIn.ID, slog.Any("err", err))
-			return
+			deps.Log.Warn("subtitles burned in without their timing", "file", row.ID, "track", t.ID, slog.Any("err", err))
+			t.TimingFixed = false // the picture has the subtitle as it came
+			break
 		}
-		spec.BurnInFile, applied = path, true
-	}
-	if !applied {
-		return
+		spec.BurnInFile, t.TimingApplied = path, t.TimingMs != 0
 	}
 	for i := range d.Subtitles {
-		if d.Subtitles[i].ID == d.BurnIn.ID {
-			d.Subtitles[i].TimingApplied = true
+		if d.Subtitles[i].ID == t.ID {
+			d.Subtitles[i] = t
 		}
 	}
 	syncBurnIn(d)

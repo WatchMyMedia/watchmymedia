@@ -204,25 +204,40 @@ func offlineSession(ctx context.Context, deps Deps, m offlineMedia) (*playback.S
 	if s, ok := deps.Playback.Get(sid); ok {
 		return s, nil
 	}
+	spec, err := offlineSpec(ctx, deps, m)
+	if err != nil {
+		return nil, err
+	}
+	spec.SessionID = sid
+	return deps.Playback.OpenDownload(spec)
+}
+
+// offlineSpec is what a download's session is made of, the same each time:
+// its subtitles are of the versions the device was given, the one burned in
+// too.
+func offlineSpec(ctx context.Context, deps Deps, m offlineMedia) (playback.Spec, error) {
 	var stored offlineRequest
 	if err := json.Unmarshal([]byte(m.rec.Request), &stored); err != nil {
-		return nil, err
+		return playback.Spec{}, err
 	}
 	row, _, info, err := playableFile(ctx, deps, m.file.ID)
 	if err != nil {
-		return nil, err
+		return playback.Spec{}, err
 	}
 	d, sidecars := offlineDecide(ctx, deps, row, info, stored.Request)
 	if d.Protocol != "hls" {
-		return nil, errNoVOD
+		return playback.Spec{}, errNoVOD
 	}
-	opts, err := vodOptions(ctx, deps, row, info, d, stored.Request, sidecars)
+	withSubtitleVersions(ctx, deps, row, d.Subtitles, stored.versions(d.Subtitles))
+	syncBurnIn(&d)
+	opts, err := vodOptions(ctx, deps, row, info, d, stored.Request)
 	if err != nil {
-		return nil, err
+		return playback.Spec{}, err
 	}
 	spec := sessionSpec(row, m.user.ID, d, stored.Profile.MaxBitrate, sidecars)
-	spec.VOD, spec.SessionID, spec.StartMs = opts, sid, 0
-	return deps.Playback.OpenDownload(spec)
+	withBurnInTiming(ctx, deps, row, deps.Playback.Capabilities(), &d, &spec)
+	spec.VOD, spec.StartMs = opts, 0
+	return spec, nil
 }
 
 // untilSlot runs f again while the transcoder has no slot for the
@@ -372,7 +387,12 @@ func serveOfflineSubtitle(deps Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		writeSubtitle(w, r, deps, m.file, chi.URLParam(r, "track"))
+		var stored offlineRequest
+		if err := json.Unmarshal([]byte(m.rec.Request), &stored); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		writeSubtitle(w, r, deps, m.file, chi.URLParam(r, "track"), func(key string) int64 { return stored.Versions[key] })
 	}
 }
 

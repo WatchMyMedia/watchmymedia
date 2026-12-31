@@ -276,7 +276,7 @@ func TestBurnInTiming(t *testing.T) {
 	d := playback.Decision{Subtitles: []playback.SubtitleTrack{image}}
 	d.BurnIn = &d.Subtitles[0]
 	spec := playback.Spec{BurnIn: 3, BurnInImage: true}
-	withBurnInTiming(t.Context(), Deps{}, row, sidecars, playback.Capabilities{Overlay: true}, &d, &spec)
+	withBurnInTiming(t.Context(), Deps{}, row, playback.Capabilities{Overlay: true}, &d, &spec)
 	if spec.BurnInTimingMs != 1500 || !d.Subtitles[0].TimingApplied || !d.BurnIn.TimingApplied {
 		t.Errorf("image: spec %+v, track %+v", spec, d.Subtitles[0])
 	}
@@ -284,7 +284,7 @@ func TestBurnInTiming(t *testing.T) {
 	d = playback.Decision{Subtitles: []playback.SubtitleTrack{image}}
 	d.BurnIn = &d.Subtitles[0]
 	spec = playback.Spec{BurnIn: 3, BurnInImage: true}
-	withBurnInTiming(t.Context(), Deps{}, row, sidecars, playback.Capabilities{}, &d, &spec)
+	withBurnInTiming(t.Context(), Deps{}, row, playback.Capabilities{}, &d, &spec)
 	if spec.BurnInTimingMs != 0 || d.BurnIn.TimingApplied {
 		t.Errorf("no overlay: spec %+v, track %+v", spec, d.BurnIn)
 	}
@@ -294,11 +294,11 @@ func TestBurnInTiming(t *testing.T) {
 	}
 	subs := playback.NewSubtitles("ffmpeg", filepath.Join(t.TempDir(), "subtitles"))
 	defer subs.Close()
-	text := playback.SubtitleTrack{ID: "x0", Codec: "subrip", Format: "webvtt", External: true, TimingMs: -400}
+	text := playback.SubtitleTrack{ID: "x0", Codec: "subrip", Format: "webvtt", External: true, TimingMs: -400, File: sidecars[0]}
 	d = playback.Decision{Subtitles: []playback.SubtitleTrack{text}}
 	d.BurnIn = &d.Subtitles[0]
 	spec = playback.Spec{BurnIn: -1, BurnInFile: sidecar}
-	withBurnInTiming(t.Context(), Deps{Subtitles: subs}, row, sidecars, playback.Capabilities{LibASS: true}, &d, &spec)
+	withBurnInTiming(t.Context(), Deps{Subtitles: subs}, row, playback.Capabilities{LibASS: true}, &d, &spec)
 	shifted, err := os.ReadFile(spec.BurnInFile)
 	if err != nil || spec.BurnInFile == sidecar || !d.BurnIn.TimingApplied {
 		t.Fatalf("text: %s %v %+v", spec.BurnInFile, err, d.BurnIn)

@@ -23,6 +23,7 @@ import (
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/opensubtitles"
+	"watchmymedia/server/internal/probe"
 	"watchmymedia/server/internal/settings"
 )
 
@@ -112,6 +113,7 @@ type search struct {
 	done    chan struct{}
 	at      time.Time
 	results []opensubtitles.Result
+	fps     float64 // the file's frame rate, 0 when not known
 	err     error
 }
 
@@ -252,11 +254,12 @@ func (s *Service) Search(ctx context.Context, fileID int64, langs []string) Subt
 	if !out.Available {
 		return out
 	}
-	results, err := s.search(ctx, fileID, langs)
+	results, fps, err := s.search(ctx, fileID, langs)
 	if err != nil {
 		out.Error = err.Error()
 		return out
 	}
+	out.FileFPS = fps
 	have := map[string]string{}
 	if rows, err := s.q.ListDownloadedSubtitles(ctx, fileID); err == nil {
 		for _, r := range rows {
@@ -269,7 +272,7 @@ func (s *Service) Search(ctx context.Context, fileID int64, langs []string) Subt
 		id := strconv.FormatInt(r.FileID, 10)
 		out.Results = append(out.Results, OnlineSubtitle{
 			ID: id, Language: r.Language, Release: r.Release, HashMatch: r.HashMatch, HearingImpaired: r.HearingImpaired,
-			Forced: r.ForeignPartsOnly, Trusted: r.Trusted, AITranslated: r.AITranslated, Downloads: r.Downloads, TrackID: have[id],
+			Forced: r.ForeignPartsOnly, Trusted: r.Trusted, AITranslated: r.AITranslated, Downloads: r.Downloads, TrackID: have[id], FPS: r.FPS,
 		})
 	}
 	out.Quota = s.quota()
@@ -292,7 +295,7 @@ func searchKey(fileID int64, langs []string) string {
 	return strconv.FormatInt(fileID, 10) + "|" + strings.Join(langs, ",")
 }
 
-func (s *Service) search(ctx context.Context, fileID int64, langs []string) ([]opensubtitles.Result, error) {
+func (s *Service) search(ctx context.Context, fileID int64, langs []string) (results []opensubtitles.Result, fps float64, err error) {
 	key := searchKey(fileID, langs)
 	s.mu.Lock()
 	c := s.searches[key]
@@ -322,7 +325,7 @@ func (s *Service) search(ctx context.Context, fileID int64, langs []string) ([]o
 		go func() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
-			c.results, c.err = s.query(ctx, fileID, langs)
+			c.results, c.fps, c.err = s.query(ctx, fileID, langs)
 			c.at = time.Now()
 			close(c.done)
 		}()
@@ -331,20 +334,26 @@ func (s *Service) search(ctx context.Context, fileID int64, langs []string) ([]o
 	}
 	select {
 	case <-c.done:
-		return c.results, c.err
+		return c.results, c.fps, c.err
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, 0, ctx.Err()
 	}
 }
 
 // query asks the provider: by TMDB IDs when the file is matched, else by
-// its name, with the file's hash either way.
-func (s *Service) query(ctx context.Context, fileID int64, langs []string) ([]opensubtitles.Result, error) {
+// its name, with the file's hash either way. fps is the file's frame rate.
+func (s *Service) query(ctx context.Context, fileID int64, langs []string) (results []opensubtitles.Result, fps float64, err error) {
 	t, err := s.q.GetFileSubtitleTarget(ctx, fileID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	q := opensubtitles.Query{Languages: langs, MovieHash: s.hash(t.Path)}
+	name := strings.TrimSuffix(filepath.Base(t.Path), filepath.Ext(t.Path))
+	if t.Probe != nil {
+		if info, err := probe.Parse(*t.Probe); err == nil && len(info.Video) > 0 {
+			fps = info.Video[0].FrameRate
+		}
+	}
+	q := opensubtitles.Query{Languages: langs, MovieHash: s.hash(t.Path), FPS: fps, FileName: name}
 	switch {
 	case t.ShowTmdbID != nil:
 		q.ParentTMDBID, q.Season, q.Episode = *t.ShowTmdbID, deref(t.SeasonNumber), deref(t.EpisodeNumber)
@@ -354,13 +363,10 @@ func (s *Service) query(ctx context.Context, fileID int64, langs []string) ([]op
 			q.IMDBID = *t.MovieImdbID
 		}
 	default:
-		q.Query = strings.TrimSuffix(filepath.Base(t.Path), filepath.Ext(t.Path))
+		q.Query = name
 	}
-	results, err := s.provider.Search(ctx, q)
-	if len(results) > 30 {
-		results = results[:30]
-	}
-	return results, err
+	results, err = s.provider.Search(ctx, q)
+	return results[:min(len(results), 30)], fps, err
 }
 
 func deref(p *int64) int64 {
@@ -426,7 +432,9 @@ func (s *Service) download(ctx context.Context, fileID int64, resultID string, u
 		if _, statErr := os.Stat(row.Path); statErr == nil {
 			return row, nil
 		}
-		_ = s.q.DeleteDownloadedSubtitle(ctx, db.DeleteDownloadedSubtitleParams{ID: row.ID, MediaFileID: fileID})
+		if err := s.forget(ctx, fileID, row.ID); err != nil {
+			return db.DownloadedSubtitle{}, err
+		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return db.DownloadedSubtitle{}, err
 	}
@@ -452,7 +460,7 @@ func (s *Service) download(ctx context.Context, fileID int64, resultID string, u
 	}
 	row, err = s.q.InsertDownloadedSubtitle(ctx, db.InsertDownloadedSubtitleParams{
 		MediaFileID: fileID, Provider: Provider, ProviderFileID: resultID, Language: r.Language, Release: r.Release,
-		HearingImpaired: b2i(r.HearingImpaired), Forced: b2i(r.ForeignPartsOnly), HashMatch: b2i(r.HashMatch), Path: path, DownloadedBy: by,
+		HearingImpaired: b2i(r.HearingImpaired), Forced: b2i(r.ForeignPartsOnly), HashMatch: b2i(r.HashMatch), Fps: r.FPS, Path: path, DownloadedBy: by,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		// Kept meanwhile by a request this one did not share with; the
@@ -519,9 +527,28 @@ func (s *Service) Delete(ctx context.Context, fileID, id int64) error {
 	if err != nil {
 		return err
 	}
-	if err := s.q.DeleteDownloadedSubtitle(ctx, db.DeleteDownloadedSubtitleParams{ID: id, MediaFileID: fileID}); err != nil {
+	if err := s.forget(ctx, fileID, id); err != nil {
 		return err
 	}
 	_ = os.Remove(row.Path)
 	return nil
+}
+
+// forget deletes a downloaded subtitle's row, and with it what is kept of
+// the track: its timings and what was found of them. The next download can
+// be given the same ID, and would take them for its own.
+func (s *Service) forget(ctx context.Context, fileID, id int64) error {
+	key := TrackID(id)
+	return s.q.Transaction(ctx, func(q *db.Queries) error {
+		if err := q.DeleteDownloadedSubtitle(ctx, db.DeleteDownloadedSubtitleParams{ID: id, MediaFileID: fileID}); err != nil {
+			return err
+		}
+		if err := q.DeleteSubtitleTrackTimings(ctx, db.DeleteSubtitleTrackTimingsParams{FileID: fileID, TrackKey: key}); err != nil {
+			return err
+		}
+		if err := q.DeleteSubtitleCheck(ctx, db.DeleteSubtitleCheckParams{FileID: fileID, TrackKey: key}); err != nil {
+			return err
+		}
+		return q.DeleteSubtitleCorrections(ctx, db.DeleteSubtitleCorrectionsParams{FileID: fileID, TrackKey: key})
+	})
 }

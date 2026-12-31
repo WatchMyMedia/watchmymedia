@@ -191,7 +191,7 @@ done
 	if _, err := subs.Embedded(context.Background(), 1, video, 2, "webvtt"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := subs.Downloaded(context.Background(), 1, srt, "webvtt"); err != nil {
+	if _, err := subs.Outside(context.Background(), Sidecar{Path: srt, Codec: "subrip"}, "webvtt", Retime{}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(niceness)
@@ -218,7 +218,7 @@ func TestWindows1252Sidecar(t *testing.T) {
 		t.Fatal(err)
 	}
 	subs := NewSubtitles(ffmpeg, filepath.Join(dir, "subs"))
-	vtt, err := subs.Sidecar(context.Background(), 1, 0, Sidecar{Path: srt, Codec: "subrip"}, "webvtt")
+	vtt, err := subs.Outside(context.Background(), Sidecar{Path: srt, Codec: "subrip"}, "webvtt", Retime{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestTopCuesKeepTheirPlace(t *testing.T) {
 	subs := NewSubtitles(ffmpeg, filepath.Join(dir, "subs"))
 	t.Cleanup(subs.Close)
 
-	beside, err := subs.Sidecar(context.Background(), 1, 0, Sidecar{Path: srt, Codec: "subrip"}, "webvtt")
+	beside, err := subs.Outside(context.Background(), Sidecar{Path: srt, Codec: "subrip"}, "webvtt", Retime{})
 	if err != nil {
 		t.Fatal(err)
 	}

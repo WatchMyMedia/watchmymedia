@@ -210,10 +210,11 @@ sleep 30
 	}
 }
 
-// framecrc's lines give each packet's time in its stream's time base.
+// framecrc's lines give each packet's time in its stream's time base, and
+// its size.
 func TestFrameTimes(t *testing.T) {
-	var got []int64
-	f := &frameTimes{packet: func(us int64) { got = append(got, us) }}
+	var got, sizes []int64
+	f := &frameTimes{packet: func(us, size int64) { got, sizes = append(got, us), append(sizes, size) }}
 	for _, chunk := range []string{"#software: Lavf\n#tb 0: 1/1000\n#tb 1: 1/48000\n0,   0,   0,  42, 2357, 0x6b0e9f0b\n1,  1024,  1", "024, 1024, 6, 0x00000000\n0, 2000, 2040, 42, 99, 0x1\n2, 9, 9, 1, 1, 0x0\n"} {
 		if _, err := f.Write([]byte(chunk)); err != nil {
 			t.Fatal(err)
@@ -221,6 +222,9 @@ func TestFrameTimes(t *testing.T) {
 	}
 	if want := []int64{0, 21_333, 2_040_000}; !slices.Equal(got, want) {
 		t.Errorf("times = %v, want %v", got, want)
+	}
+	if want := []int64{2357, 6, 99}; !slices.Equal(sizes, want) {
+		t.Errorf("sizes = %v, want %v", sizes, want)
 	}
 }
 

@@ -29,6 +29,7 @@ import (
 	"watchmymedia/server/internal/people"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/probe"
+	"watchmymedia/server/internal/subcheck"
 )
 
 // Questions while watching: who is in this scene, what just happened, what
@@ -912,6 +913,22 @@ func sceneTracks(ctx context.Context, deps Deps, sc *scene) []sceneTrack {
 	}
 	row := sc.row
 	var out []sceneTrack
+	// At the timing the person has on screen: the version their play was
+	// given, else the one a play would get now.
+	var handed map[string]int64
+	if u, err := currentUser(ctx); err == nil {
+		handed = deps.handedSubtitles.last(u.ID, row.ID)
+	}
+	outside := func(t subcheck.Track) func(context.Context, int64, int64) ([]byte, bool, error) {
+		number, ok := handed[t.Key]
+		if !ok {
+			number = currentSubtitle
+		}
+		return func(ctx context.Context, _, _ int64) ([]byte, bool, error) {
+			b, err := deps.Subtitles.Outside(ctx, t.File, "webvtt", subtitleVersion(ctx, deps, row, t, number).Fix)
+			return b, true, err
+		}
+	}
 	if sc.info != nil {
 		for _, s := range sc.info.Subtitles {
 			if !playback.HasTextSubtitle(sc.info, s.Index) {
@@ -925,17 +942,11 @@ func sceneTracks(ctx context.Context, deps Deps, sc *scene) []sceneTrack {
 			}})
 		}
 	}
-	for n, side := range playback.SidecarsFor(deps.Sidecars, row.Path) {
-		out = append(out, sceneTrack{source: "file", language: side.Language, forced: side.Forced, read: func(ctx context.Context, _, _ int64) ([]byte, bool, error) {
-			b, err := deps.Subtitles.Sidecar(ctx, row.ID, n, side, "webvtt")
-			return b, true, err
-		}})
+	for _, side := range playback.SidecarsFor(deps.Sidecars, row.Path) {
+		out = append(out, sceneTrack{source: "file", language: side.Language, forced: side.Forced, read: outside(subcheck.Track{Key: subcheck.BesideKey(side), File: side})})
 	}
 	for _, d := range deps.OnlineSubtitles.List(ctx, row.ID) {
-		out = append(out, sceneTrack{source: "downloaded", language: d.Language, forced: d.Forced == 1, read: func(ctx context.Context, _, _ int64) ([]byte, bool, error) {
-			b, err := deps.Subtitles.Downloaded(ctx, d.ID, d.Path, "webvtt")
-			return b, true, err
-		}})
+		out = append(out, sceneTrack{source: "downloaded", language: d.Language, forced: d.Forced == 1, read: outside(subcheck.Download(d))})
 	}
 	return out
 }

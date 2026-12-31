@@ -461,6 +461,21 @@ type offlineRequest struct {
 	// FileID is the file downloaded, which the record's foreign key
 	// forgets when the file's row goes.
 	FileID int64 `json:"fileId"`
+	// Versions are the versions of the subtitles from outside the file the
+	// device was given, by the track's key, but for the ones as they came:
+	// what it fetches later is of the same ones.
+	Versions map[string]int64 `json:"subtitleVersions,omitempty"`
+}
+
+// versions are the versions of tracks a download keeps, each of them named.
+func (r offlineRequest) versions(tracks []playback.SubtitleTrack) map[string]int64 {
+	out := map[string]int64{}
+	for _, t := range tracks {
+		if t.External {
+			out[subtitleKey(t)] = r.Versions[subtitleKey(t)]
+		}
+	}
+	return out
 }
 
 func requestFileID(rec db.OfflineDownload) (int64, bool) {
@@ -645,7 +660,15 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 			return nil, huma.Error503ServiceUnavailable("transcoder not available")
 		}
 		size, _ := offlineSize(row, info.DurationMs, d)
-		stored, err := json.Marshal(offlineRequest{Request: req, FileID: row.ID})
+		withSubtitleVersions(ctx, deps, row, d.Subtitles, nil)
+		syncBurnIn(&d)
+		asked := offlineRequest{Request: req, FileID: row.ID, Versions: map[string]int64{}}
+		for _, t := range d.Subtitles {
+			if t.Version > 0 {
+				asked.Versions[subtitleKey(t)] = t.Version
+			}
+		}
+		stored, err := json.Marshal(asked)
 		if err != nil {
 			return nil, err
 		}
@@ -697,7 +720,7 @@ func registerOffline(h huma.API, r *chi.Mux, deps Deps) {
 				t.URL = fmt.Sprintf("%s/offline/%s/subtitles/%s.%s", Prefix, rec.PublicID, t.ID, subtitleExt(t.Format))
 			}
 		}
-		prepareSubtitles(deps, row, d)
+		prepareSubtitles(ctx, deps, row, info, d)
 		addMarkers(ctx, deps, row, info, &d)
 		d.ResumeMs = resumePoint(watchForFile(ctx, deps, u, row))
 		view := offlineView(rec, recordState{state: rec.State})

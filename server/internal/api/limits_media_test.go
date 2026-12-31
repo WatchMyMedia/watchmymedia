@@ -86,10 +86,14 @@ func TestLimitsMediaHiddenFileIsMissing(t *testing.T) {
 	sameAsMissing(t, w.member, method(http.MethodPost), at("/playback"), play, hidden)
 	sameAsMissing(t, w.member, method(http.MethodGet), at("/stream"), "", hidden)
 	sameAsMissing(t, w.member, method(http.MethodGet), at("/subtitles/s0.vtt"), "", hidden)
+	sameAsMissing(t, w.member, method(http.MethodGet), at("/subtitles/x0.vtt?v=1"), "", hidden)
 	sameAsMissing(t, w.member, method(http.MethodGet), at("/subtitles/search"), "", hidden)
 	sameAsMissing(t, w.member, method(http.MethodGet), at("/trickplay"), "", hidden)
 	sameAsMissing(t, w.member, method(http.MethodGet), at("/trickplay/v1/0.jpg"), "", hidden)
 	sameAsMissing(t, w.member, method(http.MethodPut), at("/subtitles/s0/timing"), `{"timingMs":500}`, hidden)
+	sameAsMissing(t, w.member, method(http.MethodPut), at("/subtitles/x0/timing?v=1"), `{"timingMs":500}`, hidden)
+	sameAsMissing(t, w.member, method(http.MethodPost), at("/subtitles/x0/sync"), "", hidden)
+	sameAsMissing(t, w.member, method(http.MethodPut), at("/subtitles/x0/sync"), `{"use":"original"}`, hidden)
 
 	// The file the member can see plays.
 	var d playback.Decision

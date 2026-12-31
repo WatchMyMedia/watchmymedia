@@ -10,55 +10,98 @@ import (
 )
 
 const deleteSharedSubtitleTiming = `-- name: DeleteSharedSubtitleTiming :exec
-DELETE FROM subtitle_timing WHERE file_id = ? AND track_key = ? AND user_id IS NULL
+DELETE FROM subtitle_timing WHERE file_id = ? AND track_key = ? AND base = ? AND user_id IS NULL
 `
 
 type DeleteSharedSubtitleTimingParams struct {
 	FileID   int64  `json:"file_id"`
 	TrackKey string `json:"track_key"`
+	Base     int64  `json:"base"`
 }
 
-// The timing saved for everyone for a track.
+// The timing saved for everyone for one version of a track.
 func (q *Queries) DeleteSharedSubtitleTiming(ctx context.Context, arg DeleteSharedSubtitleTimingParams) error {
-	_, err := q.db.ExecContext(ctx, deleteSharedSubtitleTiming, arg.FileID, arg.TrackKey)
+	_, err := q.db.ExecContext(ctx, deleteSharedSubtitleTiming, arg.FileID, arg.TrackKey, arg.Base)
 	return err
 }
 
 const deleteSubtitleTiming = `-- name: DeleteSubtitleTiming :exec
-DELETE FROM subtitle_timing WHERE file_id = ? AND track_key = ? AND user_id = ?
+DELETE FROM subtitle_timing WHERE file_id = ? AND track_key = ? AND base = ? AND user_id = ?
 `
 
 type DeleteSubtitleTimingParams struct {
 	FileID   int64  `json:"file_id"`
 	TrackKey string `json:"track_key"`
+	Base     int64  `json:"base"`
 	UserID   *int64 `json:"user_id"`
 }
 
-// A person's own timing for a track, whatever size it was saved for.
+// A person's own timing for one version of a track, whatever size of the
+// file it was saved for.
 func (q *Queries) DeleteSubtitleTiming(ctx context.Context, arg DeleteSubtitleTimingParams) error {
-	_, err := q.db.ExecContext(ctx, deleteSubtitleTiming, arg.FileID, arg.TrackKey, arg.UserID)
+	_, err := q.db.ExecContext(ctx, deleteSubtitleTiming,
+		arg.FileID,
+		arg.TrackKey,
+		arg.Base,
+		arg.UserID,
+	)
 	return err
 }
 
+const deleteSubtitleTrackTimings = `-- name: DeleteSubtitleTrackTimings :exec
+DELETE FROM subtitle_timing WHERE file_id = ? AND track_key = ?
+`
+
+type DeleteSubtitleTrackTimingsParams struct {
+	FileID   int64  `json:"file_id"`
+	TrackKey string `json:"track_key"`
+}
+
+// Everyone's timings for a track that is gone.
+func (q *Queries) DeleteSubtitleTrackTimings(ctx context.Context, arg DeleteSubtitleTrackTimingsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteSubtitleTrackTimings, arg.FileID, arg.TrackKey)
+	return err
+}
+
+const hasSharedSubtitleTiming = `-- name: HasSharedSubtitleTiming :one
+SELECT EXISTS (SELECT 1 FROM subtitle_timing WHERE file_id = ? AND track_key = ? AND file_size = ? AND user_id IS NULL)
+`
+
+type HasSharedSubtitleTimingParams struct {
+	FileID   int64  `json:"file_id"`
+	TrackKey string `json:"track_key"`
+	FileSize int64  `json:"file_size"`
+}
+
+// Whether an admin timed a track of the file, as it is now, for everyone.
+func (q *Queries) HasSharedSubtitleTiming(ctx context.Context, arg HasSharedSubtitleTimingParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasSharedSubtitleTiming, arg.FileID, arg.TrackKey, arg.FileSize)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertSubtitleTiming = `-- name: InsertSubtitleTiming :exec
-INSERT INTO subtitle_timing (user_id, file_id, track_key, timing_ms, file_size) VALUES (?, ?, ?, ?, ?)
+INSERT INTO subtitle_timing (user_id, file_id, track_key, base, timing_ms, file_size) VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertSubtitleTimingParams struct {
 	UserID   *int64 `json:"user_id"`
 	FileID   int64  `json:"file_id"`
 	TrackKey string `json:"track_key"`
+	Base     int64  `json:"base"`
 	TimingMs int64  `json:"timing_ms"`
 	FileSize int64  `json:"file_size"`
 }
 
-// user_id NULL saves it for everyone (never 0). Delete the track's row
+// user_id NULL saves it for everyone (never 0). Delete the version's row
 // first: there is one row a person and one shared row.
 func (q *Queries) InsertSubtitleTiming(ctx context.Context, arg InsertSubtitleTimingParams) error {
 	_, err := q.db.ExecContext(ctx, insertSubtitleTiming,
 		arg.UserID,
 		arg.FileID,
 		arg.TrackKey,
+		arg.Base,
 		arg.TimingMs,
 		arg.FileSize,
 	)
@@ -66,7 +109,7 @@ func (q *Queries) InsertSubtitleTiming(ctx context.Context, arg InsertSubtitleTi
 }
 
 const listSubtitleTimings = `-- name: ListSubtitleTimings :many
-SELECT user_id, track_key, timing_ms FROM subtitle_timing
+SELECT user_id, track_key, base, timing_ms FROM subtitle_timing
 WHERE file_id = ?1 AND file_size = ?2
     AND (user_id = ?3 OR user_id IS NULL)
 `
@@ -80,11 +123,13 @@ type ListSubtitleTimingsParams struct {
 type ListSubtitleTimingsRow struct {
 	UserID   *int64 `json:"user_id"`
 	TrackKey string `json:"track_key"`
+	Base     int64  `json:"base"`
 	TimingMs int64  `json:"timing_ms"`
 }
 
 // A person's own timings and the shared ones for a file as it is now: rows
-// saved for another size of the file are left out.
+// saved for another size of the file are left out. Each belongs to one
+// version of its track (base).
 func (q *Queries) ListSubtitleTimings(ctx context.Context, arg ListSubtitleTimingsParams) ([]ListSubtitleTimingsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSubtitleTimings, arg.FileID, arg.FileSize, arg.UserID)
 	if err != nil {
@@ -94,7 +139,12 @@ func (q *Queries) ListSubtitleTimings(ctx context.Context, arg ListSubtitleTimin
 	items := []ListSubtitleTimingsRow{}
 	for rows.Next() {
 		var i ListSubtitleTimingsRow
-		if err := rows.Scan(&i.UserID, &i.TrackKey, &i.TimingMs); err != nil {
+		if err := rows.Scan(
+			&i.UserID,
+			&i.TrackKey,
+			&i.Base,
+			&i.TimingMs,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

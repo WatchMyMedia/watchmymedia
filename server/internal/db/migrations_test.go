@@ -1528,3 +1528,87 @@ func TestMigrationFeaturesSeen(t *testing.T) {
 		t.Errorf("after going back, %d columns (%v)", n, err)
 	}
 }
+
+// The timings people saved until now were made on subtitles as they came,
+// and a person can have one more for each version the server makes. Going
+// back keeps the first and drops the others, which the old server would
+// have added to the wrong times.
+func TestMigrationSubtitleChecks(t *testing.T) {
+	t.Parallel()
+	p, q := migrateTo(t, 77)
+	ctx := t.Context()
+	exec := func(query string, args ...any) error {
+		_, err := q.db.ExecContext(ctx, query, args...)
+		return err
+	}
+	must := func(query string, args ...any) {
+		t.Helper()
+		if err := exec(query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	user := insertUser(t, q, "Casey", 0)
+	must(`INSERT INTO libraries (id, type, name, path) VALUES (1, 'movie', 'Movies', '/fictional')`)
+	must(`INSERT INTO media_files (id, library_id, path, size, mtime, added_at, parsed, last_seen_at) VALUES (1, 1, '/fictional/The Quiet Station.mkv', 5, 'x', 'x', '{}', 'x')`)
+	must(`INSERT INTO downloaded_subtitles (media_file_id, provider, provider_file_id, language, release, path) VALUES (1, 'opensubtitles', '7', 'en', 'r', '/fictional/7.srt')`)
+	must(`INSERT INTO subtitle_timing (user_id, file_id, track_key, timing_ms, file_size) VALUES (?, 1, 'd1', 1500, 5), (NULL, 1, 'd1', 900, 5)`, user)
+	timings := func() string {
+		t.Helper()
+		rows, err := q.db.QueryContext(ctx, `SELECT timing_ms FROM subtitle_timing ORDER BY timing_ms`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		var out []int64
+		for rows.Next() {
+			var ms int64
+			if err := rows.Scan(&ms); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, ms)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(out)
+	}
+
+	if _, err := p.UpTo(ctx, 78); err != nil {
+		t.Fatal(err)
+	}
+	var base, fps float64
+	if err := q.db.QueryRowContext(ctx, `SELECT max(t.base), max(d.fps) FROM subtitle_timing t, downloaded_subtitles d`).Scan(&base, &fps); err != nil || base != 0 || fps != 0 {
+		t.Fatalf("what was kept: base %v, fps %v, %v", base, fps, err)
+	}
+	must(`INSERT INTO subtitle_timing (user_id, file_id, track_key, base, timing_ms, file_size) VALUES (?, 1, 'd1', 1, 200, 5), (NULL, 1, 'd1', 1, 100, 5)`, user)
+	for _, owner := range []any{user, nil} {
+		if exec(`INSERT INTO subtitle_timing (user_id, file_id, track_key, base, timing_ms, file_size) VALUES (?, 1, 'd1', 1, 300, 5)`, owner) == nil {
+			t.Errorf("a second timing of one version for %v", owner)
+		}
+	}
+	must(`INSERT INTO subtitle_corrections (file_id, track_key, base, speed, shift_ms, subtitle_size, subtitle_mtime) VALUES (1, 'd1', 1, 1.0427, 2000, 1, 1)`)
+	must(`INSERT INTO subtitle_checks (file_id, track_key, file_size, subtitle_size, subtitle_mtime, method, answer, base) VALUES (1, 'd1', 5, 1, 1, 1, 'corrected', 1)`)
+	if got := timings(); got != "[100 200 900 1500]" {
+		t.Errorf("timings = %s", got)
+	}
+
+	if _, err := p.DownTo(ctx, 77); err != nil {
+		t.Fatal(err)
+	}
+	if got := timings(); got != "[900 1500]" {
+		t.Errorf("timings after going back = %s", got)
+	}
+	if exec(`INSERT INTO subtitle_timing (user_id, file_id, track_key, timing_ms, file_size) VALUES (NULL, 1, 'd1', 1, 5)`) == nil {
+		t.Error("two shared timings for one track after going back")
+	}
+	if _, err := p.UpTo(ctx, 78); err != nil {
+		t.Fatal(err)
+	}
+	// What was found goes with the file.
+	must(`INSERT INTO subtitle_checks (file_id, track_key, file_size, subtitle_size, subtitle_mtime, method, answer) VALUES (1, 'd1', 5, 1, 1, 1, 'not_this')`)
+	must(`DELETE FROM media_files WHERE id = 1`)
+	var left int
+	if err := q.db.QueryRowContext(ctx, `SELECT count(*) FROM subtitle_checks`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d checks left of a file that is gone, %v", left, err)
+	}
+}

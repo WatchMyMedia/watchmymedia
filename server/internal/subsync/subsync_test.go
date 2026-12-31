@@ -188,3 +188,25 @@ func TestCheckSampledReadsLittle(t *testing.T) {
 		t.Errorf("lines are up to %.0f ms out", w)
 	}
 }
+
+// BenchmarkCheck times a check of a feature film's subtitle, about 1,600
+// lines, which runs while the film is starting.
+func BenchmarkCheck(b *testing.B) {
+	truth := lines(1, film)
+	ref := noisy(truth, 3, 0.9, 0.1, 60)
+	slow := make([]int64, len(truth))
+	for i, s := range truth {
+		slow[i] = int64(float64(s) * 23.976 / 25)
+	}
+	for _, c := range []struct {
+		name string
+		sub  []int64
+	}{{"in step", truth}, {"another frame rate", slow}, {"another film", lines(9, film)}} {
+		b.Run(c.name, func(b *testing.B) {
+			for b.Loop() {
+				Check(c.sub, ref, whole(film), Lines)
+			}
+			b.ReportMetric(float64(len(c.sub)), "lines")
+		})
+	}
+}
