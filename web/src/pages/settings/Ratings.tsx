@@ -209,7 +209,7 @@ function MdblistKeyDialog({ replacing, onClose, onSaved }: { replacing: boolean;
 function FetchSection({ s, state, overview, now }: { s: Settings; state: RatingsState; overview?: Overview; now: number }) {
   const go = useGo()
   const update = useUpdateSettings()
-  const note = useInstantSave()
+  const note = useInstantSave<boolean>()
   const on = !!s.ratingsEnabled
   return (
     <Section title="Review scores" setting="ratings-fetch">
@@ -218,7 +218,7 @@ function FetchSection({ s, state, overview, now }: { s: Settings; state: Ratings
           title="Fetch review scores"
           detail="When this is on, the server sends MDBList the TMDB id of every movie and show in your libraries, and again as scores go stale, so MDBList can see what your libraries hold. Nothing about who watches what is sent."
           control={on
-            ? <Switch label="Fetch review scores" checked={on} disabled={note.state.status === 'saving'} onChange={(next) => { const save = fetchingSave(next); void note.run(() => update.mutateAsync(save.body), save.saved) }} />
+            ? <Switch label="Fetch review scores" checked={note.shown(on)} disabled={note.state.status === 'saving'} onChange={(next) => { const save = fetchingSave(next); void note.run(() => update.mutateAsync(save.body), save.saved, { value: next }) }} />
             // Just turned off here, the button takes the switch's focus.
             : <Button small autoFocus={note.state.status === 'saved'} onClick={() => go(turnOnHref)}>Turn on…</Button>}
         >

@@ -108,7 +108,7 @@ describe('listNames and the leave check’s words', () => {
 })
 
 describe('Saving several drafts', () => {
-  const why = (error: unknown) => (error instanceof Error && error.message === 'cancelled' ? null : (error as Error).message)
+  const why = (error: unknown) => (error instanceof Error && error.message === 'canceled' ? null : (error as Error).message)
 
   it('saves each in order and says what the one change did', async () => {
     const order: string[] = []
@@ -138,9 +138,9 @@ describe('Saving several drafts', () => {
     expect(runAfter(outcome)).toEqual({ status: 'failed', saved: ['A', 'C'], failed: [{ name: 'B', why: 'The server didn’t answer.' }] })
   })
 
-  it('stops without a word when the password dialog is cancelled, and doesn’t open it again', async () => {
+  it('stops without a word when the password dialog is canceled, and doesn’t open it again', async () => {
     const order: string[] = []
-    const outcome = await saveDrafts([{ name: 'A' }, { name: 'B' }, { name: 'C' }], async (d) => { order.push(d.name); if (d.name === 'B') throw new Error('cancelled') }, why)
+    const outcome = await saveDrafts([{ name: 'A' }, { name: 'B' }, { name: 'C' }], async (d) => { order.push(d.name); if (d.name === 'B') throw new Error('canceled') }, why)
     expect(order).toEqual(['A', 'B'])
     expect(outcome).toEqual({ saved: [{ name: 'A', said: undefined, read: undefined }], failed: [], stopped: true })
     expect(allSaved(outcome)).toBe(false)

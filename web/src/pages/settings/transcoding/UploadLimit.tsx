@@ -19,7 +19,7 @@ const LEDE = 'How much of your internet upload the server may use for people awa
 /** Said by the page and the bar when another admin saved a limit while this one was being changed. */
 const MEANWHILE = 'Someone else changed this while you were here'
 
-/** Why a save was refused; null when the password dialog was cancelled, which says nothing. */
+/** Why a save was refused; null when the password dialog was canceled, which says nothing. */
 const refusal = (error: unknown) => (visibleConfirmationError(error) ? uploadSaveError(error, errorText) : null)
 
 /** Remote upload limit: one draft, whose save asks for the password away from home. */

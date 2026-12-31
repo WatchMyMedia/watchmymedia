@@ -35,7 +35,7 @@ export type DraftOptions = {
   saved?: string
   /** Something only a choice settles, with the ways out as the bar's buttons. */
   problem?: { why: string; fixes: DraftFix[] } | false | null
-  /** The bar's line for a refusal the page words itself. Null says nothing, as a cancelled password dialog does; nothing returned leaves it to the usual words. */
+  /** The bar's line for a refusal the page words itself. Null says nothing, as a canceled password dialog does; nothing returned leaves it to the usual words. */
   why?: (error: unknown) => string | null | undefined
 }
 

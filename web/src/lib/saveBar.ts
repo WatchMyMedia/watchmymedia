@@ -136,14 +136,14 @@ export type Saved = void | undefined | false | { said?: string; read?: boolean }
 export type SaveOutcome = {
   saved: { name: string; said?: string; read?: boolean }[]
   failed: { name: string; why: string }[]
-  /** A draft stopped the run without a word: a mistake the page shows, or a password dialog that was cancelled. */
+  /** A draft stopped the run without a word: a mistake the page shows, or a password dialog that was canceled. */
   stopped: boolean
 }
 
 /**
  * Saves each draft in order. One that is refused is kept and named, and the
  * rest still go. One that stops without a word (its `why` is null: the
- * password dialog was cancelled) ends the run there, so the dialog isn't
+ * password dialog was canceled) ends the run there, so the dialog isn't
  * opened again for the next.
  */
 export async function saveDrafts<D extends { name: string; said?: string }>(

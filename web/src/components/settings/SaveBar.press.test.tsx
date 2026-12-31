@@ -150,7 +150,7 @@ describe('The save bar, from a page that only declares its drafts', () => {
     expect(barWords()).toBe('Saved')
   })
 
-  it('says nothing when the password dialog is cancelled, and keeps the draft', async () => {
+  it('says nothing when the password dialog is canceled, and keeps the draft', async () => {
     const d = await page()
     await type(d.input(ADDRESS), 'tv.example.net')
     refuse[ADDRESS] = new ConfirmationCancelled()

@@ -9,7 +9,7 @@ import { CommandLine } from '../../../components/CommandLine'
 import { ConfirmDialog } from '../../../components/settings/Dialogs'
 import { Button, Card, Field, GuardedCaption, HubPage, ItemRow, LoadingRows, Message, NextStep, Pill, SaveNote, Section, Switch, fieldInput } from '../../../components/settings/Frame'
 import { Changed, SavedLine } from '../../../components/settings/SaveBar'
-import { saveOnEnter, useDraft } from '../../../components/settings/drafts'
+import { dismissSaved, saveOnEnter, useDraft } from '../../../components/settings/drafts'
 import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { formatBytes, formatDate, relativeTime } from '../../../lib/format'
 import { generalLede, generalNextStep, removeKeyWords, serverNameError, tmdbDoneLine } from '../../../lib/generalSettings'
@@ -145,7 +145,7 @@ function AwayAddressSection({ s }: { s: Settings }) {
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-neutral-300">
             {offer && <>
               <span className="[overflow-wrap:anywhere]">You’re at {typedForm(here)} now.</span>
-              <Button small guarded disabled={once.state.status === 'saving'} onClick={() => void once.run(() => keep(here), LINKS_USE_IT)}>Use this address</Button>
+              <Button small guarded disabled={once.state.status === 'saving'} onClick={() => { dismissSaved(); void once.run(() => keep(here), LINKS_USE_IT) }}>Use this address</Button>
               <GuardedCaption />
             </>}
             <SaveNote state={once.state} />
@@ -198,7 +198,7 @@ function TmdbSection({ s, onRemoved }: { s: Settings; onRemoved: (line: string) 
 
 function TrailersSection({ s }: { s: Settings }) {
   const update = useUpdateSettings()
-  const save = useInstantSave()
+  const save = useInstantSave<boolean>()
   const on = s.trailersYouTube !== false
   return (
     <Section title="Trailers" setting="trailers">
@@ -208,8 +208,8 @@ function TrailersSection({ s }: { s: Settings }) {
           detail={save.state.status === 'idle'
             ? 'Movie pages offer the trailer TMDB lists, played in YouTube’s player. Google sees the viewer’s address while one plays. Trailer files in your movie folders play either way.'
             : <SaveNote state={save.state} />}
-          control={<Switch label="Trailers from YouTube" checked={on} disabled={save.state.status === 'saving'}
-            onChange={(next) => void save.run(() => update.mutateAsync({ trailersYouTube: next }), next ? 'Trailers are looked up every 6 hours and play from YouTube.' : 'Movie pages no longer offer YouTube trailers. Trailer files still play.')} />}
+          control={<Switch label="Trailers from YouTube" checked={save.shown(on)} disabled={save.state.status === 'saving'}
+            onChange={(next) => void save.run(() => update.mutateAsync({ trailersYouTube: next }), next ? 'Trailers are looked up every 6 hours and play from YouTube.' : 'Movie pages no longer offer YouTube trailers. Trailer files still play.', { value: next })} />}
         />
       </Card>
     </Section>

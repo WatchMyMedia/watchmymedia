@@ -55,7 +55,7 @@ const IDLE: SaveState<never> = { status: 'idle' }
  * Choices that save at once, each reporting in its own row (`SaveNote`), by
  * its key: only that row waits. It says Saving… and shows the new value, then
  * ✓ Saved with what it did, or why it failed, with the control back where it
- * was. Cancelling the password dialog says nothing.
+ * was. Canceling the password dialog says nothing.
  */
 export function useInstantSaves<T = unknown>() {
   const [rows, setRows] = useState<Partial<Record<string, SaveState<T>>>>({})
