@@ -1,6 +1,5 @@
 package media.watchmy.client.mobile.settings
 
-import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -53,7 +52,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -99,6 +97,7 @@ import media.watchmy.client.model.webServerTab
 import media.watchmy.client.ui.Inter
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.WmmIcons
+import media.watchmy.client.ui.components.rememberReducedMotion
 
 // Search settings on the phone and the tablet: the field at the top of the
 // menu, the menu filtered under it, and a match opening its page with the
@@ -302,13 +301,6 @@ private const val RING_MS = 2_000L
 
 /** How long a page opened at a setting keeps it in the middle while what is above it loads. */
 private const val SETTLE_NS = 1_500_000_000L
-
-/** Whether the person has turned animations off (Remove animations, or an animator scale of 0). */
-@Composable
-internal fun rememberReducedMotion(): Boolean {
-    val context = LocalContext.current
-    return remember(context) { runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
-}
 
 /** The typed letters marked in [text]: bold, gold and underlined, so the mark never rests on colour alone. */
 internal fun markedText(text: Marked): AnnotatedString = buildAnnotatedString {

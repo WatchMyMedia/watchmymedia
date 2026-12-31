@@ -1,6 +1,5 @@
 package media.watchmy.client.ui.components
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.InfiniteRepeatableSpec
 import androidx.compose.animation.core.animateFloat
@@ -73,8 +72,7 @@ class Sheen internal constructor(private val state: State<Float>?) {
 /** A [Sheen] that sweeps once every [periodMs] (1.6 s on the phone, 1.8 s on the TV), or none with animations off. */
 @Composable
 fun rememberSheen(periodMs: Int): Sheen {
-    val moving = remember { ValueAnimator.areAnimatorsEnabled() }
-    if (!moving) return Sheen.Still
+    if (rememberReducedMotion()) return Sheen.Still
     val transition = rememberInfiniteTransition(label = "sheen")
     val spec: InfiniteRepeatableSpec<Float> = infiniteRepeatable(tween(periodMs, easing = FastOutSlowInEasing))
     val offset = transition.animateFloat(-1f, 1f, spec, label = "sheenOffset")

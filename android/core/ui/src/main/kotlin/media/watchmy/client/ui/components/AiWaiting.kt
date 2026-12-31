@@ -1,6 +1,5 @@
 package media.watchmy.client.ui.components
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -78,8 +77,7 @@ class AiWaitMotion internal constructor(private val clock: State<Float>?) {
 /** An [AiWaitMotion] that runs while it is composed, or [AiWaitMotion.Still] with the device's animations off, as the skeletons' [rememberSheen] does. */
 @Composable
 fun rememberAiWaitMotion(): AiWaitMotion {
-    val moving = remember { ValueAnimator.areAnimatorsEnabled() }
-    if (!moving) return AiWaitMotion.Still
+    if (rememberReducedMotion()) return AiWaitMotion.Still
     val transition = rememberInfiniteTransition(label = "aiWait")
     val clock = transition.animateFloat(
         0f,
