@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url":"https://tv.example.net/"}
 import { beforeEach, describe, expect, it } from 'vitest'
-import { draw, fakeServer, key, leave, person, press, settle, type, saveBar, isOff } from '../../../testing/press'
+import { draw, fakeServer, held, key, leave, person, press, settle, type, saveBar, isOff } from '../../../testing/press'
 import { SaveBarHost } from '../../../components/settings/SaveBar'
 import { GeneralHub } from './Hub'
 
@@ -79,6 +79,21 @@ describe('Settings › General: the server’s name', () => {
     await type(d.input(NAME), 'loft')
     await key(d.input(NAME), 'Enter')
     expect(puts()).toEqual([{ serverName: 'loft' }])
+  })
+
+  it('holds each field still while it saves, so nothing typed meanwhile is dropped', async () => {
+    const { d, server } = await page()
+    for (const [field, text] of [[NAME, 'loft'], [LABEL, 'tv.example.org']] as const) {
+      await type(d.input(field), text)
+      const reply = held()
+      server.waitsFor = reply.wait
+      await key(d.input(field), 'Enter')
+      expect(bar()).toContain('Saving…')
+      expect(d.input(field).readOnly).toBe(true)
+      await reply.go()
+      expect(bar()).toContain('Saved')
+      expect(d.input(field).readOnly).toBe(false)
+    }
   })
 
   it('shares one bar with the address, and one press of Save sends both, the name first', async () => {

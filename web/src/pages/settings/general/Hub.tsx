@@ -77,7 +77,7 @@ function ServerNameSection({ s }: { s: Settings }) {
       <Card padded>
         <div className="max-w-md">
           <Field label={<>Name <Changed when={dirty} /></>} hint="What the apps call this server when they find it on your network. Empty uses the computer’s name. Up to 63 characters." error={mistake}>
-            {(p) => <input {...p} value={value} maxLength={63} placeholder={s.serverNameDefault} onChange={(e) => setTyped(e.target.value)} onKeyDown={saveOnEnter} className={fieldInput} />}
+            {(p) => <input {...p} value={value} maxLength={63} placeholder={s.serverNameDefault} readOnly={update.isPending} onChange={(e) => setTyped(e.target.value)} onKeyDown={saveOnEnter} className={fieldInput} />}
           </Field>
         </div>
         <SavedLine draft={draft} />
@@ -133,7 +133,7 @@ function AwayAddressSection({ s }: { s: Settings }) {
             hint="The address that reaches this server from anywhere. The links you send people use it. Leave it empty if nobody watches from outside your home."
             error={mistake ? ADDRESS_MISTAKE : undefined}>
             {(p) => <input {...p} ref={field} type="text" inputMode="url" value={value} maxLength={2048} placeholder="tv.example.net" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-              onChange={(e) => { once.reset(); setChecked(false); setTyped(e.target.value) }} onKeyDown={saveOnEnter} onBlur={() => setChecked(true)} className={fieldInput} />}
+              readOnly={update.isPending} onChange={(e) => { once.reset(); setChecked(false); setTyped(e.target.value) }} onKeyDown={saveOnEnter} onBlur={() => setChecked(true)} className={fieldInput} />}
           </Field>
         </div>
         <div role="status">

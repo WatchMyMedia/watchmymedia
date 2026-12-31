@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { SaveBarHost } from '../../components/settings/SaveBar'
 import { orderSave } from '../../lib/ratingsActions'
-import { draw, fakeServer, press, saveBar } from '../../testing/press'
+import { draw, fakeServer, held, press, saveBar } from '../../testing/press'
 import { RatingsSettings } from './Ratings'
 
 // Scores to show pressed, against a stand-in server that keeps the order it
@@ -81,5 +81,23 @@ describe('Settings › Ratings: Scores to show', () => {
     const kept = orderSave(['imdb', 'tomatoes'])
     expect(puts()).toEqual([kept.body, kept.body])
     expect(bar()).toBe(`Saved ${kept.saved}`)
+  })
+
+  it('holds the ticks and the arrows still while it saves, so nothing changed meanwhile is dropped', async () => {
+    const { d, s } = await page()
+    await press(d.button('Move IMDb up'))
+    const reply = held()
+    s.on('PUT', '/api/settings', async ({ body }) => {
+      await reply.wait
+      return { status: 200, body: { listsMdblistConfigured: true, ratingsEnabled: true, ...(body as object) } }
+    })
+    await press(d.button('Save'))
+    expect(bar()).toContain('Saving…')
+    expect([box('imdb'), box('tomatoes'), box('letterboxd')].map((b) => b.disabled)).toEqual([true, true, true])
+    expect([...section().querySelectorAll<HTMLButtonElement>('[data-dir]')].every((b) => b.disabled)).toBe(true)
+    await reply.go()
+    expect(bar()).toBe(`Saved ${orderSave(['imdb', 'tomatoes']).saved}`)
+    expect(box('letterboxd').disabled).toBe(false)
+    expect([...section().querySelectorAll<HTMLButtonElement>('[data-dir]')].some((b) => !b.disabled)).toBe(true)
   })
 })

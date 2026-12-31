@@ -408,7 +408,11 @@ the user asks in this conversation; see Authority in the root file.
   draft: what is unsaved, Saving…, Saved and what that did, or Not saved, why
   and the fix; it asks before leaving and saves on Ctrl+S or ⌘S. A control
   that differs from what is saved carries `Changed`, the thing saved keeps
-  `SavedLine`, and a one-line field saves on Enter with `saveOnEnter`. A
+  `SavedLine`, and a one-line field saves on Enter with `saveOnEnter`. The
+  bar says a refusal, once: a page that has more to add draws its `Message`
+  with `quiet`, and draws none that only repeats it. A draft's controls are
+  `readOnly` or `disabled` while it saves, so nothing changed under the save
+  is dropped when it lands. What a save left to say goes with its page. A
   task's footer, a dialog, and a field with its own button beside it keep
   their buttons, and a task keeps `LeaveCheck`. What the bar says in each
   state is in `src/lib/saveBar.ts`. The bar's code stays out of the first

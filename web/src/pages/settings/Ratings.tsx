@@ -260,6 +260,8 @@ function SourcesSection({ s, state, overview }: { s: Settings; state: RatingsSta
   })
   const { chosen, others } = sourceRows(sources, order)
   const fetching = state === 'fetching'
+  // Held still while it saves: a tick or a move made under the save would be dropped when the save lands.
+  const busy = update.isPending
   // After a move, focus stays on the arrow that moved the source, or the other one at either end.
   const list = useRef<HTMLDivElement>(null)
   const refocus = useRef<{ source: string; dir: 'up' | 'down' } | null>(null)
@@ -293,11 +295,11 @@ function SourcesSection({ s, state, overview }: { s: Settings; state: RatingsSta
           <div ref={list}>
             {chosen.map((src, i) => (
               <div key={src.source} data-source={src.source} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-2.5">
-                <SourceName label={src.label} detail={sourceDetail(src)} checked disabled={chosen.length === 1} onChange={() => setEdited(chooseSource(order, src.source, false))} />
+                <SourceName label={src.label} detail={sourceDetail(src)} checked disabled={busy || chosen.length === 1} onChange={() => setEdited(chooseSource(order, src.source, false))} />
                 <span className="text-sm text-neutral-300 tabular-nums">{coverageWords(src.titles, fetching)}</span>
                 <span className="flex gap-2">
-                  <IconButton data-dir="up" icon="arrow-up" size={16} tip="below-end" label={`Move ${src.label} up`} disabled={i === 0} onClick={() => move(src.source, src.label, -1)} className={square} />
-                  <IconButton data-dir="down" icon="arrow-down" size={16} tip="below-end" label={`Move ${src.label} down`} disabled={i === chosen.length - 1} onClick={() => move(src.source, src.label, 1)} className={square} />
+                  <IconButton data-dir="up" icon="arrow-up" size={16} tip="below-end" label={`Move ${src.label} up`} disabled={busy || i === 0} onClick={() => move(src.source, src.label, -1)} className={square} />
+                  <IconButton data-dir="down" icon="arrow-down" size={16} tip="below-end" label={`Move ${src.label} down`} disabled={busy || i === chosen.length - 1} onClick={() => move(src.source, src.label, 1)} className={square} />
                 </span>
               </div>
             ))}
@@ -306,7 +308,7 @@ function SourcesSection({ s, state, overview }: { s: Settings; state: RatingsSta
                 <h4 className="px-5 pt-2.5 pb-1 text-xs font-semibold tracking-[.06em] text-dim uppercase">Not shown</h4>
                 {others.map((src) => (
                   <div key={src.source} data-source={src.source} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-1.5">
-                    <SourceName label={src.label} detail={sourceDetail(src)} checked={false} onChange={() => setEdited(chooseSource(order, src.source, true))} />
+                    <SourceName label={src.label} detail={sourceDetail(src)} checked={false} disabled={busy} onChange={() => setEdited(chooseSource(order, src.source, true))} />
                     <span className="text-sm text-neutral-300 tabular-nums sm:mr-[100px]">{coverageWords(src.titles, fetching)}</span>
                   </div>
                 ))}
