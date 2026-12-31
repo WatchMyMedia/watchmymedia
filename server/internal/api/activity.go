@@ -27,7 +27,7 @@ import (
 	"watchmymedia/server/internal/upload"
 )
 
-// ActivityConfig reads the Activity settings, with Tautulli's defaults.
+// ActivityConfig reads the Activity settings, over activity.DefaultConfig.
 func ActivityConfig(ctx context.Context, store *settings.Store) activity.Config {
 	c := activity.DefaultConfig()
 	if store == nil {

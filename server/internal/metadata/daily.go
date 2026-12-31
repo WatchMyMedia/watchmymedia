@@ -85,8 +85,8 @@ const futureSlack = 14 * 24 * time.Hour
 
 // linkByDate finds the episode that aired on the file's date, or on either
 // reading of a date that could be day first or month first. When several
-// aired that day, the episode title in the name picks one, as Kodi does,
-// then "Part 2" picks the second, as Sonarr does; otherwise a person picks.
+// aired that day, the episode title in the name picks one, then
+// "Part 2" picks the second; otherwise a person picks.
 func (m *Matcher) linkByDate(ctx context.Context, lib db.Library, tmdbID int, g parser.Guess) ([]int64, error) {
 	show, err := m.ensureShow(ctx, lib, tmdbID)
 	if err != nil {

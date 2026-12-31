@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 /**
  * "Skip Intro" and friends. Mount it keyed by segment so each segment gets
  * a fresh timer: it shows for 8 seconds, then hides until the player's
- * controls are showing again (as Jellyfin does). With `autoAfterMs` it fills
+ * controls are showing again. With `autoAfterMs` it fills
  * up over that time and skips by itself, unless clicked first.
  */
 export function SkipButton({ label, controlsVisible, autoAfterMs, onSkip }: { label: string; controlsVisible: boolean; autoAfterMs?: number; onSkip: () => void }) {

@@ -59,7 +59,7 @@ type Peak struct {
 	Converted *int `json:"converted,omitempty" required:"false" doc:"The overall peak only: how many of its streams were not played directly (API level 34)."`
 }
 
-// Peaks splits peak concurrency by stream mode, as Tautulli does.
+// Peaks splits peak concurrency by stream mode.
 type Peaks struct {
 	All       Peak `json:"all"`
 	Direct    Peak `json:"direct"`

@@ -381,7 +381,7 @@ func TestEpisodeRanges(t *testing.T) {
 	}
 }
 
-// IDs in folder and file names, in the styles Plex, Jellyfin and Kodi use.
+// IDs in folder and file names, in the styles libraries commonly use.
 // Their digits are never read as a year or an episode.
 func TestIDTags(t *testing.T) {
 	cases := []struct {

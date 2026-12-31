@@ -1677,8 +1677,8 @@ fails, `tenBitOnCPU` keeps such sources off the GPU chain. When MPP
 can't start, the probe's diagnostic names the devices it needs
 (`/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap`, `/dev/dri`, and
 `/dev/mali0` for tone mapping) and Docker's `--security-opt
-systempaths=unconfined` and `apparmor=unconfined`, as Jellyfin's guide for
-these boards does; `deploy/entrypoint.sh` gives the server's user the
+systempaths=unconfined` and `apparmor=unconfined`, which these boards
+need; `deploy/entrypoint.sh` gives the server's user the
 groups of those nodes as it does for `/dev/dri`. Admins can choose it too:
 the web's Choose an encoder lists Rockchip on Linux where ffmpeg has an
 `_rkmpp` encoder (only the arm64 build does), or when it is the saved choice.
