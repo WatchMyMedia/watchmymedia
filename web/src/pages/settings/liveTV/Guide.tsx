@@ -146,8 +146,7 @@ export function GuidePage() {
   const go = useGo()
   const guide = useGuideSettings()
   const crumbs = settingsCrumbs('live-tv', { label: 'Guide listings' })
-  const tmdb = useInstantSave()
-  const [tmdbPending, setTmdbPending] = useState<boolean | null>(null)
+  const tmdb = useInstantSave<boolean>()
   const save = useGuideMutation(({ enabled, tmdb }: { enabled: boolean; tmdb: boolean }) => setLiveGuide(enabled, tmdb, guide.data?.email ?? ''))
   const refresh = useLiveMutation(refreshLiveGuide)
   const [confirmOff, setConfirmOff] = useState(false)
@@ -173,11 +172,6 @@ export function GuidePage() {
   const lede = status.lastSuccessAt
     ? `Fetched ${relativeTime(status.lastSuccessAt)}${status.listedThrough ? ` · listings through ${when(status.listedThrough)}` : ''}`
     : 'Not fetched yet'
-  const flipTmdb = async (on: boolean) => {
-    setTmdbPending(on)
-    await tmdb.run(() => save.mutateAsync({ enabled: true, tmdb: on }), 'Every program is looked up again.')
-    setTmdbPending(null)
-  }
   const refreshWords = refresh.isError ? guideRefreshError(refresh.error) : null
   return (
     <HubPage crumbs={crumbs} title="Guide listings" lede={lede} pill={{ tone: shown.tone, label: shown.tone === 'ok' ? 'On' : shown.label }}>
@@ -186,7 +180,7 @@ export function GuidePage() {
           detail={`${status.refreshesLeft} of ${GUIDE_REFRESHES_A_DAY} left today. Listings refresh by themselves about once a day${status.nextAt ? `; next about ${when(status.nextAt)}` : ''}.`}
           control={<Button small busy={refresh.isPending || status.state === 'fetching'} busyLabel="Fetching…" disabled={shown.busy || status.refreshesLeft <= 0} onClick={() => refresh.mutate()}>Refresh now</Button>} />
         <ItemRow title="TMDB pictures" detail="Fill in pictures the listings don’t have. Changing this looks every program up again."
-          control={<Switch checked={tmdbPending ?? data.tmdb} disabled={tmdb.state.status === 'saving'} onChange={(on) => void flipTmdb(on)} label="TMDB pictures" />}>
+          control={<Switch checked={tmdb.shown(data.tmdb)} disabled={tmdb.state.status === 'saving'} onChange={(on) => void tmdb.run(() => save.mutateAsync({ enabled: true, tmdb: on }), 'Every program is looked up again.', { value: on })} label="TMDB pictures" />}>
           <div className="mt-1"><SaveNote state={tmdb.state} /></div>
         </ItemRow>
         {guideAsksEmail(status.state, data.email) && (

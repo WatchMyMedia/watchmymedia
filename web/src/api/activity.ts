@@ -146,8 +146,9 @@ export function useSetRecordHistory() {
   return useMutation({
     mutationFn: async ({ id, on }: { id: number; on: boolean }) => unwrap(await api.PATCH('/api/users/{id}', { params: { path: { id } }, body: { recordHistory: on } })),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['users'] })
       void qc.invalidateQueries({ queryKey: ['activity', 'users'] })
+      // Their switch is in this list, so the save ends with it read again.
+      return qc.invalidateQueries({ queryKey: ['users'] })
     },
   })
 }

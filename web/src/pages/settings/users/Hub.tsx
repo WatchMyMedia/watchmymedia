@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../authContext'
 import { deleteSettingsQuery, useUpdateDeleteSettings } from '../../../api/delete'
@@ -99,14 +99,13 @@ const selectLook = `${fieldInput} min-w-[9rem] sm:w-auto`
 function WhoCanDelete() {
   const settings = useQuery(deleteSettingsQuery)
   const update = useUpdateDeleteSettings()
-  const save = useInstantSave()
-  const [pending, setPending] = useState<DeleteAccess | null>(null)
-  const value = pending ?? settings.data?.access
+  const save = useInstantSave<DeleteAccess>()
+  const value = save.shown(settings.data?.access)
   return (
     <ItemRow
       setting="who-can-delete"
       title={<label htmlFor="who-can-delete">Who can delete movies and episodes</label>}
-      detail={save.state.status === 'idle' ? 'Through Radarr or Sonarr. Shows and seasons are always admins only.' : <SaveNote state={save.state} />}
+      detail={<SaveNote state={save.state} idle="Through Radarr or Sonarr. Shows and seasons are always admins only." />}
       control={
         <select
           id="who-can-delete"
@@ -114,8 +113,7 @@ function WhoCanDelete() {
           disabled={!settings.data || save.state.status === 'saving'}
           onChange={(e) => {
             const to = e.target.value as DeleteAccess
-            setPending(to)
-            void save.run(() => update.mutateAsync(to), deleteSavedNote(to)).finally(() => setPending(null))
+            void save.run(() => update.mutateAsync(to), deleteSavedNote(to), { value: to })
           }}
           className={selectLook}
         >
@@ -132,16 +130,15 @@ function WhoCanDelete() {
 function WhoCanDownload({ people, limits }: { people: { name: string; isAdmin: boolean }[]; limits: boolean }) {
   const settings = useQuery(offlineSettingsQuery)
   const update = useUpdateOfflineSettings()
-  const save = useInstantSave()
-  const [pending, setPending] = useState<DownloadAccess | null>(null)
-  const value = pending ?? settings.data?.access
+  const save = useInstantSave<DownloadAccess>()
+  const value = save.shown(settings.data?.access)
   return (
     <ItemRow
       setting="who-can-download"
       title={<label htmlFor="who-can-download">Who can download to watch offline</label>}
-      detail={save.state.status === 'idle' ? (
-        <>{DOWNLOAD_APPS} Everyone’s downloads are under <HrefLink href="/activity/downloads" className="text-neutral-200 underline">Activity › Downloads</HrefLink>.{limits && ' Someone with limits can download only what they can watch.'}</>
-      ) : <SaveNote state={save.state} />}
+      detail={<SaveNote state={save.state} idle={<>
+        {DOWNLOAD_APPS} Everyone’s downloads are under <HrefLink href="/activity/downloads" className="text-neutral-200 underline">Activity › Downloads</HrefLink>.{limits && ' Someone with limits can download only what they can watch.'}
+      </>} />}
       control={
         <select
           id="who-can-download"
@@ -150,8 +147,7 @@ function WhoCanDownload({ people, limits }: { people: { name: string; isAdmin: b
           onChange={(e) => {
             const to = e.target.value as DownloadAccess
             const from = settings.data?.access
-            setPending(to)
-            void save.run(() => update.mutateAsync(to), downloadSavedNote(from, to, people)).finally(() => setPending(null))
+            void save.run(() => update.mutateAsync(to), downloadSavedNote(from, to, people), { value: to })
           }}
           className={selectLook}
         >

@@ -1,15 +1,13 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { enableLiveChannel, setLiveGuideChannel, type LiveChannel, type LiveGuideMatch } from '../../../api/liveTV'
-import { Button, Card, HrefLink, HubPage, Message, Pill, Switch, fieldInput } from '../../../components/settings/Frame'
+import { Button, Card, HrefLink, HubPage, Message, Pill, SaveNote, Switch, fieldInput } from '../../../components/settings/Frame'
 import { useInstantSave } from '../../../components/settings/hooks'
 import { settingsCrumbs } from '../../../lib/settingsRoutes'
 import { filterLiveChannels } from '../../../lib/liveTV'
 import { liveGuideMatch, liveTVChannelSetting } from '../../../lib/liveTVSettingsRules'
-import { channelCounts, channelRowNote, channelSaveError, listingsPill, type Wording } from '../../../lib/liveTVSettings'
-import { tvHref, useGuideSettings, useLiveLevels, useLiveSettings } from './data'
+import { channelCounts, channelRowNote, listingsPill } from '../../../lib/liveTVSettings'
+import { tvHref, useGuideSettings, useLiveLevels, useLiveMutation, useLiveSettings } from './data'
 import { LoadFailed, Loading } from './Parts'
-import { DoneTick } from '../../../components/Icon'
 
 /**
  * Channels: a switch per channel that saves as it is
@@ -21,7 +19,6 @@ export function ChannelsPage() {
   const levels = useLiveLevels()
   const guide = useGuideSettings(levels.guide)
   const [search, setSearch] = useState('')
-  const [failure, setFailure] = useState<Wording | null>(null)
   const crumbs = settingsCrumbs('live-tv', { label: 'Channels' })
   if (!settings.data) {
     return <HubPage crumbs={crumbs} title="Channels">{settings.isError ? <LoadFailed error={settings.error} retry={() => void settings.refetch()} what="channels" /> : <Loading rows={5} />}</HubPage>
@@ -45,7 +42,6 @@ export function ChannelsPage() {
             <label htmlFor="channel-search" className="block text-sm font-semibold">Find a channel</label>
             <input id="channel-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Channel number or name" className={`${fieldInput} mt-1.5 sm:max-w-sm`} />
           </div>
-          {failure && <Message tone="err" title={failure.title} focus>{failure.body}</Message>}
           {shown.length === 0 ? <p role="status" className="text-sm text-neutral-400">No channels match “{search}”.</p> : (
             <Card>
               <div role="table" aria-label="Channels" className="divide-y divide-line">
@@ -55,7 +51,7 @@ export function ChannelsPage() {
                   <span role="columnheader" className="col-start-3 text-right">Show</span>
                 </div>
                 {shown.map((c) => (
-                  <ChannelRow key={c.id} channel={c} tuner={names.get(c.sourceId)} listing={listings?.get(c.id)} onFailure={setFailure} />
+                  <ChannelRow key={c.id} channel={c} tuner={names.get(c.sourceId)} listing={listings?.get(c.id)} />
                 ))}
               </div>
             </Card>
@@ -66,43 +62,26 @@ export function ChannelsPage() {
   )
 }
 
-function ChannelRow({ channel, tuner, listing, onFailure }: { channel: LiveChannel; tuner?: string; listing?: LiveGuideMatch; onFailure: (w: Wording | null) => void }) {
-  const client = useQueryClient()
-  const show = useInstantSave()
-  const list = useInstantSave()
-  const [pending, setPending] = useState<boolean | null>(null)
-  const [listPending, setListPending] = useState<boolean | null>(null)
+function ChannelRow({ channel, tuner, listing }: { channel: LiveChannel; tuner?: string; listing?: LiveGuideMatch }) {
+  const show = useInstantSave<boolean>()
+  const list = useInstantSave<boolean>()
+  const enable = useLiveMutation((on: boolean) => enableLiveChannel(channel.id, on))
+  const listen = useLiveMutation((on: boolean) => setLiveGuideChannel(channel.id, on))
   const choice = liveTVChannelSetting(channel)
   const note = channelRowNote(channel)
   const label = `${channel.number} ${channel.name}`
-  const flip = async (on: boolean) => {
-    setPending(on)
-    onFailure(null)
-    let failed: unknown
-    const ok = await show.run(async () => { try { await enableLiveChannel(channel.id, on) } catch (e) { failed = e; throw e } }, on ? 'Shown just now.' : 'Hidden just now.')
-    if (!ok && failed) onFailure(channelSaveError(channel, on, failed))
-    setPending(null)
-    void client.invalidateQueries({ queryKey: ['live-tv'] })
-  }
-  const flipListings = async (on: boolean) => {
-    setListPending(on)
-    await list.run(() => setLiveGuideChannel(channel.id, on), on ? 'Listings on.' : 'Listings off; it still plays.')
-    setListPending(null)
-    void client.invalidateQueries({ queryKey: ['live-tv', 'guide-settings'] })
-  }
   const match = listing ? liveGuideMatch(listing.match) : undefined
   const pill = listing ? listingsPill(listing.match) : undefined
-  const listed = listPending ?? (listing ? listing.listings && !match?.locked : false)
-  const saved = show.state.status === 'saved' ? show.state.message : show.state.status === 'saving' ? 'Saving…' : undefined
+  const listed = list.shown(listing ? listing.listings && !match?.locked : false)
   return (
     <div role="row" className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-5 py-3 md:grid-cols-[minmax(0,1fr)_14rem_4rem]">
       <div role="cell" className="min-w-0">
         <b className={`font-semibold tabular-nums ${choice.locked ? 'text-neutral-400' : ''}`}>{label}</b>
         <div className="text-[13px] break-words text-neutral-400">
           {[tuner, note].filter(Boolean).join(' · ')}
-          {saved && <>{tuner || note ? ' · ' : ''}{show.state.status === 'saved' && <DoneTick size={13} />}{saved}</>}
           {listing?.feedName && listing.feedName !== channel.name && <> · listed as {listing.feedName}</>}
         </div>
+        <SaveNote state={show.state} />
       </div>
       {listing && pill && (
         <div role="cell" className="col-span-2 row-start-2 flex flex-wrap items-center gap-2 md:col-span-1 md:col-start-2 md:row-start-1">
@@ -110,15 +89,16 @@ function ChannelRow({ channel, tuner, listing, onFailure }: { channel: LiveChann
           <Pill tone={pill.tone}>{listed || !match || match.locked ? pill.label : 'Listings off'}</Pill>
           {pill.note && listed && <span className="text-xs text-neutral-400">{pill.note}</span>}
           {match && !match.locked && (
-            <Button small variant="quiet" className="px-2 text-xs" busy={list.state.status === 'saving'} onClick={() => void flipListings(!listed)} aria-label={`${listed ? 'Turn off' : 'Turn on'} listings for ${label}`}>
+            <Button small variant="quiet" className="px-2 text-xs" busy={list.state.status === 'saving'} onClick={() => void list.run(() => listen.mutateAsync(!listed), listed ? 'Its listings are off; it still plays.' : 'Its listings are on.', { value: !listed })} aria-label={`${listed ? 'Turn off' : 'Turn on'} listings for ${label}`}>
               {listed ? 'Turn off' : 'Turn on'}
             </Button>
           )}
-          {list.state.status === 'failed' && <span role="alert" className="text-xs text-red-300">{list.state.message} It’s back as it was.</span>}
+          <SaveNote state={list.state} />
         </div>
       )}
       <div role="cell" className="col-start-2 row-start-1 flex justify-end md:col-start-3">
-        <Switch checked={pending ?? choice.checked} disabled={choice.locked || show.state.status === 'saving'} onChange={(on) => void flip(on)} label={`Show ${label}`} />
+        <Switch checked={show.shown(choice.checked)} disabled={choice.locked || show.state.status === 'saving'}
+          onChange={(on) => void show.run(() => enable.mutateAsync(on), on ? 'It’s shown now.' : 'It’s hidden now, and anyone watching it was stopped.', { value: on })} label={`Show ${label}`} />
       </div>
     </div>
   )

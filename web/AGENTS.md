@@ -396,7 +396,9 @@ the user asks in this conversation; see Authority in the root file.
   screens in `src/pages/settings/<tab>/`. Build them from
   `src/components/settings/` (`HubPage`, `FlowFrame`, `ConfirmDialog`,
   `SaveBar`, `LeaveCheck`, …) and the step rules in `src/lib/flowSteps.ts`.
-  A switch or a choice saves at once and says so in its row; typed fields are
+  A switch or a choice saves at once and says so in its row, through
+  `useInstantSave` (one row) or `useInstantSaves` (several, by key) and
+  `SaveNote`; typed fields are
   drafts with the save bar. A button whose request asks for the password away
   from home is `guarded`, so it carries a lock there, and its call goes
   through `withConfirm`. Settings › Security lists those actions from

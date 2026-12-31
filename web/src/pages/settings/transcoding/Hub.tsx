@@ -247,7 +247,7 @@ function ThumbnailsSection({ workers }: { workers: boolean }) {
   const status = useQuery({ ...trickplayQuery, refetchInterval: (q) => pollInterval(q.state.data) })
   const update = useUpdateSettings()
   const remove = useDeleteTrickplay()
-  const toggle = useInstantSave()
+  const toggle = useInstantSave<boolean>()
   const [asking, setAsking] = useState(false)
   const [deleted, setDeleted] = useState<string | null>(null)
   const s = status.data
@@ -264,13 +264,18 @@ function ThumbnailsSection({ workers }: { workers: boolean }) {
     ? `Making them · ${filesLine(s)}${s.current ? ` · now ${currentTitle(s.current)}` : ''}. Pauses while anyone is watching or when under 5 GB is free.`
     : `${copy.pill} · ${filesLine(s)}. ${copy.note}${workers ? ' Made by this server: workers don’t make them.' : ''}`
   const words = deleteThumbnailsWords(s.bytes, s.enabled)
+  const turn = (on: boolean) => void toggle.run(async () => {
+    await update.mutateAsync({ trickplayEnabled: on })
+    // The save has these asked for again; the switch stands as chosen until they are here.
+    await status.refetch({ cancelRefetch: false })
+  }, on ? 'Making them starts now, newest files first.' : 'No new thumbnails are made. The ones already made are kept.', { value: on })
   return (
     <Section title="Seek thumbnails" setting="seek-thumbnails">
       <Card>
         <ItemRow
           title="Make seek thumbnails"
           detail={line}
-          control={<Switch label="Make seek thumbnails" checked={s.enabled} disabled={toggle.state.status === 'saving'} onChange={(on) => void toggle.run(() => update.mutateAsync({ trickplayEnabled: on }), on ? 'Making them starts now, newest files first.' : 'No new thumbnails are made. The ones already made are kept.')} />}
+          control={<Switch label="Make seek thumbnails" checked={toggle.shown(s.enabled)} disabled={toggle.state.status === 'saving'} onChange={turn} />}
         >
           {state !== 'done' && state !== 'off' && (
             <div className="mt-2 h-1.5 max-w-md overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Files with seek thumbnails" aria-valuemin={0} aria-valuemax={s.files} aria-valuenow={s.done}>

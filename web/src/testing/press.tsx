@@ -194,6 +194,34 @@ export async function type(el: HTMLInputElement, text: string) {
   await settle(1)
 }
 
+/** Chooses from the list whose name this is. */
+export async function pick(label: string, value: string) {
+  const el = select(label)
+  await act(async () => {
+    el.value = value
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await settle()
+}
+/** The list whose name this is, by its label or its aria-label. */
+export function select(label: string) {
+  const el = [...document.querySelectorAll('select')].find((s) => s.getAttribute('aria-label') === label || (s.id && [...document.querySelectorAll('label')].some((l) => l.htmlFor === s.id && said(l) === label)))
+  if (!el) throw new Error(`No list "${label}"`)
+  return el
+}
+/** The switch whose name this is. */
+export function toggle(label: string) {
+  const el = document.querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${label}"]`)
+  if (!el) throw new Error(`No switch "${label}"`)
+  return el
+}
+/** A reply held back until it is let go, for what a page says meanwhile. */
+export function held() {
+  let go = () => {}
+  const wait = new Promise<void>((resolve) => { go = resolve })
+  return { wait, go: async () => { go(); await settle() } }
+}
+
 /** Leaves a field, as Tab or a press elsewhere does. */
 export async function leave(el: HTMLElement) {
   await act(async () => {

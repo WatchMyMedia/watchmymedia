@@ -208,6 +208,8 @@ function On({ s }: { s: ServerAI }) {
           onAccess={async (id, access) => {
             await setUserAI(id, access)
             changed()
+            // Read again just now; the choice stands as made until it is here.
+            await qc.refetchQueries({ queryKey: serverAIQuery.queryKey, exact: true }, { cancelRefetch: false })
           }}
         />
       </Section>

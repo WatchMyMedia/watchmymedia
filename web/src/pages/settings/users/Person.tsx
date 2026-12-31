@@ -15,7 +15,7 @@ import { passkeyCount } from '../../../lib/passkeys'
 import { suggestSeerrUser } from '../../../lib/integrations'
 import { plexKindLabel } from '../../../lib/plex'
 import { settingsCrumbs, settingsHref } from '../../../lib/settingsRoutes'
-import { deleteRefusal, possessive, removeUserPasskeysWords, seerrRefusal, userPasskeysLine, type StepError } from '../../../lib/usersSettings'
+import { deleteRefusal, possessive, removeUserPasskeysWords, seerrRefusal, userPasskeysLine } from '../../../lib/usersSettings'
 import { usePeople } from './data'
 import { ResetPasswordDialog } from './ResetPasswordDialog'
 import { ShareSignInDialog } from './ShareSignIn'
@@ -153,9 +153,7 @@ type Person = { id: number; name: string; isAdmin: boolean; recordHistory: boole
 
 function RecordHistoryRow({ id, name, on }: { id: number; name: string; on: boolean }) {
   const record = useSetRecordHistory()
-  const save = useInstantSave()
-  const [pending, setPending] = useState<boolean | null>(null)
-  const checked = pending ?? on
+  const save = useInstantSave<boolean>()
   return (
     <ItemRow
       title="Record watch history"
@@ -165,13 +163,10 @@ function RecordHistoryRow({ id, name, on }: { id: number; name: string; on: bool
       </>}
       control={
         <Switch
-          checked={checked}
+          checked={save.shown(on)}
           disabled={save.state.status === 'saving'}
           label={`Record ${possessive(name)} watch history`}
-          onChange={(next) => {
-            setPending(next)
-            void save.run(() => record.mutateAsync({ id, on: next }), next ? `${possessive(name)} plays are kept from now on.` : `${possessive(name)} plays aren’t kept from now on.`).finally(() => setPending(null))
-          }}
+          onChange={(next) => void save.run(() => record.mutateAsync({ id, on: next }), next ? `${possessive(name)} plays are kept from now on.` : `${possessive(name)} plays aren’t kept from now on.`, { value: next })}
         />
       }
     />
@@ -180,28 +175,25 @@ function RecordHistoryRow({ id, name, on }: { id: number; name: string; on: bool
 
 function SeerrRow({ person, people }: { person: Person; people: ReturnType<typeof usePeople> }) {
   const link = useLinkSeerrUser()
-  const save = useInstantSave()
-  const [pending, setPending] = useState<number | null>(null)
-  const [refusal, setRefusal] = useState<StepError | null>(null)
+  const save = useInstantSave<number>()
   const users = people.seerrUsers.data?.items
-  const linked = pending ?? person.seerrUserId ?? 0
+  const linked = save.shown(person.seerrUserId ?? 0)
   const current = users?.find((s) => s.id === linked)
   const linkedIds = (people.users.data?.items ?? []).flatMap((u) => (u.seerrUserId && u.id !== person.id ? [u.seerrUserId] : []))
   const suggestion = !linked && users ? suggestSeerrUser(person.name, users, linkedIds) : undefined
   const choose = (seerrUserId: number) => {
     const chosen = users?.find((s) => s.id === seerrUserId)
-    setPending(seerrUserId)
-    setRefusal(null)
-    void save
-      .run(async () => {
-        try {
-          await link.mutateAsync({ id: person.id, seerrUserId })
-        } catch (error) {
-          setRefusal(seerrRefusal(error, chosen?.name, person.name))
-          throw error
-        }
-      }, seerrUserId ? `${possessive(person.name)} requests are made as ${chosen?.name ?? 'that user'}.` : `${person.name} can’t request now.`)
-      .finally(() => setPending(null))
+    void save.run(async () => {
+      await link.mutateAsync({ id: person.id, seerrUserId })
+      // The save has the list asked for again; the choice stands as made until it is here.
+      await people.users.refetch({ cancelRefetch: false })
+    }, seerrUserId ? `${possessive(person.name)} requests are made as ${chosen?.name ?? 'that user'}.` : `${person.name} can’t request now.`, {
+      value: seerrUserId,
+      why: (error) => {
+        const { title, text } = seerrRefusal(error, chosen?.name, person.name)
+        return `${title}. ${text}`
+      },
+    })
   }
   const detail = !users
     ? people.seerrUsers.isError ? 'Couldn’t read Seerr’s users, so this can’t be changed now.' : 'Reading Seerr’s users…'
@@ -223,7 +215,7 @@ function SeerrRow({ person, people }: { person: Person; people: ReturnType<typeo
               </button>
             </span>
           )}
-          {save.state.status !== 'failed' && <SaveNote state={save.state} />}
+          <SaveNote state={save.state} />
         </>}
         control={
           <select
@@ -239,11 +231,6 @@ function SeerrRow({ person, people }: { person: Person; people: ReturnType<typeo
           </select>
         }
       />
-      {save.state.status === 'failed' && (
-        <div className="px-5 py-3">
-          <Message tone="err" title={refusal?.title ?? 'The Seerr user wasn’t saved'}>{refusal?.text ?? save.state.message}</Message>
-        </div>
-      )}
     </>
   )
 }

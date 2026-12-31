@@ -47,10 +47,6 @@ export const SKIP_MODES: readonly { value: string; label: string; does: string }
   { value: 'auto', label: 'Skip right away', does: 'skip right away' },
 ]
 
-export function skipModeLabel(mode: string | undefined): string {
-  return SKIP_MODES.find((m) => m.value === mode)?.label ?? mode ?? 'Do nothing'
-}
-
 /** A part's saved mode; the server's defaults when it has none. */
 export function skipModeOf(skip: Record<string, string> | undefined, kind: string): string {
   return skip?.[kind] ?? SKIP_KINDS.find((k) => k.kind === kind)?.fallback ?? 'none'
@@ -80,14 +76,13 @@ export function skipSavedLine(kind: string, mode: string): string {
 }
 
 /**
- * Why a choice that saves at once didn't, and that it's back where it was.
- * The server refuses a value it doesn't know with 422, which means this page
- * is older than the server, so the fix is to reload.
+ * Why a choice that saves at once didn't, before its row says it's back as it
+ * was. The server refuses a value it doesn't know with 422, which means this
+ * page is older than the server, so the fix is to reload; its own words for
+ * that name a field and its values. `words` are for any other refusal.
  */
-export function choiceSaveError(error: unknown, savedLabel: string): string {
-  if (status(error) === 422) return `The server didn’t accept this choice, so it’s still ${savedLabel}. This page may be older than the server: reload it and choose again.`
-  if (status(error) === 429) return `Too many changes at once, so it’s still ${savedLabel}. Wait a moment and choose again.`
-  return `Couldn’t save, so it’s still ${savedLabel}. Check your connection and choose again.`
+export function choiceSaveError(error: unknown, words: string): string {
+  return status(error) === 422 ? 'The server didn’t accept this choice. This page may be older than the server: reload it and choose again.' : words
 }
 
 // ─── Audio & subtitles, yours ──────────────────────────────────────────────

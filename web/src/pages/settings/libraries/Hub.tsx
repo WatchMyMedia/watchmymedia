@@ -242,7 +242,7 @@ function ScanSchedule() {
   const id = useId()
   const settings = useQuery(settingsQuery)
   const update = useUpdateSettings()
-  const save = useInstantSave()
+  const save = useInstantSave<number>()
   const value = settings.data?.scanIntervalMinutes
   return (
     <Section title="Scanning" setting="scan">
@@ -253,11 +253,11 @@ function ScanSchedule() {
           control={
             <select
               id={id}
-              value={value ?? 15}
+              value={save.shown(value ?? 15)}
               disabled={!settings.data || save.state.status === 'saving'}
               onChange={(e) => {
                 const minutes = Number(e.target.value)
-                void save.run(() => update.mutateAsync({ scanIntervalMinutes: minutes }), `The next scan is in ${nextScanIn(minutes)}.`)
+                void save.run(() => update.mutateAsync({ scanIntervalMinutes: minutes }), `The next scan is in ${nextScanIn(minutes)}.`, { value: minutes })
               }}
               className={`${fieldInput} min-w-[11rem] px-2 sm:w-auto`}
             >
@@ -276,8 +276,8 @@ function ScanSchedule() {
 function SortingSection() {
   const settings = useQuery(settingsQuery)
   const update = useUpdateSettings()
-  const save = useInstantSave()
-  const on = settings.data?.sortSkipArticles !== false
+  const save = useInstantSave<boolean>()
+  const on = save.shown(settings.data?.sortSkipArticles !== false)
   return (
     <Section title="Sorting" setting="sorting">
       <Card>
@@ -285,7 +285,7 @@ function SortingSection() {
           title="Leave out The, A and An"
           detail="On, The Matrix is listed under M. Off, under T. Applies to every library, for everyone."
           control={<Switch label="Leave out The, A and An" checked={on} disabled={!settings.data || save.state.status === 'saving'}
-            onChange={(next) => void save.run(() => update.mutateAsync({ sortSkipArticles: next }), sortingSaved(next))} />}
+            onChange={(next) => void save.run(() => update.mutateAsync({ sortSkipArticles: next }), sortingSaved(next), { value: next })} />}
         >
           <div className="mt-1.5"><SaveNote state={save.state} /></div>
         </ItemRow>

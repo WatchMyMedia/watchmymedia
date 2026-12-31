@@ -15,7 +15,7 @@ const LEDE = 'Copies of the server’s database and settings, so a failed disk o
 export function BackupsHub() {
   const settings = useQuery(settingsQuery)
   const update = useUpdateSettings()
-  const keep = useInstantSave()
+  const keep = useInstantSave<number>()
   const create = useCreateBackup()
   const [made, setMade] = useState<string | null>(null)
   const s = settings.data
@@ -49,10 +49,10 @@ export function BackupsHub() {
           <ItemRow
             setting="nightly"
             title="Nightly backups to keep"
-            detail={<><SaveNote state={keep.state} />{keep.state.status === 'idle' || keep.state.status === 'saving' ? keepLine(s.backupKeep, folder) : ''}</>}
+            detail={<SaveNote state={keep.state} idle={keepLine(s.backupKeep, folder)} />}
             control={
-              <select aria-label="Nightly backups to keep" value={s.backupKeep} disabled={keep.state.status === 'saving'}
-                onChange={(e) => { const n = Number(e.target.value); void keep.run(() => update.mutateAsync({ backupKeep: n }), keepLine(n, folder)) }}
+              <select aria-label="Nightly backups to keep" value={keep.shown(s.backupKeep)} disabled={keep.state.status === 'saving'}
+                onChange={(e) => { const n = Number(e.target.value); void keep.run(() => update.mutateAsync({ backupKeep: n }), keepLine(n, folder), { value: n }) }}
                 className={`${fieldInput} min-w-[7rem]`}>
                 {keepChoices(s.backupKeep).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>

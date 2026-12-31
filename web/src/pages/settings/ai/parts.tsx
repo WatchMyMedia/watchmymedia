@@ -95,9 +95,7 @@ export function ChangeModelDialog({ whose, current, onSave, onClose }: { whose: 
 
 /** A switch that saves at once, with its words and what it sends under it. */
 export function SwitchRow({ title, pill, where, sends, note, checked, label, onSave, setting }: { title: ReactNode; pill?: ReactNode; where?: ReactNode; sends?: ReactNode; note?: ReactNode; checked: boolean; label: string; onSave: (on: boolean) => Promise<unknown>; setting?: string }) {
-  const save = useInstantSave()
-  const [want, setWant] = useState<boolean | null>(null)
-  const on = want ?? checked
+  const save = useInstantSave<boolean>()
   return (
     <div data-setting={setting} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-5 py-3.5">
       <div className="min-w-0 flex-1 basis-56">
@@ -111,13 +109,10 @@ export function SwitchRow({ title, pill, where, sends, note, checked, label, onS
         <SaveNote state={save.state} />
       </div>
       <Switch
-        checked={on}
+        checked={save.shown(checked)}
         disabled={save.state.status === 'saving'}
         label={label}
-        onChange={(value) => {
-          setWant(value)
-          void save.run(() => onSave(value), value ? 'On.' : 'Off.').then(() => setWant(null))
-        }}
+        onChange={(value) => void save.run(() => onSave(value), value ? 'On.' : 'Off.', { value })}
       />
     </div>
   )

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Notice } from '../../../lib/youSettings'
 import { useGo } from '../../../components/settings/hooks'
 
@@ -19,28 +19,6 @@ export function useFlash(page: string) {
   const [notice, setNotice] = useState(() => flashes.get(page) ?? null)
   useEffect(() => { flashes.delete(page) }, [page])
   return [notice, () => setNotice(null)] as const
-}
-
-export type RowSave<T> = { status: 'idle' | 'saving' | 'saved' | 'failed'; value?: T; message?: string }
-
-/**
- * One row of choices that save at once: only that row waits. While it
- * saves, the control shows the new value; a refusal puts it back and says why.
- */
-export function useRowSave<T>() {
-  const [rows, setRows] = useState<Record<string, RowSave<T>>>({})
-  const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
-  const run = useCallback(async (key: string, value: T, save: () => Promise<unknown>, saved: string, failed: (error: unknown) => string) => {
-    setRows((r) => ({ ...r, [key]: { status: 'saving', value } }))
-    try {
-      await save()
-      if (alive.current) setRows((r) => ({ ...r, [key]: { status: 'saved', message: saved } }))
-    } catch (error) {
-      if (alive.current) setRows((r) => ({ ...r, [key]: { status: 'failed', message: failed(error) } }))
-    }
-  }, [])
-  return { rows, run }
 }
 
 export const selectInput = 'min-h-[44px] w-full rounded-md border border-line-2 bg-ground px-3 text-sm text-neutral-100 sm:w-56'

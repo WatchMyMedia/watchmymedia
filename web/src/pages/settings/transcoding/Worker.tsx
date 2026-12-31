@@ -174,9 +174,9 @@ function ConvertingSection({ w }: { w: WorkerDetail }) {
 
 /** Take new plays, its limit, whether it may convert without a GPU, and its name: each saved when changed. */
 function SettingsSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit<WorkerDetail, 'plays' | 'keyName'>) => void }) {
-  const taking = useInstantSave()
-  const limit = useInstantSave()
-  const software = useInstantSave()
+  const taking = useInstantSave<boolean>()
+  const limit = useInstantSave<number>()
+  const software = useInstantSave<boolean>()
   const save = (change: WorkerChange) => async () => onSaved(await updateWorker(w.name, change))
   return (
     <Section title="Settings">
@@ -184,7 +184,7 @@ function SettingsSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit<Wo
         <ItemRow
           title="Take new plays"
           detail={takePlaysWords(w.install)}
-          control={<Switch label={`${w.name} takes new plays`} checked={!w.paused} disabled={taking.state.status === 'saving'} onChange={(on) => void taking.run(save({ paused: !on }), on ? `${w.name} takes new plays again.` : 'No new plays start on it.')} />}
+          control={<Switch label={`${w.name} takes new plays`} checked={taking.shown(!w.paused)} disabled={taking.state.status === 'saving'} onChange={(on) => void taking.run(save({ paused: !on }), on ? `${w.name} takes new plays again.` : 'No new plays start on it.', { value: on })} />}
         >
           <div className="mt-1"><SaveNote state={taking.state} /></div>
         </ItemRow>
@@ -194,8 +194,8 @@ function SettingsSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit<Wo
           control={(
             <label>
               <span className="sr-only">Plays at once</span>
-              <select className={`${fieldInput} w-auto pr-8`} value={w.maxPlays} disabled={limit.state.status === 'saving'}
-                onChange={(e) => { const n = Number(e.target.value); void limit.run(save({ maxPlays: n }), n > 0 ? `${n} at once.` : w.automatic > 0 ? `Automatic: ${w.automatic} at once.` : 'Automatic.') }}>
+              <select className={`${fieldInput} w-auto pr-8`} value={limit.shown(w.maxPlays)} disabled={limit.state.status === 'saving'}
+                onChange={(e) => { const n = Number(e.target.value); void limit.run(save({ maxPlays: n }), n > 0 ? `${n} at once.` : w.automatic > 0 ? `Automatic: ${w.automatic} at once.` : 'Automatic.', { value: n }) }}>
                 {limitChoices(w).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
             </label>
@@ -207,7 +207,7 @@ function SettingsSection({ w, onSaved }: { w: WorkerDetail; onSaved: (x: Omit<Wo
           <ItemRow
             title="Convert without a GPU"
             detail={`It found no GPU it can use. Its processor would convert up to ${w.capabilities && w.capabilities.maxHeight >= 2160 ? '4K' : '1080p'}, ${plural(w.automatic, 'play')} at once.`}
-            control={<Switch label={`${w.name} converts without a GPU`} checked={w.allowSoftware} disabled={software.state.status === 'saving'} onChange={(on) => void software.run(save({ allowSoftware: on }), on ? 'It takes plays on its processor.' : 'It takes no plays until its GPU works.')} />}
+            control={<Switch label={`${w.name} converts without a GPU`} checked={software.shown(w.allowSoftware)} disabled={software.state.status === 'saving'} onChange={(on) => void software.run(save({ allowSoftware: on }), on ? 'It takes plays on its processor.' : 'It takes no plays until its GPU works.', { value: on })} />}
           >
             <div className="mt-1"><SaveNote state={software.state} /></div>
           </ItemRow>

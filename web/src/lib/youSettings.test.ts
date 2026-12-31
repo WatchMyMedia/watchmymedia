@@ -31,10 +31,10 @@ describe('Playback', () => {
     expect(skipSavedLine('credits', 'auto-delay')).toBe('Credits now skip after 3 seconds, on every device.')
     expect(skipSavedLine('commercial', 'auto')).toBe('Ads now skip right away, on every device.')
   })
-  it('says to reload when the server refuses a value it does not know, and to check the connection otherwise', () => {
-    expect(choiceSaveError(refused(422), 'Do nothing')).toBe('The server didn’t accept this choice, so it’s still Do nothing. This page may be older than the server: reload it and choose again.')
-    expect(choiceSaveError(offline, 'Show a Skip button')).toBe('Couldn’t save, so it’s still Show a Skip button. Check your connection and choose again.')
-    expect(choiceSaveError(refused(500), 'Show a Skip button')).toContain('Check your connection')
+  it('says to reload when the server refuses a value it does not know, and the words given otherwise', () => {
+    expect(choiceSaveError(refused(422), 'The mode is unknown.')).toBe('The server didn’t accept this choice. This page may be older than the server: reload it and choose again.')
+    expect(choiceSaveError(offline, 'The server didn’t answer.')).toBe('The server didn’t answer.')
+    expect(choiceSaveError(refused(500), 'The database is busy.')).toBe('The database is busy.')
   })
 })
 

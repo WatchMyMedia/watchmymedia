@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import {
   liveTVPutAway,
-  accessSaveLabel, accessWarning, addTunerStep, addTunerSteps, asksAccess, channelCounts, channelRowNote, channelSaveError, chosenFolder, guideMatchLine, guideNotice,
+  accessSaveLabel, accessWarning, addTunerStep, addTunerSteps, asksAccess, channelCounts, channelRowNote, chosenFolder, guideMatchLine, guideNotice,
   guideRefreshError, guideSetupStep, keepFreeError, listingsPill, liveSetupGuide, liveViewers, recordingDraft, recordingFolders, recordingNeedWarning, recordingNeeds, recordingSaveError,
   recordingSetupStep, refreshSummary, secondsWords, timingSummary, tunerAddError, tunerMoveError, tunerPill, tunerRefreshError, tunerRemoval, tunerTestError,
   tunerUse, tunerUseLine,
@@ -115,12 +115,10 @@ describe('Channels', () => {
   it('counts what can be shown, leaving out copy-protected channels', () => {
     expect(channelCounts(channels, [{ id: 'b', match: 'missing' }, { id: 'a', match: 'name' }])).toEqual({ total: 4, watchable: 3, shown: 2, protected: 1, withoutListings: 1 })
   })
-  it('says why a row is locked and why a switch failed', () => {
+  it('says why a row is locked', () => {
     expect(channelRowNote(channels[3])).toBe('Copy-protected by the broadcaster, so it can’t be shown.')
     expect(channelRowNote({ reason: 'source_disabled', available: false })).toBe('Its tuner is off.')
     expect(channelRowNote(channels[0])).toBeUndefined()
-    expect(channelSaveError(channels[2], false, new TypeError('x'))).toEqual({ title: 'Couldn’t hide 9.2 Shop', body: 'The server didn’t answer, so it’s still shown. Try the switch again.' })
-    expect(channelSaveError(channels[2], true, fail(404, 'source or channel not found')).body).toBe('Source or channel not found. It’s still hidden. Try the switch again.')
   })
   it('labels each channel’s listings', () => {
     expect(listingsPill('name').label).toBe('Matched')

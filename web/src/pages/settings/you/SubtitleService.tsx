@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { settingsQuery, useUpdateSettings } from '../../../api/settings'
 import { useAuth } from '../../../authContext'
@@ -6,7 +6,7 @@ import { Button, Card, Field, ItemRow, LoadingRows, Message, Pill, Section, fiel
 import { ConfirmDialog, LeaveCheck } from '../../../components/settings/Dialogs'
 import { FlowFrame } from '../../../components/settings/Flow'
 import { useTaskEnd } from '../../../components/settings/useFlowOrigin'
-import { errorText, useGo } from '../../../components/settings/hooks'
+import { errorText, useGo, useInstantSave } from '../../../components/settings/hooks'
 import { adminAwayWording } from '../../../lib/adminAway'
 import { sameValue } from '../../../lib/drafts'
 import { languageName } from '../../../lib/format'
@@ -18,8 +18,8 @@ import {
 import { LanguageList } from './LanguageList'
 import { householdLanguagesOf, householdList } from '../../../api/setup'
 import { languagesLine } from '../../../lib/setupRules'
-import { selectInput, setFlash, useLeaveAfterSave, useRowSave } from './hooks'
-import { RowNote } from './RowNote'
+import { setFlash, useLeaveAfterSave } from './hooks'
+import { ChoiceRow } from './ChoiceRow'
 
 const PILL: Record<ServiceState, { tone: PillTone; label: string }> = {
   unavailable: { tone: 'off', label: 'Not in this build' },
@@ -104,7 +104,7 @@ function ServiceBlock() {
   const settings = useQuery(settingsQuery)
   const update = useUpdateSettings()
   const signOut = useUpdateSettings()
-  const { rows, run } = useRowSave<'everyone' | 'admins'>()
+  const downloading = useInstantSave<'everyone' | 'admins'>()
   const [signingOut, setSigningOut] = useState(false)
   const [signedOut, setSignedOut] = useState(false)
   const go = useGo()
@@ -137,11 +137,7 @@ function ServiceBlock() {
       </>
     )
   }
-  const downloads = rows.downloads?.status === 'saving' ? rows.downloads.value! : s.downloads
-  const setDownloads = (value: 'everyone' | 'admins') => {
-    const before = s.downloads === 'admins' ? 'Admins only' : 'Everyone'
-    void run('downloads', value, () => update.mutateAsync({ subtitles: { downloads: value } }), downloadsLine(value, true), (e) => choiceSaveError(e, before))
-  }
+  const downloads = downloading.shown(s.downloads)
   return (
     <>
       <ServiceHead lede={serviceLede(s)} pill={PILL[state]} />
@@ -170,7 +166,10 @@ function ServiceBlock() {
             detail={`${s.languages.length ? andList(s.languages.map((c) => languageName(c))) : 'None'}. Searched for people who haven’t chosen subtitle languages.`}
             control={<Button small onClick={() => go(fallbackHref)}>Change</Button>}
           />
-          <DownloadsRow value={downloads} state={rows.downloads} onChange={setDownloads} />
+          <ChoiceRow setting="who-can-download-subtitles" label="Who can download" hint={downloadsLine(downloads)} state={downloading.state}
+            value={downloads}
+            options={[{ value: 'everyone', label: 'Everyone' }, { value: 'admins', label: 'Admins only' }]}
+            onChange={(value) => void downloading.run(() => update.mutateAsync({ subtitles: { downloads: value } }), downloadsLine(value, true), { value, why: (e) => choiceSaveError(e, errorText(e)) })} />
         </Card>
         <p className="text-sm text-neutral-400">
           Downloads are kept on this server and included in its backups, so picking one again costs nothing. Subtitles provided by{' '}
@@ -198,22 +197,6 @@ function householdDetail(languages: string[]) {
   return languages.length
     ? `${languagesLine(languages)}. For people added from now on, and anyone who hasn’t chosen their own.`
     : 'None chosen. People added from now on start with none, and anyone who hasn’t chosen their own plays each file’s own.'
-}
-
-function DownloadsRow({ value, state, onChange }: { value: 'everyone' | 'admins'; state?: ReturnType<typeof useRowSave<'everyone' | 'admins'>>['rows'][string]; onChange: (v: 'everyone' | 'admins') => void }) {
-  const id = useId()
-  return (
-    <div data-setting="who-can-download-subtitles" className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
-      <div className="min-w-0 flex-1 basis-56">
-        <label htmlFor={id} className="font-medium">Who can download</label>
-        <div id={`${id}-note`} className="mt-0.5 text-sm text-neutral-400"><RowNote state={state} idle={downloadsLine(value)} /></div>
-      </div>
-      <select id={id} aria-describedby={`${id}-note`} value={value} disabled={state?.status === 'saving'} onChange={(e) => onChange(e.target.value as 'everyone' | 'admins')} className={selectInput}>
-        <option value="everyone">Everyone</option>
-        <option value="admins">Admins only</option>
-      </select>
-    </div>
-  )
 }
 
 /** Why a service task can't be done here, in place of its form; null when it can. */

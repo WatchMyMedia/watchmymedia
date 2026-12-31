@@ -315,6 +315,11 @@ export function limitChoiceWords(choice: number, limit: Pick<AILimit, 'monthlyTo
   return `${millions(choice)} tokens${perToken !== undefined ? ` · about ${roughDollars(choice * perToken)}` : ''}`
 }
 
+/** What a new monthly limit did, in its row. */
+export function limitSaved(choice: number): string {
+  return choice === 0 ? 'The server’s key has no monthly limit now.' : `The server’s key can use up to ${millions(choice)} tokens a month.`
+}
+
 /** The bar's words: "39% of this month’s limit used", and "1.9 of 5.0 million tokens · about $11.30". */
 export function limitUseWords(limit: AILimit): { percent: number; label: string; line: string } {
   if (!limit.monthlyTokens) return { percent: 0, label: 'No monthly limit', line: `${millions(limit.usedTokens, true)} tokens used${limit.usedCostUsd !== undefined ? ` · about ${dollars(limit.usedCostUsd)}` : ''}` }

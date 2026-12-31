@@ -277,12 +277,6 @@ export function channelRowNote(channel: Pick<ChannelLike, 'reason' | 'available'
   }
 }
 
-export function channelSaveError(channel: Pick<ChannelLike, 'number' | 'name'>, show: boolean, error: unknown): Wording {
-  const still = show ? 'it’s still hidden' : 'it’s still shown'
-  const why = error instanceof TypeError ? `The server didn’t answer, so ${still}.` : `${fallback(error, 'The server refused the change.')} ${capital(still)}.`
-  return { title: `Couldn’t ${show ? 'show' : 'hide'} ${channel.number} ${channel.name}`, body: `${why} Try the switch again.` }
-}
-
 // ---- Recordings ----------------------------------------------------------
 
 export const RECORDING_STEPS: FlowStep[] = [
