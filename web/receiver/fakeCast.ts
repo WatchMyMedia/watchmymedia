@@ -163,6 +163,12 @@ export class FakePlayer {
     if (!opts.advanceFirst) await this.moveOn()
   }
 
+  /** The player gave up on the media: its clock is back at zero when CAF says so. */
+  fail() {
+    this.time = 0
+    this.finish('ERROR')
+  }
+
   private finish(endedReason: string) {
     this.state = 'IDLE'
     this.emit(names.MEDIA_FINISHED, { endedReason })

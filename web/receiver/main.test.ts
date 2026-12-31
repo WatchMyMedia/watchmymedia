@@ -43,6 +43,10 @@ const episode = (fileId: number, next?: number) => ({
 let context: FakeContext
 let sent: Sent[]
 let prefs: Record<string, unknown>
+/** What the server answers for a stream's playlist. */
+let playlist: number
+/** More in each playback decision. */
+let more: Record<string, unknown>
 let windowListeners: Map<string, (() => void)[]>
 
 /** The server: answers with JSON, and never answers a Live TV session start (it stays tuning). */
@@ -55,8 +59,9 @@ async function serve(input: Request | string, init?: RequestInit): Promise<Respo
   const playback = url.pathname.match(/^\/api\/files\/(\d+)\/playback$/)
   if (playback) {
     const id = Number(playback[1])
-    return json(episode(id, id < 9 ? id + 1 : undefined))
+    return json({ ...episode(id, id < 9 ? id + 1 : undefined), ...more })
   }
+  if (url.pathname.endsWith('.m3u8')) return new Response(null, { status: playlist })
   switch (`${req.method} ${url.pathname}`) {
     case 'GET /api/server': return json({ id: SERVER.id, apiLevel: 45 })
     case 'GET /api/me/preferences': return json(prefs)
@@ -68,8 +73,8 @@ async function serve(input: Request | string, init?: RequestInit): Promise<Respo
 }
 
 /** A sender's LOAD of a file, as the web sender builds it. */
-function fileLoad(fileId: number) {
-  const data = { v: 1, server: SERVER, token: TOKEN, fileId, startMs: null, audioIndex: null, subtitleId: null, subtitleMode: 'auto', device: { name: 'Living Room TV' } }
+function fileLoad(fileId: number, quality?: string) {
+  const data = { v: 1, server: SERVER, token: TOKEN, fileId, startMs: null, audioIndex: null, subtitleId: null, subtitleMode: 'auto', quality, device: { name: 'Living Room TV' } }
   return { media: { contentId: `wmm:file:${fileId}`, contentType: 'video/mp4', streamType: 'BUFFERED', customData: data, metadata: { title: 'The Long Road', subtitle: 'S1 E1' } }, customData: data, autoplay: true }
 }
 
@@ -114,14 +119,16 @@ async function startReceiver(refuse: string[] = []) {
 }
 
 /** A sender casts a file and CAF loads it; the HLS playlist lists the two text subtitles as Cast tracks 3 and 4. */
-async function castFile(fileId = 7) {
+async function castFile(fileId = 7, quality?: string) {
   player().textTracks = [{ trackId: 3, type: 'TEXT', language: 'en' }, { trackId: 4, type: 'TEXT', language: 'fr' }]
-  await player().load(fileLoad(fileId))
+  await player().load(fileLoad(fileId, quality))
   await settle()
 }
 
 beforeEach(async () => {
   vi.useFakeTimers()
+  playlist = 200
+  more = {}
   prefs = { autoplayNext: true, skip: {}, subtitles: { mode: 'off', languages: ['en'] }, audio: { languages: ['en'] } }
   await startReceiver()
 })
@@ -352,5 +359,94 @@ describe('a page that closes', () => {
     expect(closed?.body).toMatchObject({ state: 'closed', playId: 'play-7' })
     expect(closed?.keepalive).toBe(true)
     expect(sent.find((r) => r.method === 'DELETE')).toMatchObject({ path: '/api/playback/session-7', keepalive: true })
+  })
+})
+
+describe('a stream the server no longer has', () => {
+  const shown = () => (context.sent.filter((m) => (m.data as { type: string }).type === 'state').at(-1)!.data as { phase: string; error: string | null })
+  /** The player gives up `at` seconds in, after playing for a while. */
+  async function failsAt(at: number) {
+    player().time = at
+    await vi.advanceTimersByTimeAsync(1_000)
+    player().fail()
+    await settle()
+  }
+
+  it.each([404, 410])('is asked for again in the same play, at its place (%s)', async (status) => {
+    await castFile()
+    playlist = status
+    await failsAt(1_234)
+    expect(playbackAsked(7)).toHaveLength(2)
+    expect(playbackAsked(7)[1].body).toMatchObject({ playId: 'play-7', startMs: 1_234_000 })
+    expect(player().state).toBe('PLAYING')
+    expect(player().time).toBe(1_234)
+    expect(shown()).toMatchObject({ phase: 'playing', error: null })
+    // The play goes on: it isn't reported stopped.
+    expect(sent.filter((r) => r.body?.state === 'stopped')).toEqual([])
+  })
+
+  it('is asked for twice, not a third time, and again once it has played for a minute', async () => {
+    await castFile()
+    playlist = 404
+    for (let n = 2; n <= 3; n++) { await failsAt(100); expect(playbackAsked(7)).toHaveLength(n) }
+    await vi.advanceTimersByTimeAsync(61_000)
+    for (let n = 4; n <= 5; n++) { await failsAt(200); expect(playbackAsked(7)).toHaveLength(n) }
+    await failsAt(300)
+    expect(playbackAsked(7)).toHaveLength(5)
+    expect(shown()).toMatchObject({ phase: 'error', error: 'The TV could not play this stream.' })
+    expect(sent.filter((r) => r.body?.state === 'stopped')).toHaveLength(1)
+  })
+
+  it('stays paused', async () => {
+    await castFile()
+    player().pause()
+    playlist = 404
+    await failsAt(100)
+    await failsAt(100)
+    expect(playbackAsked(7)).toHaveLength(3)
+    expect(player().state).toBe('PAUSED')
+  })
+
+  it('keeps the sound and the subtitles chosen', async () => {
+    await castFile()
+    await player().message('EDIT_AUDIO_TRACKS', { language: 'es' })
+    await settle()
+    await player().message('EDIT_TRACKS_INFO', { activeTrackIds: [4] })
+    playlist = 404
+    await failsAt(100)
+    expect(playbackAsked(7).at(-1)?.body).toMatchObject({ audioIndex: 2, subtitleId: 'fr' })
+    expect(shown()).toMatchObject({ selectedAudio: 2, selectedSubtitle: 'fr' })
+  })
+
+  it('stops the play when the server still has it, as for a stream the TV can’t play', async () => {
+    for (const status of [200, 401, 403, 503]) {
+      await startReceiver()
+      await castFile()
+      playlist = status
+      await failsAt(100)
+      expect(playbackAsked(7)).toHaveLength(1)
+      expect(shown()).toMatchObject({ phase: 'error', error: 'The TV could not play this stream.' })
+    }
+  })
+
+  it('leaves a family of renditions to its single output while the server has it, and asks for the family again once it doesn’t', async () => {
+    more = { adaptive: { renditions: [{ width: 1920, height: 1080, bitrate: 8_000_000 }, { width: 1280, height: 720, bitrate: 3_000_000 }] } }
+    await castFile(7, 'auto')
+    playlist = 404
+    await failsAt(100)
+    playlist = 200
+    await failsAt(200)
+    expect(playbackAsked(7).map((r) => r.body?.adaptive)).toEqual([true, true, undefined])
+  })
+
+  it('stays away when something else was cast while the server was asked', async () => {
+    await castFile(7)
+    playlist = 404
+    player().time = 100
+    player().fail()
+    await castFile(3)
+    expect(playbackAsked(7)).toHaveLength(1)
+    expect(player().loaded.at(-1)?.contentId).toBe('wmm:file:3')
+    expect(shown()).toMatchObject({ phase: 'playing' })
   })
 })

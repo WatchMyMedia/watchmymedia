@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import Hls, { PlaylistLevelType } from 'hls.js'
+import Hls, { ErrorDetails, PlaylistLevelType } from 'hls.js'
 import { RecordingNotReady, automaticSubtitle, downloadSubtitle, searchSubtitles, startPlayback, stopPlayback, type Decision, type SubtitleTrack } from '../api/playback'
 import { AutomaticSubtitles, asksForAutomaticSubtitle } from '../lib/automaticSubtitles'
 import { authScope } from '../lib/authScope'
@@ -23,8 +23,9 @@ import { usableTrickplay } from '../lib/trickplay'
 import { NEXT_COUNTDOWN, SKIP_LABELS, StallMeter, activeSegment, beatDue, bufferedAhead, nextCardShowing, segmentEnd, segmentsAt, skipPlan, waitingAtJoint, type SkipMode } from '../lib/play/rules'
 import { AdaptiveFallback, failureRoute, observedRendition, requestAdaptive } from '../lib/play/adaptive'
 import { fileHlsBuffer, hlsStartPosition, resumePlan, timelineOffset } from '../lib/play/stream'
-import { PICKED, heard, hlsFault, hlsRetried, videoFault, type PlayerEvents } from '../lib/play/playerEvents'
+import { PICKED, heard, hlsFault, hlsRetried, httpWords, videoFault, type PlayerEvents, type PlayerFault } from '../lib/play/playerEvents'
 import { TransferMeter, higherStep, switchGeneration } from '../lib/play/recovery'
+import { Restarts, askStreamGone, streamGone } from '../lib/play/restarts'
 import { mediaToken, prefersNativeHls, useAirPlay, withToken } from '../lib/airplay'
 import { noteLocalPlay, useCast } from '../cast/sender'
 import { growingDurationMs, growingSeekMs, showGoToNow, startRetryMs, stillRecording } from '../lib/liveRecordings'
@@ -56,6 +57,10 @@ import { sceneAskCount, type SceneAsk, type SceneQuestion } from '../api/ai'
 import { hasFeature } from '../lib/ai/words'
 
 const VOLUME_KEY = 'wmm.player.volume'
+/** How often the server is asked whether it still has the stream while the picture waits for it. */
+const STREAM_CHECK_MS = 5_000
+/** A stream failed; gone: the server no longer has it. Says whether playback goes on, with another. */
+type OnFatal = (reason: string, gone: boolean) => boolean
 
 function readVolume(): VolumeSetting {
   try {
@@ -216,6 +221,13 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const atFloor = useRef(false)
   const floorNoted = useRef(false)
   const onDirective = useRef<(d: QualityDirective) => void>(() => undefined)
+  // Asks for the play again at its place once the server no longer has its
+  // stream; false when it has done so too often and playback stops.
+  const [restarts] = useState(() => new Restarts())
+  const restart = useRef<() => boolean>(() => false)
+  // The HLS stream installed, and when the server may next be asked about it.
+  const stream = useRef<{ url: string; onFatal: OnFatal }>(undefined)
+  const streamCheckAt = useRef(0)
   // A short note when Automatic lowers the quality.
   const [note, setNote] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -313,9 +325,31 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const [starting, setStarting] = useState(false)
   const trickplay = useMemo(() => usableTrickplay(decision?.trickplay), [decision?.trickplay])
 
+  // A piece the server refuses is asked for again: by hls.js for half a minute,
+  // while Automatic takes the emptying buffer for a slow connection, and by
+  // Safari's own player for good, without a word. So the server is asked
+  // whether it still has the stream: at the first refusal hls.js tells, while
+  // the picture waits, and when Safari's player fails.
+  const checkStream = useCallback(async (fault?: PlayerFault) => {
+    const asked = stream.current
+    streamCheckAt.current = Infinity
+    const gone = !!asked && (await askStreamGone(asked.url))
+    streamCheckAt.current = performance.now() + STREAM_CHECK_MS
+    if (!active.current) return
+    // The viewer's own change may have let go of the stream meanwhile.
+    const replaced = loading.current || stream.current !== asked
+    if (!fault && (replaced || !gone)) return
+    const goesOn = replaced || (gone && !!asked?.onFatal(`Playback error: ${ErrorDetails.FRAG_LOAD_ERROR}`, true))
+    if (!goesOn) {
+      stream.current = undefined
+      hlsRef.current?.stopLoad()
+    }
+    events.current?.error(fault ?? { code: ErrorDetails.FRAG_LOAD_ERROR, message: httpWords(404) }, goesOn ? 'reloaded' : 'stopped')
+  }, [])
+
   // Start (or restart) playback from a file position.
   const load = useCallback(
-    (fromSeconds: number, opts: { audioIndex?: number; subtitleId?: string; quality?: Quality; resume?: boolean; switchGeneration?: number; switchTarget?: string; switchMessage?: string } = {}) => {
+    (fromSeconds: number, opts: { audioIndex?: number; subtitleId?: string; quality?: Quality; resume?: boolean; switchGeneration?: number; switchTarget?: string; switchMessage?: string; restart?: boolean } = {}) => {
       const sequence = ++loadSequence.current
       const scope = authScope()
       loading.current = true
@@ -324,10 +358,13 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
         acceptedGeneration.current = undefined
         acceptedMessage.current = ''
       }
-      // onFatal says whether playback goes on, with another stream.
-      const install = (d: Decision, from: number, token: string, onFatal: (reason: string) => boolean) => {
+      const install = (d: Decision, from: number, token: string, onFatal: OnFatal) => {
         const video = videoRef.current
         if (!video) return
+        // Taking the old stream away pauses the video.
+        const stayPaused = opts.restart && video.paused
+        posRef.current = from
+        stream.current = d.protocol === 'hls' ? { url: d.url, onFatal } : undefined
         const src = token ? withToken(d.url, token) : d.url
         const whole = d.protocol === 'file' || d.playlist === 'vod'
         meter.asked(performance.now())
@@ -351,8 +388,13 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             hlsRef.current = hls
             hls.on(Hls.Events.ERROR, (_e, data) => {
               if (hlsRef.current !== hls || !active.current || sequence !== loadSequence.current) return
-              if (!data.fatal) { hlsRetried(events.current, hls, Hls.Events, data); return }
-              const goesOn = onFatal(`Playback error: ${data.details}`)
+              const gone = streamGone(data.response?.code)
+              if (!data.fatal) {
+                hlsRetried(events.current, hls, Hls.Events, data)
+                if (gone) void checkStream()
+                return
+              }
+              const goesOn = onFatal(`Playback error: ${data.details}`, gone)
               events.current?.error(hlsFault(data), goesOn ? 'reloaded' : 'stopped')
             })
             const observe = () => {
@@ -384,6 +426,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             video.src = src
           } else throw new Error('This browser cannot play HLS streams.')
         }
+        if (stayPaused) return
         void video.play().catch((e: unknown) => {
           if (e instanceof DOMException && e.name === 'NotAllowedError') meter.untimed()
         })
@@ -420,6 +463,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
             if (d.sessionId && d.sessionId !== installedSession.current) void stopPlayback(d.sessionId)
             return
           }
+          const stop = (reason: string) => { setError(reason); return false }
           const restore = () => {
             const pending = pendingSwitch.current
             if (!pending || pending.generation !== o.switchGeneration || !active.current || sequence !== loadSequence.current) return
@@ -432,7 +476,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
               setDecision(prev)
               setNote(`Still playing at ${stepName(prev.auto?.step)}. Quality will retry later.`)
               events.current?.quality(d.auto?.step, prev.auto?.step, 'the new stream failed')
-              try { install(prev, from, '', (reason) => { setError(reason); return false }) }
+              try { install(prev, from, '', (reason, gone) => (gone && restart.current()) || stop(reason)) }
               catch (e) { setError(e instanceof Error ? e.message : String(e)) }
             }
           }
@@ -456,18 +500,17 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
           // The Apple TV fetches what it AirPlays itself, without our cookie.
           const token = native ? await mediaToken() : ''
           if (!active.current || sequence !== loadSequence.current || scope !== authScope()) return
-          install(d, from, token, (reason) => {
-            const route = failureRoute(!!o.switchGeneration && pendingSwitch.current?.generation === o.switchGeneration, adaptiveFallback.current.enabled && !!d.adaptive)
+          install(d, from, token, (reason, gone) => {
+            const route = failureRoute(!!o.switchGeneration && pendingSwitch.current?.generation === o.switchGeneration, adaptiveFallback.current.enabled && !!d.adaptive, gone)
             if (route === 'switch') restore()
             else if (route === 'family' && adaptiveFallback.current.take(d.adaptive)) {
               hlsRef.current?.destroy()
               hlsRef.current = null
               void run(posRef.current, { ...o, resume: false, switchGeneration: undefined }, d)
-            } else {
+            } else if (route !== 'restart' || !restart.current()) {
               if (acceptedGeneration.current === o.switchGeneration) failedGeneration.current = o.switchGeneration
               acceptedGeneration.current = undefined
-              setError(reason)
-              return false
+              return stop(reason)
             }
             return true
           })
@@ -502,7 +545,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       }
       return run(fromSeconds, opts, decision)
     },
-    [fileId, recordingId, audioIndex, quality, decision, start, native, meter, subtitleWork, recoveryEnabled, apiLevel],
+    [fileId, recordingId, audioIndex, quality, decision, start, native, meter, subtitleWork, recoveryEnabled, apiLevel, checkStream],
   )
   const latestLoad = useRef(load)
   useEffect(() => { latestLoad.current = load }, [load])
@@ -511,6 +554,13 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const replayHere = useCallback(() => void latestLoad.current(posRef.current, { resume: false }), [])
   const timing = useSubtitleTiming(timingSaver, !!auth.user?.isAdmin && auth.adminAllowed, replayHere)
 
+  useEffect(() => {
+    restart.current = () => {
+      if (!restarts.take(performance.now())) return false
+      void load(posRef.current, { subtitleId: subtitleId || undefined, resume: false, restart: true })
+      return true
+    }
+  })
   // Provider work follows the first playing frame and never delays deciding a stream.
   useEffect(() => {
     const playId = decision?.playId
@@ -558,12 +608,13 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       const back = pendingSwitch.current
       // hls.js may yet play on: it says so itself.
       const goesOn = !!hlsRef.current
+      if (native && stream.current) { void checkStream(fault); return }
       back?.restore()
       events.current?.error(fault, back ? 'reloaded' : goesOn ? 'retried' : 'stopped')
     }
     video.addEventListener('error', onError)
     return () => video.removeEventListener('error', onError)
-  }, [])
+  }, [native, checkStream])
 
   useEffect(() => {
     const reset = () => transferMeter.current.reset()
@@ -610,6 +661,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
     adminStopped.current = true
     hlsRef.current?.destroy()
     hlsRef.current = null
+    stream.current = undefined
     const v = videoRef.current
     if (v) {
       v.pause()
@@ -662,6 +714,8 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
     const video = videoRef.current
     if (!video) return
     const onTime = () => {
+      // Between two streams the video is at 0 and the play is not.
+      if (!video.readyState) return
       const t = offset + video.currentTime
       const ahead = bufferedAhead(video.buffered, video.currentTime)
       posRef.current = t
@@ -688,7 +742,11 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       events.current?.waiting()
       report('buffering')
     }
-    const onSeeking = () => meter.excuse()
+    const onSeeking = () => {
+      meter.excuse()
+      // The time itself is told only once the seek has landed, and one into a stream that is gone never does.
+      if (video.readyState) posRef.current = offset + video.currentTime
+    }
     // HAVE_FUTURE_DATA: the seek landed in what is buffered.
     const onSeeked = () => {
       if (!video.paused && video.readyState >= 3) meter.settled(performance.now())
@@ -718,7 +776,13 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       posRef.current = durationRef.current
       report('paused')
     }
-    const tick = window.setInterval(() => void beat(stateRef.current), 1000)
+    const tick = window.setInterval(() => {
+      const now = performance.now()
+      if (stateRef.current === 'playing') restarts.playing(now)
+      // Safari doesn't say that it waits for a seek.
+      if ((stateRef.current === 'buffering' || video.seeking) && stream.current && now >= streamCheckAt.current) void checkStream()
+      void beat(stateRef.current)
+    }, 1000)
     video.addEventListener('timeupdate', onTime)
     video.addEventListener('playing', onPlaying)
     video.addEventListener('waiting', onWaiting)
@@ -738,7 +802,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
       video.removeEventListener('pause', onPause)
       video.removeEventListener('ended', onEnded)
     }
-  }, [offset, beat, meter, recordingId, growing])
+  }, [offset, beat, meter, recordingId, growing, restarts, checkStream])
 
   // Leaving the player ends the play; so does closing the page, reported as
   // it unloads. Positions changed, so rows and detail pages refetch, once

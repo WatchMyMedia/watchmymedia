@@ -7,6 +7,7 @@ import { liveQuality, liveViewingPrompt, nextLiveChannel } from '../src/lib/live
 import { LiveTVController } from '../src/lib/liveTVController'
 import { AUTO, QUALITIES, applyQuality, qualityById } from '../src/lib/quality'
 import { TransferMeter, higherStep, switchGeneration } from '../src/lib/play/recovery'
+import { Restarts, askStreamGone } from '../src/lib/play/restarts'
 import { receiverBuffering } from './buffering'
 import { interceptSeek, rememberedPosition, seekStaysInPlayer } from './seeking'
 import { castRecoveryAvailable, recordCastTransfer, recordLiveCastTransfer } from './recovery'
@@ -97,6 +98,10 @@ type Play = {
   movedTimings: Map<string, number>
   /** Stalls and startup for the heartbeats, across the play's reloads. */
   meter: StallMeter
+  /** Asked for again by itself, across the play's reloads. */
+  restarts: Restarts
+  /** The viewer has it paused, as last seen: after an error CAF only says it is idle. */
+  paused: boolean
   /** Set once this stream first played: from then on Shaka's estimate is measured, not its default. */
   sampled: boolean
   transfer: TransferMeter
@@ -384,6 +389,8 @@ async function prepare(req: framework.messages.LoadRequestData, sequence: number
     trackIds,
     movedTimings: cont && prev ? prev.movedTimings : new Map(),
     meter,
+    restarts: cont && prev ? prev.restarts : new Restarts(),
+    paused: !req.autoplay,
     sampled: false,
     transfer: new TransferMeter(),
     recovery: castRecoveryAvailable(levels.get(load.server.id) ?? 0) && qualityById(load.quality, levels.get(load.server.id)).id === AUTO,
@@ -419,7 +426,8 @@ function reload(change: Partial<Pick<LoadData, 'audioIndex' | 'subtitleId' | 'su
   meta.title = play.title
   if (play.subtitle) meta.subtitle = play.subtitle
   req.media.metadata = meta
-  req.autoplay = pm.getPlayerState() !== M.PlayerState.PAUSED
+  const state = pm.getPlayerState()
+  req.autoplay = state === M.PlayerState.IDLE ? !play.paused : state !== M.PlayerState.PAUSED
   void pm.load(req).catch(() => { if (pendingReload?.generation === qualitySwitch?.generation) failReload() })
 }
 
@@ -707,7 +715,8 @@ window.setInterval(() => {
   if (!p || phase !== 'playing') return
   const now = Date.now()
   const state = pm.getPlayerState()
-  const paused = state === M.PlayerState.PAUSED
+  const paused = p.paused = state === M.PlayerState.PAUSED
+  if (state === M.PlayerState.PLAYING) p.restarts.playing(now)
   const time = filePositionS()
   const showNext = nextCardShowing({ hasNext: !!p.decision.nextEpisode, upNextMs: p.decision.upNextMs, time, ended: p.ended, creditsDismissed: p.creditsDismissed, askingStill: p.askingStill })
   const autoplay = prefs?.autoplayNext ?? true
@@ -1506,9 +1515,8 @@ pm.addEventListener(cast.framework.events.EventType.MEDIA_FINISHED, (e) => {
     broadcast()
     return
   }
-  if (reason === 'ERROR' && p.decision.adaptive && !p.adaptiveDisabled) {
-    p.adaptiveDisabled = true
-    reload({}, filePositionMs())
+  if (reason === 'ERROR') {
+    void streamFailed(p)
     return
   }
   if (reason === 'END_OF_STREAM') {
@@ -1522,14 +1530,45 @@ pm.addEventListener(cast.framework.events.EventType.MEDIA_FINISHED, (e) => {
       phase = 'ended'
       endPlay(p, 'stopped')
     }
-  } else if (reason === 'STOPPED' || reason === 'ERROR') {
+  } else if (reason === 'STOPPED') {
     endPlay(p, 'stopped')
-    if (!p.adminStopped) phase = reason === 'ERROR' ? 'error' : 'idle'
-    if (reason === 'ERROR') errorText = `The TV could not play this stream${playerError ? ` (error ${playerError})` : ''}.`
+    if (!p.adminStopped) phase = 'idle'
     play = null
   }
   broadcast()
 })
+
+/**
+ * CAF gave up on the play's stream. One the server no longer has is asked for
+ * again at its place; one it still has is tried as a single output, when it
+ * was a family. Otherwise the play ends here. CAF's error says what happened
+ * in codes that differ between devices, so the server is asked.
+ */
+async function streamFailed(p: Play) {
+  const sequence = loadSequence
+  const hls = p.decision.protocol === 'hls' && !p.adminStopped
+  if (hls) {
+    phase = 'loading'
+    broadcast()
+  }
+  const gone = hls && (await askStreamGone(withToken(p.base, p.decision.url, p.credential.token)))
+  // Something else was cast, or the play was stopped, while asking.
+  if (play !== p || p.over || sequence !== loadSequence) return
+  if (gone && p.restarts.take(Date.now())) {
+    reload({ audioIndex: p.audioIndex ?? null })
+    return
+  }
+  if (!gone && p.decision.adaptive && !p.adaptiveDisabled) {
+    p.adaptiveDisabled = true
+    reload({})
+    return
+  }
+  endPlay(p, 'stopped')
+  if (!p.adminStopped) phase = 'error'
+  errorText = `The TV could not play this stream${playerError ? ` (error ${playerError})` : ''}.`
+  play = null
+  broadcast()
+}
 
 // Why the player failed, for the message: CAF's detailed error code, and the
 // player library's own code when it passes one on.

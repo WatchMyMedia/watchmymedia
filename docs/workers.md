@@ -490,8 +490,8 @@ When a worker stops or is lost (the server notices within two seconds of its con
 closing, or 15 seconds of silence), each play on it converts its next part on another
 machine, from where it got to. On a machine of the same kind, with the same GPU, driver and
 version, the play carries on without a break. On another kind, or on this server, the video
-can't follow on from what the player has, so that stream ends, and starting the play again
-carries on from where it was. A play no other machine can take ends.
+can't follow on from what the player has, so that stream ends and the app starts another
+where the play was, after a short wait. A play no other machine can take ends.
 
 When the server restarts, every play ends, as it always has. Workers keep trying to reach it,
 waiting up to 30 seconds between tries, and join again by themselves.

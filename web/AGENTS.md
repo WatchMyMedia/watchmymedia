@@ -860,6 +860,16 @@ the user asks in this conversation; see Authority in the root file.
   An app that gives up calls `gaveUp()`, or the wait runs on under its
   message. Read a video element's `error` before changing its source, which
   clears it: the stand-in in `src/testing/standInVideo.ts` does the same.
+- **A stream can end at the server part way through a film** (its conversion
+  moved to a machine whose video can't follow on): everything of it answers
+  404, and the player asks for the same play again at its place, twice at
+  most until it has played on for a minute (`src/lib/play/restarts.ts`, for
+  the web, the TV app and the receiver). Don't wait for the player's error to
+  notice. hls.js asks for a refused piece six more times over half a minute,
+  and Safari's own player for good, with no `error` event and, in a seek, no
+  `waiting` either. So the web asks the server for the stream's playlist when
+  a piece is refused or the picture waits; one refused piece alone can be a
+  slow conversion. CAF gives up within seconds, and the receiver asks then.
 - **Telling the log never holds a tuner.** Live TV's last heartbeat, with
   what a failed channel's player told, gets a second (`LAST_BEAT_MS`) before
   the session is stopped, and a stop with no failure waits for nothing. The
