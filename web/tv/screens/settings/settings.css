@@ -86,3 +86,8 @@
 .settings-panel__foot--tight { margin-top: 0; padding-top: .5rem; }
 .settings-rule { height: 1px; margin: .625rem 1.125rem; background: var(--line); }
 .settings-qr .settings-panel__note { padding: 0; }
+
+/* Less motion asked for: the list goes to its place at once. */
+@media (prefers-reduced-motion: reduce) {
+  .settings-scroll__track { transition: none; }
+}

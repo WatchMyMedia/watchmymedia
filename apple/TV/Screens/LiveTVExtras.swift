@@ -56,7 +56,7 @@ struct TVLiveReminderBanner: View {
         .accessibilityLabel(liveBannerAccessibilityLabel(reminder, leadMinutes: extras.leadMinutes, inPlayer: inPlayer))
         .accessibilityAddTraits(.updatesFrequently)
         .accessibilityIdentifier("live-reminder-banner")
-        .transition(.move(edge: .trailing).combined(with: .opacity))
+        .slidesIn(from: .trailing)
     }
 }
 

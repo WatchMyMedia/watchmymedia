@@ -186,3 +186,8 @@
 .dt-copies__group + .dt-copies__group { margin-top: 1.25rem; }
 .dt-copies__away { margin: -.25rem 0 .5rem; padding: 0 1.625rem; font-size: var(--t-small); color: var(--muted); }
 .dt-copies__asking { display: flex; align-items: center; gap: 1.125rem; margin: 1.875rem 0 0; padding-left: 1.625rem; font-size: var(--t-label); color: var(--muted); }
+
+/* Less motion asked for: the page, the cast and the season tabs go to their place at once. */
+@media (prefers-reduced-motion: reduce) {
+  .dt-track, .dt-people, .dt-tabs__track { transition: none; }
+}

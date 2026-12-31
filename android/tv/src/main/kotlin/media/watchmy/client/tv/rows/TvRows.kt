@@ -366,7 +366,7 @@ private fun ContinueItem.openPage(actions: TvRowActions) {
 
 /**
  * A row's last card, the size of the row's
- * artwork as it grows with the row ([RowArtCard]): on a list's row See all,
+ * artwork ([RowArtCard]): on a list's row See all,
  * with the titles the library doesn't have;
  * on a built-in row "See all TV shows" over "By last aired" with the grid
  * glyph, read aloud as one.

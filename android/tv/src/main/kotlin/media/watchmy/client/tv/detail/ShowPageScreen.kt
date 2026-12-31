@@ -382,19 +382,19 @@ private fun PageContent(
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     // Back at the episodes, the top comes back into view with them.
-    val toTop = { if (scroll.value != 0) scope.launch { scroll.animateScrollTo(0) } }
+    val toTop: () -> Unit = remember(scope, scroll) { { if (scroll.value != 0) scope.launch { scroll.animateScrollTo(0) } } }
     // The buttons focus was last on, above the tabs and in About, where ▲ goes back to.
     val topButton = remember { mutableStateOf("play") }
     val aboutButton = remember { mutableStateOf("about:follow") }
     // OK on a card: focus goes back up to its Play, which never plays from here.
     // Remembered, so moving along the row (which changes the state) doesn't hand every card a new one.
     val fallback by rememberUpdatedState(seasonKey(state))
-    val backToPlay: () -> Unit = remember(scope, scroll, memory) {
+    // Focus moves on the press and the page scrolls after it, so a key pressed during the scroll is Play's. Play, taking
+    // focus, asks the page to bring the top into view as well: the scroll asked for after it takes over before it has moved.
+    val backToPlay: () -> Unit = remember(toTop, memory) {
         {
-            scope.launch {
-                scroll.animateScrollTo(0)
-                if (!runCatching { memory.requester("play").requestFocus() }.getOrDefault(false)) runCatching { memory.requester(fallback).requestFocus() }
-            }
+            if (!memory.focus("play")) memory.focus(fallback)
+            toTop()
         }
     }
     // The episode on top, read where focus searches rather than where the tabs and About compose: moving along

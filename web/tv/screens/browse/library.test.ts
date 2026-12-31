@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '../../../src/api/schema'
 import { homeEmpty, homeEmptyKind } from './emptyHome'
-import { ALPHABET, letterAt, letterCounts, letterLabel, nextLetter, pagesAround, slots, stepRows, stripEntry, toStrip } from './gridPages'
+import { ALPHABET, letterAt, letterCounts, letterLabel, nextLetter, pagesAround, slots, stepRows, stripEntry, thumb, toStrip } from './gridPages'
 import { choicesFrom, countsLine, DEFAULT_CHOICES, genreChips, gridGroup, narrowed, sortLabel, sortWords } from './libraryView'
 import { entryCard, entryLabel, failedWords, listCount, listKicker, listLine, missingLine } from './listPage'
 
@@ -63,6 +63,19 @@ describe('the grid’s pages', () => {
     expect(toStrip(99, 100)).toBe(true)
   })
 
+  it('puts the position bar’s thumb as far down the bar as the rows above the view', () => {
+    // Where its top is on the bar, in percent: a transform's percentage is of the thumb's own height.
+    const top = (row: number, rows: number) => { const t = thumb(row, rows); return (t.height * t.down) / 100 }
+    expect(thumb(0, 10)).toEqual({ height: 20, down: 0 })
+    expect(thumb(3, 10)).toEqual({ height: 20, down: 150 })
+    expect(top(3, 10)).toBeCloseTo(30)
+    // The last two rows are both in view: the thumb rests on the bar's end.
+    expect(top(8, 10)).toBeCloseTo(80)
+    expect(top(9, 10)).toBeCloseTo(80)
+    // Never too short to see.
+    expect(thumb(50, 100).height).toBe(6)
+    expect(top(50, 100)).toBeCloseTo(50)
+  })
   it('counts letters, skips empty ones and finds the focused title’s', () => {
     const letters = [{ letter: '#', offset: 0 }, { letter: 'A', offset: 2 }, { letter: 'M', offset: 10 }, { letter: 'Z', offset: 30 }]
     const counts = letterCounts(letters, 32)

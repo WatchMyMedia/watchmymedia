@@ -8,7 +8,8 @@ import WMMUI
 /// Here the card before the focused one stays whole in view, so at the start
 /// focus itself moves into the first place; cards scrolled past fade at the
 /// screen's edge; and Left on the first card, which has nowhere to go (the
-/// tabs are at the top), gives the row a small bump instead of nothing.
+/// tabs are at the top), gives the row a small bump instead of nothing,
+/// unless the system asks for less motion.
 ///
 /// A row puts ``rowStartCard(_:in:)`` on each card and this on its
 /// horizontal `ScrollView`, passing its cards' ids in order, the focused one,
@@ -22,6 +23,7 @@ struct RowStartScrolling<ID: Hashable>: ViewModifier {
     @State private var position = ScrollPosition()
     @State private var scrolledPast = false
     @State private var give: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -57,6 +59,7 @@ struct RowStartScrolling<ID: Hashable>: ViewModifier {
     }
 
     private func giveAndSpringBack() {
+        guard !reduceMotion else { return }
         withAnimation(.easeOut(duration: 0.13)) { give = RowStartCards<ID>.give } completion: {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { give = 0 }
         }
