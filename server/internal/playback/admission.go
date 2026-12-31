@@ -251,15 +251,21 @@ type LiveReservation struct {
 }
 
 // OnProcessor says the output's picture is encoded on the processor, which
-// plays the GPU failed then share with it (processorFullLocked).
-func (r *LiveReservation) OnProcessor() {
+// plays the GPU failed then share with it (processorFullLocked). landed says
+// the GPU's failure is why, and it is refused like them, with
+// ErrTooManySessions, when the processor has all it keeps up with.
+func (r *LiveReservation) OnProcessor(landed bool) error {
 	r.m.mu.Lock()
 	defer r.m.mu.Unlock()
 	if r.onCPU || r.released {
-		return
+		return nil
+	}
+	if landed && r.m.processorFullLocked(nil) {
+		return r.m.tooMany()
 	}
 	r.onCPU = true
 	r.m.liveOnCPU++
+	return nil
 }
 
 // Copies says the output sends the broadcast's picture as it is: in

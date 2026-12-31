@@ -30,12 +30,15 @@ func TestCauseOf(t *testing.T) {
 	}{
 		"quick sync's session":    {"[h264_qsv @ 0x1] Error initializing an internal MFX session: unsupported (-3)", here, causeDevice},
 		"no NVIDIA driver":        {"[h264_nvenc @ 0x1] Cannot load libcuda.so.1", here, causeDevice},
-		"NVIDIA out of sessions":  {"[h264_nvenc @ 0x1] OpenEncodeSessionEx failed: out of memory (10): (no details)", here, causeDevice},
+		"a lost NVIDIA card":      {"[h264_nvenc @ 0x1] dl_fn->cuda_dl->cuInit(0) failed -> CUDA_ERROR_NO_DEVICE: no CUDA-capable device is detected", here, causeDevice},
+		"NVIDIA out of sessions":  {"[h264_nvenc @ 0x1] OpenEncodeSessionEx failed: out of memory (10): (no details)", here, causeUnknown},
+		"a size NVIDIA refuses":   {"[h264_nvenc @ 0x1] No capable devices found", here, causeUnknown},
+		"a stream NVDEC refuses":  {"[hevc @ 0x1] decoder->cvdl->cuvidCreateDecoder(&decoder->decoder, params) failed -> CUDA_ERROR_NOT_SUPPORTED: operation not supported", here, causeUnknown},
 		"a device that is gone":   {"Device creation failed: -5.\nError opening input files: Input/output error", here, causeDevice},
-		"VideoToolbox":            {"[h264_videotoolbox @ 0x1] Error: cannot create compression session: -12903", here, causeDevice},
+		"VideoToolbox":            {"[h264_videotoolbox @ 0x1] Error: cannot create compression session: -12903", here, causeUnknown},
 		"a file it can't open":    {"Error opening input file /m/film.mkv.\nError opening input files: Invalid data found when processing input", here, causeSource},
 		"a file that is gone":     {"[h264_qsv @ 0x1] device failed (-17)", here + ".gone", causeSource},
-		"a full disk":             {"av_interleaved_write_frame(): No space left on device", here, causeUnknown},
+		"a full disk":             {"av_interleaved_write_frame(): No space left on device", here, causeSource},
 		"an encoder's own words":  {"Error while opening encoder - maybe incorrect parameters such as bit_rate, rate, width or height.", here, causeUnknown},
 		"nothing said":            {"", here, causeUnknown},
 		"one bad frame, reported": {"[hevc @ 0x1] Could not find ref with POC 12", here, causeUnknown},
@@ -75,7 +78,7 @@ func TestPlayHealthSteps(t *testing.T) {
 
 func TestRest(t *testing.T) {
 	t.Parallel()
-	one, two := playKey{"p1", 1}, playKey{"p2", 1}
+	one, two := ofFile(1), ofFile(2)
 	t.Run("grows, then asks for detection", func(t *testing.T) {
 		c := &clock{t: time.Date(2026, 12, 31, 20, 0, 0, 0, time.UTC)}
 		r := &Rest{now: c.now}
@@ -88,8 +91,8 @@ func TestRest(t *testing.T) {
 				t.Fatalf("still resting after %v", want)
 			}
 		}
-		if got, detect := r.failed(one, causeDevice); got != 0 || !detect || r.Resting() {
-			t.Errorf("after three of the longest: rest %v, detect %v", got, detect)
+		if got, detect := r.failed(one, causeDevice); got != restLongest || !detect || !r.Resting() {
+			t.Errorf("after three of the longest: rest %v, detect %v; want it to rest while it is looked at", got, detect)
 		}
 	})
 	t.Run("one rest for plays that fail together", func(t *testing.T) {
@@ -106,16 +109,16 @@ func TestRest(t *testing.T) {
 		r := &Rest{now: c.now}
 		for range 3 {
 			if got, _ := r.failed(one, causeUnknown); got != 0 {
-				t.Fatalf("one play alone rested it %v", got)
+				t.Fatalf("one file's plays rested it %v", got)
 			}
 		}
 		c.advance(2 * time.Minute)
 		if got, _ := r.failed(two, causeUnknown); got != 0 {
-			t.Fatalf("a play failing two minutes later rested it %v", got)
+			t.Fatalf("a file failing two minutes later rested it %v", got)
 		}
 		c.advance(30 * time.Second)
 		if got, _ := r.failed(one, causeUnknown); got != restFirst {
-			t.Errorf("two plays in a minute rest it %v, want %v", got, restFirst)
+			t.Errorf("two files in a minute rest it %v, want %v", got, restFirst)
 		}
 	})
 	t.Run("a run that works forgets", func(t *testing.T) {
@@ -160,9 +163,56 @@ func TestRecoveryForgets(t *testing.T) {
 	if _, ok := r.of(playKey{last.play, 2}); ok {
 		t.Error("another person's play of the same ID is remembered")
 	}
+	for range 3 {
+		c.advance(healthKeep - time.Second)
+		r.made(last, 1)
+	}
+	if h, ok := r.of(last); !ok || h.way != wayProcessor {
+		t.Error("a play still converting is forgotten")
+	}
+	c.advance(healthKeep + time.Second)
+	if s := r.failed(last, causeUnknown, false, false, "why"); s != stepAgain {
+		t.Errorf("a failure long after gives step %d, want a first try", s)
+	}
 	c.advance(healthKeep + time.Second)
 	if _, ok := r.of(last); ok {
 		t.Error("a play unused for longer than healthKeep is remembered")
+	}
+}
+
+// A play that failed on the processor while the GPU rested has the GPU's
+// ways to try once it has it back.
+func TestPlayAfterARestHasEveryWay(t *testing.T) {
+	t.Parallel()
+	r, key := &recovery{}, playKey{"p1", 1}
+	if s := r.failed(key, causeUnknown, true, false, "why"); s != stepAgain {
+		t.Fatalf("on the processor: step %d", s)
+	}
+	for i, want := range []step{stepAgain, stepProcessor} {
+		if s := r.failed(key, causeDevice, false, false, "why"); s != want {
+			t.Errorf("failure %d on the GPU gives step %d, want %d", i+1, s, want)
+		}
+	}
+}
+
+// A machine takes over a play only as it was decided.
+func TestCanRun(t *testing.T) {
+	t.Parallel()
+	caps := Capabilities{Encoder: "libx264", HWAccel: "software", MaxHeight: 1080}
+	spec := func(height int, toneMap bool) Spec {
+		return Spec{BurnIn: -1, Video: VideoPlan{Codec: "h264", Height: height, ToneMap: toneMap}}
+	}
+	if !canRun(spec(1080, false), caps) {
+		t.Error("1080p is refused")
+	}
+	if canRun(spec(2160, false), caps) {
+		t.Error("4K goes to a machine that converts to 1080p at most")
+	}
+	if canRun(spec(1080, true), caps) {
+		t.Error("HDR goes to a machine that can't map it to SDR")
+	}
+	if caps.ToneMap = true; !canRun(spec(1080, true), caps) {
+		t.Error("HDR is refused by a machine that maps it")
 	}
 }
 
@@ -221,11 +271,18 @@ if [ -f "$ctl/$way" ]; then
     exit 1
   fi
 fi
+if [ $way = encode ] && [ -f "$ctl/hang" ]; then exec sleep 60; fi
+cut=0
+if [ -f "$ctl/cut" ]; then
+  cut=$(cat "$ctl/cut")
+  echo $((cut - 1)) > "$ctl/cut"
+fi
 n=$#
 while [ $n -gt 0 ]; do
   a=$1; shift; n=$((n - 1))
   case "$a" in
   h264_qsv) a=libx264 ;;
+  -vf) if [ "$cut" -gt 0 ]; then set -- "$@" -vf "$1,scale=w='if(gt(t,20),99999999,320)':h=180:eval=frame"; shift; n=$((n - 1)); continue; fi ;;
   -hwaccel|-hwaccel_device|-hwaccel_output_format|-init_hw_device|-filter_hw_device) shift; n=$((n - 1)); continue ;;
   *hwupload*) a=scale=320:180,format=yuv420p ;;
   -bufsize) if [ $way = encode ] && [ -f "$ctl/other" ]; then set -- "$@" -level 5.1; fi ;;
@@ -249,6 +306,15 @@ func (g *failingGPU) fail(way string, n int, says string) {
 		if err := os.WriteFile(filepath.Join(g.dir, name), []byte(body), 0o600); err != nil {
 			g.t.Fatal(err)
 		}
+	}
+}
+
+// set makes the stand-in's control file name hold body: hang has runs on the
+// GPU do nothing, and cut the next so many stop part way through a piece.
+func (g *failingGPU) set(name, body string) {
+	g.t.Helper()
+	if err := os.WriteFile(filepath.Join(g.dir, name), []byte(body), 0o600); err != nil {
+		g.t.Fatal(err)
 	}
 }
 
@@ -330,6 +396,37 @@ func TestGPUFailsPartWay(t *testing.T) {
 		}
 		if of := lines.Of("playback run failed"); len(of) != 1 || of[0].Attr("cause") != "device" || of[0].Attr("encoder") != "h264_qsv" {
 			t.Errorf("logged %q", lines.Texts())
+		}
+	})
+	t.Run("part way through a piece", func(t *testing.T) {
+		t.Parallel()
+		// ffmpeg that gives up finishes the piece it is writing, which is
+		// then too short to make its segment with.
+		g := newFailingGPU(t, ffmpeg)
+		m, lines, _ := g.manager(t, false)
+		m.vodAhead = time.Minute
+		g.set("cut", "1")
+		s, err := m.Start(context.Background(), gpuSpec(m, src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		plays(t, s)
+		if of := lines.Of("playback run failed"); len(of) != 1 {
+			t.Errorf("logged %q", lines.Texts())
+		}
+	})
+	t.Run("by hanging", func(t *testing.T) {
+		t.Parallel()
+		g := newFailingGPU(t, ffmpeg)
+		m, _, _ := g.manager(t, false)
+		m.stallAfter = 4 * time.Second
+		s := startPart(t, m, gpuSpec(m, src))
+		g.set("hang", "")
+		if _, _, err := s.VODFile(context.Background(), "v00004.m4s"); !errors.Is(err, ErrStopped) {
+			t.Fatalf("segment 4: %v, want the session stopped within one request", err)
+		}
+		if c := m.CapabilitiesFor("p1", 1); c.Encoder != "libx264" {
+			t.Errorf("the play goes on with %s", c.Encoder)
 		}
 	})
 	t.Run("only with its frames on the GPU", func(t *testing.T) {
@@ -439,6 +536,17 @@ func TestGPUFailsPartWay(t *testing.T) {
 		if n := len(g.ran()) - before; n != triesPerWay {
 			t.Errorf("%d runs for three requests, want %d: asking again starts no more", n, triesPerWay)
 		}
+		// Its run starts a segment early, for the sound.
+		for range 3 {
+			for _, name := range []string{"v00003.m4s", "v00004.m4s"} {
+				if _, _, err := s.VODFile(context.Background(), name); err == nil || errors.Is(err, ErrStopped) {
+					t.Fatalf("%s: %v, want ffmpeg's failure", name, err)
+				}
+			}
+		}
+		if n := len(g.ran()) - before; n != 2*triesPerWay {
+			t.Errorf("%d runs once the segment before was asked for too, want %d", n, 2*triesPerWay)
+		}
 		g.fail("cpu", 0, "")
 		if _, _, err := s.VODFile(context.Background(), "v00006.m4s"); err != nil {
 			t.Errorf("a seek past it: %v", err)
@@ -471,6 +579,34 @@ func TestGPUFailsAtStart(t *testing.T) {
 	}
 }
 
+// A GPU that hangs before anything plays has the play start on the
+// processor, as one that fails does.
+func TestGPUHangsAtStart(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := keyedSampleAt(t, ffmpeg, "24", 20, "0")
+	for _, name := range []string{"vod", "event"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := newFailingGPU(t, ffmpeg)
+			m, _, _ := g.manager(t, false)
+			m.stallAfter = 4 * time.Second
+			g.set("hang", "")
+			spec := gpuSpec(m, src)
+			if name == "event" {
+				spec.VOD = nil
+			}
+			s, err := m.Start(context.Background(), spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := failedAtStart("h264_qsv"); s.Fallback != want || s.Encoder != "libx264" {
+				t.Errorf("%s, saying %q; want %q", s.Encoder, s.Fallback, want)
+			}
+		})
+	}
+}
+
 // An event play can't take pieces from another run than its own: it ends,
 // and starts again, on the GPU the first time and on the processor after.
 func TestEventPlayStartsAgain(t *testing.T) {
@@ -495,6 +631,9 @@ func TestEventPlayStartsAgain(t *testing.T) {
 			break
 		}
 		eventually(t, "the first run did not pause", func() bool { return !s.event.running() && s.event.preparedMs.Load() >= 11_000 })
+		if h, ok := m.recovery.of(playKey{"p1", 1}); i > 0 && (!ok || h.made < 11_000_000) {
+			t.Errorf("%d µs noted as made since the first failure", h.made)
+		}
 		g.fail("encode", 99, deviceSays)
 		b, err := s.ReadPlaylist()
 		if err != nil {
@@ -594,6 +733,35 @@ func TestPlayStartsHereWhenAMachineCannot(t *testing.T) {
 	}
 }
 
+// A Placer that gave the machine back would have the play tried there for
+// ever.
+func TestPlayIsNotStartedAgainWhereItFailed(t *testing.T) {
+	ffmpeg := needFFmpeg(t)
+	t.Parallel()
+	src := keyedSampleAt(t, ffmpeg, "24", 20, "0")
+	g := newFailingGPU(t, ffmpeg)
+	g.fail("encode", 99, deviceSays)
+	m := testManager(t, ffmpeg, "software")
+	machine := newRemoteMachine(t, "mini PC", g.bin, g.caps(false))
+	m.SetPlacer(placerFunc(func(context.Context, Play) (*Placement, error) {
+		return NewPlacement(machine, machine.caps, func() {}), nil
+	}))
+	p, err := m.PlaceConversion(context.Background(), "p1", 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Release()
+	caps := p.Capabilities()
+	spec := vodTranscodeSpec(src)
+	spec.Video.Encoder = "h264_qsv"
+	if _, err := m.Start(context.Background(), Decision{caps: &caps}.BindCapabilities(spec)); err == nil {
+		t.Error("it started")
+	}
+	if n := machine.runs.Load(); n != 1 {
+		t.Errorf("%d runs there, want 1", n)
+	}
+}
+
 // Plays the GPU failed get as many places on the processor as its own speed
 // gives, not as many as the GPU's did.
 func TestProcessorKeepsItsOwnLimit(t *testing.T) {
@@ -605,6 +773,7 @@ func TestProcessorKeepsItsOwnLimit(t *testing.T) {
 	if m.Limit() < 10 || m.cpuLimit.Load() != 1 {
 		t.Fatalf("limits %d and %d on the processor", m.Limit(), m.cpuLimit.Load())
 	}
+	var landed *Session
 	reserve := func(c Capabilities) error {
 		spec := vodTranscodeSpec("/m/movie.mkv")
 		spec.caps, spec.Video.Encoder, spec.PlayID = &c, c.Encoder, NewPlayID()
@@ -614,9 +783,18 @@ func TestProcessorKeepsItsOwnLimit(t *testing.T) {
 		if err == nil {
 			s.starting.Store(true)
 			m.sessions[s.ID] = s
+			t.Cleanup(func() { close(s.done) })
+			if s.landed {
+				landed = s
+			}
 		}
 		return err
 	}
+	live, err := m.ReserveLive(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Release()
 	if err := reserve(caps); err != nil {
 		t.Fatal(err)
 	}
@@ -630,6 +808,22 @@ func TestProcessorKeepsItsOwnLimit(t *testing.T) {
 	if err := reserve(caps); err != nil {
 		t.Errorf("another on the GPU: %v", err)
 	}
+	if err := live.OnProcessor(true); !errors.Is(err, ErrTooManySessions) {
+		t.Errorf("a channel the GPU can't take: %v, want too many", err)
+	}
+	// Paused ahead of its player, the play keeps its place while watched.
+	landed.event = &eventState{}
+	landed.starting.Store(false)
+	if err := reserve(soft); !errors.Is(err, ErrTooManySessions) {
+		t.Errorf("beside one paused ahead: %v, want too many", err)
+	}
+	landed.last.Store(time.Now().Add(-2 * m.idle).UnixNano())
+	if err := live.OnProcessor(true); err != nil {
+		t.Errorf("a channel once nobody watches the play: %v", err)
+	}
+	if err := reserve(soft); !errors.Is(err, ErrTooManySessions) {
+		t.Errorf("a play beside that channel: %v, want too many", err)
+	}
 }
 
 // A run that hangs is given up on once a request has waited for it.
@@ -638,7 +832,7 @@ func TestStalledRun(t *testing.T) {
 	s := &Session{PlayID: "p1"}
 	s.served.Store(true)
 	r := &vodRun{done: make(chan struct{})}
-	v := &vodState{s: s, run: r, spec: Spec{Mode: ModeTranscode, Video: VideoPlan{Codec: "h264"}}}
+	v := &vodState{m: &Manager{stallAfter: stallAfter}, s: s, run: r, spec: Spec{Mode: ModeTranscode, Video: VideoPlan{Codec: "h264"}}}
 	now := time.Now()
 	at := func(after time.Duration, want bool, what string) {
 		t.Helper()
@@ -648,12 +842,12 @@ func TestStalledRun(t *testing.T) {
 	}
 	v.waiting = 1
 	at(0, false, "as it starts")
-	at(vodWait-time.Second, false, "a slow first seek")
-	at(vodWait, true, "nothing made while a request waits as long as it can")
+	at(stallAfter-time.Second, false, "a slow first seek")
+	at(stallAfter, true, "nothing made, with time left for another run")
 	s.outMs.Store(4000)
-	at(vodWait+time.Second, false, "moving again")
-	at(vodWait+stallAfter, false, "just short")
-	at(vodWait+time.Second+stallAfter, true, "stuck")
+	at(stallAfter+time.Second, false, "moving again")
+	at(2*stallAfter, false, "just short")
+	at(2*stallAfter+time.Second, true, "stuck")
 	v.waiting = 0
 	at(time.Hour, false, "nobody waits")
 	v.waiting = 1

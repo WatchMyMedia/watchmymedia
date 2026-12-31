@@ -237,7 +237,7 @@ type vodState struct {
 	stepped bool
 	// waiting counts the requests waiting for a segment (waitChain).
 	waiting int
-	// gaveUp is the segment no way of converting could make.
+	// gaveUp is the segments no way of converting could make.
 	gaveUp *gaveUp
 	// noStart holds the keyframes, µs, that a run of copied video cannot
 	// start at: one that started there had its first piece cut before any
@@ -728,7 +728,7 @@ func (v *vodState) refreshRun(r *vodRun, finished bool) bool {
 	}
 	now := time.Now()
 	if !finished && r.err == nil && v.stalledLocked(r, now) {
-		r.err = fmt.Errorf("%w for %v", errStalled, now.Sub(r.movedAt).Round(time.Second))
+		r.err = stalled(now.Sub(r.movedAt))
 		r.cancel()
 		v.m.log.Error("playback run failed", logline.CodeKey, logline.CodePartFailed, "session", v.s.ID, "run", r.n, "encoder", v.m.encoderFor(v.spec), "cause", causeUnknown.String(), "err", r.err)
 	}
@@ -1148,7 +1148,11 @@ func (v *vodState) refreshLocked() {
 	}
 	// Seen before its playlist is read: once ffmpeg has exited the playlist
 	// lists every piece, and the last ends where the video does.
-	ended := r.finished() && !r.stopped && r.exitErr == nil
+	ended, failed := false, false
+	if r.finished() && !r.stopped {
+		_, failed = errors.AsType[*runFailure](r.exitErr)
+		ended = r.exitErr == nil
+	}
 	if r.init == nil {
 		// The playlist appears after the first piece, so once it is there
 		// the init segment is whole.
@@ -1260,6 +1264,30 @@ func (v *vodState) refreshLocked() {
 	if ended && r.listed > 0 {
 		v.videoEnd = r.next
 	}
+	if failed {
+		v.dropCutLocked(r)
+	}
+}
+
+// dropCutLocked deletes the last piece of run r, which failed, unless it
+// ends where a segment does. ffmpeg that gives up part way still finishes
+// the piece it was writing and lists it, shorter than it should be: kept, it
+// stands in the place of the whole one another run makes, and its segment
+// can never be put together.
+func (v *vodState) dropCutLocked(r *vodRun) {
+	tol := vodTolerance.Microseconds()
+	i := slices.IndexFunc(v.pieces, func(p *vodPiece) bool { return p.run == r && p.end == r.next })
+	if i < 0 {
+		return
+	}
+	end := v.pieces[i].end
+	b := sort.Search(len(v.bounds), func(b int) bool { return v.bounds[b] >= end-v.slack() })
+	if b < len(v.bounds) && v.bounds[b] <= end+tol {
+		return
+	}
+	v.dropLocked(v.pieces[i])
+	v.pieces = slices.Delete(v.pieces, i, i+1)
+	v.forgetJoinedLocked(nil)
 }
 
 // slack is how late after a boundary a segment's first piece may start: a
@@ -1684,18 +1712,15 @@ func (v *vodState) tryChainLocked(k int, restarted *bool) ([]*vodPiece, <-chan s
 	if r != nil {
 		if err := r.failed(); err != nil {
 			v.run = nil
-			if err := v.recoverLocked(r, err); err != nil {
+			if err := v.recoverLocked(r, k, err); err != nil {
 				return nil, nil, err
 			}
 			// The play carries on from the first piece missing.
 			r = nil
 		}
 	}
-	if v.gaveUp != nil {
-		if v.gaveUp.segment == k {
-			return nil, nil, v.gaveUp.err
-		}
-		v.gaveUp = nil
+	if err := v.gaveUpLocked(k); err != nil {
+		return nil, nil, err
 	}
 	// A run that has ended, or gone on past this segment, without making
 	// it will not make it by waiting.

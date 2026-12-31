@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -161,10 +162,19 @@ func (m *Manager) DetectInBackground(pref, cacheFile string) {
 // its context; changing preference cancels obsolete probes and cannot publish
 // their results. A browser disconnect does not abandon a committed preference.
 func (m *Manager) DetectOnDeviceInBackground(pref string, device *int, cacheFile string) {
-	m.detectInBackground(pref, device, cacheFile, true)
+	m.detectInBackground(pref, device, cacheFile, detectCached)
 }
 
-func (m *Manager) detectInBackground(pref string, device *int, cacheFile string, useCache bool) {
+// detectMode is what a detection leaves in place until it finishes.
+type detectMode int
+
+const (
+	detectCached detectMode = iota // the cached result of the last one
+	detectNew                      // nothing: the preference has changed
+	detectAnew                     // everything, a GPU's rest included
+)
+
+func (m *Manager) detectInBackground(pref string, device *int, cacheFile string, mode detectMode) {
 	m.capsMu.Lock()
 	if m.ctx.Err() != nil {
 		m.capsMu.Unlock()
@@ -172,9 +182,12 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 	}
 	gen := m.newDetectionLocked()
 	m.capsPref, m.capsDevice = pref, hwdevice.Index(device)
-	m.recovery.gpu.Clear()
-	m.caps = defaultCaps(m.ffmpeg)
-	m.capsReady = make(chan struct{})
+	last := m.caps
+	if mode != detectAnew {
+		m.recovery.gpu.Clear()
+		m.caps = defaultCaps(m.ffmpeg)
+		m.capsReady = make(chan struct{})
+	}
 	if cacheFile != "" {
 		m.capsFile = cacheFile
 	}
@@ -198,7 +211,7 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 		defer cancel()
 		key := capsKeyForDevice(ctx, m.ffmpeg, pref, device)
 		var before Capabilities
-		if useCache {
+		if mode == detectCached {
 			if c, ok := loadCaps(file, key); ok && m.setCaps(gen, c) {
 				before = c
 				m.logCaps("transcoder (from last detection; detecting again)", c)
@@ -219,18 +232,12 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 			return
 		}
 		m.noteUnreachable(&c, before)
-		// The processor's last test, kept for the same ffmpeg and the same
-		// share of the processor, stands, and measureSoftware doesn't run
-		// it again; its diagnostic comes with it, so admins still see it.
-		if c.HWAccel == "software" && before.HWAccel == "software" && before.speed1080 > 0 {
-			c.speed1080 = before.speed1080
-			c.Diagnostics = append(slices.Clone(c.Diagnostics), speedDiagnostics(before.Diagnostics)...)
-		}
-		if c.HWAccel != "software" {
-			c.processor1080 = before.processor1080
-		}
+		c.keepProcessorSpeed(before, last)
 		if !m.setCaps(gen, c) {
 			return
+		}
+		if mode == detectAnew {
+			m.recovery.gpu.Clear()
 		}
 		m.logCaps("transcoder", c)
 		storeCaps(file, key, c)
@@ -239,6 +246,21 @@ func (m *Manager) detectInBackground(pref string, device *int, cacheFile string,
 			storeCaps(file, key, measured)
 		}
 	}()
+}
+
+// keepProcessorSpeed gives a detection's result the processor's speed from
+// the one before it: the cached one, kept for the same ffmpeg and the same
+// share of the processor, or for a GPU's machine also the last of this
+// process. measureSoftware then doesn't run its test again. Its diagnostic
+// comes with it, so admins still see it.
+func (c *Capabilities) keepProcessorSpeed(cached, last Capabilities) {
+	switch {
+	case c.HWAccel != "software":
+		c.processor1080 = cmp.Or(cached.processor1080, last.processor1080)
+	case cached.HWAccel == "software" && cached.speed1080 > 0:
+		c.speed1080 = cached.speed1080
+		c.Diagnostics = append(slices.Clone(c.Diagnostics), speedDiagnostics(cached.Diagnostics)...)
+	}
 }
 
 // measureSoftware runs the processor's test (measureSoftwareSpeed) after a
@@ -288,16 +310,18 @@ func speedDiagnostics(d []HardwareDiagnostic) []HardwareDiagnostic {
 
 // SetHardwarePreferenceInBackground is used after the preference is committed.
 func (m *Manager) SetHardwarePreferenceInBackground(pref string, device *int) {
-	m.detectInBackground(pref, device, "", false)
+	m.detectInBackground(pref, device, "", detectNew)
 }
 
 // detectAgain looks again at what the server converts with, with the
-// preference it last did: a GPU that keeps failing may have gone.
+// preference it last did: a GPU that keeps failing may have gone. Nobody
+// waits for it: the GPU rests, and plays convert on the processor, until it
+// is done.
 func (m *Manager) detectAgain() {
 	m.capsMu.Lock()
 	pref, device := m.capsPref, m.capsDevice
 	m.capsMu.Unlock()
-	m.detectInBackground(pref, device, "", false)
+	m.detectInBackground(pref, device, "", detectAnew)
 }
 
 // SetPreference preserves the existing default-adapter entry point.

@@ -159,18 +159,21 @@ every hardware encoder, a choice that fails its test leaves new plays on softwar
 it passes. Nothing here has run on a real Rockchip board yet.
 
 **When a GPU fails during a film**, the server tries the same way once more while the player
-goes on with what it holds, so a single failure is not seen. If it fails again, the server
+goes on with what it holds, so a single failure is seldom seen. A GPU that gets nowhere for
+20 seconds counts as one that failed. If it fails again, the server
 decodes and scales on the processor and keeps only the encoding on the GPU; if that fails
 twice too, or was how the play converted already, the stream ends and the app starts the play
-again at its place on the processor, at up to 1080p in SDR. The play stays there. A failure
-that ffmpeg puts down to the GPU or its driver, or two plays failing within a minute, also
-rests the GPU: for 30 seconds new plays convert on the processor, then twice as long each time
+again at its place on the processor, at up to 1080p in SDR. The play stays there. A play whose
+playlist grows as it is converted can't go on with another run's video, so it ends and starts
+again at the first failure too. A play the GPU failed for good also rests it, when ffmpeg puts
+the failure down to the GPU or its driver, or when two different files fail within a minute: for 30 seconds new plays convert on the processor, then twice as long each time
 it fails again, up to 15 minutes, until it converts a minute of video without failing. After
-three of the longest rests the server tests its encoders again. A file that can't be read counts
-against neither. The server log says what failed, with the encoder and whether the cause was
+three of the longest rests the server tests its encoders again. A file that can't be read, or a
+full disk, counts against neither. The server log says what failed, with the encoder and whether the cause was
 the file, the device or not known. A Live TV channel on Automatic moves to the
 processor at the same quality without giving up its tuner. At a fixed quality it ends, and one
-opened while the GPU rests converts on the processor.
+opened while the GPU rests converts on the processor. Both need room there: plays and channels
+the GPU can't take are limited to what the processor keeps up with.
 In Settings → Transcoding, choose the backend, then enter its device index and choose
 **Apply GPU**. Leave the field blank to restore the backend default. **Check again** reruns
 the probes; **Probe details** shows their results and failures. New plays use the saved

@@ -83,3 +83,27 @@ func TestLiveFamilyFallbackTimeoutEndsThePlay(t *testing.T) {
 		t.Fatalf("timed-out step ended a playing output: %+v", s.view)
 	}
 }
+
+// A prepared output that failed won't be acknowledged: the play doesn't
+// wait for that before it replaces the output that failed with it.
+func TestLiveAutomaticDropsAFailedReplacementAtOnce(t *testing.T) {
+	t.Parallel()
+	log, _ := linetest.New()
+	m := &Sessions{items: map[string]*session{}, opts: SessionOptions{Log: log}}
+	_, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s := &session{cancel: cancel, auto: &liveAuto{currentID: "current", pendingID: "higher", pendingAt: time.Now(), pendingTo: "1080", onProcessor: true}}
+	s.view = SessionView{State: "playing", Directive: &LiveDirective{Generation: 1, To: "1080"}}
+	m.items["current"] = &session{view: SessionView{State: "playing"}}
+	m.items["higher"] = &session{view: SessionView{ID: "higher", State: "failed"}, cancel: func() {}, done: closedDone()}
+	m.tickAutomatic(s, time.Now())
+	if s.auto.pendingID != "" || s.view.Directive != nil || s.view.SwitchStatus != "preparation_failed" || s.view.State != "playing" {
+		t.Fatalf("the failed output is still waited for: %+v", s.view)
+	}
+}
+
+func closedDone() chan struct{} {
+	done := make(chan struct{})
+	close(done)
+	return done
+}

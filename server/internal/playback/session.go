@@ -468,6 +468,8 @@ type Manager struct {
 
 	// vodAhead and vodResume replace the VOD throttle's window in tests.
 	vodAhead, vodResume time.Duration
+	// stallAfter is the constant of its name, shorter in tests.
+	stallAfter time.Duration
 	// placer picks the machine a play converting its video runs on
 	// (SetPlacer); nil runs every play here.
 	placer Placer
@@ -518,7 +520,7 @@ func NewManager(ffmpeg, dir string, caps Capabilities, idle time.Duration, limit
 	ctx, cancel := context.WithCancel(context.Background())
 	ready := make(chan struct{})
 	close(ready)
-	m := &Manager{ffmpeg: ffmpeg, root: filepath.Join(dir, SessionsDir), log: log, idle: idle, downloads: 1, processes: newProcessSlots(processBound(limit)),
+	m := &Manager{stallAfter: stallAfter, ffmpeg: ffmpeg, root: filepath.Join(dir, SessionsDir), log: log, idle: idle, downloads: 1, processes: newProcessSlots(processBound(limit)),
 		autoLimit:  auto,
 		renditions: newRenditionCache(128<<20, limit, 32, 5*time.Minute),
 		resources:  DefaultResourceLimits(),
@@ -925,8 +927,7 @@ func (m *Manager) Start(ctx context.Context, spec Spec) (*Session, error) {
 		spec.sharedKey = key
 	}
 	s, err := m.start(ctx, spec)
-	var exit *ffexec.ExitError
-	if err == nil || !errors.As(err, &exit) || ctx.Err() != nil {
+	if _, failed := errors.AsType[*runFailure](err); !failed || ctx.Err() != nil {
 		if err == nil && !spec.Video.Copy && converting(spec.Mode) {
 			s.Fallback = m.capsFor(spec).gpuFailed
 		}
@@ -951,7 +952,7 @@ func (m *Manager) Start(ctx context.Context, spec Spec) (*Session, error) {
 	// and the play's next session doesn't try it again.
 	if cause := faultOf(err); cause != causeSource && spec.PlayID != "" {
 		m.recovery.onProcessor(s.key(), why)
-		m.gpuFailed(s.key(), cause, enc)
+		m.gpuFailed(ofFile(s.FileID), cause, enc)
 	}
 	return m.serve(s, nil)
 }
@@ -1083,11 +1084,15 @@ func (m *Manager) claimedLocked(except *Session) int {
 // processorFullLocked reports whether the processor has all the
 // conversions its own speed gives it, for one the GPU failed: a limit
 // measured on the GPU says nothing of how many the processor keeps up with.
-// It counts everything converting there, other than except.
+// It counts everything converting there, other than except, and the plays
+// the GPU failed that are being watched while their ffmpeg is paused ahead
+// of the player: with room for one or two, another play let in meanwhile
+// would keep them from going on.
 func (m *Manager) processorFullLocked(except *Session) bool {
-	n := m.liveOnCPU
+	n, now := m.liveOnCPU, time.Now()
 	for s := range m.ownedSessionsLocked() {
-		if s != except && !s.elsewhere && s.onCPU() && s.converts() && s.runningLocked() {
+		if s != except && !s.elsewhere && s.onCPU() && s.converts() &&
+			(s.runningLocked() || s.landed && now.Sub(time.Unix(0, s.last.Load())) <= m.idle) {
 			n++
 		}
 	}

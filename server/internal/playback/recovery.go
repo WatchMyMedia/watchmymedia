@@ -58,8 +58,12 @@ var errStalled = errors.New("ffmpeg stopped getting anywhere")
 // hardware or its driver fails. Each names the device, its session or its
 // frames: a general one ("Input/output error", "Error while opening
 // encoder") is also what a full disk or a bad option gives, and a
-// decoder's is often one file's. What isn't here is unknown, which costs
-// one play a slower conversion; a wrong entry would rest a GPU that works.
+// decoder's is often one file's. An encoder that refuses a session is not
+// here either ("OpenEncodeSessionEx failed", "No capable devices found",
+// "cannot create compression session"): one that works says the same of a
+// size it doesn't take, or when it has all the sessions it allows. What
+// isn't here is unknown, which costs one play a slower conversion; a wrong
+// entry would rest a GPU that works.
 var deviceMessages = []string{
 	"device creation failed",
 	"failed to set value 'cuda=", "failed to set value 'qsv=", "failed to set value 'vaapi=",
@@ -70,17 +74,16 @@ var deviceMessages = []string{
 	// VAAPI
 	"failed to initialise vaapi connection", "no va display found", "failed to end picture encode issue", "failed to begin picture encode issue",
 	// NVIDIA
-	"openencodesessionex failed", "no capable devices found", "cannot load libcuda", "cannot load nvcuda", "cannot load libnvidia-encode",
-	"cannot load nvencodeapi", "cuda_error_",
-	// VideoToolbox
-	"cannot create compression session",
+	"cannot load libcuda", "cannot load nvcuda", "cannot load libnvidia-encode", "cannot load nvencodeapi",
+	"cuda_error_no_device", "cuda_error_device_unavailable", "cuda_error_system_not_ready", "cuda_error_system_driver_mismatch",
 	// AMD
 	"createcomponent(amfvideoencoder", "amf failed to",
 }
 
 // sourceMessages are what ffmpeg says, in lower case, when it can't read
-// its input.
-var sourceMessages = []string{"error opening input", "error during demuxing", "moov atom not found"}
+// its input, or the disk it writes to is full: converting another way would
+// go no better.
+var sourceMessages = []string{"error opening input", "error during demuxing", "moov atom not found", "no space left on device"}
 
 // causeOf reads why a run of the file at path failed, from what ffmpeg said
 // (tail). It looks at the disk first, so call it without a session's lock.
@@ -235,8 +238,8 @@ const (
 	// restCleared is how much video a run started after the rest makes
 	// before the failures are forgotten.
 	restCleared = time.Minute
-	// restTogether is how close two plays' failures of unknown cause are
-	// for the GPU to be what they share.
+	// restTogether is how close the failures of two files or channels, of
+	// unknown cause, are for the GPU to be what they share.
 	restTogether = time.Minute
 )
 
@@ -249,10 +252,11 @@ type Rest struct {
 	length time.Duration
 	// longest counts the rests of restLongest.
 	longest int
-	// lastPlay is the play that last failed for no known cause, at lastAt.
-	lastPlay playKey
-	lastAt   time.Time
-	now      func() time.Time // time.Now when nil
+	// last is what was being converted when a run last failed for no known
+	// cause, at lastAt.
+	last   string
+	lastAt time.Time
+	now    func() time.Time // time.Now when nil
 }
 
 func (r *Rest) clock() time.Time {
@@ -269,17 +273,18 @@ func (r *Rest) Resting() bool {
 	return r.clock().Before(r.until)
 }
 
-// failed notes that the GPU failed play for good. It reports how long the
-// GPU rests for it, 0 when it doesn't: a failure of unknown cause is one
-// play's until another play has one soon after. detect says that it has had
-// its longest rest several times over and still fails.
-func (r *Rest) failed(play playKey, cause failureCause) (rest time.Duration, detect bool) {
+// failed notes that the GPU failed a play of what (ofFile, or a channel)
+// for good. It reports how long the GPU rests for it, 0 when it doesn't: a
+// failure of unknown cause is put down to what was converted until another
+// file or channel has one soon after. detect says that it has had its
+// longest rest several times over and still fails.
+func (r *Rest) failed(what string, cause failureCause) (rest time.Duration, detect bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.clock()
 	if cause != causeDevice {
-		shared := r.lastPlay != (playKey{}) && r.lastPlay != play && now.Sub(r.lastAt) <= restTogether
-		r.lastPlay, r.lastAt = play, now
+		shared := r.last != "" && r.last != what && now.Sub(r.lastAt) <= restTogether
+		r.last, r.lastAt = what, now
 		if !shared {
 			return 0, false
 		}
@@ -292,11 +297,10 @@ func (r *Rest) failed(play playKey, cause failureCause) (rest time.Duration, det
 		r.longest++
 	}
 	if r.longest > restsToDetect {
-		r.clearLocked()
-		return 0, true
+		r.longest, detect = 0, true
 	}
 	r.until = now.Add(r.length)
-	return r.length, false
+	return r.length, detect
 }
 
 // worked notes that a run started at started has made that much video on
@@ -322,7 +326,7 @@ func (r *Rest) Clear() {
 }
 
 func (r *Rest) clearLocked() {
-	r.until, r.length, r.longest, r.lastPlay, r.lastAt = time.Time{}, 0, 0, playKey{}, time.Time{}
+	r.until, r.length, r.longest, r.last, r.lastAt = time.Time{}, 0, 0, "", time.Time{}
 }
 
 // A Resting machine keeps the record of its GPU's failures, so that new
@@ -338,11 +342,13 @@ type recovery struct {
 	gpu Rest
 }
 
-// healthLocked is key's record, made if it has none.
+// healthLocked is key's record, a new one if it has none or its last has
+// gone unused.
 func (c *recovery) healthLocked(key playKey) *playHealth {
 	now := c.gpu.clock()
 	h := c.plays[key]
-	if h == nil {
+	if h == nil || now.Sub(h.used) > healthKeep {
+		delete(c.plays, key)
 		if c.plays == nil {
 			c.plays = map[playKey]*playHealth{}
 		}
@@ -380,9 +386,13 @@ func (c *recovery) failed(key playKey, cause failureCause, onCPU, framesOff bool
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	h := c.healthLocked(key)
-	if onCPU && h.way != wayProcessor {
+	switch {
+	case onCPU && h.way != wayProcessor:
 		// Decided so: a machine with no GPU, or one whose GPU rests.
 		h.way, h.tries = wayProcessor, 0
+	case !onCPU && h.way == wayProcessor && h.why == "":
+		// It was, and the GPU has rested since: its ways are all untried.
+		h.way, h.tries = wayDecided, 0
 	}
 	s := h.next(cause, framesOff)
 	if s == stepProcessor {
@@ -391,12 +401,14 @@ func (c *recovery) failed(key playKey, cause failureCause, onCPU, framesOff bool
 	return s
 }
 
-// made notes how much more video key's play has had converted, µs.
+// made notes how much more video key's play has had converted, µs, which
+// keeps its record in use.
 func (c *recovery) made(key playKey, us int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if h := c.plays[key]; h != nil {
 		h.made += us
+		h.used = c.gpu.clock()
 	}
 }
 
@@ -535,25 +547,35 @@ func (m *Manager) RecoversPlay(playID string, userID int64) bool {
 	return ok && playID != ""
 }
 
-// gpuFailed notes that this server's GPU failed key's play down to the
-// processor, and rests it when the failure is the GPU's.
-func (m *Manager) gpuFailed(key playKey, cause failureCause, encoder string) {
-	rest, detect := m.recovery.gpu.failed(key, cause)
-	switch {
-	case detect:
+// gpuFailed notes that this server's GPU failed a play of what down to the
+// processor, and rests it when the failure is the GPU's (Rest.failed).
+func (m *Manager) gpuFailed(what string, cause failureCause, encoder string) {
+	rest, detect := m.recovery.gpu.failed(what, cause)
+	if rest > 0 {
+		m.log.Warn("the GPU rests: new plays convert on the processor meanwhile", "encoder", encoder, "cause", cause.String(), "rest", rest.Round(time.Second))
+	}
+	if detect {
 		m.log.Warn("the GPU still fails after resting; looking again at what the server converts with", "encoder", encoder)
 		m.detectAgain()
-	case rest > 0:
-		m.log.Warn("the GPU rests: new plays convert on the processor meanwhile", "encoder", encoder, "cause", cause.String(), "rest", rest.Round(time.Second))
 	}
 }
 
-// LiveEncoderFailed notes that encoder failed a Live TV session while the
-// broadcast went on, for the GPU to rest as when it fails a film.
-func (m *Manager) LiveEncoderFailed(session string, userID int64, encoder string, err error) {
+// ofFile names a file for Rest.failed.
+func ofFile(id int64) string { return fmt.Sprintf("file %d", id) }
+
+// LiveEncoderFailed notes that encoder failed an output of a Live TV
+// channel while the broadcast went on, for the GPU to rest as when it fails
+// a film.
+func (m *Manager) LiveEncoderFailed(channel, encoder string, err error) {
 	if cause := causeSaid(tailOf(err)); cause != causeSource {
-		m.gpuFailed(playKey{session, userID}, cause, encoder)
+		m.gpuFailed("channel "+channel, cause, encoder)
 	}
+}
+
+// LiveEncoded notes that a Live TV output begun at started has encoded for
+// that long on the GPU.
+func (m *Manager) LiveEncoded(started time.Time, long time.Duration) {
+	m.recovery.gpu.worked(started, long)
 }
 
 // key names the session's play in what is remembered of it.
@@ -567,21 +589,24 @@ func (s *Session) setEncoder(encoder string) {
 	s.cpu.Store(encoder != "copy" && hwaccelOf(encoder) == "software")
 }
 
-// recovers reports whether a failed run of the session is started again:
-// one of a play that converts its video for a viewer and has been served.
-// Copied video has no other way to be made; a shared rendition or a
-// ladder's rung is already on the processor, and its family replaces it;
-// and a session that never began is Start's to begin again.
-func (s *Session) recovers(spec Spec) bool {
-	return s.served.Load() && s.PlayID != "" && !spec.Video.Copy && converting(spec.Mode) &&
+// recoverable reports whether the session's video could be made another
+// way: that of a play converted for a viewer. Copied video has no other way
+// to be made, and a shared rendition or a ladder's rung is already on the
+// processor, and its family replaces it.
+func (s *Session) recoverable(spec Spec) bool {
+	return s.PlayID != "" && !spec.Video.Copy && converting(spec.Mode) &&
 		!spec.Download && !spec.ReserveSlot && spec.sharedKey == ""
 }
 
-// recoverLocked decides what follows run r's failure err: nil when the
-// request that waits is to go on waiting for another run, which starts at
-// the first piece missing; ErrStopped when the session ended for the play
-// to start again; else the error to give it.
-func (v *vodState) recoverLocked(r *vodRun, err error) error {
+// recovers reports whether a failed run of the session is started again:
+// one that never served anything is Start's to begin again.
+func (s *Session) recovers(spec Spec) bool { return s.served.Load() && s.recoverable(spec) }
+
+// recoverLocked decides what follows run r's failure err for the request
+// that waits for segment k: nil when it is to go on waiting for another run,
+// which starts at the first piece missing; ErrStopped when the session ended
+// for the play to start again; else the error to give it.
+func (v *vodState) recoverLocked(r *vodRun, k int, err error) error {
 	switch {
 	case errors.Is(err, ErrMachineGone):
 		// The play carries on on another machine (startRunLocked).
@@ -610,22 +635,45 @@ func (v *vodState) recoverLocked(r *vodRun, err error) error {
 		return nil
 	case stepProcessor:
 		log.Warn("playback session ends: the GPU can't convert it, and the play starts again on the processor")
-		v.m.gpuFailed(key, cause, encoder)
+		v.m.gpuFailed(ofFile(v.s.FileID), cause, encoder)
 		v.m.Stop(v.s.ID)
 		return fmt.Errorf("%w: %s can't convert it", ErrStopped, encoder)
 	}
 	if cause != causeSource {
-		// Asking again for the same segment would fail the same way; a seek
-		// past what ffmpeg can't convert is worth a try.
-		v.gaveUp = &gaveUp{segment: r.seg, err: err}
+		v.giveUpLocked(min(r.seg, k), k, err)
 	}
 	return err
 }
 
-// gaveUp is the segment a play could not be converted at, any way, and why.
+// gaveUp is the segments a play could not be converted at, any way, and
+// why. Asking for one again soon would fail the same way; a seek past them
+// is worth a try, and so is asking later.
 type gaveUp struct {
-	segment int
-	err     error
+	from, to int
+	at       time.Time
+	err      error
+}
+
+// giveUpFor is how long asking again starts no run: what one request waits.
+const giveUpFor = vodWait
+
+// giveUpLocked notes that no run makes segments from to to, beside those
+// around them given up lately: a player asks for several at once.
+func (v *vodState) giveUpLocked(from, to int, err error) {
+	now := v.m.recovery.gpu.clock()
+	if g := v.gaveUp; g != nil && now.Sub(g.at) < giveUpFor && from <= g.to+1 && to >= g.from-1 {
+		from, to = min(from, g.from), max(to, g.to)
+	}
+	v.gaveUp = &gaveUp{from, to, now, err}
+}
+
+// gaveUpLocked is why segment k was given up lately, nil when it wasn't.
+func (v *vodState) gaveUpLocked(k int) error {
+	g := v.gaveUp
+	if g == nil || k < g.from || k > g.to || v.m.recovery.gpu.clock().Sub(g.at) >= giveUpFor {
+		return nil
+	}
+	return g.err
 }
 
 // recoverElsewhereLocked is recoverLocked for a run on another machine: a
@@ -641,17 +689,17 @@ func (v *vodState) recoverElsewhereLocked(r *vodRun, err error) error {
 		return nil
 	}
 	log.Warn("playback leaves a machine that can't convert it")
-	v.m.machineFailed(key, cause, machine)
+	v.m.machineFailed(ofFile(v.s.FileID), cause, machine)
 	return v.moveLocked(true)
 }
 
 // machineFailed is gpuFailed for another machine's GPU.
-func (m *Manager) machineFailed(key playKey, cause failureCause, machine Machine) {
+func (m *Manager) machineFailed(what string, cause failureCause, machine Machine) {
 	rests, ok := machine.(Resting)
 	if !ok {
 		return
 	}
-	if rest, _ := rests.Rest().failed(key, cause); rest > 0 {
+	if rest, _ := rests.Rest().failed(what, cause); rest > 0 {
 		m.log.Warn("a machine's GPU rests: new plays go elsewhere meanwhile", "machine", machine.Name(), "rest", rest.Round(time.Second))
 	}
 }
@@ -666,7 +714,7 @@ func (m *Manager) startElsewhere(ctx context.Context, spec Spec, machine Machine
 		return nil, nil, false
 	}
 	key, encoder := playKey{spec.PlayID, spec.UserID}, m.encoderFor(spec)
-	m.machineFailed(key, f.cause, machine)
+	m.machineFailed(ofFile(spec.FileID), f.cause, machine)
 	m.recovery.avoids(key, machine)
 	place, placeErr := m.PlaceConversion(ctx, spec.PlayID, spec.UserID, func(c Capabilities) int {
 		if canRun(spec, c) {
@@ -680,18 +728,21 @@ func (m *Manager) startElsewhere(ctx context.Context, spec Spec, machine Machine
 	why := failedAtStart(encoder)
 	if place != nil {
 		defer place.Release()
+		if h, _ := m.recovery.of(key); slices.Contains(h.avoid, place.machine) {
+			return nil, nil, false // or it would be tried for ever
+		}
 		caps := place.Capabilities()
 		spec = retarget(spec, caps)
 		spec.caps = &caps
 	} else {
 		here := m.recovered(m.currentCaps(), key)
-		spec = retarget(spec, here)
-		if here.HWAccel == "software" {
-			if spec, ok = m.softwareSpec(spec, why); !ok {
+		if can := canRun(spec, here); !can || here.HWAccel == "software" {
+			spec = retarget(spec, here)
+			if spec, ok = m.softwareSpec(spec, why); !ok || !canRun(spec, m.capsFor(spec)) {
 				return nil, nil, false
 			}
-		} else if !canRun(spec, here) {
-			return nil, nil, false
+		} else {
+			spec = retarget(spec, here)
 		}
 	}
 	m.log.Warn("another machine could not start a play; starting it elsewhere", "play", spec.PlayID, "file", spec.FileID, "machine", machine.Name(), "encoder", encoder, "cause", f.cause.String(), "err", err)
@@ -718,24 +769,72 @@ func (v *vodState) madeLocked(r *vodRun, us int64) {
 
 // stallAfter is how long a run on the GPU may get nowhere while a request
 // waits for it, before the server gives up on it. ffmpeg says how far it
-// has got every 2 s. A run that has made nothing yet has as long as a
-// request waits (vodWait): a seek in a file with no index, or a disk that
-// was asleep, takes its time.
+// has got every 2 s. It is well under what a request waits (vodWait), so
+// that the run that takes its place has a chance to answer it. A run that
+// has made nothing yet has no longer: a disk that was asleep, or a seek in a
+// file with no index, seldom takes this, and such a run was near failing the
+// request anyway.
 const stallAfter = 20 * time.Second
 
 // stalledLocked reports whether run r has stopped getting anywhere, at now.
 func (v *vodState) stalledLocked(r *vodRun, now time.Time) bool {
-	if r.machine != nil || r != v.run || v.s.onCPU() || r.paused || !v.s.recovers(v.spec) {
+	if r.machine != nil || r != v.run || v.s.onCPU() || r.paused || !v.s.recoverable(v.spec) {
 		return false
 	}
 	if at := v.s.outMs.Load(); at != r.movedTo || r.movedAt.IsZero() {
 		r.movedTo, r.movedAt = at, now
 	}
-	limit := stallAfter
-	if r.movedTo == 0 {
-		limit = vodWait
+	return v.waiting > 0 && now.Sub(r.movedAt) >= v.m.stallAfter
+}
+
+// stalled is the failure of a run that got nowhere for that long.
+func stalled(long time.Duration) error {
+	return &runFailure{fmt.Errorf("%w for %v", errStalled, long.Round(time.Second)), causeUnknown}
+}
+
+// followEvery is how often an event run's progress is looked at.
+const followEvery = time.Second
+
+// follow watches an event run that converts for a viewer until exited is
+// closed: it notes the video the run makes, as madeLocked does for a VOD
+// run, and stops one on the GPU that gets nowhere, whose failure it returns.
+// A run of a file still being written may wait for more of it.
+func (e *eventState) follow(exited <-chan struct{}, kill context.CancelFunc) error {
+	if !e.s.recoverable(e.spec) {
+		<-exited
+		return nil
 	}
-	return v.waiting > 0 && now.Sub(r.movedAt) >= limit
+	started, moved, made := e.m.recovery.gpu.clock(), time.Now(), int64(0)
+	note := func() bool {
+		at := e.s.outMs.Load()
+		if at <= made {
+			return false
+		}
+		e.m.recovery.made(e.s.key(), (at-made)*1000)
+		made = at
+		if !e.s.onCPU() {
+			e.m.recovery.gpu.worked(started, time.Duration(at)*time.Millisecond)
+		}
+		return true
+	}
+	t := time.NewTicker(min(followEvery, e.m.stallAfter))
+	defer t.Stop()
+	for {
+		select {
+		case <-exited:
+			note()
+			return nil
+		case now := <-t.C:
+			switch {
+			case note():
+				moved = now
+			case !e.s.onCPU() && e.spec.Growing == nil && now.Sub(moved) >= e.m.stallAfter:
+				kill()
+				<-exited
+				return stalled(now.Sub(moved))
+			}
+		}
+	}
 }
 
 // recovered reports whether an event session whose run failed with err
@@ -758,6 +857,6 @@ func (e *eventState) recovered(err error) bool {
 		return true
 	}
 	log.Warn("playback session ends: the GPU can't convert it, and the play starts again on the processor")
-	e.m.gpuFailed(e.s.key(), cause, encoder)
+	e.m.gpuFailed(ofFile(e.s.FileID), cause, encoder)
 	return true
 }

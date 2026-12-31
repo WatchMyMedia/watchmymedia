@@ -995,7 +995,7 @@ func (m *Sessions) run(s *session) {
 			return
 		}
 		defer rung.Release()
-		rung.OnProcessor() // family.args
+		_ = rung.OnProcessor(false) // family.args, with or without a GPU
 	}
 	timing.Mark("process_slot")
 	if !s.producer && !m.startAllowed(s) {
@@ -1085,7 +1085,7 @@ func (m *Sessions) run(s *session) {
 		reservation.Copies()
 	}
 	if family != nil {
-		reservation.OnProcessor()
+		_ = reservation.OnProcessor(false)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		m.fail(s, "storage_error")
@@ -1099,11 +1099,13 @@ func (m *Sessions) run(s *session) {
 	// sound settings choose no encoder and probe none.
 	encoder := "libx264"
 	if !s.producer && plan.Mode == "video" {
-		if !m.encodesOnProcessor(s) {
+		failed := m.encodesOnProcessor(s)
+		if !failed {
 			encoder = selectLiveEncoder(s.ctx, m.opts.FFmpeg, caps, s.profile != nil)
 		}
-		if encoder == "libx264" {
-			reservation.OnProcessor()
+		if encoder == "libx264" && reservation.OnProcessor(failed || caps.OffGPU()) != nil {
+			m.fail(s, "server_busy")
+			return
 		}
 	}
 	timing.Mark("encoders")
@@ -1170,8 +1172,12 @@ func (m *Sessions) run(s *session) {
 		close(copied)
 	}()
 	done := make(chan string, 1)
+	began := time.Now()
 	go func() {
 		err := cmd.Wait()
+		if at := s.outputAt.Load(); at != 0 && encoder != "libx264" {
+			m.playback.LiveEncoded(began, time.Unix(0, at).Sub(began))
+		}
 		// Keep bounded ffmpeg diagnostics in server logs, never public reasons.
 		// The encoder sees pipe:0, not the tuner's address or credentials.
 		if err != nil && s.ctx.Err() == nil {
@@ -1279,9 +1285,9 @@ func (m *Sessions) hardwareFailed(s *session, encoder string, err error) {
 	if viewer.auto != nil {
 		viewer.auto.onProcessor = true
 	}
-	id, user := viewer.view.ID, viewer.owner.UserID
+	channel := s.view.Channel.ID
 	m.mu.Unlock()
-	m.playback.LiveEncoderFailed(id, user, encoder, err)
+	m.playback.LiveEncoderFailed(channel, encoder, err)
 }
 
 // encodesOnProcessor reports whether a hardware encoder already failed the

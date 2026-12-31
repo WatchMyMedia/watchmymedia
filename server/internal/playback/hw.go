@@ -79,6 +79,10 @@ type Capabilities struct {
 // AudioFilters says which of the optional sound filters ffmpeg lacks.
 func (c Capabilities) AudioFilters() AudioFilters { return c.audio }
 
+// OffGPU reports whether c leaves out a GPU the machine has, which failed
+// or rests.
+func (c Capabilities) OffGPU() bool { return c.gpuFailed != "" }
+
 // CPUToneMap reports whether ffmpeg has the filters that map HDR to SDR on
 // the CPU (ToneMapFilters).
 func (c Capabilities) CPUToneMap() bool { return c.zscale }

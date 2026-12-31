@@ -600,7 +600,7 @@ trap 'kill -9 $pid' TERM INT
 while kill -0 $pid 2>/dev/null; do
   if [ -f '`+fail+`' ]; then
     kill -9 $pid
-    echo "[h264_videotoolbox @ 0x1] Error: cannot create compression session: -12915" >&2
+    echo "[h264_videotoolbox @ 0x1] Device creation failed: -12915" >&2
     exit 1
   fi
   sleep 0.1

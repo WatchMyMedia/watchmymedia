@@ -136,10 +136,13 @@ type Leaving interface {
 }
 
 // canRun reports whether a machine with caps can run a play's runs as
-// spec has them: it has an encoder for the video's codec, and burns in the
-// subtitles spec burns in.
+// spec has them: it has an encoder for the video's codec, converts to its
+// height, maps HDR to SDR where spec does, and burns in the subtitles spec
+// burns in.
 func canRun(spec Spec, caps Capabilities) bool {
 	switch {
+	case caps.MaxHeight > 0 && spec.Video.Height > caps.MaxHeight, spec.Video.ToneMap && !caps.ToneMap:
+		return false
 	case spec.Video.Codec == "hevc" && caps.HEVCEncoder == "":
 		return false
 	case spec.Video.Codec != "hevc" && caps.Encoder == "":

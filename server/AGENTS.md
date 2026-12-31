@@ -988,7 +988,9 @@ promised; moving the frames ends it only if the init segment then differs
 (`Manager.recovery`, in memory, bounded), so decide a play with
 `Manager.CapabilitiesFor`, never `Capabilities`, or the play is given back
 the encoder that failed it. An event play always ends to start again
-(`eventState.recovered`). Only `deviceMessages` rest the GPU at one failure:
+(`eventState.recovered`), at its first failure too. The GPU rests once it has
+failed a play down to the processor (or at a play's start) with one of
+`deviceMessages`, or two files' plays so within a minute for no known cause:
 add ffmpeg's words there only when they name the device, its session or its
 frames, since a wrong entry takes a working GPU from every new play.
 `runFailure` carries the cause with the error (`faultOf`). Plays the GPU

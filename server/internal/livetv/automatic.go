@@ -419,15 +419,21 @@ func (m *Sessions) tickAutomatic(s *session, now time.Time) {
 		}
 	}
 	dead := (current == nil || current.view.State == "stopped" || current.view.State == "failed") && a.pendingID == ""
+	// A prepared output that has failed won't be acknowledged either.
+	next := m.items[a.pendingID]
+	gone := a.pendingID != "" && next != nil && next.view.State == "failed"
 	timedOut := a.pendingID != "" && now.Sub(a.pendingAt) > 30*time.Second
 	pending := ""
-	if timedOut {
+	if gone || timedOut {
 		pending = a.pendingID
 		a.pendingID, a.pendingTo = "", ""
 		a.policy.MarkFailure(s.view.Directive.To, now)
 		a.blockedTo, a.blockedAt = s.view.Directive.To, m.now()
 		s.view.Directive = nil
 		s.view.SwitchStatus = "acknowledgement_timeout"
+		if gone {
+			s.view.SwitchStatus = "preparation_failed"
+		}
 		// A family the player reported failed has no other way back.
 		dead = a.currentID == "" || a.ladderDisabled && s.view.Adaptive != nil
 	}
