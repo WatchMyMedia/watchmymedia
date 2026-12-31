@@ -643,7 +643,7 @@ class WorkflowEditsTest(unittest.TestCase):
         # android: the tests and the debug build.
         self.assertIn("      - name: Test, lint and build\n        env:\n"
                       "          TASKS: ${{ needs.changes.outputs.android-short == 'true' && 'testDebugUnitTest assembleDebug' || "
-                      "'testDebugUnitTest coverageReport lintDebug assembleDebug :app:assembleRelease -x lintVitalRelease' }}\n"
+                      "'testDebugUnitTest coverageReport lintDebug assembleDebug :app:assembleRelease :baselineprofile:checkBenchmarkReleaseDuplicateClasses -x lintVitalRelease' }}\n"
                       "        run: ./gradlew $TASKS --continue --console=plain\n", ci['android'])
         # No job starts or is skipped by a short answer: its first condition
         # names its areas alone (test_every_job_waits_for_its_area).
