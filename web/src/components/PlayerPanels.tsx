@@ -289,7 +289,7 @@ function useHeldRepeat(act: () => void) {
 /** Fix timing for the track that is on: whether it is served corrected, and where the last press of its button has got to. */
 type TimingFix = { fixed: boolean; state?: FixState; onFix: () => void; onOriginal: () => void }
 
-const FIX_TONE = { busy: 'text-neutral-400', ok: 'text-emerald-300', plain: 'text-neutral-400', err: 'text-red-300' }
+const FIX_TONE = { busy: 'text-neutral-400', ok: 'text-emerald-300', plain: 'text-neutral-400', err: 'text-red-300', heard: 'sr-only' }
 
 /**
  * Fix timing, or Use original timing once the server has fixed the track,
@@ -299,14 +299,15 @@ const FIX_TONE = { busy: 'text-neutral-400', ok: 'text-emerald-300', plain: 'tex
  */
 function FixBlock({ fix }: { fix: TimingFix }) {
   const busy = fix.state === 'checking' || fix.state === 'restoring'
-  const said = fix.state && fix.state !== 'restoring' ? FIX_WORDS[fix.state] : undefined
+  const said = fix.state && FIX_WORDS[fix.state]
+  const seen = said && said.tone !== 'heard'
   // The answer is the last thing in the panel, often past its edge.
   const answer = useRef<HTMLParagraphElement>(null)
   const wasBusy = useRef(busy)
   useEffect(() => {
-    if (wasBusy.current && !busy) answer.current?.scrollIntoView({ block: 'nearest' })
+    if (wasBusy.current && !busy && seen) answer.current?.scrollIntoView({ block: 'nearest' })
     wasBusy.current = busy
-  }, [busy])
+  }, [busy, seen])
   return (
     <div className="flex flex-col items-start border-t border-line-2 pt-3">
       {fix.fixed && <b id="player-fix-title" className="mb-[7px] text-sm font-semibold">{FIXED_TITLE}</b>}
@@ -322,9 +323,9 @@ function FixBlock({ fix }: { fix: TimingFix }) {
       </button>
       <p id="player-fix-help" className="mt-[7px] text-[12.5px] leading-[1.45] text-neutral-400">{fix.fixed ? ORIGINAL_HELP : FIX_HELP}</p>
       {/* There before it says anything, so a screen reader hears each answer. */}
-      <p ref={answer} role="status" className={`mt-[7px] text-[12.5px] leading-[1.45] empty:mt-0 ${said ? FIX_TONE[said.tone] : ''}`}>
+      <p ref={answer} id="player-fix-answer" role="status" className={`text-[12.5px] leading-[1.45] ${seen ? 'mt-[7px]' : ''}`}>
         {said && (
-          <span className="flex items-center gap-1.5">
+          <span className={`flex items-center gap-1.5 ${FIX_TONE[said.tone]}`}>
             {said.tone === 'busy' && <Spin />}
             {said.tone === 'ok' && <Icon name="check" size={14} />}
             {said.words}

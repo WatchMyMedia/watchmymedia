@@ -1073,6 +1073,24 @@ describe('sound and subtitle timing (API level 35)', () => {
     expect(asked.every((url) => new URL(url).searchParams.get('access_token'))).toBe(true)
   })
 
+  it('keeps a timing set in this play when its track is picked again', async () => {
+    const h = harness({
+      ctx: { apiLevel: 35 },
+      decide: () => decision({ subtitles: [{ ...textTrack, timingMs: 200 }, { ...textTrack, id: 's4', url: '/api/files/1/subtitles/s4.vtt' }] }),
+      routes: { 'PUT /api/files/1/subtitles/s3/timing': (body) => ({ timingMs: body?.timingMs, timingShared: false }) },
+    })
+    await started(h)
+    h.c.selectSubtitle('s3')
+    h.c.stepTiming(1)
+    await h.run(1500)
+    h.c.selectSubtitle('s4')
+    await h.settle()
+    expect(h.c.snapshot().subtitles.timing?.ms).toBe(0)
+    h.c.selectSubtitle('s3')
+    await h.settle()
+    expect(h.c.snapshot().subtitles.timing?.ms).toBe(300)
+  })
+
   it('starts at a shared timing, and Reset goes back to it', async () => {
     const h = harness({
       ctx: { apiLevel: 35 },

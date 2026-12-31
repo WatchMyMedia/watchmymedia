@@ -219,6 +219,8 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   const pendingSwitch = useRef<{ generation: number; previous: Decision; restore: () => void; message: string } | null>(null)
   // Tracks the decision holds at a version the server no longer serves, whose new one only another decision can give.
   const olderTracks = useRef(new Set<string>())
+  // And those whose cues the page has at the new version, but not the session's playlist, which the browser draws from.
+  const olderRenditions = useRef(new Set<string>())
   const failedGeneration = useRef<number | undefined>(undefined)
   const acceptedGeneration = useRef<number | undefined>(undefined)
   const acceptedMessage = useRef('')
@@ -458,6 +460,7 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
           // user resumes.
           const resuming = o.resume !== false && start === undefined && from === 0
           olderTracks.current.clear()
+          olderRenditions.current.clear()
           const d = await startPlayback(fileId, {
             startMs: resuming ? undefined : Math.floor(from * 1000),
             audioIndex: o.audioIndex ?? audioIndex,
@@ -902,6 +905,8 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
   useEffect(() => {
     timing.control.track(newer && subtitle && !recordingId ? { fileId, trackId: subtitle.id, v: trackVersion(subtitle.url) } : undefined, subtitle, burnedIn)
   }, [timing.control, newer, subtitle, recordingId, fileId, burnedIn])
+  // Safari draws the subtitles of the session's own playlist, not the page's cues.
+  const browserDraws = nativeVod && (nativeFull || pip || airplay.active)
   // Fix timing and Use original timing change which version of a track the
   // server serves. The new one's cues and timing take the old one's place
   // while the video plays on. Where the cues come with the stream, another
@@ -917,15 +922,20 @@ function LocalPlayer({ fileId, recordingId, start, title, back, trailer, audio, 
     const shown = track.id === subtitleId
     const now: SubtitleTrack = { ...was, url: track.url, timingMs: track.timingMs, timingShared: track.timingShared, timingFixed: track.timingFixed }
     if (shown) events.current?.track('subtitles', subtitleWords(now))
-    if (loading.current || decision.playlist === 'event' || (shown && (burnedIn || (nativeVod && (nativeFull || pip || airplay.active))))) {
+    if (loading.current || decision.playlist === 'event' || (shown && (burnedIn || browserDraws))) {
       if (shown) await latestLoad.current(posRef.current, { subtitleId: track.id, resume: false })
       else olderTracks.current.add(track.id)
       return
     }
     const swap = (d: Decision): Decision => ({ ...d, subtitles: d.subtitles.map((s) => (s.id === track.id ? now : s)) })
+    if (nativeVod) olderRenditions.current.add(track.id)
     setDecision((d) => d && swap(d))
     if (pendingSwitch.current) pendingSwitch.current.previous = swap(pendingSwitch.current.previous)
   }
+  // Full screen on an iPhone, picture in picture or AirPlay begun after the change.
+  useEffect(() => {
+    if (browserDraws && subtitleId && olderRenditions.current.has(subtitleId)) void latestLoad.current(posRef.current, { subtitleId, resume: false })
+  }, [browserDraws, subtitleId])
   const timingFix = useTimingFix({ fileId, settle: () => timing.control.settle(), show: showVersion })
   const timingMs = burnedIn ? 0 : timing.view.ms
   useEffect(() => ass.setTiming(styledAss ? timingMs : 0), [ass, styledAss, timingMs])

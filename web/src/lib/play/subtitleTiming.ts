@@ -51,15 +51,18 @@ export const ORIGINAL_HELP = 'For everyone who plays this file.'
 
 /** Where Fix timing or Use original timing has got to for a track, or what came of it. */
 export type FixState =
-  | 'checking' | 'restoring' | 'checkFailed' | 'restoreFailed'
+  | 'checking' | 'restoring' | 'restored' | 'checkFailed' | 'restoreFailed'
   /** An admin turned the setting off since this play began. */
   | 'off'
   /** Nothing to compare with yet: the server is still reading the video's own subtitles. */
   | 'reading'
   | components['schemas']['SubtitleCheck']['answer']
 
-/** A state's words under the button. restoring has none: the button itself says it is busy. */
-export const FIX_WORDS: Record<Exclude<FixState, 'restoring'>, { words: string; tone: 'busy' | 'ok' | 'plain' | 'err' }> = {
+/**
+ * A state's words under the button. The heard ones are for screen readers
+ * alone: on screen the button's spinner and the button changing back say it.
+ */
+export const FIX_WORDS: Record<FixState, { words: string; tone: 'busy' | 'ok' | 'plain' | 'err' | 'heard' }> = {
   checking: { words: 'Checking…', tone: 'busy' },
   corrected: { words: 'Fixed for everyone.', tone: 'ok' },
   inStep: { words: 'Already in step.', tone: 'ok' },
@@ -67,6 +70,8 @@ export const FIX_WORDS: Record<Exclude<FixState, 'restoring'>, { words: string; 
   notThis: { words: 'This subtitle looks like it was made for another video. Try another one.', tone: 'plain' },
   noReference: { words: 'This video has no other subtitles to compare it with. Use Earlier and Later.', tone: 'plain' },
   reading: { words: 'Still reading this video’s own subtitles. Try again in a few minutes.', tone: 'plain' },
+  restoring: { words: 'Going back to the original timing…', tone: 'heard' },
+  restored: { words: 'Back to the original timing for everyone.', tone: 'heard' },
   checkFailed: { words: 'Couldn’t check it. Try again.', tone: 'err' },
   restoreFailed: { words: 'Couldn’t change it. Try again.', tone: 'err' },
   off: { words: 'Fix subtitle timing is turned off in Settings.', tone: 'plain' },

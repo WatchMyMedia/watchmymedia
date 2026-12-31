@@ -25,10 +25,10 @@ export function useTimingFix({ fileId, settle, show }: {
   const latest = useRef({ settle, show })
   useEffect(() => { latest.current = { settle, show } })
 
-  const run = async (trackId: string, doing: FixState, failed: FixState, ask: () => Promise<{ track: SubtitleTrack; said?: FixState }>) => {
+  const run = async (trackId: string, doing: FixState, failed: FixState, ask: () => Promise<{ track: SubtitleTrack; said: FixState }>) => {
     if (asking.current.has(trackId)) return
     asking.current.add(trackId)
-    const say = (state: FixState | undefined) => setStates((all) => ({ ...all, [trackId]: state }))
+    const say = (state: FixState) => setStates((all) => ({ ...all, [trackId]: state }))
     say(doing)
     try {
       if (!(await latest.current.settle())) return say(failed)
@@ -48,6 +48,6 @@ export function useTimingFix({ fileId, settle, show }: {
       const { answer, reading, track } = await fixSubtitleTiming(fileId, trackId)
       return { track, said: answer === 'noReference' && reading ? 'reading' : answer }
     }),
-    original: (trackId) => void run(trackId, 'restoring', 'restoreFailed', async () => ({ track: await originalSubtitleTiming(fileId, trackId) })),
+    original: (trackId) => void run(trackId, 'restoring', 'restoreFailed', async () => ({ track: await originalSubtitleTiming(fileId, trackId), said: 'restored' })),
   }
 }

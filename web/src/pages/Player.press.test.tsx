@@ -704,7 +704,7 @@ describe('Fix timing', () => {
 
   const decisions = () => server.to('POST', '/api/files/7/playback').map((r) => r.body as Record<string, unknown>)
   const cues = () => [...document.querySelectorAll('.player-cue')].map((el) => el.textContent)
-  const said = () => document.querySelector('[role="status"].empty\\:mt-0')?.textContent
+  const said = () => document.querySelector('#player-fix-answer')?.textContent
   const track = (words: string) => choice(words, '[aria-labelledby="player-subs"]')
   const timingWords = () => document.querySelector('output')?.textContent
   /** Opens the player at `position` with the track beside the file on, and its Audio & subtitles panel. */
@@ -787,7 +787,9 @@ describe('Fix timing', () => {
     expect(timingWords()).toBe('0.4 s later')
     expect(cues()).toEqual([])
     expect(p.button(FIX)).toBeTruthy()
-    expect(said()).toBe('')
+    // On screen the button changing back says it; a screen reader needs the words.
+    expect(said()).toBe('Back to the original timing for everyone.')
+    expect(document.querySelector('#player-fix-answer .sr-only')).toBeTruthy()
     expect(track('English').textContent).toBe('EnglishFull · Beside the file')
     expect(decisions()).toHaveLength(1)
   })
@@ -1018,11 +1020,30 @@ describe('Fix timing', () => {
     await press(p.button(FIX))
     expect(read).toEqual([at(0), at(3)])
     expect(decisions()).toHaveLength(1)
-    // Picture in picture shows the playlist's own subtitles, which only another decision brings.
+    // Picture in picture shows the playlist's own subtitles, which only another decision brings: once to have the fix there, once to lose it.
     await video.says('enterpictureinpicture')
+    expect(decisions()).toHaveLength(2)
     await press(p.button(ORIGINAL))
+    expect(decisions()).toHaveLength(3)
+    for (const d of decisions().slice(1)) expect(d).toMatchObject({ subtitleId: 'x1', startMs: 100_000 })
+  })
+
+  it.each(['enterpictureinpicture', 'webkitbeginfullscreen'])('in Safari, has the fix in the browser’s own subtitles when they come on after it (%s)', async (begins) => {
+    safari.on = true
+    const p = await watching(100)
+    await video.says(begins)
+    // Nothing was fixed, so there is nothing to ask for.
+    expect(decisions()).toHaveLength(1)
+    await video.says(begins === 'webkitbeginfullscreen' ? 'webkitendfullscreen' : 'leavepictureinpicture')
+    await press(p.button(FIX))
+    expect(decisions()).toHaveLength(1)
+    await video.says(begins)
     expect(decisions()).toHaveLength(2)
     expect(decisions()[1]).toMatchObject({ subtitleId: 'x1', startMs: 100_000 })
+    // The new playlist has it.
+    await video.says(begins === 'webkitbeginfullscreen' ? 'webkitendfullscreen' : 'leavepictureinpicture')
+    await video.says(begins)
+    expect(decisions()).toHaveLength(2)
   })
 
   it('tells someone who isn’t an admin that the timing was fixed, and offers them nothing to press', async () => {
