@@ -88,7 +88,7 @@ type UpdateSubtitlePreferences struct {
 	Languages         *[]string `json:"languages,omitempty" maxItems:"16" doc:"Ordered BCP 47 languages. An empty list clears them."`
 	Mode              *string   `json:"mode,omitempty" doc:"off, forced or on."`
 	ForeignAudio      *bool     `json:"foreignAudio,omitempty" required:"false" doc:"With mode forced, subtitles as on does when the audio isn't in the person's languages. From API level 21; older servers reject it."`
-	AutomaticDownload *bool     `json:"automaticDownload,omitempty" doc:"Allow exact-file automatic downloads, off by default."`
+	AutomaticDownload *bool     `json:"automaticDownload,omitempty" doc:"Allow automatic downloads, off by default."`
 	Size              *string   `json:"size,omitempty" required:"false" doc:"smaller, normal, larger or largest. From apiLevel 35; older servers reject it."`
 }
 

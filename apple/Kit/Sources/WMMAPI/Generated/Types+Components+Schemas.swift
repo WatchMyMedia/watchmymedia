@@ -18790,7 +18790,7 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/SubtitlePreferences`.
         public struct SubtitlePreferences: Codable, Hashable, Sendable {
-            /// When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow one exact-file subtitle download per play. Off by default.
+            /// When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow an automatic subtitle download: an exact match for the file, or on a server that fixes subtitles' timing one it has checked fits. Off by default.
             ///
             /// - Remark: Generated from `#/components/schemas/SubtitlePreferences/automaticDownload`.
             public var automaticDownload: Swift.Bool
@@ -18817,7 +18817,7 @@ extension Components {
             /// Creates a new `SubtitlePreferences`.
             ///
             /// - Parameters:
-            ///   - automaticDownload: When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow one exact-file subtitle download per play. Off by default.
+            ///   - automaticDownload: When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow an automatic subtitle download: an exact match for the file, or on a server that fixes subtitles' timing one it has checked fits. Off by default.
             ///   - foreignAudio: With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21), and read as on while their audio languages are the household's and they have chosen neither this nor a mode (API level 53).
             ///   - languages: Preferred BCP 47 languages, in order; empty until the person chooses or accepts their device's language.
             ///   - languagesFromHousehold: languages are the household's, which an admin chose in Settings: this person has no list of their own, and plays with these until they save one. An empty list saved counts as none: saving [] goes back to the household's, and an app that doesn't read this mark shows the household's languages as the person's. Absent when the languages are their own, and on servers before API level 53.
@@ -20178,7 +20178,7 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/UpdateSubtitlePreferences`.
         public struct UpdateSubtitlePreferences: Codable, Hashable, Sendable {
-            /// Allow exact-file automatic downloads, off by default.
+            /// Allow automatic downloads, off by default.
             ///
             /// - Remark: Generated from `#/components/schemas/UpdateSubtitlePreferences/automaticDownload`.
             public var automaticDownload: Swift.Bool?
@@ -20201,7 +20201,7 @@ extension Components {
             /// Creates a new `UpdateSubtitlePreferences`.
             ///
             /// - Parameters:
-            ///   - automaticDownload: Allow exact-file automatic downloads, off by default.
+            ///   - automaticDownload: Allow automatic downloads, off by default.
             ///   - foreignAudio: With mode forced, subtitles as on does when the audio isn't in the person's languages. From API level 21; older servers reject it.
             ///   - languages: Ordered BCP 47 languages. An empty list clears them.
             ///   - mode: off, forced or on.

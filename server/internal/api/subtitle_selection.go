@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/playback"
@@ -45,7 +46,12 @@ func decideTracks(ctx context.Context, deps Deps, row db.MediaFile, info *probe.
 	d.Subtitles = append(d.Subtitles, downloaded...)
 	selected := req.SubtitleID
 	if selected == "" && req.SubtitleMode == "auto" {
-		selected = playback.PreferredSubtitle(d.Subtitles, selectedAudioLanguage(d), prefs.audio, prefs.subtitles)
+		tracks := d.Subtitles
+		if len(downloaded) > 0 {
+			unproven := deps.SubtitleChecks.Unproven(ctx, row.ID, row.Size)
+			tracks = slices.DeleteFunc(slices.Clone(tracks), func(t playback.SubtitleTrack) bool { return unproven[subtitleKey(t)] })
+		}
+		selected = playback.PreferredSubtitle(tracks, selectedAudioLanguage(d), prefs.audio, prefs.subtitles)
 	}
 	for _, t := range d.Subtitles {
 		if t.ID != selected {

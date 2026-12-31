@@ -1374,6 +1374,17 @@ apps check the path: the Samsung and LG app adds its token only to
 subtitle is there, since a play or a download can still name one. A change to
 the checking that can change an answer raises `method` in `subcheck.go`.
 
+**Automatic downloads on a guess.** With no exact match, and only while Fix
+subtitle timing is on, automatic download may take the best of the other
+results (`guessedSubtitle` in `internal/api/subtitle_automatic.go`), and shows
+it only once the check says it fits. A wrong guess spends a download, so
+`subtitles.Guess` counts each in `subtitle_guesses` before it is made: two for
+a file and language, ever, and never the same result twice, whether or not the
+download is still there. None is made without something to check it with, or
+when it would leave people fewer than five of the day's. A guess that wasn't
+found to fit never starts a play by itself (`subcheck.Unproven`, read by
+`decideTracks`); a person can still pick it.
+
 **Event sessions of copied video.** ffmpeg starts copied video at the
 keyframe at or before an input `-ss`, while converted audio starts on the
 dot, and `-t` stops copied video at the first packet decoded at or after the

@@ -1315,6 +1315,14 @@ type SubtitleCorrection struct {
 	SubtitleMtime int64   `json:"subtitle_mtime"`
 }
 
+type SubtitleGuess struct {
+	FileID         int64  `json:"file_id"`
+	Provider       string `json:"provider"`
+	ProviderFileID string `json:"provider_file_id"`
+	Language       string `json:"language"`
+	GuessedAt      string `json:"guessed_at"`
+}
+
 type SubtitleTiming struct {
 	UserID    *int64 `json:"user_id"`
 	FileID    int64  `json:"file_id"`

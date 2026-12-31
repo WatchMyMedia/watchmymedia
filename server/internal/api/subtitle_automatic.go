@@ -10,8 +10,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"watchmymedia/server/internal/auth"
+	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/opensubtitles"
 	"watchmymedia/server/internal/playback"
+	"watchmymedia/server/internal/probe"
+	"watchmymedia/server/internal/subcheck"
 	"watchmymedia/server/internal/subtitles"
 )
 
@@ -24,7 +27,7 @@ type AutomaticSubtitleInput struct {
 }
 
 // AutomaticSubtitleResult never interrupts playback. Provider failures are a
-// safe note, and a missing track means there is no suitable exact-file match.
+// safe note, and a missing track means there is none that fits the file.
 type AutomaticSubtitleResult struct {
 	Track *playback.SubtitleTrack `json:"track,omitempty" required:"false"`
 	Error string                  `json:"error,omitempty" required:"false" doc:"Why an optional automatic download failed; playback continues without it."`
@@ -176,8 +179,8 @@ func registerAutomaticSubtitle(h huma.API, deps Deps) {
 		OperationID: "automaticSubtitle",
 		Method:      http.MethodPost,
 		Path:        Prefix + "/files/{id}/subtitles/automatic",
-		Summary:     "Try one exact-file subtitle download for an opted-in active play",
-		Description: "Call in the background after playback starts, only while automatic subtitle selection remains active. Validates the original sign-in, active play, current preferences and download permission. Searches the first preferred language and downloads only a hash match. Repeated calls share and reuse one attempt. Send cancel true after a manual subtitle choice to prevent a pending search spending quota; cancellation does not contact the provider and remains available if download permission changes. A provider download already started cannot be unspent. Provider failures return an error note without failing playback. A player must discard a late result after any manual subtitle choice, play change or sign-out. Cast and media tokens cannot call this quota-spending route.",
+		Summary:     "Download a subtitle that fits the file for an opted-in active play",
+		Description: "Call in the background after playback starts, only while automatic subtitle selection remains active. Validates the original sign-in, active play, current preferences and download permission. Searches the first preferred language and downloads only a hash match, or, from apiLevel 54 on a server that fixes subtitles' timing, the best of the others when the server can check it against the file and finds that it fits. Repeated calls share and reuse one attempt. Send cancel true after a manual subtitle choice to prevent a pending search spending quota; cancellation does not contact the provider and remains available if download permission changes. A provider download already started cannot be unspent. Provider failures return an error note without failing playback. A player must discard a late result after any manual subtitle choice, play change or sign-out. Cast and media tokens cannot call this quota-spending route.",
 		Tags:        []string{"playback"},
 	}, func(ctx context.Context, in *AutomaticSubtitleInput) (*AutomaticSubtitleOutput, error) {
 		user, err := currentUser(ctx)
@@ -245,43 +248,114 @@ func automaticSubtitle(ctx context.Context, deps Deps, user auth.User, fileID in
 	if search.Error != "" {
 		return AutomaticSubtitleResult{Error: "Couldn't search for an automatic subtitle."}
 	}
-	var selected *subtitles.OnlineSubtitle
-	for _, result := range search.Results {
-		if !result.HashMatch || playback.LanguageMatch(result.Language, want) == 0 {
-			continue
-		}
-		if selected == nil || (selected.Forced && !result.Forced) ||
-			(selected.Forced == result.Forced && playback.LanguageMatch(result.Language, want) > playback.LanguageMatch(selected.Language, want)) {
-			copy := result
-			selected = &copy
-		}
-	}
-	if selected == nil {
-		return AutomaticSubtitleResult{}
-	}
 	// Search may take time: recheck the original session, current prefs,
 	// permission, play and manual selection immediately before spending quota.
-	if !automaticSubtitleStillAllowed(ctx, deps, user, fileID, playID, want, audioLanguage) {
+	allowed := func() bool {
+		return automaticSubtitleStillAllowed(ctx, deps, user, fileID, playID, want, audioLanguage)
+	}
+	selected := bestSubtitle(search.Results, want, func(r subtitles.OnlineSubtitle) bool { return r.HashMatch })
+	if selected == nil {
+		return guessedSubtitle(ctx, deps, user, playID, row, info, want, search.Results, allowed)
+	}
+	if !allowed() {
 		return AutomaticSubtitleResult{}
 	}
 	if search.Quota.Remaining == 0 && selected.TrackID == "" {
 		return AutomaticSubtitleResult{Error: "No subtitle downloads left today."}
 	}
 	kept, err := deps.OnlineSubtitles.Download(ctx, fileID, selected.ID, user.ID)
-	if errors.Is(err, opensubtitles.ErrQuota) {
-		return AutomaticSubtitleResult{Error: "No subtitle downloads left today."}
-	}
 	if err != nil {
-		deps.Log.WarnContext(ctx, "automatic subtitle download failed", "file", fileID, "err", err)
-		return AutomaticSubtitleResult{Error: "Couldn't download an automatic subtitle."}
+		return automaticDownloadFailed(ctx, deps, fileID, err)
 	}
-	if !automaticSubtitleStillAllowed(ctx, deps, user, fileID, playID, want, audioLanguage) {
+	if !allowed() {
 		return AutomaticSubtitleResult{}
 	}
 	track := downloadedTrack(kept)
 	checkDownload(ctx, deps, row, track)
 	track = handTrack(ctx, deps, user, row, track, deps.handedSubtitles.play(user.ID, fileID, playID))
 	return AutomaticSubtitleResult{Track: &track}
+}
+
+func automaticDownloadFailed(ctx context.Context, deps Deps, fileID int64, err error) AutomaticSubtitleResult {
+	if errors.Is(err, opensubtitles.ErrQuota) {
+		return AutomaticSubtitleResult{Error: "No subtitle downloads left today."}
+	}
+	deps.Log.WarnContext(ctx, "automatic subtitle download failed", "file", fileID, "err", err)
+	return AutomaticSubtitleResult{Error: "Couldn't download an automatic subtitle."}
+}
+
+// bestSubtitle is the first of a search's results in a language, of those
+// ok takes: a full subtitle before one of the foreign parts only, and the
+// language's own region before another.
+func bestSubtitle(results []subtitles.OnlineSubtitle, want string, ok func(subtitles.OnlineSubtitle) bool) *subtitles.OnlineSubtitle {
+	var best *subtitles.OnlineSubtitle
+	for i := range results {
+		r := &results[i]
+		if playback.LanguageMatch(r.Language, want) == 0 || !ok(*r) {
+			continue
+		}
+		if best == nil || (best.Forced && !r.Forced) ||
+			(best.Forced == r.Forced && playback.LanguageMatch(r.Language, want) > playback.LanguageMatch(best.Language, want)) {
+			best = r
+		}
+	}
+	return best
+}
+
+// guessWait is how much of an attempt may go on waiting for the file's own
+// subtitles to be read, to have something to check a guess with. The rest is
+// for downloading and checking it.
+const guessWait = automaticSubtitleTimeout - 30*time.Second
+
+// guessedSubtitle is for a file no subtitle was made for exactly, while the
+// server checks subtitles' timing: it takes the best of the others and shows
+// it only if the check says that it fits, as it came or corrected. One that
+// doesn't stays with the file's subtitles, for a person to pick, and the next
+// best is tried, as far as subtitles.Guess goes. No download is spent when
+// there would be nothing to check it with.
+func guessedSubtitle(ctx context.Context, deps Deps, user auth.User, playID string, row db.MediaFile, info *probe.MediaInfo, want string, results []subtitles.OnlineSubtitle, allowed func() bool) AutomaticSubtitleResult {
+	file := subcheck.NewFile(row, info, nil)
+	language := providerSubtitleLanguage(want)
+	for {
+		guessed, more, err := deps.OnlineSubtitles.Guessed(ctx, row.ID, language)
+		if err != nil {
+			deps.Log.WarnContext(ctx, "could not read a file's subtitle guesses", "file", row.ID, "err", err)
+			return AutomaticSubtitleResult{}
+		}
+		// The foreign parts alone are too few lines to check.
+		best := bestSubtitle(results, want, func(r subtitles.OnlineSubtitle) bool {
+			return !r.HashMatch && !r.Forced && r.TrackID == "" && !guessed[r.ID]
+		})
+		if best == nil || !more || !referencedSoon(ctx, deps, file) || !deps.OnlineSubtitles.CanGuess(ctx) || !allowed() {
+			return AutomaticSubtitleResult{}
+		}
+		kept, err := deps.OnlineSubtitles.Guess(ctx, row.ID, best.ID, language, user.ID)
+		if errors.Is(err, subtitles.ErrNoGuess) { // another play took it
+			return AutomaticSubtitleResult{}
+		}
+		if err != nil {
+			return automaticDownloadFailed(ctx, deps, row.ID, err)
+		}
+		fits, err := deps.SubtitleChecks.Fits(ctx, file, subcheck.Download(kept))
+		if err != nil {
+			deps.Log.WarnContext(ctx, "could not check an automatic subtitle", "file", row.ID, "err", err)
+			return AutomaticSubtitleResult{}
+		}
+		if !fits {
+			continue
+		}
+		if !allowed() {
+			return AutomaticSubtitleResult{}
+		}
+		track := handTrack(ctx, deps, user, row, downloadedTrack(kept), deps.handedSubtitles.play(user.ID, row.ID, playID))
+		return AutomaticSubtitleResult{Track: &track}
+	}
+}
+
+func referencedSoon(ctx context.Context, deps Deps, file subcheck.File) bool {
+	ctx, cancel := context.WithTimeout(ctx, guessWait)
+	defer cancel()
+	return deps.SubtitleChecks.Referenced(ctx, file)
 }
 
 func automaticSubtitleStillAllowed(ctx context.Context, deps Deps, user auth.User, fileID int64, playID string, language, audioLanguage string) bool {

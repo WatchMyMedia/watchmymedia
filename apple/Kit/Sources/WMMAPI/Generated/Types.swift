@@ -214,9 +214,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/files/{id}/replace`.
     /// - Remark: Generated from `#/paths//api/files/{id}/replace/post(replaceFile)`.
     func replaceFile(_ input: Operations.ReplaceFile.Input) async throws -> Operations.ReplaceFile.Output
-    /// Try one exact-file subtitle download for an opted-in active play
+    /// Download a subtitle that fits the file for an opted-in active play
     ///
-    /// Call in the background after playback starts, only while automatic subtitle selection remains active. Validates the original sign-in, active play, current preferences and download permission. Searches the first preferred language and downloads only a hash match. Repeated calls share and reuse one attempt. Send cancel true after a manual subtitle choice to prevent a pending search spending quota; cancellation does not contact the provider and remains available if download permission changes. A provider download already started cannot be unspent. Provider failures return an error note without failing playback. A player must discard a late result after any manual subtitle choice, play change or sign-out. Cast and media tokens cannot call this quota-spending route.
+    /// Call in the background after playback starts, only while automatic subtitle selection remains active. Validates the original sign-in, active play, current preferences and download permission. Searches the first preferred language and downloads only a hash match, or, from apiLevel 54 on a server that fixes subtitles' timing, the best of the others when the server can check it against the file and finds that it fits. Repeated calls share and reuse one attempt. Send cancel true after a manual subtitle choice to prevent a pending search spending quota; cancellation does not contact the provider and remains available if download permission changes. A provider download already started cannot be unspent. Provider failures return an error note without failing playback. A player must discard a late result after any manual subtitle choice, play change or sign-out. Cast and media tokens cannot call this quota-spending route.
     ///
     /// - Remark: HTTP `POST /api/files/{id}/subtitles/automatic`.
     /// - Remark: Generated from `#/paths//api/files/{id}/subtitles/automatic/post(automaticSubtitle)`.
@@ -1289,9 +1289,9 @@ extension APIProtocol {
             headers: headers
         ))
     }
-    /// Try one exact-file subtitle download for an opted-in active play
+    /// Download a subtitle that fits the file for an opted-in active play
     ///
-    /// Call in the background after playback starts, only while automatic subtitle selection remains active. Validates the original sign-in, active play, current preferences and download permission. Searches the first preferred language and downloads only a hash match. Repeated calls share and reuse one attempt. Send cancel true after a manual subtitle choice to prevent a pending search spending quota; cancellation does not contact the provider and remains available if download permission changes. A provider download already started cannot be unspent. Provider failures return an error note without failing playback. A player must discard a late result after any manual subtitle choice, play change or sign-out. Cast and media tokens cannot call this quota-spending route.
+    /// Call in the background after playback starts, only while automatic subtitle selection remains active. Validates the original sign-in, active play, current preferences and download permission. Searches the first preferred language and downloads only a hash match, or, from apiLevel 54 on a server that fixes subtitles' timing, the best of the others when the server can check it against the file and finds that it fits. Repeated calls share and reuse one attempt. Send cancel true after a manual subtitle choice to prevent a pending search spending quota; cancellation does not contact the provider and remains available if download permission changes. A provider download already started cannot be unspent. Provider failures return an error note without failing playback. A player must discard a late result after any manual subtitle choice, play change or sign-out. Cast and media tokens cannot call this quota-spending route.
     ///
     /// - Remark: HTTP `POST /api/files/{id}/subtitles/automatic`.
     /// - Remark: Generated from `#/paths//api/files/{id}/subtitles/automatic/post(automaticSubtitle)`.

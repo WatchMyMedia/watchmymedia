@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"watchmymedia/server/internal/ffexec/ffexectest"
 )
@@ -178,6 +179,19 @@ func (s *Source) Hold(t testing.TB) (release func()) {
 	release = func() { _ = os.Remove(s.hold) }
 	t.Cleanup(release)
 	return release
+}
+
+// Reading closes when a read of the film has begun.
+func (s *Source) Reading(t testing.TB) <-chan struct{} {
+	begun := make(chan struct{})
+	ctx := t.Context()
+	go func() {
+		defer close(begun)
+		for s.Reads() == 0 && ctx.Err() == nil {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	return begun
 }
 
 // Reads is how many times the film was read.

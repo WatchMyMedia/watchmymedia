@@ -1148,8 +1148,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Try one exact-file subtitle download for an opted-in active play
-         * @description Call in the background after playback starts, only while automatic subtitle selection remains active. Validates the original sign-in, active play, current preferences and download permission. Searches the first preferred language and downloads only a hash match. Repeated calls share and reuse one attempt. Send cancel true after a manual subtitle choice to prevent a pending search spending quota; cancellation does not contact the provider and remains available if download permission changes. A provider download already started cannot be unspent. Provider failures return an error note without failing playback. A player must discard a late result after any manual subtitle choice, play change or sign-out. Cast and media tokens cannot call this quota-spending route.
+         * Download a subtitle that fits the file for an opted-in active play
+         * @description Call in the background after playback starts, only while automatic subtitle selection remains active. Validates the original sign-in, active play, current preferences and download permission. Searches the first preferred language and downloads only a hash match, or, from apiLevel 54 on a server that fixes subtitles' timing, the best of the others when the server can check it against the file and finds that it fits. Repeated calls share and reuse one attempt. Send cancel true after a manual subtitle choice to prevent a pending search spending quota; cancellation does not contact the provider and remains available if download permission changes. A provider download already started cannot be unspent. Provider failures return an error note without failing playback. A player must discard a late result after any manual subtitle choice, play change or sign-out. Cast and media tokens cannot call this quota-spending route.
          */
         post: operations["automaticSubtitle"];
         delete?: never;
@@ -16622,7 +16622,7 @@ export interface components {
             track: components["schemas"]["SubtitleTrack"];
         };
         SubtitlePreferences: {
-            /** @description When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow one exact-file subtitle download per play. Off by default. */
+            /** @description When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow an automatic subtitle download: an exact match for the file, or on a server that fixes subtitles' timing one it has checked fits. Off by default. */
             automaticDownload: boolean;
             /** @description With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21), and read as on while their audio languages are the household's and they have chosen neither this nor a mode (API level 53). */
             foreignAudio?: boolean;
@@ -17352,7 +17352,7 @@ export interface components {
             updateAvailable: boolean;
         };
         UpdateSubtitlePreferences: {
-            /** @description Allow exact-file automatic downloads, off by default. */
+            /** @description Allow automatic downloads, off by default. */
             automaticDownload?: boolean;
             /** @description With mode forced, subtitles as on does when the audio isn't in the person's languages. From API level 21; older servers reject it. */
             foreignAudio?: boolean;

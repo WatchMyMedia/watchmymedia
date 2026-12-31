@@ -387,6 +387,63 @@ func (s *Service) Check(ctx context.Context, f File, t Track) (Result, error) {
 	return Result{Answer: answer}, err
 }
 
+// Referenced reports whether there is something to compare a subtitle of the
+// file with. It waits, as long as ctx allows, for the read of the file's own
+// text tracks that a play of it starts. Picture tracks count only once their
+// times are known: nothing has them read for a file without a subtitle to
+// check.
+func (s *Service) Referenced(ctx context.Context, f File) bool {
+	if !s.On(ctx) {
+		return false
+	}
+	for range 2 {
+		downloads, err := s.q.ListDownloadedSubtitles(ctx, f.ID)
+		if err != nil {
+			return false
+		}
+		refs := s.references(f, downloads)
+		if len(refs.ids) > 0 {
+			return true
+		}
+		if len(refs.text) == 0 || wait(ctx, s.subs.Prepare(f.ID, f.Path, refs.text)) != nil {
+			return false
+		}
+	}
+	return false
+}
+
+// Fits checks a track now, against what there is to compare it with, and
+// reports whether it is in step with the file, as it came or corrected.
+func (s *Service) Fits(ctx context.Context, f File, t Track) (bool, error) {
+	downloads, err := s.q.ListDownloadedSubtitles(ctx, f.ID)
+	if err != nil {
+		return false, err
+	}
+	answer, err := s.check(ctx, f, t, s.references(f, downloads), false)
+	return answer == InStep || answer == Corrected, err
+}
+
+// Unproven are the keys of a file's downloads that the server took on a guess
+// (package subtitles) and can't say fit it. No play starts with one of them by
+// itself. One that had to be corrected fits only while corrections are served.
+func (s *Service) Unproven(ctx context.Context, fileID, fileSize int64) map[string]bool {
+	if s == nil {
+		return nil
+	}
+	rows, err := s.q.ListGuessedSubtitles(ctx, db.ListGuessedSubtitlesParams{FileID: fileID, FileSize: fileSize})
+	if err != nil {
+		s.log.WarnContext(ctx, "could not read which subtitles were guesses", "file", fileID, "err", err)
+		return nil
+	}
+	out := map[string]bool{}
+	for _, r := range rows {
+		if a := Answer(r.Answer); a != InStep && (a != Corrected || !s.On(ctx)) {
+			out[Download(db.DownloadedSubtitle{ID: r.ID}).Key] = true
+		}
+	}
+	return out
+}
+
 // Choose has everyone served a track as it came, or corrected again.
 func (s *Service) Choose(ctx context.Context, f File, t Track, original bool) error {
 	row, err := s.q.GetSubtitleCheck(ctx, db.GetSubtitleCheckParams{FileID: f.ID, TrackKey: t.Key})

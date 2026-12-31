@@ -708,26 +708,35 @@ func TestDeletedDownloadIsForgotten(t *testing.T) {
 	}
 }
 
-// filmProvider finds a subtitle for the film's exact file (90), one 3 s late
-// (91), one of another film (92) and one of another cut (93), and counts
-// what it gives away.
+// filmProvider has subtitles for the film: 90 made for its very file, 91
+// that is 3 s late, 92 of another film and 93 of another cut. It finds the
+// ones in results, in that order, and counts what it gives away.
 type filmProvider struct {
-	exact  bool // the exact one is there
-	taken  atomic.Int32
-	server *httptest.Server
+	results  []int64
+	language string
+	left     atomic.Int32 // of the day's downloads, for a server with an account
+	taken    atomic.Int32
+	server   *httptest.Server
 }
 
-func newFilmProvider(t *testing.T, d *Deps, exact bool) *filmProvider {
+func newFilmProvider(t *testing.T, d *Deps, language string, results ...int64) *filmProvider {
 	t.Helper()
-	p := &filmProvider{exact: exact}
+	p := &filmProvider{language: language, results: results}
+	p.left.Store(20)
 	texts := map[int64][]int64{90: filmLines, 91: subchecktest.Off(filmLines, 1, -3_000), 92: subchecktest.Film(99), 93: subchecktest.Cut(filmLines)}
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/login", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"user":{"allowed_downloads":20},"token":"t"}`))
+	})
+	mux.HandleFunc("GET /api/v1/infos/user", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"data":{"allowed_downloads":20,"remaining_downloads":%d}}`, p.left.Load())
+	})
 	mux.HandleFunc("GET /api/v1/subtitles", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"data":[
-			{"attributes":{"language":"en","download_count":40,"release":"The.Exact.One","moviehash_match":%t,"files":[{"file_id":90}]}},
-			{"attributes":{"language":"en","download_count":30,"release":"Late","files":[{"file_id":91}]}},
-			{"attributes":{"language":"en","download_count":20,"release":"Another.Film","files":[{"file_id":92}]}},
-			{"attributes":{"language":"en","download_count":10,"release":"Another.Cut","files":[{"file_id":93}]}}]}`, p.exact)
+		var found []string
+		for i, id := range p.results {
+			found = append(found, fmt.Sprintf(`{"attributes":{"language":%q,"download_count":%d,"release":"Release.%d","moviehash_match":%t,"files":[{"file_id":%d}]}}`, p.language, 100-i, id, id == 90, id))
+		}
+		_, _ = fmt.Fprintf(w, `{"data":[%s]}`, strings.Join(found, ","))
 	})
 	mux.HandleFunc("POST /api/v1/download", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -735,7 +744,7 @@ func newFilmProvider(t *testing.T, d *Deps, exact bool) *filmProvider {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		p.taken.Add(1)
-		_, _ = fmt.Fprintf(w, `{"link":"%s/%d.srt","remaining":19}`, p.server.URL, in.FileID)
+		_, _ = fmt.Fprintf(w, `{"link":"%s/%d.srt","remaining":%d}`, p.server.URL, in.FileID, p.left.Add(-1))
 	})
 	mux.HandleFunc("GET /{name}", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.ParseInt(strings.TrimSuffix(r.PathValue("name"), ".srt"), 10, 64)
@@ -743,7 +752,9 @@ func newFilmProvider(t *testing.T, d *Deps, exact bool) *filmProvider {
 	})
 	p.server = httptest.NewServer(mux)
 	t.Cleanup(p.server.Close)
-	d.OnlineSubtitles = subtitles.New(d.Queries, d.Settings, opensubtitles.New("key", "WatchMyMedia vtest", p.server.URL+"/api/v1"), filepath.Join(d.DataDir, "subtitles-downloaded"), d.Log)
+	client := opensubtitles.New("key", "WatchMyMedia vtest", p.server.URL+"/api/v1")
+	client.SetCredentials("someone", "a password")
+	d.OnlineSubtitles = subtitles.New(d.Queries, d.Settings, client, filepath.Join(d.DataDir, "subtitles-downloaded"), d.Log)
 	return p
 }
 
@@ -760,7 +771,7 @@ func (e *syncEnv) readFilm(t *testing.T) {
 // right already, and what they set by hand is saved for that version.
 func TestDownloadedSubtitleIsChecked(t *testing.T) {
 	t.Parallel()
-	e := newSyncEnv(t, func(d *Deps) { newFilmProvider(t, d, true) })
+	e := newSyncEnv(t, func(d *Deps) { newFilmProvider(t, d, "en", 90, 91, 92, 93) })
 	e.readFilm(t)
 	d, _ := e.play(t, e.client, "")
 	var found subtitles.SubtitleSearch

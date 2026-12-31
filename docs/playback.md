@@ -509,6 +509,11 @@ frame rate, when the service says which that is (23.976 and 24 are different).
 
 Automatic download is off until that person enables it with On or When the
 audio isn’t in my languages, and a subtitle language; it looks for an exact-file match after
-video starts. A player choice, including Off, always wins. Without online subtitles or allowance, video continues
+video starts. While **Fix subtitle timing** is on (it is off by default) and there is no exact
+match, it also takes the best of the others, and shows it only when the server has checked that
+it fits the file, as it came or corrected. It does that at most twice for a file and language,
+only when the file has something to check it with, and leaves five of the day's downloads for
+people's own picks, so a server without an OpenSubtitles account never does. One that doesn't
+fit stays in the list, for someone to pick or delete. A player choice, including Off, always wins. Without online subtitles or allowance, video continues
 and local tracks stay available. The browser’s shared provider account and download
 permissions are in the admin-only Server subtitle service section of that page.
