@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -197,5 +198,125 @@ func TestPrepareReadsPicturesAlong(t *testing.T) {
 	wait(subs.Prepare(1, video, []Track{text}, picture))
 	if n := countRuns(t, runs); n != 1 {
 		t.Errorf("%d reads after everything was cached, want 1", n)
+	}
+}
+
+// Nor do they start one when the text tracks are being read already, by a
+// play that began before anyone wanted pictures.
+func TestPicturesStartNoSecondRead(t *testing.T) {
+	t.Parallel()
+	bin, runs := slowFFmpeg(t, "0")
+	dir := t.TempDir()
+	video := filepath.Join(dir, "v.mkv")
+	if err := os.WriteFile(video, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	subs := NewSubtitles(bin, filepath.Join(dir, "subs"))
+	subs.ReadsAtNormalPriority()
+	subs.PrepareDelay = time.Hour // the first read is on its way until it is asked for
+	t.Cleanup(subs.Close)
+	text, other, picture := Track{Index: 2, Format: "webvtt"}, Track{Index: 4, Format: "webvtt"}, Track{Index: 3, Format: TimesFormat}
+	first := subs.Prepare(1, video, []Track{text})
+	again := subs.Prepare(1, video, []Track{text}, picture)
+	if _, ok := subs.Underway(1, picture.Index, TimesFormat); ok {
+		t.Error("the pictures started a read of their own")
+	}
+	if first != again {
+		t.Error("the second play doesn't wait for the read under way")
+	}
+	if err := subs.Read(t.Context(), 1, video, []Track{text}); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRuns(t, runs); n != 1 {
+		t.Errorf("%d reads, want 1", n)
+	}
+	// A text track that isn't on its way starts one, and they go along.
+	subs.Prepare(1, video, []Track{text, other}, picture)
+	if _, ok := subs.Underway(1, picture.Index, TimesFormat); !ok {
+		t.Error("the pictures weren't read along with another text track")
+	}
+}
+
+// Two people who start a film at once both want the moved copy of its
+// subtitle, which isn't there yet. It is made once: Windows refuses to put
+// another in the place of one that is being read.
+func TestMovedCopyIsMadeOnceAtATime(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var text strings.Builder
+	text.WriteString("WEBVTT\n\n")
+	for i := range 3000 {
+		at := formatVTTTime(int64(i) * 2_000_000)
+		text.WriteString(at + " --> " + at + "\nA line of the film\n\n")
+	}
+	side := Sidecar{Path: filepath.Join(dir, "The Quiet Station.en.vtt"), Codec: "webvtt"}
+	if err := os.WriteFile(side.Path, []byte(text.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	subs := NewSubtitles("ffmpeg-is-not-run", filepath.Join(dir, "subs"))
+	t.Cleanup(subs.Close)
+	made := map[string]func() (string, error){
+		"beside the video": func() (string, error) {
+			return subs.OutsideFile(t.Context(), side, "webvtt", Retime{ShiftMs: 500})
+		},
+		"in the video": func() (string, error) { return subs.Shifted("1-s2", []byte(text.String()), "webvtt", 500) },
+	}
+	for name, get := range made {
+		var all sync.WaitGroup
+		start := make(chan struct{})
+		got := make([]os.FileInfo, 16)
+		for i := range got {
+			all.Go(func() {
+				<-start
+				path, err := get()
+				if err == nil {
+					got[i], err = os.Stat(path)
+				}
+				if err != nil {
+					t.Errorf("%s: %v", name, err)
+				}
+			})
+		}
+		close(start)
+		all.Wait()
+		for _, st := range got {
+			if got[0] == nil || st == nil || !os.SameFile(got[0], st) {
+				t.Errorf("%s: the copy was replaced after someone had been given it", name)
+				break
+			}
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "subs", ".*.tmp")); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+// A SubRip file can put a line at the top of the picture, for a sign, and
+// give it a color. The copy a session burns in at other times keeps both.
+func TestMovedASSKeepsPlaces(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	dir := t.TempDir()
+	srt := filepath.Join(dir, "The Quiet Station.en.srt")
+	if err := os.WriteFile(srt, []byte("1\n00:00:01,000 --> 00:00:02,000\n{\\an8}<font color=\"#ff0000\">NO ENTRY</font>\n\n2\n00:00:01,000 --> 00:00:02,000\nWe can't go in there\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	subs := NewSubtitles(ffmpeg, filepath.Join(dir, "subs"))
+	t.Cleanup(subs.Close)
+	b, err := subs.Outside(t.Context(), Sidecar{Path: srt, Codec: "subrip"}, "ass", Retime{ShiftMs: 1500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sign string
+	for line := range strings.Lines(string(b)) {
+		if strings.Contains(line, "NO ENTRY") {
+			sign = line
+		}
+	}
+	if !strings.HasPrefix(sign, "Dialogue: 0,0:00:02.50,0:00:03.50,") || !strings.Contains(sign, `{\an8}`) || !strings.Contains(sign, `{\c&H0000FF&}`) && !strings.Contains(sign, `{\c&HFF&}`) {
+		t.Errorf("the sign: %q", sign)
+	}
+	if !strings.Contains(string(b), "We can't go in there") {
+		t.Errorf("without the talk:\n%s", b)
 	}
 }

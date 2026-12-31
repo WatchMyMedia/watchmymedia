@@ -136,7 +136,7 @@ func TestStartLooksAtTheCacheAgain(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(subs.dir, key), []byte("WEBVTT\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := subs.start(video, "", []output{{key, "0:2", "webvtt"}}, 0, true, false)
+	e := subs.start(video, "", []output{{key, "0:2", "webvtt"}}, nil, 0, true, false)
 	select {
 	case <-e.done:
 	default:

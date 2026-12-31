@@ -105,7 +105,7 @@ func TestSubtitlesCloseStopsExtractions(t *testing.T) {
 	// with, a process gets almost no CPU while every core is busy: on
 	// GitHub's macOS runner, with the other packages' tests beside this
 	// one, the stand-in hadn't started after 30 s (2026-12-19).
-	running := subs.start(video, "", []output{{embeddedKey(2, 2, "webvtt"), "0:2", "webvtt"}}, 0, false, false)
+	running := subs.start(video, "", []output{{embeddedKey(2, 2, "webvtt"), "0:2", "webvtt"}}, nil, 0, false, false)
 	for deadline := time.Now().Add(eventuallyLimit); countRuns(t, runs) == 0; {
 		if time.Now().After(deadline) {
 			t.Fatal("the extraction did not start")

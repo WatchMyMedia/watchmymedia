@@ -50,6 +50,8 @@ type Subtitles struct {
 	readsNormal atomic.Bool
 	// version runs upToDate's look at the cache once.
 	version sync.Once
+	// keeping lets one copy be written at a time (keep).
+	keeping sync.Mutex
 
 	mu     sync.Mutex
 	jobs   map[string]*extraction // by cache key, while running or waiting to run
@@ -202,7 +204,7 @@ func (s *Subtitles) EmbeddedWindow(ctx context.Context, fileID int64, videoPath 
 	if b, ok := s.fresh(key, videoPath); ok {
 		return b, true, nil
 	}
-	s.start(videoPath, "", []output{{key, fmt.Sprintf("0:%d", streamIndex), "webvtt"}}, 0, true, false).kick()
+	s.start(videoPath, "", []output{{key, fmt.Sprintf("0:%d", streamIndex), "webvtt"}}, nil, 0, true, false).kick()
 	b, err := s.cut(ctx, videoPath, streamIndex, from, to)
 	return b, false, err
 }
@@ -390,33 +392,33 @@ func (f *frameTimes) line(l string) {
 // Prepare starts extracting a video's text tracks in the background, in one
 // read of the file and after PrepareDelay, so a track is usually ready by
 // the time someone picks it. Tracks already cached or on their way are
-// skipped. The tracks in also are read in the same run, and start none of
-// their own: they aren't worth another read of the whole file. The channel
+// skipped. The tracks in also are read along when this starts a read, and
+// never start one: they aren't worth another of the whole file. The channel
 // it returns closes when the read has ended, however it went, and is closed
 // already when nothing had to be read.
 func (s *Subtitles) Prepare(fileID int64, videoPath string, tracks []Track, also ...Track) <-chan struct{} {
-	var outs []output
-	seen := map[string]bool{}
-	add := func(tracks []Track) {
+	n, seen := 0, map[string]bool{}
+	uncached := func(tracks []Track) (outs []output) {
 		for _, t := range tracks {
 			key := embeddedKey(fileID, t.Index, t.Format)
-			if len(outs) >= 64 || seen[key] {
+			if n >= 64 || seen[key] {
 				continue
 			}
 			seen[key] = true
 			if !s.cached(key, videoPath) {
 				outs = append(outs, output{key, fmt.Sprintf("0:%d", t.Index), t.Format})
+				n++
 			}
 		}
+		return outs
 	}
-	add(tracks)
+	outs := uncached(tracks)
 	if len(outs) == 0 {
 		done := make(chan struct{})
 		close(done)
 		return done
 	}
-	add(also)
-	return s.start(videoPath, "", outs, s.PrepareDelay, true, false).done
+	return s.start(videoPath, "", outs, uncached(also), s.PrepareDelay, true, false).done
 }
 
 // Read extracts a video's tracks now, in one read of it, and waits for them
@@ -532,9 +534,17 @@ func (s *Subtitles) has(name string) bool {
 }
 
 // keep writes a file into the cache, whole or not at all, and returns its
-// path.
+// path. One that holds the same already is left as it is, and only one is
+// written at a time: Windows doesn't let a file be replaced while a session
+// draws from it, so two requests for a new copy must not both make it.
 func (s *Subtitles) keep(name string, data []byte) (string, error) {
 	s.upToDate() // now, not once a session is drawing from the file
+	s.keeping.Lock()
+	defer s.keeping.Unlock()
+	path := filepath.Join(s.dir, name)
+	if old, err := readSubtitle(path); err == nil && bytes.Equal(old, data) {
+		return path, nil
+	}
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return "", err
 	}
@@ -547,7 +557,6 @@ func (s *Subtitles) keep(name string, data []byte) (string, error) {
 		_ = os.Remove(tmp.Name())
 		return "", errors.Join(werr, cerr)
 	}
-	path := filepath.Join(s.dir, name)
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		_ = os.Remove(tmp.Name())
 		return "", err
@@ -644,7 +653,7 @@ func (s *Subtitles) ready(ctx context.Context, key, source, charset string, outs
 	if s.cached(key, source) {
 		return nil
 	}
-	e := s.start(source, charset, outs, 0, low, true)
+	e := s.start(source, charset, outs, nil, 0, low, true)
 	e.kick()
 	select {
 	case <-e.done:
@@ -668,25 +677,30 @@ func readSubtitle(path string) ([]byte, error) {
 }
 
 // start returns the run that makes outs[0], starting one for every output
-// neither cached nor already on its way. delay holds a new run back unless
+// neither cached nor already on its way. The ones in also go along with a run
+// it starts for outs, and are left out when that has nothing to start: what
+// is wanted may be on its way in a run that began without them. delay holds a new run back unless
 // someone kicks it. The cache is looked at again here, under the lock: a
 // run renames its files into the cache before it leaves s.jobs, so a run
 // that finished since the caller looked is not started again. low runs
 // ffmpeg at low priority; awaited says the caller will wait for the run,
 // which then runs Awaited if it has not started yet.
-func (s *Subtitles) start(input, charset string, outs []output, delay time.Duration, low, awaited bool) *extraction {
+func (s *Subtitles) start(input, charset string, outs, also []output, delay time.Duration, low, awaited bool) *extraction {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.jobs == nil {
 		s.jobs = map[string]*extraction{}
 	}
-	var todo []output
-	for _, o := range outs {
-		if _, ok := s.jobs[o.key]; !ok && !s.cached(o.key, input) {
-			todo = append(todo, o)
+	missing := func(outs []output) (todo []output) {
+		for _, o := range outs {
+			if _, ok := s.jobs[o.key]; !ok && !s.cached(o.key, input) {
+				todo = append(todo, o)
+			}
 		}
+		return todo
 	}
-	if len(todo) > 0 {
+	if todo := missing(outs); len(todo) > 0 {
+		todo = append(todo, missing(also)...)
 		if s.active >= maxSubtitleJobs {
 			if existing := s.jobs[outs[0].key]; existing != nil {
 				if awaited {
@@ -828,13 +842,5 @@ func srtToVTT(path string, places bool) error {
 // key names the track; the file is written again only when its content
 // changes, so a session that restarts finds the same file.
 func (s *Subtitles) Shifted(key string, data []byte, format string, timingMs int64) (string, error) {
-	name := fmt.Sprintf("%s.t%d.%s", key, timingMs, ext(format))
-	shifted := RetimeSubtitle(data, format, Retime{ShiftMs: timingMs})
-	if s.has(name) {
-		path := filepath.Join(s.dir, name)
-		if old, err := readSubtitle(path); err == nil && bytes.Equal(old, shifted) {
-			return path, nil
-		}
-	}
-	return s.keep(name, shifted)
+	return s.keep(fmt.Sprintf("%s.t%d.%s", key, timingMs, ext(format)), RetimeSubtitle(data, format, Retime{ShiftMs: timingMs}))
 }
