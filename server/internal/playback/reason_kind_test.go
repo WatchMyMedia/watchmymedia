@@ -51,6 +51,7 @@ func TestEveryReasonHasAKind(t *testing.T) {
 		{"surround to stereo", mkInfo("mov", "h264", 8, "", "eac3", 6), ".mp4", Request{Profile: stereo}, Capabilities{}, ReasonAudioChannels},
 		{"lossless kept as FLAC", mkInfo("matroska", "h264", 8, "", "truehd", 8), ".mkv", Request{Profile: mp4}, Capabilities{}, ReasonAudioFormat},
 		{"PCM outside Matroska", mkInfo("mov", "h264", 8, "", "pcm_s24le", 2), ".mov", Request{Profile: Profile{Containers: []string{"mov"}, VideoCodecs: []string{"h264"}, AudioCodecs: []string{"pcm", "aac"}}}, Capabilities{}, ReasonAudioFormat},
+		{"TrueHD in a stream", mkInfo("mov", "h264", 8, "", "truehd", 8), ".mov", Request{Profile: Profile{Containers: []string{"mkv"}, VideoCodecs: []string{"h264"}, AudioCodecs: []string{"truehd", "aac"}}}, Capabilities{}, ReasonAudioFormat},
 		{"subtitles burned in", mkInfo("matroska", "h264", 8, "", "aac", 2, image), ".mkv", Request{Profile: mp4, SubtitleID: "s2"}, Capabilities{}, ReasonSubtitles},
 		{"another audio track", withAudio(mkInfo("mov", "h264", 8, "", "aac", 2), probe.AudioStream{Index: 1, Codec: "aac", Channels: 2, Default: true}, probe.AudioStream{Index: 2, Codec: "aac", Channels: 2}),
 			".mp4", Request{Profile: mp4, AudioIndex: &second}, Capabilities{}, ReasonAudioTrack},

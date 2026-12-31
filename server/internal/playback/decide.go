@@ -64,7 +64,8 @@ type Profile struct {
 	// AudioCodecs: aac, opus, mp3, ac3, eac3, flac, vorbis, dts, truehd, pcm.
 	// pcm is copied only in direct play: in HLS ffmpeg writes it as ipcm,
 	// which the players don't read, so it is converted (to FLAC where flac
-	// is listed). A track that doesn't fit is converted to flac, eac3 or ac3
+	// is listed). truehd is too, as ffmpeg and ExoPlayer don't handle it in
+	// fMP4. A track that doesn't fit is converted to flac, eac3 or ac3
 	// where they are listed, else aac.
 	AudioCodecs      []string `json:"audioCodecs" nullable:"false" required:"false"`
 	MaxWidth         int      `json:"maxWidth,omitempty"`
@@ -720,6 +721,14 @@ func Decide(info *probe.MediaInfo, ext string, req Request, sidecars []Sidecar, 
 		// MOV, which ffmpeg writes for 24-bit, nor PCM in MPEG-TS.
 		audioOK = false
 		d.Reasons = append(d.Reasons, "PCM audio is copied only in direct play of Matroska")
+	}
+	if audio != nil && audioOK && audioKey(*audio) == "truehd" && (!videoOK || burn || !containerOK) {
+		// ffmpeg refuses TrueHD in fMP4 unless told to be experimental, and
+		// ExoPlayer (Media3 1.12) would misplay it: it groups TrueHD's
+		// 1/1200 s frames by 16 for a receiver when it reads Matroska or
+		// plain MP4, but not fMP4, and there counts each as sixteen.
+		audioOK = false
+		d.Reasons = append(d.Reasons, "TrueHD audio is copied only in direct play")
 	}
 	switch {
 	case !videoOK || burn:
