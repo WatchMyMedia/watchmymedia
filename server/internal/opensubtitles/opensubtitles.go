@@ -303,6 +303,13 @@ type Downloaded struct {
 	ResetAt   time.Time
 }
 
+// SpentError is a download that failed after the provider gave a link to the
+// file, which is what it counts. Any other failure spent nothing.
+type SpentError struct{ Err error }
+
+func (e *SpentError) Error() string { return e.Err.Error() }
+func (e *SpentError) Unwrap() error { return e.Err }
+
 // Download spends one download on fileID and fetches the file at once (the
 // link it gives is temporary).
 func (c *Client) Download(ctx context.Context, fileID int64) (Downloaded, error) {
@@ -331,7 +338,7 @@ func (c *Client) Download(ctx context.Context, fileID int64) (Downloaded, error)
 	}
 	data, err := c.fetch(ctx, out.Link)
 	if err != nil {
-		return Downloaded{}, err
+		return Downloaded{}, &SpentError{err}
 	}
 	c.mu.Lock()
 	if c.account != nil {

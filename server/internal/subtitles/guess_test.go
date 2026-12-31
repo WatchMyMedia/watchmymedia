@@ -1,10 +1,12 @@
 package subtitles
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -21,6 +23,10 @@ type guessProvider struct {
 	remaining atomic.Int32
 	downloads atomic.Int32
 	asked     atomic.Int32 // for the account
+	// fails is what goes wrong with a download: "refused" gives no link,
+	// "lost" gives one to a file that isn't there.
+	fails    atomic.Value
+	refusing func() // called as it refuses one
 }
 
 func newGuessProvider(t *testing.T) *guessProvider {
@@ -46,8 +52,19 @@ func newGuessProvider(t *testing.T) *guessProvider {
 			_, _ = w.Write([]byte(`{"message":"none left","remaining":0}`))
 			return
 		}
+		file := "f.srt"
+		switch p.fails.Load() {
+		case "refused":
+			if p.refusing != nil {
+				p.refusing()
+			}
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		case "lost":
+			file = "gone.srt"
+		}
 		p.downloads.Add(1)
-		_, _ = fmt.Fprintf(w, `{"link":"%s/f.srt","remaining":%d}`, p.srv.URL, p.remaining.Add(-1))
+		_, _ = fmt.Fprintf(w, `{"link":"%s/%s","remaining":%d}`, p.srv.URL, file, p.remaining.Add(-1))
 	})
 	mux.HandleFunc("GET /f.srt", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("1\n00:00:01,000 --> 00:00:03,000\nOnline\n"))
@@ -119,6 +136,51 @@ func TestGuessesAreFew(t *testing.T) {
 	}
 	if _, err := s.Guess(ctx, file, "4", "es", 0); err != nil {
 		t.Errorf("another language: %v", err)
+	}
+}
+
+// A guess is spent when the provider gave a link to the file, which is what
+// it counts, and not when it gave none.
+func TestGuessWithoutADownloadIsGivenBack(t *testing.T) {
+	t.Parallel()
+	p := newGuessProvider(t)
+	s, file := guesser(t, p)
+	ctx := t.Context()
+	counted := func() int {
+		t.Helper()
+		guessed, _, err := s.Guessed(ctx, file, "fr")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(guessed)
+	}
+	p.fails.Store("refused")
+	if _, err := s.Guess(ctx, file, "1", "fr", 0); err == nil || counted() != 0 {
+		t.Errorf("the provider was down: %v, %d counted", err, counted())
+	}
+	p.fails.Store("")
+	// A result the server doesn't know any more is never asked for.
+	if _, err := s.Guess(ctx, file, "77", "fr", 0); !errors.Is(err, ErrNotFound) || counted() != 0 {
+		t.Errorf("no such result: %v, %d counted", err, counted())
+	}
+	// Whoever asked is gone by the time it fails.
+	gone, cancel := context.WithCancel(ctx)
+	p.fails.Store("refused")
+	p.refusing = cancel
+	if _, err := s.Guess(gone, file, "1", "fr", 0); err == nil || counted() != 0 {
+		t.Errorf("asked for by someone who left: %v, %d counted", err, counted())
+	}
+	p.fails.Store("lost")
+	if _, err := s.Guess(ctx, file, "1", "fr", 0); err == nil || counted() != 1 {
+		t.Errorf("a link to nothing: %v, %d counted", err, counted())
+	}
+	p.fails.Store("")
+	s.dir = filepath.Join(t.TempDir(), "a file")
+	if err := os.WriteFile(s.dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Guess(ctx, file, "2", "fr", 0); err == nil || counted() != 2 {
+		t.Errorf("one that couldn't be kept: %v, %d counted", err, counted())
 	}
 }
 

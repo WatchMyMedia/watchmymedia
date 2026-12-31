@@ -83,7 +83,7 @@ type SubtitleSearch struct {
 	FileFPS     float64          `json:"fileFps,omitempty" required:"false" doc:"The file's own frame rate, to set beside each result's fps. Absent when not known, and on servers before API level 54."`
 }
 
-// Status is the provider's state for Settings › Subtitles.
+// Status is the provider's state for Settings › Audio & subtitles.
 type SubtitleStatus struct {
 	Available bool                           `json:"available" doc:"This build has an OpenSubtitles API key."`
 	Username  string                         `json:"username,omitempty"`
@@ -107,6 +107,8 @@ type Service struct {
 	// downloads shares one download among the requests for a result, so
 	// two clicks spend the quota once.
 	downloads singleflight.Group
+	// forgotten is told of each download that goes (OnForget).
+	forgotten func(fileID int64, track string)
 }
 
 type search struct {
@@ -128,6 +130,11 @@ type fileHash struct {
 func New(q *db.Queries, store *settings.Store, provider *opensubtitles.Client, dir string, log *slog.Logger) *Service {
 	return &Service{q: q, settings: store, provider: provider, dir: dir, log: log, searches: map[string]*search{}, hashes: map[string]fileHash{}}
 }
+
+// OnForget has fn called with a downloaded subtitle's file and track ID once
+// it is deleted, or replaced because its own file was gone: the next one can
+// be given the same ID. Set it before the service is used.
+func (s *Service) OnForget(fn func(fileID int64, track string)) { s.forgotten = fn }
 
 // Available reports whether there is a provider to search.
 func (s *Service) Available() bool { return s != nil && s.provider.Configured() }
@@ -446,26 +453,35 @@ func (s *Service) download(ctx context.Context, fileID int64, resultID string, u
 	if err != nil {
 		return db.DownloadedSubtitle{}, err
 	}
+	if row, err = s.save(ctx, fileID, userID, r, got.Data); err != nil {
+		return db.DownloadedSubtitle{}, &opensubtitles.SpentError{Err: err}
+	}
+	return row, nil
+}
+
+// save keeps what was downloaded of a result.
+func (s *Service) save(ctx context.Context, fileID, userID int64, r opensubtitles.Result, data []byte) (db.DownloadedSubtitle, error) {
 	dir := filepath.Join(s.dir, strconv.FormatInt(fileID, 10))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return db.DownloadedSubtitle{}, err
 	}
 	path := filepath.Join(dir, fmt.Sprintf("%s-%d.%s.srt", Provider, r.FileID, r.Language))
-	if err := os.WriteFile(path, got.Data, 0o644); err != nil { //nolint:gosec // G306: a subtitle, as public as the video it belongs to
+	if err := os.WriteFile(path, data, 0o644); err != nil { //nolint:gosec // G306: a subtitle, as public as the video it belongs to
 		return db.DownloadedSubtitle{}, err
 	}
 	var by *int64
 	if userID > 0 {
 		by = &userID
 	}
-	row, err = s.q.InsertDownloadedSubtitle(ctx, db.InsertDownloadedSubtitleParams{
+	resultID := strconv.FormatInt(r.FileID, 10)
+	row, err := s.q.InsertDownloadedSubtitle(ctx, db.InsertDownloadedSubtitleParams{
 		MediaFileID: fileID, Provider: Provider, ProviderFileID: resultID, Language: r.Language, Release: r.Release,
 		HearingImpaired: b2i(r.HearingImpaired), Forced: b2i(r.ForeignPartsOnly), HashMatch: b2i(r.HashMatch), Fps: r.FPS, Path: path, DownloadedBy: by,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		// Kept meanwhile by a request this one did not share with; the
 		// file is the same.
-		return s.q.GetDownloadedSubtitleByProviderFile(ctx, byResult)
+		return s.q.GetDownloadedSubtitleByProviderFile(ctx, db.GetDownloadedSubtitleByProviderFileParams{MediaFileID: fileID, Provider: Provider, ProviderFileID: resultID})
 	}
 	return row, err
 }
@@ -539,7 +555,7 @@ func (s *Service) Delete(ctx context.Context, fileID, id int64) error {
 // be given the same ID, and would take them for its own.
 func (s *Service) forget(ctx context.Context, fileID, id int64) error {
 	key := TrackID(id)
-	return s.q.Transaction(ctx, func(q *db.Queries) error {
+	err := s.q.Transaction(ctx, func(q *db.Queries) error {
 		if err := q.DeleteDownloadedSubtitle(ctx, db.DeleteDownloadedSubtitleParams{ID: id, MediaFileID: fileID}); err != nil {
 			return err
 		}
@@ -551,4 +567,8 @@ func (s *Service) forget(ctx context.Context, fileID, id int64) error {
 		}
 		return q.DeleteSubtitleCorrections(ctx, db.DeleteSubtitleCorrectionsParams{FileID: fileID, TrackKey: key})
 	})
+	if err == nil && s.forgotten != nil {
+		s.forgotten(fileID, key)
+	}
+	return err
 }

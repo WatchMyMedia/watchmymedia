@@ -126,7 +126,8 @@ func TestSearchIsShared(t *testing.T) {
 }
 
 // Two clicks on a result at once spend one download; a later click is
-// served from what was kept; a kept file gone from disk is downloaded again.
+// served from what was kept; a kept file gone from disk is downloaded again,
+// and whoever keeps something of the old one is told that it went.
 func TestDownloadOnce(t *testing.T) {
 	t.Parallel()
 	p := newFakeProvider(t)
@@ -161,8 +162,17 @@ func TestDownloadOnce(t *testing.T) {
 	if err := os.Remove(again.Path); err != nil {
 		t.Fatal(err)
 	}
-	if fresh, err := s.Download(ctx, file, "77", 0); err != nil || p.downloads.Load() != 2 {
+	var gone []string
+	s.OnForget(func(fileID int64, track string) { gone = append(gone, fmt.Sprint(fileID, " ", track)) })
+	fresh, err := s.Download(ctx, file, "77", 0)
+	if err != nil || p.downloads.Load() != 2 {
 		t.Errorf("after the file went: %v, %+v, %d downloads", err, fresh, p.downloads.Load())
+	}
+	if err := s.Delete(ctx, file, fresh.ID); err != nil {
+		t.Error(err)
+	}
+	if want := fmt.Sprintf("[%d %s %d %s]", file, TrackID(again.ID), file, TrackID(fresh.ID)); fmt.Sprint(gone) != want {
+		t.Errorf("told of %v, want %s", gone, want)
 	}
 	if _, err := s.Download(ctx, file, "12345", 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unsearched result: %v", err)

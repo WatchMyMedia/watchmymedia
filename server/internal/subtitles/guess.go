@@ -59,8 +59,9 @@ func (s *Service) CanGuess(ctx context.Context) bool {
 	return a != nil && a.RemainingDownload > keptForPicks
 }
 
-// Guess is Download for a guess, which it counts first. One the provider
-// refused, because the day's downloads are used up, isn't counted.
+// Guess is Download for a guess, which it counts first. One that spent none of
+// the day's downloads, because the provider refused it or didn't answer, is
+// given back for a later play to make.
 func (s *Service) Guess(ctx context.Context, fileID int64, resultID, language string, userID int64) (db.DownloadedSubtitle, error) {
 	n, err := s.q.AddSubtitleGuess(ctx, db.AddSubtitleGuessParams{FileID: fileID, Provider: Provider, ProviderFileID: resultID, Language: language, Most: maxGuesses})
 	if err != nil {
@@ -70,8 +71,10 @@ func (s *Service) Guess(ctx context.Context, fileID int64, resultID, language st
 		return db.DownloadedSubtitle{}, ErrNoGuess
 	}
 	row, err := s.Download(ctx, fileID, resultID, userID)
-	if errors.Is(err, opensubtitles.ErrQuota) {
-		if err := s.q.DeleteSubtitleGuess(ctx, db.DeleteSubtitleGuessParams{FileID: fileID, Provider: Provider, ProviderFileID: resultID}); err != nil {
+	var spent *opensubtitles.SpentError
+	if err != nil && !errors.As(err, &spent) {
+		// Whoever asked may have run out of time, and that is no guess either.
+		if err := s.q.DeleteSubtitleGuess(context.WithoutCancel(ctx), db.DeleteSubtitleGuessParams{FileID: fileID, Provider: Provider, ProviderFileID: resultID}); err != nil {
 			s.log.WarnContext(ctx, "could not give back a subtitle guess", "file", fileID, "err", err)
 		}
 	}
