@@ -171,6 +171,9 @@ type SubtitleTrack struct {
 	TimingMs      int64 `json:"timingMs,omitempty" required:"false" doc:"The person's saved timing for this track, in milliseconds: positive shows each cue later, negative earlier, absent for none. Their own timing, else the one an admin saved for everyone (timingShared). Saved with PUT /api/files/{id}/subtitles/{track}/timing. From apiLevel 35."`
 	TimingShared  bool  `json:"timingShared,omitempty" required:"false" doc:"timingMs is the one an admin saved for everyone who plays the file, not the person's own (API level 35)."`
 	TimingApplied bool  `json:"timingApplied,omitempty" required:"false" doc:"The server burned this track into the picture with timingMs already applied: the app shows it as it comes. A change of timing needs a new decision (API level 35)."`
+	// The server's own correction of the track's times, which the URL serves.
+	TimingFixed  bool `json:"timingFixed,omitempty" required:"false" doc:"The server found this subtitle's own timing off and serves a copy with it put right, which timingMs is on top of. Its URL names that copy, so a track fetched again during the play is the same one (API level 54)."`
+	CanFixTiming bool `json:"canFixTiming,omitempty" required:"false" doc:"The caller may have the server check this track's timing (fixSubtitleTiming) and choose which it serves (useSubtitleTiming): an admin, for a text subtitle from outside the video that isn't an exact match, while the server fixes timing (API level 54)."`
 }
 
 type VideoPlan struct {

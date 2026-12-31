@@ -16688,6 +16688,11 @@
             "description": "Only the foreign-language parts.",
             "type": "boolean"
           },
+          "fps": {
+            "description": "The frame rate of the video it was made for, as its uploader gave it. One made for another rate than fileFps drifts out of step as the film goes on. Absent when not known, and on servers before API level 54.",
+            "format": "double",
+            "type": "number"
+          },
           "hashMatch": {
             "description": "Made for this exact file, so in sync.",
             "type": "boolean"
@@ -24137,6 +24142,48 @@
         ],
         "type": "object"
       },
+      "SubtitleCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "inStep: it fits the video as it is. corrected: it was off, and is served with its timing put right. notSure: nothing says well enough how far off it is, so it is served as it came. notThis: its lines are not this video's. noReference: the file has nothing to compare it with, neither a subtitle track of its own nor a download that is an exact match, or none has been read yet (reading).",
+            "enum": [
+              "inStep",
+              "corrected",
+              "notSure",
+              "notThis",
+              "noReference"
+            ],
+            "type": "string"
+          },
+          "reading": {
+            "description": "With noReference: the server is still reading the file's own subtitles, which can take minutes for a large file, and checks the track when it has. Asking again later gives the answer.",
+            "type": "boolean"
+          },
+          "track": {
+            "$ref": "#/components/schemas/SubtitleTrack",
+            "description": "The track as the caller's next play gets it: its URL at the version served now, and the timing they get on top."
+          }
+        },
+        "required": [
+          "answer",
+          "track"
+        ],
+        "type": "object"
+      },
+      "SubtitleChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "track": {
+            "$ref": "#/components/schemas/SubtitleTrack",
+            "description": "The track as the caller's next play gets it."
+          }
+        },
+        "required": [
+          "track"
+        ],
+        "type": "object"
+      },
       "SubtitlePreferences": {
         "additionalProperties": false,
         "properties": {
@@ -24217,6 +24264,11 @@
             "description": "Why the search failed; the results are then empty.",
             "type": "string"
           },
+          "fileFps": {
+            "description": "The file's own frame rate, to set beside each result's fps. Absent when not known, and on servers before API level 54.",
+            "format": "double",
+            "type": "number"
+          },
           "languages": {
             "items": {
               "type": "string"
@@ -24271,6 +24323,10 @@
           },
           "error": {
             "type": "string"
+          },
+          "fixTiming": {
+            "description": "Fix subtitle timing: the server checks subtitles from outside the video against what is known to fit it, and serves the ones that are off with their timing put right. Off unless an admin turns it on. Absent on servers before API level 54.",
+            "type": "boolean"
           },
           "languages": {
             "items": {
@@ -24352,6 +24408,10 @@
           "burnInOnly": {
             "type": "boolean"
           },
+          "canFixTiming": {
+            "description": "The caller may have the server check this track's timing (fixSubtitleTiming) and choose which it serves (useSubtitleTiming): an admin, for a text subtitle from outside the video that isn't an exact match, while the server fixes timing (API level 54).",
+            "type": "boolean"
+          },
           "codec": {
             "examples": [
               "subrip"
@@ -24401,6 +24461,10 @@
             "description": "The server burned this track into the picture with timingMs already applied: the app shows it as it comes. A change of timing needs a new decision (API level 35).",
             "type": "boolean"
           },
+          "timingFixed": {
+            "description": "The server found this subtitle's own timing off and serves a copy with it put right, which timingMs is on top of. Its URL names that copy, so a track fetched again during the play is the same one (API level 54).",
+            "type": "boolean"
+          },
           "timingMs": {
             "description": "The person's saved timing for this track, in milliseconds: positive shows each cue later, negative earlier, absent for none. Their own timing, else the one an admin saved for everyone (timingShared). Saved with PUT /api/files/{id}/subtitles/{track}/timing. From apiLevel 35.",
             "format": "int64",
@@ -24437,6 +24501,10 @@
               "admins"
             ],
             "type": "string"
+          },
+          "fixTiming": {
+            "description": "Fix subtitle timing. Turning it off serves every subtitle as it came; what was worked out is kept for when it is on again (API level 54).",
+            "type": "boolean"
           },
           "languages": {
             "description": "Languages to search, in order (ISO 639-1, pt-br style for regions).",
@@ -25993,6 +26061,23 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "UseSubtitleTimingInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "use": {
+            "description": "original serves the subtitle as it came, corrected with the timing the server worked out for it.",
+            "enum": [
+              "original",
+              "corrected"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "use"
+        ],
         "type": "object"
       },
       "User": {
@@ -31670,6 +31755,126 @@
         ]
       }
     },
+    "/api/files/{id}/subtitles/{track}/sync": {
+      "post": {
+        "description": "From apiLevel 54, for a track with canFixTiming. Works out whether the subtitle's lines fall where the file's do, and if they are off by one speed and one shift, serves everyone a corrected copy from their next play on. An admin's earlier choice of the original timing is cleared. 409 (fix-timing-off) while the server doesn't fix subtitles' timing.",
+        "operationId": "fixSubtitleTiming",
+        "parameters": [
+          {
+            "description": "Media file ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Media file ID.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The track's id in a decision: s\u003cindex\u003e inside the file, x\u003cn\u003e beside it, d\u003cid\u003e downloaded.",
+            "in": "path",
+            "name": "track",
+            "required": true,
+            "schema": {
+              "description": "The track's id in a decision: s\u003cindex\u003e inside the file, x\u003cn\u003e beside it, d\u003cid\u003e downloaded.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubtitleCheck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check a subtitle's timing against the file now (admins)",
+        "tags": [
+          "playback"
+        ]
+      },
+      "put": {
+        "description": "From apiLevel 54. The choice holds for this subtitle until the track is checked again on purpose (fixSubtitleTiming). Timings people saved belong to the version they were made on, so choosing one brings its timings back. 409 (fix-timing-off) while the server doesn't fix subtitles' timing, and 409 for corrected when there is no corrected timing.",
+        "operationId": "useSubtitleTiming",
+        "parameters": [
+          {
+            "description": "Media file ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Media file ID.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The track's id in a decision: s\u003cindex\u003e inside the file, x\u003cn\u003e beside it, d\u003cid\u003e downloaded.",
+            "in": "path",
+            "name": "track",
+            "required": true,
+            "schema": {
+              "description": "The track's id in a decision: s\u003cindex\u003e inside the file, x\u003cn\u003e beside it, d\u003cid\u003e downloaded.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseSubtitleTimingInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubtitleChoice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Choose a subtitle's own timing or the corrected one, for everyone (admins)",
+        "tags": [
+          "playback"
+        ]
+      }
+    },
     "/api/files/{id}/subtitles/{track}/timing": {
       "delete": {
         "description": "From apiLevel 35. The player's Reset. A timing an admin saved for everyone stays.",
@@ -31694,6 +31899,17 @@
             "schema": {
               "description": "The track's id in a decision: s\u003cindex\u003e inside the file, x\u003cn\u003e beside it, d\u003cid\u003e downloaded.",
               "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now.",
+            "explode": false,
+            "in": "query",
+            "name": "v",
+            "schema": {
+              "description": "The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now.",
+              "pattern": "^[0-9]{1,9}$",
               "type": "string"
             }
           }
@@ -31748,6 +31964,17 @@
             "schema": {
               "description": "The track's id in a decision: s\u003cindex\u003e inside the file, x\u003cn\u003e beside it, d\u003cid\u003e downloaded.",
               "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now.",
+            "explode": false,
+            "in": "query",
+            "name": "v",
+            "schema": {
+              "description": "The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now.",
+              "pattern": "^[0-9]{1,9}$",
               "type": "string"
             }
           }

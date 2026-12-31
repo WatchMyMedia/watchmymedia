@@ -259,7 +259,15 @@ func TestRefusalsCarryTheirProblemType(t *testing.T) {
 			http.StatusUnprocessableEntity, deleteNothingType)
 	})
 
-	for _, typ := range []string{selectionTooLargeType, undoExpiredType, deleteRunningType, deleteUncheckedType, deleteNothingType, workerAddressType, workerJoinedType, wrongCodeType, approvalEndedType, approvalNeedsAdminType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
+	t.Run("subtitle timing", func(t *testing.T) {
+		srv := newTestServer(t)
+		file := timingFile(t, srv)
+		path := fmt.Sprintf("%s/api/files/%d/subtitles/x0/sync", srv.URL, file.ID)
+		check(t, "checking a subtitle while its timing isn't fixed", doJSON(t, srv.client, http.MethodPost, path, "", nil), http.StatusConflict, fixTimingOffType)
+		check(t, "choosing a timing while it isn't fixed", doJSON(t, srv.client, http.MethodPut, path, `{"use":"original"}`, nil), http.StatusConflict, fixTimingOffType)
+	})
+
+	for _, typ := range []string{fixTimingOffType, selectionTooLargeType, undoExpiredType, deleteRunningType, deleteUncheckedType, deleteNothingType, workerAddressType, workerJoinedType, wrongCodeType, approvalEndedType, approvalNeedsAdminType, workerKeyConfiguredType, placementConfiguredType, restoreKeysOffType, restoreKeyDeviceOnlyType, restoreKeyCeremonyGoneType, restoreKeyTakenType, restoreKeyInvalidType, restoreKeyUnknownType, restoreKeyRefusedType,
 		aiUnavailableType, confirmPasswordType, passkeyUnknownType, passkeyRefusedType, passkeyCeremonyGoneType, passkeysOffType, passkeyLimitType,
 		passkeyTakenType, passkeyNotVerifiedType, passkeyAddressType, passkeyBrowserOnlyType, signInCheckFailedType, signInCheckUnavailableType, signInCheckOverQuotaType, limitsChangedType,
 		pushEndpointType, pushLimitType, crossOriginRefusedType} {

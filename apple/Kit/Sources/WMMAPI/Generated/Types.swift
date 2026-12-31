@@ -1348,11 +1348,13 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/files/{id}/subtitles/{track}/timing/put(setSubtitleTiming)`.
     public func setSubtitleTiming(
         path: Operations.SetSubtitleTiming.Input.Path,
+        query: Operations.SetSubtitleTiming.Input.Query = .init(),
         headers: Operations.SetSubtitleTiming.Input.Headers = .init(),
         body: Operations.SetSubtitleTiming.Input.Body
     ) async throws -> Operations.SetSubtitleTiming.Output {
         try await setSubtitleTiming(Operations.SetSubtitleTiming.Input(
             path: path,
+            query: query,
             headers: headers,
             body: body
         ))
@@ -1365,10 +1367,12 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/files/{id}/subtitles/{track}/timing/delete(deleteSubtitleTiming)`.
     public func deleteSubtitleTiming(
         path: Operations.DeleteSubtitleTiming.Input.Path,
+        query: Operations.DeleteSubtitleTiming.Input.Query = .init(),
         headers: Operations.DeleteSubtitleTiming.Input.Headers = .init()
     ) async throws -> Operations.DeleteSubtitleTiming.Output {
         try await deleteSubtitleTiming(Operations.DeleteSubtitleTiming.Input(
             path: path,
+            query: query,
             headers: headers
         ))
     }

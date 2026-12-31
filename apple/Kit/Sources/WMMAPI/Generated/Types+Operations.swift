@@ -6121,6 +6121,21 @@ public enum Operations {
                 }
             }
             public var path: Operations.SetSubtitleTiming.Input.Path
+            /// - Remark: Generated from `#/paths/api/files/{id}/subtitles/{track}/timing/PUT/query`.
+            public struct Query: Sendable, Hashable {
+                /// The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now.
+                ///
+                /// - Remark: Generated from `#/paths/api/files/{id}/subtitles/{track}/timing/PUT/query/v`.
+                public var v: Swift.String?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - v: The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now.
+                public init(v: Swift.String? = nil) {
+                    self.v = v
+                }
+            }
+            public var query: Operations.SetSubtitleTiming.Input.Query
             /// - Remark: Generated from `#/paths/api/files/{id}/subtitles/{track}/timing/PUT/header`.
             public struct Headers: Sendable, Hashable {
                 public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SetSubtitleTiming.AcceptableContentType>]
@@ -6143,14 +6158,17 @@ public enum Operations {
             ///
             /// - Parameters:
             ///   - path:
+            ///   - query:
             ///   - headers:
             ///   - body:
             public init(
                 path: Operations.SetSubtitleTiming.Input.Path,
+                query: Operations.SetSubtitleTiming.Input.Query = .init(),
                 headers: Operations.SetSubtitleTiming.Input.Headers = .init(),
                 body: Operations.SetSubtitleTiming.Input.Body
             ) {
                 self.path = path
+                self.query = query
                 self.headers = headers
                 self.body = body
             }
@@ -6324,6 +6342,21 @@ public enum Operations {
                 }
             }
             public var path: Operations.DeleteSubtitleTiming.Input.Path
+            /// - Remark: Generated from `#/paths/api/files/{id}/subtitles/{track}/timing/DELETE/query`.
+            public struct Query: Sendable, Hashable {
+                /// The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now.
+                ///
+                /// - Remark: Generated from `#/paths/api/files/{id}/subtitles/{track}/timing/DELETE/query/v`.
+                public var v: Swift.String?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - v: The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now.
+                public init(v: Swift.String? = nil) {
+                    self.v = v
+                }
+            }
+            public var query: Operations.DeleteSubtitleTiming.Input.Query
             /// - Remark: Generated from `#/paths/api/files/{id}/subtitles/{track}/timing/DELETE/header`.
             public struct Headers: Sendable, Hashable {
                 public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteSubtitleTiming.AcceptableContentType>]
@@ -6340,12 +6373,15 @@ public enum Operations {
             ///
             /// - Parameters:
             ///   - path:
+            ///   - query:
             ///   - headers:
             public init(
                 path: Operations.DeleteSubtitleTiming.Input.Path,
+                query: Operations.DeleteSubtitleTiming.Input.Query = .init(),
                 headers: Operations.DeleteSubtitleTiming.Input.Headers = .init()
             ) {
                 self.path = path
+                self.query = query
                 self.headers = headers
             }
         }

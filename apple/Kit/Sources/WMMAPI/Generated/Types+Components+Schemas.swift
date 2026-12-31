@@ -13216,6 +13216,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/OnlineSubtitle/forced`.
             public var forced: Swift.Bool
+            /// The frame rate of the video it was made for, as its uploader gave it. One made for another rate than fileFps drifts out of step as the film goes on. Absent when not known, and on servers before API level 54.
+            ///
+            /// - Remark: Generated from `#/components/schemas/OnlineSubtitle/fps`.
+            public var fps: Swift.Double?
             /// Made for this exact file, so in sync.
             ///
             /// - Remark: Generated from `#/components/schemas/OnlineSubtitle/hashMatch`.
@@ -13248,6 +13252,7 @@ extension Components {
             ///   - aiTranslated:
             ///   - downloads: How often it was downloaded on OpenSubtitles.
             ///   - forced: Only the foreign-language parts.
+            ///   - fps: The frame rate of the video it was made for, as its uploader gave it. One made for another rate than fileFps drifts out of step as the film goes on. Absent when not known, and on servers before API level 54.
             ///   - hashMatch: Made for this exact file, so in sync.
             ///   - hearingImpaired:
             ///   - id: What to download it by.
@@ -13259,6 +13264,7 @@ extension Components {
                 aiTranslated: Swift.Bool,
                 downloads: Swift.Int64,
                 forced: Swift.Bool,
+                fps: Swift.Double? = nil,
                 hashMatch: Swift.Bool,
                 hearingImpaired: Swift.Bool,
                 id: Swift.String,
@@ -13270,6 +13276,7 @@ extension Components {
                 self.aiTranslated = aiTranslated
                 self.downloads = downloads
                 self.forced = forced
+                self.fps = fps
                 self.hashMatch = hashMatch
                 self.hearingImpaired = hearingImpaired
                 self.id = id
@@ -13282,6 +13289,7 @@ extension Components {
                 case aiTranslated
                 case downloads
                 case forced
+                case fps
                 case hashMatch
                 case hearingImpaired
                 case id
@@ -18890,6 +18898,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/SubtitleSearch/error`.
             public var error: Swift.String?
+            /// The file's own frame rate, to set beside each result's fps. Absent when not known, and on servers before API level 54.
+            ///
+            /// - Remark: Generated from `#/components/schemas/SubtitleSearch/fileFps`.
+            public var fileFps: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/SubtitleSearch/languages`.
             public var languages: [Swift.String]
             /// - Remark: Generated from `#/components/schemas/SubtitleSearch/provider`.
@@ -18940,6 +18952,7 @@ extension Components {
             ///   - available: An online provider is set up; false in builds without an API key.
             ///   - canDownload: The signed-in person may download (Settings can keep downloads to admins).
             ///   - error: Why the search failed; the results are then empty.
+            ///   - fileFps: The file's own frame rate, to set beside each result's fps. Absent when not known, and on servers before API level 54.
             ///   - languages:
             ///   - provider:
             ///   - quota:
@@ -18949,6 +18962,7 @@ extension Components {
                 available: Swift.Bool,
                 canDownload: Swift.Bool,
                 error: Swift.String? = nil,
+                fileFps: Swift.Double? = nil,
                 languages: [Swift.String],
                 provider: Components.Schemas.SubtitleSearch.ProviderPayload,
                 quota: Components.Schemas.SubtitleQuota,
@@ -18958,6 +18972,7 @@ extension Components {
                 self.available = available
                 self.canDownload = canDownload
                 self.error = error
+                self.fileFps = fileFps
                 self.languages = languages
                 self.provider = provider
                 self.quota = quota
@@ -18968,6 +18983,7 @@ extension Components {
                 case available
                 case canDownload
                 case error
+                case fileFps
                 case languages
                 case provider
                 case quota
@@ -19058,6 +19074,10 @@ extension Components {
         public struct SubtitleTrack: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/SubtitleTrack/burnInOnly`.
             public var burnInOnly: Swift.Bool
+            /// The caller may have the server check this track's timing (fixSubtitleTiming) and choose which it serves (useSubtitleTiming): an admin, for a text subtitle from outside the video that isn't an exact match, while the server fixes timing (API level 54).
+            ///
+            /// - Remark: Generated from `#/components/schemas/SubtitleTrack/canFixTiming`.
+            public var canFixTiming: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/SubtitleTrack/codec`.
             public var codec: Swift.String
             /// - Remark: Generated from `#/components/schemas/SubtitleTrack/default`.
@@ -19168,6 +19188,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/SubtitleTrack/timingApplied`.
             public var timingApplied: Swift.Bool?
+            /// The server found this subtitle's own timing off and serves a copy with it put right, which timingMs is on top of. Its URL names that copy, so a track fetched again during the play is the same one (API level 54).
+            ///
+            /// - Remark: Generated from `#/components/schemas/SubtitleTrack/timingFixed`.
+            public var timingFixed: Swift.Bool?
             /// The person's saved timing for this track, in milliseconds: positive shows each cue later, negative earlier, absent for none. Their own timing, else the one an admin saved for everyone (timingShared). Saved with PUT /api/files/{id}/subtitles/{track}/timing. From apiLevel 35.
             ///
             /// - Remark: Generated from `#/components/schemas/SubtitleTrack/timingMs`.
@@ -19184,6 +19208,7 @@ extension Components {
             ///
             /// - Parameters:
             ///   - burnInOnly:
+            ///   - canFixTiming: The caller may have the server check this track's timing (fixSubtitleTiming) and choose which it serves (useSubtitleTiming): an admin, for a text subtitle from outside the video that isn't an exact match, while the server fixes timing (API level 54).
             ///   - codec:
             ///   - _default:
             ///   - external: Not inside the video: a sidecar file next to it, or a download.
@@ -19195,12 +19220,14 @@ extension Components {
             ///   - release: A download's release name.
             ///   - source:
             ///   - timingApplied: The server burned this track into the picture with timingMs already applied: the app shows it as it comes. A change of timing needs a new decision (API level 35).
+            ///   - timingFixed: The server found this subtitle's own timing off and serves a copy with it put right, which timingMs is on top of. Its URL names that copy, so a track fetched again during the play is the same one (API level 54).
             ///   - timingMs: The person's saved timing for this track, in milliseconds: positive shows each cue later, negative earlier, absent for none. Their own timing, else the one an admin saved for everyone (timingShared). Saved with PUT /api/files/{id}/subtitles/{track}/timing. From apiLevel 35.
             ///   - timingShared: timingMs is the one an admin saved for everyone who plays the file, not the person's own (API level 35).
             ///   - title:
             ///   - url:
             public init(
                 burnInOnly: Swift.Bool,
+                canFixTiming: Swift.Bool? = nil,
                 codec: Swift.String,
                 _default: Swift.Bool,
                 external: Swift.Bool,
@@ -19212,12 +19239,14 @@ extension Components {
                 release: Swift.String? = nil,
                 source: Components.Schemas.SubtitleTrack.SourcePayload? = nil,
                 timingApplied: Swift.Bool? = nil,
+                timingFixed: Swift.Bool? = nil,
                 timingMs: Swift.Int64? = nil,
                 timingShared: Swift.Bool? = nil,
                 title: Swift.String? = nil,
                 url: Swift.String? = nil
             ) {
                 self.burnInOnly = burnInOnly
+                self.canFixTiming = canFixTiming
                 self.codec = codec
                 self._default = _default
                 self.external = external
@@ -19229,6 +19258,7 @@ extension Components {
                 self.release = release
                 self.source = source
                 self.timingApplied = timingApplied
+                self.timingFixed = timingFixed
                 self.timingMs = timingMs
                 self.timingShared = timingShared
                 self.title = title
@@ -19236,6 +19266,7 @@ extension Components {
             }
             public enum CodingKeys: String, CodingKey {
                 case burnInOnly
+                case canFixTiming
                 case codec
                 case _default = "default"
                 case external
@@ -19247,6 +19278,7 @@ extension Components {
                 case release
                 case source
                 case timingApplied
+                case timingFixed
                 case timingMs
                 case timingShared
                 case title

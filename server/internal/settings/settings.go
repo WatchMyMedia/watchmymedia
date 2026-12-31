@@ -51,6 +51,10 @@ const (
 	KeyOpenSubtitlesPassword = "subtitles.opensubtitles.password" //nolint:gosec // G101: a setting's name, not its value
 	KeySubtitleLanguages     = "subtitles.languages"
 	KeySubtitleDownloads     = "subtitles.downloads"
+	// KeySubtitleFixTiming ("1") puts right the timing of subtitles from
+	// outside the video. It is off unless it is set, until it has been
+	// measured on more films.
+	KeySubtitleFixTiming = "subtitles.fix_timing"
 	// KeyTrickplayEnabled turns seek thumbnails off ("0"); they are on
 	// unless it is set.
 	KeyTrickplayEnabled = "trickplay.enabled"

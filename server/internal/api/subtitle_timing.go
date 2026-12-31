@@ -28,12 +28,23 @@ type SubtitleTimingPath struct {
 	Track string `path:"track" maxLength:"32" doc:"The track's id in a decision: s<index> inside the file, x<n> beside it, d<id> downloaded."`
 }
 
+// SubtitleVersion says which version of a track a request is about.
+type SubtitleVersion struct {
+	V string `query:"v" pattern:"^[0-9]{1,9}$" doc:"The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now."`
+}
+
 type SetSubtitleTimingInput struct {
 	SubtitleTimingPath
+	SubtitleVersion
 	Body struct {
 		TimingMs int  `json:"timingMs" minimum:"-60000" maximum:"60000" doc:"Milliseconds: positive shows each cue later, negative earlier. Without everyone, 0 is the person's own \"in step\", which wins over a timing saved for everyone."`
 		Everyone bool `json:"everyone,omitempty" required:"false" doc:"Admins only: save it for everyone who plays the file (0 removes that), and remove the admin's own timing for the track, so they hear what everyone does. A person's own timing still wins for them."`
 	}
+}
+
+type DeleteSubtitleTimingInput struct {
+	SubtitleTimingPath
+	SubtitleVersion
 }
 
 // SubtitleTiming is a person's timing for a track, as their next play gets it.
@@ -95,12 +106,12 @@ func registerSubtitleTiming(h huma.API, deps Deps) {
 		Summary:     "Remove the caller's own timing for a subtitle track: back to the one saved for everyone, else in step",
 		Description: "From apiLevel 35. The player's Reset. A timing an admin saved for everyone stays.",
 		Tags:        []string{"playback"},
-	}, func(ctx context.Context, in *SubtitleTimingPath) (*SubtitleTimingOutput, error) {
+	}, func(ctx context.Context, in *DeleteSubtitleTimingInput) (*SubtitleTimingOutput, error) {
 		user, err := currentUser(ctx)
 		if err != nil {
 			return nil, err
 		}
-		row, key, err := timingTrack(ctx, deps, *in)
+		row, key, err := timingTrack(ctx, deps, in.SubtitleTimingPath)
 		if err != nil {
 			return nil, err
 		}

@@ -352,7 +352,20 @@ type HealthOutput struct {
 // put away Home's steps of setup), getUpdateStatus' currentNotes (this
 // release's notes) and checkOutsideAddress (whether an address reaches
 // this server, which asks for the password away from home).
-const APILevel = 53
+// 54: subtitles from outside the video with their timing put right.
+// SubtitleTrack.timingFixed says the track's URL serves the server's
+// corrected copy, and that URL names it (v), so a track fetched again during
+// a play is the same one; an app keeps the URL as it is given. Saving a
+// timing may name the version it was made on the same way (v on
+// setSubtitleTiming and deleteSubtitleTiming); without it the timing is for
+// the version last handed to the person. For admins: canFixTiming on a
+// track, fixSubtitleTiming (check it now) and useSubtitleTiming (the
+// original or the corrected timing for everyone), refused with
+// fix-timing-off while Settings.subtitles.fixTiming, which updateSettings
+// saves, is off. searchSubtitles gives each result's fps and the file's
+// (fileFps), and lists results made for the file's frame rate first after an
+// exact match.
+const APILevel = 54
 
 // ServerInfo identifies the server to apps before anyone signs in.
 type ServerInfo struct {

@@ -58,6 +58,8 @@ type OnlineSubtitle struct {
 	AITranslated    bool   `json:"aiTranslated"`
 	Downloads       int    `json:"downloads" doc:"How often it was downloaded on OpenSubtitles."`
 	TrackID         string `json:"trackId,omitempty" doc:"Set when it is already downloaded for this file: the subtitle track to select."`
+	// FPS is the frame rate of the video it was made for.
+	FPS float64 `json:"fps,omitempty" required:"false" doc:"The frame rate of the video it was made for, as its uploader gave it. One made for another rate than fileFps drifts out of step as the film goes on. Absent when not known, and on servers before API level 54."`
 }
 
 // Quota is what is left of the day's downloads.
@@ -77,6 +79,7 @@ type SubtitleSearch struct {
 	CanDownload bool             `json:"canDownload" doc:"The signed-in person may download (Settings can keep downloads to admins)."`
 	Quota       SubtitleQuota    `json:"quota"`
 	Error       string           `json:"error,omitempty" doc:"Why the search failed; the results are then empty."`
+	FileFPS     float64          `json:"fileFps,omitempty" required:"false" doc:"The file's own frame rate, to set beside each result's fps. Absent when not known, and on servers before API level 54."`
 }
 
 // Status is the provider's state for Settings › Subtitles.
@@ -87,6 +90,7 @@ type SubtitleStatus struct {
 	Error     string                         `json:"error,omitempty"`
 	Languages []string                       `json:"languages" nullable:"false"`
 	Downloads string                         `json:"downloads" enum:"everyone,admins" doc:"Who may download."`
+	FixTiming bool                           `json:"fixTiming" required:"false" doc:"Fix subtitle timing: the server checks subtitles from outside the video against what is known to fit it, and serves the ones that are off with their timing put right. Off unless an admin turns it on. Absent on servers before API level 54."`
 }
 
 type Service struct {

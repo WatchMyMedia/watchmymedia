@@ -391,6 +391,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		registerPlayback(h, r, deps)
 		registerSubtitles(h, deps)
 		registerSubtitleTiming(h, deps)
+		registerSubtitleSync(h, deps)
 		registerPlans(h, deps)
 		registerActivity(h, deps)
 		registerActivityDevices(h, deps)

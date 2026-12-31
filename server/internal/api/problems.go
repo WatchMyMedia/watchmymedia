@@ -152,6 +152,10 @@ const (
 	// nothing go: every title is one no app manages, or one left out.
 	// Nothing starts, and the last run's record stays.
 	deleteNothingType = problemBase + "delete-nothing"
+
+	// fixTimingOffType: 409, the server isn't fixing subtitles' timing
+	// (Settings.subtitles.fixTiming), so there is nothing to check or choose.
+	fixTimingOffType = problemBase + "fix-timing-off"
 )
 
 // problem is a refusal with status, problem type typ and detail, as huma's
