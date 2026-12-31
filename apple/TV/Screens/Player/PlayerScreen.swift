@@ -134,6 +134,8 @@ private struct PlayerContent: View {
             }
             PlayerPieceLayer(.prompt, ended) { kind in
                 PlayerEndState(kind: kind, onBack: { model.close() }, onRetry: { model.retry() }, onLower: { model.playAtLowerQuality() })
+                    // An admin's stop can take a failure's place: a new state, which asks for focus.
+                    .id(kind.isStopped)
             }
 
             LoadingCover(loading: state.status == .loading && model.overlay == nil)
