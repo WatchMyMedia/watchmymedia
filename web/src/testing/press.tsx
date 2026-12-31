@@ -223,6 +223,9 @@ export async function choose(name: string | RegExp) {
   await press(it)
 }
 
+/** The save bar at the foot of a Settings page, where `SaveBarHost` is drawn and something is unsaved, saving or just saved. */
+export const saveBar = () => document.querySelector<HTMLElement>('[role="region"]')
+
 /** The open dialog, and the button of it whose words start so. */
 export const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
 export async function answerDialog(name: RegExp) {

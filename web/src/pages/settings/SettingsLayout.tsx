@@ -17,6 +17,7 @@ import { parseSettingsPath, settingsCrumbs, settingsHref, shownTabs, type Settin
 import { resultCount, searchGroups, typedWords, type GroupHit, type Marked } from '../../lib/settingsSearch'
 import { soundAndSubtitlesOn } from '../../lib/sound'
 import { Breadcrumb, HrefLink } from '../../components/settings/Frame'
+import { SaveBarHost } from '../../components/settings/SaveBar'
 import { MarkedText, SearchField } from './SettingsSearch'
 import { HIT, moveThroughHits } from './settingsSearchKeys'
 import { useSettingsAccess } from './shared'
@@ -190,6 +191,7 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
           {up.label}
         </HrefLink>
         <Outlet />
+        <SaveBarHost />
       </div>
     </div>
   )
