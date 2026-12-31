@@ -1,0 +1,118 @@
+/* The controls over the video, for files, recordings and Live TV: the shades
+   and dims behind them, the controls, the one gold ring that goes to the one
+   with focus, the menu a control opens, and prompts. A control has no box at
+   rest, so the shade gives its words their contrast. Only `transform` and
+   `opacity` ever move. */
+
+/* Shades behind the controls. They fade where they are. Over a white picture they leave quiet words (--over-video)
+   4.5:1 as far as those go: the line under the title, and the times over the bar. */
+.pc-shade { position: absolute; left: 0; right: 0; pointer-events: none; }
+.pc-shade--top { top: 0; height: 18.75rem; background: linear-gradient(180deg, rgba(0, 0, 0, .82), rgba(0, 0, 0, .64) 8.25rem, rgba(0, 0, 0, 0)); }
+.pc-shade--bottom { bottom: 0; height: 32.5rem; background: linear-gradient(0deg, rgba(0, 0, 0, .92) 10%, rgba(0, 0, 0, .64) 61%, rgba(0, 0, 0, 0)); }
+/* A side panel is open: the picture dims, and more behind an answer, whose words are read for a while. */
+.pc-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, .45); pointer-events: none; }
+.pc-dim--deep { z-index: 2; background: var(--scrim); }
+/* The player dims the picture itself, under its controls: the panel's own dim is left out. */
+.tv-scrim.pc-clear { background: none; }
+
+/* A row of controls. The ring is under their words, so the row stacks by itself. */
+.pc-row { position: relative; z-index: 0; display: flex; align-items: center; gap: .5rem; margin: 2.125rem .625rem 0; }
+.pc-row__fill { flex: 1; }
+
+.pc { position: relative; display: inline-flex; align-items: center; gap: .875rem; flex: none; height: 5.25rem; padding: 0 1.5rem; border-radius: 2.625rem; color: var(--text); text-align: left; white-space: nowrap; font-size: var(--t-button); font-weight: 600; line-height: 2.0625rem; text-shadow: 0 .125rem .75rem rgba(0, 0, 0, .85); transform: scale(1); transition: transform var(--focus-time) ease-out, opacity 150ms linear; }
+.pc > svg { flex: none; width: 2.125rem; height: 2.125rem; filter: drop-shadow(0 .125rem .5rem rgba(0, 0, 0, .85)); }
+.pc__text { min-width: 0; }
+.pc__name, .pc__value { display: block; }
+.pc__value { max-width: 17rem; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-small); font-weight: 500; line-height: 1.75rem; color: var(--over-video); }
+.pc--end { flex-direction: row-reverse; text-align: right; }
+.pc--coin { width: 5.25rem; padding: 0; justify-content: center; }
+.pc--coin > svg { width: 2.25rem; height: 2.25rem; }
+.pc--line { height: 4rem; font-size: var(--t-label); }
+/* Pause, and the answer that comes and goes: burgundy at rest and with focus. */
+.pc--main { background: var(--brand); box-shadow: inset 0 0 0 2px var(--brand-line); text-shadow: none; }
+.pc--main > svg { filter: none; }
+.pc--disc { width: 6.5rem; height: 6.5rem; margin: 0 .5rem; padding: 0; justify-content: center; border-radius: 50%; }
+.pc--disc > svg { width: 2.625rem; height: 2.625rem; }
+
+/* With focus the words sit on the ring's own ground. */
+.pc:focus, .pc.pc--held { transform: scale(var(--grow-button)); text-shadow: none; }
+.pc:focus > svg, .pc.pc--held > svg { filter: none; }
+.pc:focus .pc__value, .pc.pc--held .pc__value { color: var(--text); }
+.pc.tv-pressed { transform: scale(.99); transition-duration: 80ms; filter: none; }
+.pc[aria-disabled="true"]:focus > svg, .pc[aria-disabled="true"]:focus > .pc__text { opacity: .55; }
+/* Its menu or panel is open. A tint, as the ring is only ever focus. */
+.pc--open { background: var(--accent-tint); box-shadow: inset 0 0 0 2px var(--accent-rim); text-shadow: none; }
+/* Behind an open menu, or a seek, the rest steps back, and further beside a panel, with the picture; what a panel would cut in half isn't drawn. */
+.pc-row--back > .pc:not(.pc--open) { opacity: var(--stepped, .4); }
+.pc[data-cut] { visibility: hidden; }
+/* A round control's name, over the time and the bar rather than on them. */
+.pc > .tv-tip--above-start { left: -.625rem; bottom: calc(100% + 7.625rem); }
+.pc > .tv-tip { text-shadow: none; }
+/* Skip's three seconds, running across it under its words. */
+.pc-wash { position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: inherit; overflow: hidden; }
+.pc-wash > i { display: block; height: 100%; background: var(--accent-wash); transform-origin: 0 0; transition: transform 250ms linear; }
+.pc-wash ~ * { position: relative; }
+
+/* The remote's pointer (LG): more to point at than is drawn, 96px high and with no gap to the next control. */
+.tv-pointer .pc::before { content: ""; position: absolute; left: -.25rem; right: -.25rem; top: -.375rem; bottom: -.375rem; }
+.tv-pointer .pc--coin::before { left: -.625rem; right: -.625rem; }
+.tv-pointer .pc--disc::before { left: -.375rem; right: -.375rem; }
+.tv-pointer .pc--disc + .pc::before { left: -.625rem; }
+.tv-pointer .pc--line::before { top: -1rem; bottom: -1rem; }
+.tv-pointer .pc--back::before { left: -.375rem; right: -.375rem; }
+.pc.tv-pointer-only { display: none; }
+.tv-pointer .pc.tv-pointer-only { display: inline-flex; }
+.tv-pointer .pc--back:hover { background: var(--quiet-focus); transform: scale(var(--grow-button)); }
+
+/* Back isn't a stop for focus, so while the pointer is on it the ring goes from the control that has focus: one shape at a time. */
+.pl-back:hover ~ .pl-foot .pc-ring, .lp-head:hover ~ .lp-foot .pc-ring { opacity: 0; }
+
+/* The ring (ring.ts): a rounded cap at each end and a middle that stretches between them, each with its line,
+   the gap and the ground the words sit on; its shadow comes in once it stops. A CSS outline has square corners
+   on the oldest TVs. */
+.pc-spot { position: absolute; left: 0; top: 0; z-index: -1; pointer-events: none; }
+.pc-ring { position: absolute; left: 0; top: 0; --gap: var(--focus-offset); --line: var(--focus-width); --press: .943; transition: transform 80ms ease-out, opacity 100ms linear; }
+.pc-ring--choice { --gap: .125rem; --press: .971; }
+.pc-ring--off { opacity: 0; }
+.pc-ring > i { position: absolute; left: 0; top: 0; box-sizing: border-box; height: 100%; border: 0 solid var(--accent); border-top-width: var(--line); border-bottom-width: var(--line); padding: var(--gap) 0; background: var(--quiet-focus); background-clip: content-box; transform-origin: 0 0; }
+.pc-ring > .pc-ring__left { border-left-width: var(--line); padding-left: var(--gap); border-radius: 99rem 0 0 99rem; }
+.pc-ring > .pc-ring__middle { width: 100px; }
+.pc-ring > .pc-ring__right { border-right-width: var(--line); padding-right: var(--gap); border-radius: 0 99rem 99rem 0; }
+.pc-ring > b { position: absolute; border-radius: 99rem; box-shadow: var(--focus-shadow); opacity: 0; }
+.pc-ring--still > b { opacity: 1; transition: opacity 120ms linear; }
+/* OK held: the control and its ring shrink together, and the line thickens. */
+.tv-pressed ~ .pc-spot > .pc-ring { transform: scale(var(--press)); --line: .375rem; }
+
+/* What is leaving is a picture: nothing under it is blocked. */
+.pc-leaving, .pc-leaving * { pointer-events: none !important; }
+
+/* The menu a control opens from itself: Quality. */
+.pc-outside { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.pc-menu { position: absolute; left: 79rem; bottom: 11.125rem; box-sizing: border-box; width: 35rem; padding: 1.5rem 1.125rem; border: 2px solid var(--line-3); border-radius: 2.25rem; background: var(--surface); box-shadow: 0 1.875rem 5.625rem rgba(0, 0, 0, .65); }
+.pc-menu__title { margin: 0 1.625rem; font-size: var(--t-small); font-weight: 700; line-height: 1.6875rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.pc-menu__line { margin: .625rem 1.625rem 0; font-size: var(--t-small); line-height: 1.75rem; color: var(--muted); }
+.pc-menu__rows { position: relative; z-index: 0; margin-top: 1rem; }
+.pc-menu__foot { margin-top: .75rem; }
+.pc-menu .tv-panel__line { height: 2px; margin: .4375rem 1.625rem; background: var(--line-3); }
+/* The kit's rows, 76px each and touching, so the pointer is always on one. */
+.pc-menu .tv-option { min-height: 4.75rem; padding: .25rem 1.625rem; line-height: 1.2; }
+/* Under the line: its words may take two lines, and keep clear of the ring's round ends. */
+.pc-menu .tv-panel__line + .tv-option { padding-top: .625rem; padding-bottom: .625rem; }
+.pc-menu .tv-option__label { font-size: var(--t-button); font-weight: 500; }
+.pc-menu .tv-option[aria-checked="true"] .tv-option__label { font-weight: 600; }
+.pc-menu .tv-option__check { width: 1.875rem; height: 1.875rem; margin-left: auto; }
+.pc-menu .tv-option:focus { background: none; outline: none; box-shadow: none; }
+.pc-menu .tv-option:focus, .pc-menu .tv-option.pc--held { transform: scale(1.02); }
+.pc-menu .tv-option:focus .tv-option__detail { color: var(--text-3); }
+.pc-menu .tv-option.tv-pressed { transform: scale(.99); transition-duration: 80ms; filter: none; }
+
+/* A question or a problem over the dimmed picture, and its answers; Up next's too. On a plain ground, words need no shadow. */
+.pc-prompt { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 8; display: grid; place-items: center; background: var(--scrim); }
+.pc-prompt .tv-dialog { width: 65rem; }
+.pc-answers { position: relative; z-index: 0; display: flex; gap: 1.125rem; }
+/* One short word still makes a pill: a circle is a control with a picture and no name. */
+.pc-answers .pc { justify-content: center; min-width: 10rem; text-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pc, .pc-ring, .pc-wash > i, .pc-menu .tv-option { transition: none; }
+}

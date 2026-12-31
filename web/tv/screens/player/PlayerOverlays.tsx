@@ -2,10 +2,12 @@ import { Icon } from '../../ui/Icon'
 import { useEffect, useState } from 'react'
 import { useMediaUrls } from '../../app/hooks'
 import type { FilePlayback, FilePlaybackState, UpNext } from '../../player'
-import { Button } from '../../ui/Button'
 import { useNow } from '../live/clock'
+import { Control, RingSpot } from './Control'
 import { creditsLine, nextKicker, nextLine, nextTitle, startingWords } from './labels'
+import { Prompt, type PromptAction } from './Prompt'
 import { useSelect } from './select'
+import { Shade, Slide } from './Slide'
 
 // What comes over the video: Up next, the starting view, Still watching,
 // an administrator's stop or a failure, the spinner and the note that takes
@@ -27,9 +29,9 @@ export function NextCard({ playback, episode, title, line }: { playback: FilePla
   const still = episode.stillPath ? media.imageUrl(episode.stillPath, 'w780') : undefined
   const length = nextLine(episode, now)
   return <>
-    <div className="pl-shade pl-shade--bottom"/>
+    <Shade at="bottom"/>
     <p className="pl-credits">{creditsLine(title, line)}</p>
-    <aside className="pl-next" role="dialog" aria-label="Up next">
+    <Slide as="aside" how="next" className="pl-next" role="dialog" aria-label="Up next">
       <p className="tv-kicker">{nextKicker({ seconds })}</p>
       <div className="pl-next__body">
         <div className="pl-next__art">{still && <img className="pl-next__img" src={still} alt="" decoding="async"/>}</div>
@@ -38,42 +40,27 @@ export function NextCard({ playback, episode, title, line }: { playback: FilePla
           {length && <p className="pl-next__line">{length}</p>}
         </div>
       </div>
-      <div className="tv-actions pl-next__actions">
-        <Button id="next/play" variant="primary" icon="play" autoFocus onPress={() => playback.playNext()}>Play now</Button>
-        <Button id="next/credits" onPress={() => playback.watchCredits()}>Watch credits</Button>
+      <div className="pc-answers pl-next__actions">
+        <Control id="next/play" main icon="play" name="Play now" autoFocus onPress={() => playback.playNext()}/>
+        <Control id="next/credits" name="Watch credits" onPress={() => playback.watchCredits()}/>
+        <RingSpot/>
       </div>
-    </aside>
+    </Slide>
   </>
 }
 
 export const PROMPT_FOCUS = 'prompt/first'
 
-type PromptAction = { id: string; label: string; primary?: boolean; onPress(): void }
-
-/** A question over the dimmed video: a title, why, what to do, its buttons with the first focused. */
-function Prompt({ title, why, what, actions }: { title: string; why: string; what?: string; actions: PromptAction[] }) {
-  return <div className="pl-prompt-host">
-    <section role="alertdialog" aria-label={title} className="tv-dialog pl-prompt">
-      <h2 className="tv-dialog__title">{title}</h2>
-      <p className="tv-lede">{why}</p>
-      {what && <p className="tv-note">{what}</p>}
-      <div className="tv-dialog__actions">
-        {actions.map((a, i) => <Button key={a.id} id={a.id} variant={a.primary ? 'primary' : 'ghost'} autoFocus={i === 0} onPress={a.onPress}>{a.label}</Button>)}
-      </div>
-    </section>
-  </div>
-}
-
 /** Asked before the next episode starts by itself after a long while with no press. Focus stays on Keep watching. */
 export function StillWatching({ title, onKeep, onStop }: { title?: string; onKeep(): void; onStop(): void }) {
   return <Prompt title={title ? `Still watching ${title}?` : 'Still watching?'} why="It has been a while since anyone pressed the remote."
     what="The next episode waits until you answer, so the server doesn’t stream to an empty room."
-    actions={[{ id: PROMPT_FOCUS, label: 'Keep watching', primary: true, onPress: onKeep }, { id: 'prompt/stop', label: 'Stop', onPress: onStop }]}/>
+    actions={[{ id: PROMPT_FOCUS, label: 'Keep watching', onPress: onKeep }, { id: 'prompt/stop', label: 'Stop', onPress: onStop }]}/>
 }
 
 /** An administrator stopped the play, with their words: OK leaves. */
 export function AdminStop({ message, onOk }: { message: string; onOk(): void }) {
-  return <Prompt title="Playback was stopped" why={message} what="Your place is kept." actions={[{ id: PROMPT_FOCUS, label: 'OK', primary: true, onPress: onOk }]}/>
+  return <Prompt title="Playback was stopped" why={message} what="Your place is kept." actions={[{ id: PROMPT_FOCUS, label: 'OK', onPress: onOk }]}/>
 }
 
 /**
@@ -85,8 +72,8 @@ export function PlayError({ message, other, backLabel, onOther, onRetry, onBack 
   message: string; other?: string; backLabel: string; onOther(): void; onRetry(): void; onBack(): void
 }) {
   const actions: PromptAction[] = [
-    ...(other ? [{ id: PROMPT_FOCUS, label: `Play the ${other} version`, primary: true, onPress: onOther }] : []),
-    { id: other ? 'prompt/retry' : PROMPT_FOCUS, label: 'Try again', primary: !other, onPress: onRetry },
+    ...(other ? [{ id: PROMPT_FOCUS, label: `Play the ${other} version`, onPress: onOther }] : []),
+    { id: other ? 'prompt/retry' : PROMPT_FOCUS, label: 'Try again', onPress: onRetry },
     { id: 'prompt/back', label: backLabel, onPress: onBack },
   ]
   return <Prompt title="This can’t play right now" why={message}
@@ -100,7 +87,8 @@ export function Starting({ startMs, durationMs, recording, onCancel }: { startMs
     <span className="tv-spinner tv-spinner--big pl-start__spin" aria-hidden="true"/>
     <h2 className="tv-title">{words.title}</h2>
     {words.line && <p className="tv-lede tv-muted">{words.line}</p>}
-    <Button id="starting/cancel" autoFocus onPress={onCancel}>Cancel</Button>
+    <Control id="starting/cancel" name="Cancel" autoFocus onPress={onCancel}/>
+    <RingSpot/>
   </div>
 }
 

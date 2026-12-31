@@ -5,6 +5,7 @@ import { liveTVCapabilitiesQuery, liveTVRecordingsQuery } from '../../../src/api
 import { cancelRecording } from '../../../src/api/recordings'
 import { nowAndNext } from '../../../src/lib/liveGuide'
 import { useFocus, useKeys, useNav, useSession } from '../../app/hooks'
+import type { KeyInput } from '../../app/keys'
 import { platform } from '../../platform/current'
 import { useVideoSurface } from '../../app/surface'
 import { recordPlaybackError } from '../../app/playbackErrors'
@@ -19,13 +20,15 @@ import { useLiveTV, useRecordingAction } from './liveData'
 import { liveProblem, loggedKind, lowerQuality, type ProblemAction } from './liveProblems'
 import { registerTuner, useLivePlayback } from './livePlayback'
 import { LAST_ENTRY, busyWords, controlsNoteHere, favouritesFirst, onNowOpening } from './livePlayerModel'
-import { BusyDialog, ChangeFailedDialog, ChannelBanner, Controls, OnNowPanel, ProblemDialog, ProblemPage, QualityPanel, StillShowing, StillWatching, TakeoverBanner, TopClock, Tuning } from './LivePlayerParts'
+import { BusyDialog, ChangeFailedDialog, ChannelBanner, Controls, OnNowPanel, ProblemDialog, ProblemPage, QUALITY_ID, QualityMenu, StillShowing, StillWatching, TakeoverBanner, TopClock, Tuning } from './LivePlayerParts'
 import { BANNER_MS, CONTROLS_MS, liveBackAction, liveKeyAction, numberKey, type LivePanel } from './liveRemote'
 import { channelLabel, matchWords, onNowCards, qualityShort } from './liveWords'
 import { Guide } from './GuideBody'
 import { afterPlaying, channelScope, deviceStorage, lastChannelFor, readKept, saveKept } from './lastChannel'
 import { useKeepLive } from './liveKeeper'
 import { RecordPanel } from './RecordPanel'
+import { useRing } from '../player/ring'
+import { Shade } from '../player/Slide'
 import './live.css'
 import './livePlayer.css'
 import { usePointerMove } from '../../app/pointer'
@@ -79,6 +82,7 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
   useEffect(() => { void live.open(channelId) }, [live, channelId])
   // The channel stays on while the player is open; the Live TV guide below keeps it once the player closes.
   useKeepLive(live)
+  useRing()
   // A reminder's Watch changes channel here rather than opening another player.
   useEffect(() => registerTuner((id) => { setPanel(undefined); void live.open(id) }), [live])
 
@@ -125,7 +129,7 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
   }, [channel?.id, playing])
   useEffect(() => {
     if (!controls || panel || goTo || !playing || state.paused || prompt) return
-    const timer = setTimeout(() => { setControls(false); (document.activeElement as HTMLElement | null)?.blur() }, Math.max(0, lastKey + CONTROLS_MS - Date.now()))
+    const timer = setTimeout(() => setControls(false), Math.max(0, lastKey + CONTROLS_MS - Date.now()))
     return () => clearTimeout(timer)
   }, [controls, panel, goTo, playing, state.paused, prompt, lastKey])
 
@@ -136,7 +140,8 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
 
   const show = (id: string) => { want.current = id }
   const showControls = () => { setControls(true); show('live/play') }
-  const hideControls = () => { setControls(false); (document.activeElement as HTMLElement | null)?.blur() }
+  // Focus goes as they leave the page.
+  const hideControls = () => setControls(false)
   /** On now, with focus on Last channel (◀) or on the channel before or after the one playing (▲ ▼ and the channel keys). */
   const openOnNow = (where: 'last' | 'before' | 'after') => {
     const ids = favouritesFirst(onNowCards(state.channels, now)).cards.map((c) => c.channel.id)
@@ -150,16 +155,15 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
     setControls(false)
     setPanel('guide')
   }
-  const openPanel = (p: Exclude<LivePanel, 'onNow' | 'guide'>) => {
-    setPanel(p)
-    show(p === 'quality' ? `quality/${state.quality}` : 'goto/watch')
-  }
+  const openNumber = () => { setPanel('number'); show('goto/watch') }
+  // Its menu opens from its control, so the controls are under it.
+  const openQuality = () => { setControls(true); setPanel('quality') }
   const closePanel = () => {
     const was = panel
     setPanel(undefined)
     if (was === 'number') live.clearNumber()
     if (changeFailed) show('problem/back-to')
-    else if (controls) show(was === 'onNow' ? 'live/onnow' : was === 'quality' ? 'live/quality' : was === 'guide' ? 'live/guide' : 'live/play')
+    else if (controls) show(was === 'onNow' ? 'live/onnow' : was === 'quality' ? QUALITY_ID : was === 'guide' ? 'live/guide' : 'live/play')
     else (document.activeElement as HTMLElement | null)?.blur()
   }
   /** Changes channel: the new banner shows over the old picture, without the controls. */
@@ -182,7 +186,7 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
     if (id && focus.focusId(id)) want.current = undefined
   })
 
-  useKeys((i) => {
+  const onKey = (i: KeyInput): boolean => {
     setLastKey(Date.now())
     live.noteInput()
     // The record panel is a modal of its own: it takes its keys first; what it leaves goes nowhere here.
@@ -213,13 +217,13 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
       case 'onNowAfter': if (panel === 'onNow') focus.move('down'); else openOnNow('after'); return true
       case 'guide': if (problem && !changeFailed) toGuide(); else openGuide(); return true
       case 'closePanel': closePanel(); return true
-      case 'quality': openPanel('quality'); return true
+      case 'quality': openQuality(); return true
       case 'number': {
         const k = numberKey(i.action, i.digit)
         if (!k) return true
         live.clearNumber()
         live.typeDigit(k)
-        openPanel('number')
+        openNumber()
         return true
       }
       case 'lastChannel': if (!i.repeat) toLast(); return true
@@ -230,7 +234,8 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
       case 'leave': leave(); return true
       case 'keepWatching': live.keepWatching(); showControls(); return true
     }
-  })
+  }
+  useKeys(onKey)
 
   // A remote that points: moving it is a press too, and brings up the controls.
   usePointerMove(() => {
@@ -262,7 +267,10 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
   // Still watching is asked over the whole picture; the guide comes back once it is answered.
   const guideOpen = panel === 'guide' && !problem && !prompt
   const showBanner = !!channel && !problem && !prompt && (banner || controls || changing) && panel !== 'onNow' && !guideOpen
-  const controlsShown = playing && controls && !panel && !problem && !prompt
+  // Under Quality's menu they stay, stepped back.
+  const controlsShown = playing && controls && (!panel || panel === 'quality') && !problem && !prompt
+  // It needs the top shade, over a bright picture, with the banner as with the controls.
+  const clockShown = (showBanner || controlsShown) && !(changing && changedFrom)
   const number = state.number
   const typed = number ? matchWords(state.channels, number.digits, now) : undefined
   const note = state.paused && state.pauseLeftSeconds !== undefined ? `Paused. The tuner is given back in ${Math.floor(state.pauseLeftSeconds / 60)}:${String(state.pauseLeftSeconds % 60).padStart(2, '0')}.`
@@ -275,26 +283,26 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
   const takeoverCancel = !!state.takeover?.canCancel
   return <div className={`live-player lp${backdrop && !guideOpen ? ' live-player--backdrop' : ''}${tuning && !state.holding ? ' live-player--tuning' : ''}`} style={backdrop}>
     {(changing || changeFailed) && !guideOpen && <div className="lp-dim" aria-hidden="true"/>}
-    {(showBanner || controlsShown) && <div className="lp-shade lp-shade--bottom" aria-hidden="true"/>}
-    {controlsShown && <div className="lp-shade lp-shade--top" aria-hidden="true"/>}
+    {(showBanner || controlsShown) && <Shade at="bottom" moves={controlsShown}/>}
+    {(clockShown || controlsShown) && <Shade at="top" moves={controlsShown}/>}
     {tuning && !state.holding && !guideOpen && <Tuning number={channel?.number}/>}
     {changing && changedFrom && !guideOpen && panel !== 'onNow' && <StillShowing label={channelLabel(changedFrom)}/>}
-    {(showBanner || controlsShown || panel === 'onNow' || panel === 'quality') && !(changing && changedFrom) && <TopClock now={now}/>}
+    {clockShown && <TopClock now={now} withControls={controlsShown}/>}
     {note && !problem && !guideOpen && <div className="lp-toast" role="status">{note}</div>}
     {showBanner && !controlsShown && channel && <ChannelBanner channel={channel} state={state} now={now} listings={listings} tuning={tuning}
       stayOn={changing && changedFrom ? changedFrom.number : undefined}/>}
     {controlsShown && channel && <Controls state={state} channel={channel} now={now} listings={listings} canRecord={tv.canRecord && listings && !!onNowProgramme}
-      takeoverCancel={takeoverCancel} quality={qualityShort(state.quality, state.autoStep)}
+      takeoverCancel={takeoverCancel} quality={qualityShort(state.quality, state.autoStep)} qualityOpen={panel === 'quality'}
       onToggle={() => live.togglePause()} onLive={() => live.goLive()} onRecord={record}
       onCancelTakeover={() => { const id = state.takeover?.recordingId; live.dismissTakeover(); if (id) cancel.mutate(id) }}
-      onOnNow={() => openOnNow('last')} onGuide={listings ? openGuide : undefined} onQuality={() => openPanel('quality')}
+      onOnNow={() => openOnNow('last')} onGuide={listings ? openGuide : undefined} onQuality={openQuality}
       onGoTo={platform.numberKeys ? undefined : () => setGoTo(true)} onBack={leave} note={controlsNoteHere(listings, lastChannel?.number)}/>}
     {guideOpen && <div className="lp-guide">
       <Guide over={{ onClose: closePanel, onChange: change }} playing={{ live, state, preview }} canRecord={tv.canRecord} channelId={channel?.id}/>
     </div>}
     {goTo && <GoToChannelDialog channels={state.channels} initial="" now={now} onWatch={watch} onClose={closeGoTo}/>}
     {onNowOpen && <OnNowPanel channels={state.channels} current={channel?.id} last={lastChannel} listings={listings} now={now} onWatch={watch} onClose={closePanel}/>}
-    {panel === 'quality' && !problem && <QualityPanel state={state} onPick={(q) => { live.setQuality(q); closePanel() }}/>}
+    {panel === 'quality' && !problem && !prompt && <QualityMenu state={state} onPick={(q) => { live.setQuality(q); closePanel() }} onClose={closePanel} onKey={onKey}/>}
     {panel === 'number' && !problem && typed && number && <GoToChannelPanel digits={number.digits} text={typed.text} match={typed.match}
       onKey={(k) => live.typeDigit(k)} onCancel={closePanel} onWatch={() => { if (live.commitNumber()) { setPanel(undefined); setControls(false) } }}/>}
     {state.takeover && !problem && !controlsShown && <TakeoverBanner at={state.session?.takeoverAt} now={now} low={guideOpen} onDismiss={() => live.dismissTakeover()}/>}

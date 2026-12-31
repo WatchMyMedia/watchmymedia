@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { sceneQuery, type SceneAnswer, type SceneAsk, type SceneQuestion } from '../../../src/api/ai'
 import { askingLine, at, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, SCENE_QUESTIONS, SCENE_ROW_LABEL, sceneFailed, sceneHeading } from '../../../src/lib/ai/scene'
@@ -11,7 +11,10 @@ import { Hint } from '../../ui/Keys'
 import { SidePanel } from '../../ui/Overlays'
 import { problemWords } from '../../ui/problemWords'
 import { useNow } from '../live/clock'
+import { Control, RingSpot } from '../player/Control'
 import { questionId, SCENE_ICON_ID } from '../player/keys'
+import { useSlide } from '../player/motion'
+import { Slide } from '../player/Slide'
 import { AIProblem, MadeBy, WaitingLine, WaitLines } from './AIParts'
 import { nextQuestion, pausedAt, personWords, SCENE_FAILED_TITLE, SCENE_GONE, SCENE_HINTS, SCENE_WAIT_BACK } from './aiWords'
 import { useAIRefused, useAIStatus } from './useAI'
@@ -26,17 +29,17 @@ export type ScenePointer = { enter(): void; leave(): void }
  * named "Ask about this moment". The icon is not a stop for the arrows: ▲
  * from the controls brings the three questions out beside it, with its
  * name, and lands on one; ◀ ▶ move along them, OK asks, and ▼ or Return
- * folds them. LG's pointer resting on the icon brings them out too, the
- * icon then widening to hold its name; a click on a question asks. While a
- * question has focus, the line under them says what the keys do (not while
- * the pointer shows).
+ * folds them. LG's pointer resting on the icon brings them out too; a click
+ * on a question asks. While they are out the shade behind them is deeper, as
+ * their bare words may be over a bright sky. While a question has focus, the
+ * line under them says what the keys do (not while the pointer shows).
  */
-export function SceneIcon({ out, iconFocused, questionFocused, onAsk, onIcon, pointer }: {
+export function SceneIcon({ out, questionFocused, back, onAsk, onIcon, pointer }: {
   /** The questions are out beside the icon. */
   out: boolean
-  /** LG's pointer rests on the icon, so it has focus. */
-  iconFocused: boolean
   questionFocused: boolean
+  /** Beside an open panel, with the picture. */
+  back?: boolean
   onAsk(question: SceneQuestion): void
   /** OK or a click on the icon: to the first question. */
   onIcon(): void
@@ -44,22 +47,23 @@ export function SceneIcon({ out, iconFocused, questionFocused, onAsk, onIcon, po
 }) {
   const hover = pointer && { onPointerEnter: pointer.enter, onPointerMove: pointer.enter, onPointerLeave: pointer.leave }
   return <>
-    <div className="ai-qrow" role="group" aria-label={SCENE_ROW_LABEL} {...hover}>
-      <button type="button" data-focus={SCENE_ICON_ID} className={`pl-btn ai-icon${iconFocused ? '' : ' pl-btn--round'}`}
-        aria-label={SCENE_ROW_LABEL} aria-expanded={out} onClick={onIcon}>
-        <Icon name="ai"/>{iconFocused && SCENE_ROW_LABEL}
-      </button>
-      {out && !iconFocused && <span className="ai-qname" aria-hidden="true">{SCENE_ROW_LABEL}</span>}
-      {out && SCENE_QUESTIONS.map((q) =>
-        <button key={q.id} type="button" data-focus={questionId(q.id)} className="pl-btn ai-q" onClick={() => onAsk(q.id)}>{q.words}</button>)}
-    </div>
+    {out && <Slide how="shadeQuestions" className="pc-shade pc-shade--questions" aria-hidden="true"/>}
+    <Slide how="scene" className={`ai-qrow${out ? ' ai-qrow--out' : ''}${back ? ' ai-qrow--back' : ''}`} role="group" aria-label={SCENE_ROW_LABEL} {...hover}>
+      <button type="button" data-focus={SCENE_ICON_ID} className="pc pc--coin ai-icon" aria-label={SCENE_ROW_LABEL} aria-expanded={out} onClick={onIcon}><Icon name="ai"/></button>
+      {out && <Slide as="span" how="questions" className="ai-qs">
+        <span className="ai-qname" aria-hidden="true">{SCENE_ROW_LABEL}</span>
+        {SCENE_QUESTIONS.map((q) => <Control key={q.id} id={questionId(q.id)} look="line" name={q.words} onPress={() => onAsk(q.id)}/>)}
+        <RingSpot/>
+      </Slide>}
+      <RingSpot/>
+    </Slide>
     {out && questionFocused && <p className="ai-qhint" aria-hidden="true"><Hint keys="ok">{SCENE_HINTS.ask}</Hint><Hint keys={['down', 'back']}>{SCENE_HINTS.down}</Hint></p>}
   </>
 }
 
-/** Under the controls, while the questions are folded: ▲ brings them out. */
-export function SceneUpHint() {
-  return <p className="ai-uphint" aria-hidden="true"><Hint keys="up">{SCENE_HINTS.up}</Hint></p>
+/** Under the controls: ▲ brings the questions out. While it wouldn't (`off`) it isn't seen and keeps its place, so the controls keep theirs. */
+export function SceneUpHint({ off }: { off?: boolean }) {
+  return <p className={`ai-uphint${off ? ' ai-uphint--off' : ''}`} aria-hidden="true"><Hint keys="up">{SCENE_HINTS.up}</Hint></p>
 }
 
 const rem = (px: number) => `${px / 16}rem`
@@ -122,6 +126,8 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
   // A refusal stays as it came: drawn again, it isn't asked again.
   const reply = useQuery({ ...sceneQuery(fileId, ask, { episodeId, subtitleLanguage }), retryOnMount: false })
   const focus = useFocus()
+  const host = useRef<HTMLDivElement>(null)
+  useSlide(host, 'panel')
   // Ask again goes once the answer comes: focus moves to Resume, not out of the panel.
   useEffect(() => {
     if (!document.activeElement || document.activeElement === document.body) focus.focusId('answer/resume')
@@ -198,7 +204,7 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
   // The answer's words scroll between the question and the actions, which
   // stay in view: Resume, the next question, and the made-by line over them.
   return <><p className="ai-paused">{pausedAt(position)}</p><SidePanel title={sceneHeading(ask.question)} className="ai-scene" onClose={waiting ? onResume : onClose}
-    bodyKey={`${ask.question}/${ask.n}`} busy={waiting} foot={<div className="ai-panel__foot">
+    hostRef={host} hostClass="pc-clear" bodyKey={`${ask.question}/${ask.n}`} busy={waiting} foot={<div className="ai-panel__foot">
       {answered && a && <MadeBy bold="Made by AI" rest={madeFromWords(a)}/>}
       <div className="ai-panel__actions">
         <Button id="answer/resume" variant="primary" icon="play" autoFocus onPress={onResume}>Resume</Button>
