@@ -18,7 +18,7 @@ what) or added by [`fills.ts`](fills.ts), which `main.tsx` imports first. It mat
 included.
 It needs a server at API level 32 or newer (WatchMyMedia 1.8.0). It has
 been signed with a Samsung certificate and run on that TV (below). Its first
-version, 1.0.0, went to Samsung's review on 2026-11-20. This code is 3.6.0
+version, 1.0.0, went to Samsung's review on 2026-11-20. This code is 3.7.0
 (`platform/samsung/public/config.xml`): 2.0.0 added several servers, 2.1.0 added watchlists,
 which need a server at API level 33 (WatchMyMedia 2.1.0), 2.2.0 redraws
 the app for the couch, with people, Remove from Continue watching and one card
@@ -58,7 +58,9 @@ address, where the server refused it before (a 3.5.0 server), and tells the serv
 its player saw while an admin has detailed logging on, from API level 51 (WatchMyMedia 3.5.0).
 3.5.1 spells its words in US English, takes a held Play/Pause as one press, declares the access
 groups LG's store asks for, and is the first with a Fire TV make. 3.6.0 marks a show watched up to
-an episode, from API level 52 (WatchMyMedia 3.6.0).
+an episode, from API level 52 (WatchMyMedia 3.6.0). 3.7.0 draws the player's controls without
+boxes, with one ring for focus and Quality in a menu over its control, and moves its rows and lists
+without laying the page out.
 
 ### Where it stands
 
@@ -153,7 +155,7 @@ certificate.
 The LG TV app: a packaged webOS web app for 2024 and later LG TVs (webOS 24,
 whose web engine is Chromium 108), the same app as Samsung's with LG's
 half. It needs the same servers. Its store identity is `appinfo.json`'s id,
-`media.watchmy.client` (`platform/lg/public/appinfo.json`), at 3.6.0 with
+`media.watchmy.client` (`platform/lg/public/appinfo.json`), at 3.7.0 with
 the Samsung app.
 
 ### Where it stands
