@@ -20,6 +20,7 @@ import { EpisodesPanel } from './Episodes'
 import { episodeContext, episodeFile, playableEpisodes, playingEpisode, previousEpisode } from './episodeList'
 import { areaOf, backAction, HIDE_CONTROLS_MS, overlayOf, PLAY_PAUSE_ID, POINTER_FOLD_MS, questionBeside, questionId, RELEASE_AFTER_MS, routeKey, SCRUBBER_ID, SeekHold, seekKey, SKIP_ID, type Overlay } from './keys'
 import { adBreaksWords, episodeLine, nextTitle, otherVersion, qualityDetail, recordingLine, shortCode, tracksDetail, type PlayerKind } from './labels'
+import { useKeepFocus } from './keepFocus'
 import { DETAILS_ROW, PickerPanel, type Picker } from './Pickers'
 import { AdminStop, NextCard, Note, PlayError, PROMPT_FOCUS, Spinner, Starting, StillWatching } from './PlayerOverlays'
 import { playbackMedia, PlayerSession, type Heading } from './playerSession'
@@ -267,12 +268,7 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
   useLayoutEffect(() => {
     if (mounted.current && m.skipId !== undefined && skipShown) focus.focusId(SKIP_ID)
   }, [m.skipId, focus]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Focus never rests on nothing while there is something to hold it: Skip, else Play/Pause.
-  useLayoutEffect(() => {
-    if (!mounted.current || (document.activeElement !== document.body && document.activeElement !== null)) return
-    if (skipShown) focus.focusId(SKIP_ID)
-    else if (controlsOn) focus.focusId(PLAY_PAUSE_ID)
-  }, [skipShown, controlsOn, focus])
+  useKeepFocus(skipShown ? SKIP_ID : controlsOn ? PLAY_PAUSE_ID : undefined)
   useLayoutEffect(() => { if (mounted.current && m.request) focus.focusId(PLAY_PAUSE_ID) }, [m.request, focus])
 
   const commit = () => { clearTimeout(quietTimer.current); playback.commitScrub() }

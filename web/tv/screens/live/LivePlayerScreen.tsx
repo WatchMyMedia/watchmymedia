@@ -27,6 +27,7 @@ import { Guide } from './GuideBody'
 import { afterPlaying, channelScope, deviceStorage, lastChannelFor, readKept, saveKept } from './lastChannel'
 import { useKeepLive } from './liveKeeper'
 import { RecordPanel } from './RecordPanel'
+import { useKeepFocus } from '../player/keepFocus'
 import { useRing } from '../player/ring'
 import { Shade } from '../player/Slide'
 import './live.css'
@@ -139,7 +140,8 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
   useEffect(() => (tuning || (playing && !state.paused) ? platform.holdScreenSaver() : undefined), [tuning, playing, state.paused])
 
   const show = (id: string) => { want.current = id }
-  const showControls = () => { setControls(true); show('live/play') }
+  /** The controls, with focus on Pause: nothing is open over them. */
+  const showControls = () => { setControls(true); setPanel((p) => (p === 'quality' ? undefined : p)); show('live/play') }
   // Focus goes as they leave the page.
   const hideControls = () => setControls(false)
   /** On now, with focus on Last channel (◀) or on the channel before or after the one playing (▲ ▼ and the channel keys). */
@@ -269,6 +271,7 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
   const showBanner = !!channel && !problem && !prompt && (banner || controls || changing) && panel !== 'onNow' && !guideOpen
   // Under Quality's menu they stay, stepped back.
   const controlsShown = playing && controls && (!panel || panel === 'quality') && !problem && !prompt
+  useKeepFocus(controlsShown && !panel && !goTo && !recording ? 'live/play' : undefined)
   // It needs the top shade, over a bright picture, with the banner as with the controls.
   const clockShown = (showBanner || controlsShown) && !(changing && changedFrom)
   const number = state.number
@@ -306,7 +309,7 @@ function LivePlayer({ channelId, live, preview }: { channelId: string; live: Liv
     {panel === 'number' && !problem && typed && number && <GoToChannelPanel digits={number.digits} text={typed.text} match={typed.match}
       onKey={(k) => live.typeDigit(k)} onCancel={closePanel} onWatch={() => { if (live.commitNumber()) { setPanel(undefined); setControls(false) } }}/>}
     {state.takeover && !problem && !controlsShown && <TakeoverBanner at={state.session?.takeoverAt} now={now} low={guideOpen} onDismiss={() => live.dismissTakeover()}/>}
-    {recording && channel && onNowProgramme && <RecordPanel channel={channel} programme={onNowProgramme} onClose={() => setRecording(false)}
+    {recording && channel && onNowProgramme && <RecordPanel channel={channel} programme={onNowProgramme} onClose={() => { setRecording(false); show('live/record') }}
       onNote={(text) => showNote(text, 'check')} onWatchRecording={(id, title) => { setRecording(false); watchRecording(id, title) }}/>}
     {prompt && !problem && <StillWatching channel={channel} onKeep={() => { live.keepWatching(); showControls() }} onStop={leave}/>}
     {changeFailed && problem && changedFrom ? !onNowOpen && <ChangeFailedDialog problem={problem} back={channelLabel(changedFrom)} number={channel?.number}

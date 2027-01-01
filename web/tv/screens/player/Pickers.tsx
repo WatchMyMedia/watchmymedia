@@ -1,5 +1,6 @@
 import { Icon } from '../../ui/Icon'
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
+import { nothingFocused } from '../../app/focus'
 import { useFocus } from '../../app/hooks'
 import type { KeyInput } from '../../app/keys'
 import type { FilePlayback, FilePlaybackState } from '../../player'
@@ -79,14 +80,18 @@ function TracksPanel({ state, playback, onClose, onKey }: { state: PickerState; 
   const focus = useFocus()
   const [online, setOnline] = useState(false)
   const [focused, setFocused] = useState<string>()
+  const onFocus = (e: FocusEvent) => setFocused((e.target as HTMLElement).dataset.focus)
   const panel = subtitlePanel(state.subtitles)
+  // A subtitle downloaded goes from the results to a row of its own: focus goes with it.
+  const got = online ? state.subtitles.online?.results.find((r) => r.trackId && `online/${r.id}` === focused)?.trackId : undefined
+  useLayoutEffect(() => { if (got && nothingFocused()) focus.focusId(`subtitles/${got}`, focus.scope('modal')) })
   // One panel with two pages: focus goes with the page.
   const open = () => { setOnline(true); queueMicrotask(() => focus.focusFirst(focus.scope('modal'))) }
   const back = () => { setOnline(false); queueMicrotask(() => focus.focusId('tracks/more', focus.scope('modal'))) }
   if (online && panel.online) {
     const o = panel.online
     return <PlayerPanel page="online" title="Find more subtitles" sub="From OpenSubtitles, in your languages" onClose={back} onKey={onKey} foot={o.credit}>
-      <div role="radiogroup" className="pl-panel__rows">
+      <div role="radiogroup" className="pl-panel__rows" onFocus={onFocus}>
         {o.downloaded.map((r, i) => <Option key={r.id} id={`subtitles/${r.id}`} label={r.label} detail={r.detail} checked={r.checked} mark="tick" autoFocus={i === 0 && !r.checked}
           onPress={() => playback.selectSubtitle(r.id)}/>)}
         {o.results.map((r, i) => <OnlineResult key={r.id} row={r} autoFocus={!o.downloaded.length && i === 0} onPress={() => playback.downloadSubtitle(r.id)}/>)}
@@ -100,7 +105,7 @@ function TracksPanel({ state, playback, onClose, onKey }: { state: PickerState; 
   const keys = (input: KeyInput) => timingKey(input.action, playback) || onKey(input)
   return <PlayerPanel title="Audio and subtitles" onClose={onClose} onKey={keys}
     foot={<PanelFoot focused={focused} timingFailed={timing?.status === 'failed'}/>}>
-    <div className="pl-panel__focus" onFocus={(e) => setFocused((e.target as HTMLElement).dataset.focus)}>
+    <div className="pl-panel__focus" onFocus={onFocus}>
     {audio.length > 0 && <>
       <Heading>Audio</Heading>
       <div role="radiogroup" className="pl-panel__rows">

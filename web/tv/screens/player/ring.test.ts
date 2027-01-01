@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { askForLessMotion, holdMoves, type Moving } from '../../testing/remote'
-import { arrive } from './motion'
+import { arrive, leave } from './motion'
 import { useRing } from './ring'
 
 let moves: Moving[], root: Root
@@ -83,6 +83,17 @@ it('goes when focus leaves the controls, and doesn’t glide back from there', (
   on('b')
   expect(rings()[0].classList.contains('pc-ring--off')).toBe(false)
   expect(gliding()).toEqual([])
+})
+
+it('takes the ring off what is leaving, whatever focus goes to', () => {
+  on('a')
+  const row = document.querySelector<HTMLElement>('.pc-row')!
+  leave(row, 'foot')
+  expect(document.querySelector('.pc-leaving .pc-ring')).toBeTruthy()
+  // Something with an outline of its own (a panel's row), not a control.
+  on('other')
+  expect(document.querySelector('.pc-leaving .pc-ring')).toBeNull()
+  moves.filter((m) => m.running).forEach((m) => m.finish())
 })
 
 it('doesn’t glide inside something still sliding in', () => {

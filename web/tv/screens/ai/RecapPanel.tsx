@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { makingLine, recapFailed, recapMadeBy } from '../../../src/lib/ai/recap'
 import { isAIUnavailable } from '../../../src/lib/ai/words'
+import { nothingFocused } from '../../app/focus'
 import { useFocus } from '../../app/hooks'
 import { Button } from '../../ui/Button'
 import { SidePanel } from '../../ui/Overlays'
@@ -25,7 +26,7 @@ export function RecapPanel({ recap, resume, onResume }: { recap: RecapState; res
   const focus = useFocus()
   // Try again goes while the recap is made: focus moves to what is left, not out of the panel.
   useEffect(() => {
-    if (!document.activeElement || document.activeElement === document.body) focus.focusFirst(document.querySelector('.ai-recap'))
+    if (nothingFocused()) focus.focusFirst(document.querySelector('.ai-recap'))
   })
   const actions = (first: 'resume' | 'again') => <div className="ai-panel__actions">
     {first === 'again' && <Button id="recap/again" variant="primary" autoFocus onPress={recap.retry}>Try again</Button>}

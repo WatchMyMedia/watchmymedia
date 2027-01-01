@@ -1,12 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+/// <reference types="vite" /> Node's types come with Vite's: the TV app's own code has none.
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
 
-// What the player's CSS may move, how much there is to point at, and how well
-// words read over a bright picture. Rules are read as written: a name in a
-// selector, then what it sets.
+// The player's CSS: how much there is to point at, and how well words read
+// over a bright picture (what may move is motion.test.ts's). Rules are read as
+// written: a name in a selector, then what it sets.
 
-// The tests' build empties every stylesheet it imports, so these are read from disk.
-const { readFileSync } = await vi.importActual<{ readFileSync(path: URL, encoding: 'utf8'): string }>('node:fs')
-const css = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+// Read from the disk: Vitest hands an imported sheet over empty.
+const css = (path: string) => readFileSync(`${import.meta.dirname}/${path}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const CONTROLS = css('controls.css')
 const TOKENS = css('../../ui/tokens.css')
 const KIT = css('../../ui/kit.css')
@@ -29,15 +30,6 @@ function named(value: string): string {
 const px = (value: string) => { const n = parseFloat(value); return value.endsWith('px') ? n : n * 16 }
 
 describe('what moves over the video', () => {
-  it.each(Object.entries(SHEETS))('%s moves only transform and opacity', (_, sheet) => {
-    expect(sheet.length).toBeGreaterThan(1000)
-    const moved = [...sheet.matchAll(/transition(?:-property)?:([^;}]+)/g)].flatMap(([, list]) => list.replace(/\([^)]*\)/g, '').split(',').map((t) => t.trim().split(/\s+/)[0]))
-    expect(moved.filter((p) => !['transform', 'opacity', 'none'].includes(p))).toEqual([])
-    for (const [, frames] of sheet.matchAll(/@keyframes[^{]+\{((?:[^{}]+\{[^{}]*\})+)/g)) {
-      expect(frames).not.toMatch(/\b(width|height|left|right|top|bottom|margin|padding)\s*:/)
-    }
-  })
-
   it('keeps no layer for later: nothing says will-change', () => {
     for (const sheet of Object.values(SHEETS)) expect(sheet).not.toContain('will-change')
   })
@@ -45,10 +37,6 @@ describe('what moves over the video', () => {
   it('Skip’s wash is stretched across it, not laid out wider', () => {
     expect(rule('.pc-wash > i').transition).toMatch(/^transform /)
     expect(rule('.pc-wash > i').width).toBeUndefined()
-  })
-
-  it('stands still when the TV asks for less motion', () => {
-    expect(CONTROLS.slice(CONTROLS.indexOf('prefers-reduced-motion: reduce'))).toMatch(/\.pc, \.pc-ring, \.pc-wash > i, \.pc-menu \.tv-option \{ transition: none; \}/)
   })
 })
 
@@ -74,6 +62,18 @@ describe('what the pointer can hit', () => {
     const margin = px(rule('.pc--disc').margin.split(' ')[1])
     expect(side('disc') + side('coin')).toBeGreaterThanOrEqual(gap + margin)
     expect(side('disc') - px(rule('.tv-pointer .pc--disc + .pc::before').left)).toBeGreaterThanOrEqual(gap + margin)
+  })
+
+  it('is as high round the questions’ icon, which is smaller than the row’s', () => {
+    const { top, bottom } = rule('.tv-pointer .ai-icon.pc::before', SHEETS['ai.css'])
+    expect(px(rule('.pc.ai-icon', SHEETS['ai.css']).height) - px(top) - px(bottom)).toBe(96)
+  })
+
+  it('leaves no gap between a prompt’s answers, nor between Up next’s', () => {
+    const { left, right } = rule('.tv-pointer .pc-answers > .pc::before')
+    for (const apart of [rule('.pc-answers').gap, rule('.pl-next__actions', SHEETS['player.css']).gap]) {
+      expect(-px(left) - px(right)).toBeGreaterThanOrEqual(px(apart))
+    }
   })
 
   it('has a menu’s choices 76px high and touching', () => {

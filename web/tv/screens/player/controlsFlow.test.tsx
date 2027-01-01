@@ -182,6 +182,33 @@ describe('a key in the middle of a move', () => {
   })
 })
 
+describe('focus on something that goes', () => {
+  it('Go live, once there is nothing to catch up with, hands it to the control before it', async () => {
+    holdMoves()
+    player = new FakePlayer()
+    const route = { name: 'player' as const, play: { kind: 'recording' as const, id: 'rec-news', startMs: 0 } }
+    close = (await openScreen(route, <PlayerScreen route={route}/>, { mode: 'player', player })).close
+    await until(() => expect(focused()).toBe('playPause'))
+    await act(async () => { player.emit({ positionMs: 60_000, durationMs: 25 * 60_000 }) })
+    await until(() => expect(thing('goToNow')).toBeTruthy())
+    await act(async () => { thing('goToNow')!.focus() })
+    // As far as it has got: a play can't be past what is written.
+    await act(async () => { player.emit({ positionMs: 60 * 60_000, durationMs: 60 * 60_000 }) })
+    await until(() => expect(thing('goToNow')).toBeNull())
+    expect(focused()).toBe('forward10')
+  })
+
+  it('a subtitle to download goes to a row of its own once it is in, and focus with it', async () => {
+    await play()
+    await press('tracks')
+    await press('tracks/more')
+    await until(() => expect(thing('online/os-es')).toBeTruthy())
+    await press('online/os-es')
+    await until(() => expect(thing('online/os-es')).toBeNull())
+    await until(() => expect(focused()).toBe('subtitles/os-os-es'))
+  })
+})
+
 describe('what comes over the picture', () => {
   it('Skip comes focused and burgundy, with its own ring, and goes when pressed', async () => {
     await play()

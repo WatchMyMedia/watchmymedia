@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { sceneQuery, type SceneAnswer, type SceneAsk, type SceneQuestion } from '../../../src/api/ai'
 import { askingLine, at, castLine, leadSentence, lessToGoOn, limitWords, madeFromWords, SCENE_QUESTIONS, SCENE_ROW_LABEL, sceneFailed, sceneHeading } from '../../../src/lib/ai/scene'
 import { isAIUnavailable } from '../../../src/lib/ai/words'
-import { useFocus, useKeys, useMediaUrls } from '../../app/hooks'
+import { nothingFocused } from '../../app/focus'
+import { useFocus, useMediaUrls } from '../../app/hooks'
 import type { KeyInput } from '../../app/keys'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
@@ -12,6 +13,7 @@ import { SidePanel } from '../../ui/Overlays'
 import { problemWords } from '../../ui/problemWords'
 import { useNow } from '../live/clock'
 import { Control, RingSpot } from '../player/Control'
+import { OverlayKeys } from '../player/ControlMenu'
 import { questionId, SCENE_ICON_ID } from '../player/keys'
 import { useSlide } from '../player/motion'
 import { Slide } from '../player/Slide'
@@ -87,12 +89,6 @@ function Frame({ answer, positionMs }: { answer?: SceneAnswer; positionMs: numbe
   </span>
 }
 
-/** Keys inside the panel, before its own: the remote's Play resumes, as Resume does. */
-function PanelKeys({ onKey }: { onKey(input: KeyInput): boolean }) {
-  useKeys(onKey)
-  return null
-}
-
 /**
  * The answer at the side, with the picture paused (API level 44): the
  * question, the frame small with the answer's words beside it, then for
@@ -130,7 +126,7 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
   useSlide(host, 'panel')
   // Ask again goes once the answer comes: focus moves to Resume, not out of the panel.
   useEffect(() => {
-    if (!document.activeElement || document.activeElement === document.body) focus.focusId('answer/resume')
+    if (nothingFocused()) focus.focusId('answer/resume')
   })
   const a = reply.data
   const gone = reply.isError && isAIUnavailable(reply.error)
@@ -213,7 +209,7 @@ export function ScenePanel({ fileId, ask, episodeId, subtitleLanguage, onAsk, on
         {waiting && <p className="ai-panel__hint"><Hint keys="back">{SCENE_WAIT_BACK}</Hint></p>}
       </div>
     </div>}>
-    <PanelKeys onKey={onKey}/>
+    <OverlayKeys onKey={onKey}/>
     {(frame || top) && <div className="ai-top">{frame && <Frame answer={a} positionMs={position}/>}{top}</div>}
     {body}
   </SidePanel></>
