@@ -247,6 +247,7 @@ func TestSubtitleConversion(t *testing.T) {
 	ffmpeg := needFFmpeg(t)
 	clip := sample(t, ffmpeg)
 	subs := NewSubtitles(ffmpeg, filepath.Join(t.TempDir(), "subs"))
+	subs.ReadsAtNormalPriority()
 	vtt, err := subs.Embedded(context.Background(), 1, clip, 2, "webvtt")
 	if err != nil {
 		t.Fatal(err)

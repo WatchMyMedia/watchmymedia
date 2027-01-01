@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +20,7 @@ import (
 	"watchmymedia/server/internal/db"
 	"watchmymedia/server/internal/events"
 	"watchmymedia/server/internal/ffexec"
+	"watchmymedia/server/internal/ffexec/ffexectest"
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/probe/probetest"
 )
@@ -126,6 +129,7 @@ func TestRealSheets(t *testing.T) {
 	l.g = New(l.q, l.conn, events.NewBus(), slog.New(slog.DiscardHandler), Options{FFmpeg: ffmpeg, Dir: filepath.Join(t.TempDir(), "trickplay"),
 		Enabled: true, Layout: layout, ToneMapping: func() ToneMapping { return ToneMapping{CPU: toneMap} }})
 	l.g.free = func(string) (uint64, error) { return 100 << 30, nil }
+	l.g.normal = true
 	for i, c := range clips {
 		f := l.add(c.name, 70_000, time.Now().Add(time.Duration(-i)*time.Hour), withHDR(c.hdr, 0))
 		f.Path = filepath.Join(dir, c.name)
@@ -177,6 +181,46 @@ func TestRealSheets(t *testing.T) {
 	}
 }
 
+// Sheets are made at low priority, so a library's thumbnails give way to
+// plays of the same disk. The tests of what the sheets show make them at
+// normal priority, as at low priority they wait for every busy core.
+func TestSheetsRunAtLowPriority(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	if _, err := exec.LookPath("nice"); err != nil {
+		t.Skip("no nice")
+	}
+	dir := t.TempDir()
+	niceness := filepath.Join(dir, "niceness")
+	bin := filepath.Join(dir, "ffmpeg")
+	if err := ffexectest.WriteScript(bin, "#!/bin/sh\nps -o nice= -p $$ | tr -d ' ' > \""+niceness+"\"\nfor out; do :; done\necho picture > \"$out\"\n"); err != nil {
+		t.Fatal(err)
+	}
+	// The niceness this test runs at: 0 at a terminal, -10 on GitHub's macOS
+	// runners. Low priority adds 15, up to 19 on Linux and 20 on macOS.
+	own, err := exec.Command("ps", "-o", "nice=", "-p", strconv.Itoa(os.Getpid())).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := strconv.Atoi(strings.TrimSpace(string(own)))
+	if err != nil {
+		t.Fatalf("niceness %q: %v", own, err)
+	}
+	g := New(nil, nil, nil, slog.New(slog.DiscardHandler), Options{FFmpeg: bin, Dir: dir})
+	if err := g.makeSheet(t.Context(), sheetJob{path: "/m/film.mkv", tiles: 4, out: filepath.Join(dir, SheetName(0))}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(niceness)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := strconv.Atoi(strings.TrimSpace(string(b))); err != nil || got < min(base+15, 19) {
+		t.Errorf("a sheet's ffmpeg ran at niceness %q, want %d", b, min(base+15, 19))
+	}
+}
+
 // Dolby Vision 5 tiles, from a test clip (10-bit PQ HEVC with a profile
 // 5 record and no RPU): through tonemapx where ffmpeg has it, else from the
 // base layer tagged HDR10, as transcodes do. Either way a picture, neither
@@ -203,6 +247,7 @@ func TestRealDolbyVision5Sheets(t *testing.T) {
 		l.g = New(l.q, l.conn, events.NewBus(), slog.New(slog.DiscardHandler), Options{FFmpeg: ffmpeg, Dir: filepath.Join(t.TempDir(), "trickplay"),
 			Enabled: true, Layout: Layout{IntervalMs: 1000, Width: 64, Columns: 2, Rows: 2, Quality: 5}})
 		l.g.free = func(string) (uint64, error) { return 100 << 30, nil }
+		l.g.normal = true
 		f := l.add("dv5.mp4", 3000, time.Now(), withHDR("dolbyvision", 5), withPath(clip))
 		row := db.ListFilesNeedingTrickplayRow{ID: f.ID, Path: f.Path, Size: f.Size, Mtime: f.Mtime, DurationMs: f.DurationMs, Hdr: "dolbyvision", DvProfile: &five}
 		tm := ToneMapping{CPU: true, Dovi: tone == ToneTonemapx}

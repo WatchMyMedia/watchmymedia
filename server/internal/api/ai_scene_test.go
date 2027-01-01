@@ -84,6 +84,7 @@ func seedSceneWith(t *testing.T, ffmpeg, path string, info []byte, durationMs in
 		d.AI.Gateway, d.AI.Viewing = g, viewing
 		d.Subtitles = playback.NewSubtitles(ffmpeg, t.TempDir())
 		w.subs = d.Subtitles
+		w.subs.ReadsAtNormalPriority()
 		t.Cleanup(d.Subtitles.Close)
 	})
 	srv := w.srv

@@ -939,6 +939,15 @@ priority too (`detectAdBreaks` with `low` false, `AdDetector.normal`), and
 seconds of broadcast that took 3.8 s at low priority took 40 s beside
 twelve busy loops on a ten-core Mac, and past the tests' two minutes in a
 full run (2026-12-29).
+Seek thumbnails are the same: `TestRealSheets` and
+`TestRealDolbyVision5Sheets` (`internal/trickplay`) set `Generator.normal`,
+since sheets that took 1 to 5 s at low priority took over 70 s beside forty
+busy loops, and `TestSheetsRunAtLowPriority` checks the real ones. Asking
+for a track someone waits for doesn't help when a cut started the read
+first: `EmbeddedWindow` starts it with nobody waiting, so not `Awaited`, and
+a request that joins it waits on a background process.
+`TestMP4TracksPlaceNoLine` was stopped so, having read nothing for a minute
+on GitHub's macOS runner (2026-12-31).
 Test the timing of such a process on a fake clock (`TestStallWatch`), not by
 waiting on one.
 

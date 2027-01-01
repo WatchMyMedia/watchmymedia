@@ -178,6 +178,10 @@ type Generator struct {
 	iframeMu    sync.Mutex
 	iframeCache map[string]*playback.IFrameTrack
 
+	// normal runs the sheets' ffmpeg at normal priority, for a test of what
+	// the sheets show: TestSheetsRunAtLowPriority checks the real ones.
+	normal bool
+
 	// runOnce and makeSheet are RunOnce and the ffmpeg run, which tests
 	// replace.
 	runOnce   func(context.Context) error

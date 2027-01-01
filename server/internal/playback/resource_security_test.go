@@ -42,6 +42,7 @@ func TestSubtitleJobsHaveNoUnboundedQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewSubtitles(bin, t.TempDir())
+	s.ReadsAtNormalPriority() // the last read, which the test waits for
 	var pending []*extraction
 	for i := range maxSubtitleJobs {
 		key := embeddedKey(int64(i), 1, "webvtt")
