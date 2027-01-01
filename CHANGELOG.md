@@ -5,6 +5,149 @@ What each release changes, newest first, written for the people who run WatchMyM
 workflow puts the section on the GitHub release. A pre-release such as
 `v0.4.0-rc.1` uses the section of the release it leads to.
 
+## 3.7.0
+
+Films keep playing when a graphics card fails part way through, the TV apps have new player
+controls, and the server can put a subtitle's timing right. When the GPU stops converting, the
+server tries again, then moves the play to the processor, and rests the GPU before trusting it
+again. On Android TV, Fire TV, Samsung and LG, the player's controls are drawn without boxes,
+with one gold ring that moves between them; Apple TV's questions and prompts over the picture
+match. Fix subtitle timing, off until an admin turns it on, corrects subtitles that run early,
+late or at another speed. In the web's Settings, one bar at the bottom of the window says what
+isn't saved. This release changes the server, with the web app it serves, the Mac and Windows
+apps, and the Android TV, Fire TV, Samsung and LG, Apple TV, and iPhone and iPad apps. Phones
+and tablets with Android get nothing new. No beta of it ran, and no real GPU failure has been
+through it; "What was tested", at the end, says what has run where.
+
+- This release changes the server's database. Back up before updating: Settings › Backups › Back
+  up now, or `watchmymedia backup`. Going back to 3.6.0 afterward needs that backup.
+- The server is at API level 54, which adds fixing a subtitle's timing. What older apps ask for
+  is as it was, so 3.7.0 apps work with older servers and older apps with a 3.7.0 server.
+- Text subtitles the server had already converted are converted again, once, the first time each
+  is played. For a track inside a large file on a slow drive that can take a few minutes, when
+  the file is played as it is.
+- Workers follow their server as before: change the tag to 3.7.0 in a worker's `docker run`,
+  Compose or Kubernetes file when you update the server.
+
+**When a GPU fails during a film**
+
+- Before, a failure part way through ended most plays with an error, and every new play tried
+  the same GPU again. Now the server starts the conversion again while the player goes on with
+  what it holds, so a single failure is seldom seen.
+- If it fails again, the server decodes and scales on the processor and keeps the encoding on
+  the GPU. If that fails twice too, the app starts the play again at its place, on the
+  processor, at up to 1080p in SDR.
+- A conversion that makes nothing for 20 seconds is stopped, and the play moves to the processor
+  at once.
+- A GPU that failed a play rests for 30 seconds, and for longer each time it fails again, up to
+  15 minutes. New plays convert on the processor meanwhile, as many as it keeps up with.
+- A file that can't be read, or a full disk, isn't counted against the GPU. The server's log
+  says what failed and why.
+- A play on a transcoding worker moves to another machine, or to the server where your setting
+  lets it convert.
+- A Live TV channel on Automatic moves to the processor and keeps its tuner. One at a fixed
+  quality still ends.
+- The web player starts again by itself, at the same place and quality, when its stream ends at
+  the server. The phone and TV apps already did.
+
+**The player's controls on TVs**
+
+- On Android TV, Fire TV, Samsung and LG, a control is a picture, its name and what it is set to,
+  with no box: the quality, the season, the audio and subtitles, the next episode. Skip intro,
+  Play now and a prompt's main answer keep their burgundy, and on Samsung and LG so does Pause.
+- One gold ring shows where focus is, and glides to the next control. A key pressed on the way
+  turns it there and then.
+- Quality opens a short menu over its own control. Audio and subtitles, and Episodes, stay in the
+  panel at the side.
+- Controls, panels and prompts slide in from where they belong and leave the same way. No key
+  waits for them, and nothing slides when the TV is set to show less motion.
+- On Apple TV, the questions, Up next and the prompts over the picture lose their gray boxes until
+  they have focus. The system's own player controls are as they were.
+- Live TV's controls are drawn the same way.
+- Words over the picture can be read on a white picture.
+
+**Fix subtitle timing**
+
+- An admin turns it on under Settings › Audio & subtitles on the web. It is for subtitles that
+  come from outside the video: a file beside it, or a download that isn't an exact match.
+- The server compares the subtitle with one that is known to fit: a text track inside the video,
+  an exact-match download, or the times of the video's picture subtitles. When one speed and one
+  shift explain the difference, everyone gets a corrected copy from the next play on. The
+  subtitle file isn't changed.
+- A subtitle made for another cut of the film, and any the server isn't sure of, is served as it
+  came. A video with nothing to compare with can't be checked, and the sound isn't listened to.
+- Subtitles are checked in the background, one at a time, the first time their video is played.
+- In the web player, admins have Fix timing and Use original timing, which change the subtitle
+  while the video plays on.
+- While it is on, the automatic download can take a subtitle that isn't an exact match, once the
+  server has checked that it fits. It leaves five of the day's downloads for people to pick.
+- A search for subtitles online lists the ones made for the video's frame rate after the exact
+  matches, and says so. This doesn't need the setting.
+
+**Saving in Settings, on the web**
+
+- One bar at the bottom of the window shows while something isn't saved, and stays in view on
+  long pages. It names what changed, then says Saving…, Saved, or Not saved and why, with Try
+  again. Ctrl+S or ⌘S saves.
+- A setting that differs from what is saved is marked Changed.
+- Leaving a page with changes offers Keep editing, Leave without saving, and Save and leave.
+- Every switch and choice that saves at once says so in its own row.
+
+**Fixes**
+
+- Films with TrueHD sound failed to start on an Android device whose receiver takes TrueHD, when
+  the film couldn't be played as the file is. The sound is now converted for those plays, without
+  Atmos height. TrueHD is still sent untouched when the file is played as it is.
+- A subtitle line its author placed at the top, clear of words already in the picture, was drawn
+  at the bottom over them. It stays at the top now, on every app; iPhone, iPad and Apple TV need
+  this version of the app. Text tracks inside MP4 and MOV files keep every line at the bottom.
+- Subtitles burned into the picture at another timing lost their colors and their place.
+- A timing set by hand was forgotten when another subtitle was picked and then the first one
+  again in the same play, on the web and on Samsung and LG.
+- On Apple TV, a stream that ended during a skip came back paused. On Apple TV, iPhone and iPad it
+  could also come back at the place before the skip.
+- Two requests far apart in one play, which a proxy can leave waiting after a skip, made the
+  server start the conversion over and over until both failed.
+- Android TV: Go live on a recording still being made couldn't be reached with the remote. Rows
+  also measured all their cards again each time focus came or went, and OK on an episode moved
+  focus to Play only after the page had scrolled.
+- Apple TV: "Are you still watching?" over a playing channel had nothing focused. With Reduce
+  Motion on, panels, rows and scrolling text now hold still.
+- Samsung and LG: On now's list ran off the bottom of the screen, and focus was lost after Don't
+  record it and after a subtitle download. Rows and lists move with less work for the TV, and
+  hold still when less motion is asked for.
+- Two of Watch history's settings changed quickly undid each other. When another admin has
+  changed what a person can watch, that person's page shows the new limits, where it refused
+  every change until a reload.
+- Remote upload limit takes a number such as 1.001 Mbps.
+- A tuner is let go a moment sooner when a recording ends.
+
+**Versions**
+
+- The server, the Docker image, the Debian, Ubuntu and Fedora packages, the Mac app and the
+  Windows app are 3.7.0. Earlier Mac and Windows apps offer the update under Check for updates.
+- The Android app (phone, tablet, Android TV and Fire TV on Fire OS), the iPhone and iPad app,
+  the Apple TV app, the Samsung and LG TV app and the Fire TV app for Vega OS are 3.7.0. On
+  Android phones and tablets it does what 3.6.0 does.
+- The Cast receiver also learns to start a play again when its stream ends at the server. It
+  isn't part of these downloads: it reaches every Cast device by itself once it is put online.
+- What was tested. No beta of this release ran. The server's tests cover a conversion that is
+  refused, stops part way or hangs, with a stand-in for ffmpeg, for films, workers and Live TV.
+  In a browser on a Mac, against a server whose GPU conversions were made to fail, a refused one
+  had the picture back at its place in 0.3 seconds and a hung one in 21. Subtitle timing was
+  measured on 195 real files with subtitles moved on purpose: 94% were put right, 98% of those
+  already in step were recognized, and another title's subtitle was never accepted. It was also
+  tried on a running server with a made-up film. The TV controls were looked at on a Google TV
+  Streamer and a Samsung QN90D over a library film. On the QN90D a press takes as long as it did
+  with the old controls, and panels still drop a few more frames as they open and close. The
+  Apple TV app was tried in a simulator, its skip against a stream made to end. The save bar was
+  tried in a browser, at a desktop's and a phone's width, against a throwaway server. Each app's
+  test suite passed. Not tried yet: a real GPU failure, and Intel, NVIDIA or AMD graphics; a real
+  OpenSubtitles account with Fix subtitle timing; how long its checks take on a small NAS; a
+  TrueHD film on a real receiver; a film with words in the picture under a line placed at the
+  top; the new controls on a real LG, Fire TV or Apple TV, and over Live TV on any real TV; a
+  real iPhone or iPad; a Cast device; Safari and Firefox; and a screen reader.
+
 ## 3.6.0
 
 People can now act on several titles at once, and a server says what it can do and what is left
