@@ -18,7 +18,7 @@ import type { FilePlaybackState, FileRequest, Player } from '../../player'
 import { PlayerChrome, type ChromeActions, type ChromeModel, type Opener } from './Chrome'
 import { EpisodesPanel } from './Episodes'
 import { episodeContext, episodeFile, playableEpisodes, playingEpisode, previousEpisode } from './episodeList'
-import { areaOf, backAction, HIDE_CONTROLS_MS, overlayOf, PLAY_PAUSE_ID, POINTER_FOLD_MS, questionBeside, questionId, RELEASE_AFTER_MS, routeKey, SCRUBBER_ID, SeekHold, seekKey, SKIP_ID, type Overlay } from './keys'
+import { areaOf, backAction, HIDE_CONTROLS_MS, overlayOf, PLAY_PAUSE_ID, POINTER_FOLD_MS, questionBeside, questionId, RELEASE_AFTER_MS, routeKey, SCRUBBER_ID, SeekHold, seekKey, SKIP_ID, type Area, type Overlay } from './keys'
 import { adBreaksWords, episodeLine, nextTitle, otherVersion, qualityDetail, recordingLine, shortCode, tracksDetail, type PlayerKind } from './labels'
 import { useKeepFocus } from './keepFocus'
 import { DETAILS_ROW, PickerPanel, type Picker } from './Pickers'
@@ -90,7 +90,8 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
   const [controls, setControls] = useState(true)
   const [panel, setPanel] = useState<Panel>()
   const [serial, setSerial] = useState(0)
-  const [focusId, setFocusId] = useState<string>()
+  // Which part of the player has focus, not what in it: an arrow along the controls redraws nothing for this.
+  const [focusArea, setFocusArea] = useState<Area>('root')
   const [shown, setShown] = useState(m.request)
   // Whether this play has got going: until then the screen says where it starts, with Cancel.
   const [started, setStarted] = useState<FileRequest>()
@@ -433,18 +434,18 @@ export function FilePlayer({ play, request, player, source }: { play: PlayReques
     quality: qualityDetail(m.quality),
     next: m.upNext && nextTitle(m.upNext),
     foot: kind === 'recording' ? adBreaksWords(m.segments, !!m.recording?.now) : undefined,
-    seeking: m.scrubbing, scrubberFocused: focusId === SCRUBBER_ID,
+    seeking: m.scrubbing, scrubberFocused: focusArea === 'scrubber',
     questions: sceneOn, questionsOut,
-    questionFocused: areaOf(focusId) === 'questions',
+    questionFocused: focusArea === 'questions',
     open: overControls, titleOnly: !chromeVisible, paused: !!overControls && m.phase === 'paused', moves: !!started,
   }
   const onFocus = (e: FocusEvent) => {
     const id = (e.target as HTMLElement).dataset.focus
-    setFocusId(id)
+    setFocusArea(areaOf(id))
     // Focus that leaves the questions (Skip coming, a seek to the bar) folds them, unless the pointer holds them out.
     if (questionsOut && !pointerAt.current && !inQuestions(id)) setQuestionsOut(false)
   }
-  const onBlur = () => setFocusId(undefined)
+  const onBlur = () => setFocusArea('root')
   const retry = () => { if (m.stream) playback.resume(); else if (m.request) void playback.play(m.request) }
   const backTo = kind === 'trailer' ? 'Back to the movie' : 'Go back'
   // Another version of what failed: the movie's other files, or the episode's.

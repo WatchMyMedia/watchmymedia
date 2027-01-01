@@ -8,6 +8,7 @@ import { platform } from '../../platform/current'
 import type { SceneQuestion } from '../../../src/api/ai'
 import { SceneIcon, SceneUpHint, type ScenePointer } from '../ai/Scene'
 import { Control, PointerBack, RingSpot } from './Control'
+import { onceDrawn } from './drawn'
 import type { SlideName } from './motion'
 import { boxOf, pagePixel } from './ring'
 import { Shade, Slide } from './Slide'
@@ -93,41 +94,57 @@ const EDGE_WHY = 'That’s as far as it has recorded so far.'
 /** The side panels' widths in rem: Stream details' and Audio and subtitles', and the Episodes panel's (tokens.css). */
 const PANEL_REM = { tracks: 47.5, details: 47.5, episodes: 60 }
 
-/** Under a side panel, a control the panel would cut in half isn't drawn: marked once it is laid out, when a panel is there. */
-function useCut(row: { current: HTMLElement | null }, panel: keyof typeof PANEL_REM | undefined) {
-  const cut = useRef(false)
+/**
+ * Beside a panel the bar and the controls step back with the picture, and a
+ * control the panel would cut in half isn't drawn. Both are marked as the
+ * panel's first frame is drawn, so what it covers has nothing to fade.
+ * `words` are what the row's controls say, which is what moves them.
+ */
+function useBeside(row: { current: HTMLElement | null }, panel: keyof typeof PANEL_REM | undefined, words: string) {
   useLayoutEffect(() => {
-    if (!row.current || (!panel && !cut.current)) return
-    cut.current = !!panel
-    const controls = [...row.current.querySelectorAll<HTMLElement>('.pc')]
-    const edge = panel ? document.documentElement.clientWidth - PANEL_REM[panel] * 16 * pagePixel() : Infinity
-    const from = panel ? boxOf(row.current).x : 0
-    const over = controls.map((c) => !!panel && from + c.offsetLeft + c.offsetWidth > edge)
-    controls.forEach((c, i) => c.toggleAttribute('data-cut', over[i]))
-  })
+    const controls = row.current, foot = controls?.parentElement
+    if (!panel || !controls || !foot) return
+    let open = true, cut: HTMLElement[] = []
+    onceDrawn(() => {
+      if (!open) return
+      const edge = window.innerWidth - PANEL_REM[panel] * 16 * pagePixel() - boxOf(controls).x
+      cut = [...controls.querySelectorAll<HTMLElement>('.pc')].filter((c) => c.offsetLeft + c.offsetWidth > edge)
+      return () => {
+        foot.setAttribute('data-beside', '')
+        for (const c of cut) c.setAttribute('data-cut', '')
+      }
+    })
+    return () => {
+      open = false
+      foot.removeAttribute('data-beside')
+      for (const c of cut) c.removeAttribute('data-cut')
+    }
+  }, [row, panel, words])
 }
 
 export function PlayerChrome({ playback, model, actions }: { playback: FilePlayback; model: ChromeModel; actions: ChromeActions }) {
   const { open, titleOnly, seeking } = model
   const row = useRef<HTMLDivElement>(null)
-  useCut(row, open === 'quality' ? undefined : open)
+  useBeside(row, open === 'quality' ? undefined : open, [model.tracks, model.episodes, model.quality, model.next, model.goToNow].join())
   const how = (name: SlideName) => (model.moves ? name : undefined)
   const sidePanel = !!open && open !== 'quality'
+  // Stream details comes from Quality's menu, which had them step back already.
+  const behindMenu = open === 'quality' || open === 'details'
   // Everything keeps its place among its siblings, so the title and its shade stay as the rest comes and goes.
   return <>
     <Shade at="top" moves={model.moves}/>
     {!titleOnly && <Shade at="bottom" moves={model.moves}/>}
     {sidePanel && <Slide how="dim" className="pc-dim" aria-hidden="true"/>}
-    {!titleOnly && platform.pointer && <Slide how={how('title')} className="pl-back"><PointerBack onPress={actions.back}/></Slide>}
+    {!titleOnly && platform.pointer && <Slide how={how('back')} className="pl-back"><PointerBack onPress={actions.back}/></Slide>}
     <TitleBlock heading={model.heading} recordingMs={titleOnly ? undefined : model.recordingMs} paused={model.paused} how={how('title')}/>
     {!titleOnly && <>
       <Slide as="span" how={how('clock')} className="pl-clock"><WallClock/></Slide>
       {model.questions && !seeking && <SceneIcon out={!!model.questionsOut} questionFocused={!!model.questionFocused} back={sidePanel}
         onAsk={actions.ask} onIcon={actions.openQuestions} pointer={actions.scenePointer}/>}
-      <Slide as="section" how={how('foot')} className={`pl-foot${open ? ' pl-foot--back' : ''}${sidePanel ? ' pl-foot--side' : ''}`} aria-label="Playback">
+      <Slide as="section" how={how('foot')} className={`pl-foot${behindMenu ? ' pl-foot--back' : ''}`} aria-label="Playback">
         {seeking && <SeekHints playback={playback}/>}
         <ScrubberRow playback={playback} focused={model.scrubberFocused}/>
-        <div ref={row} className={`pc-row${open || seeking ? ' pc-row--back' : ''}`} data-group="transport" data-row data-wheel-rows inert={seeking && model.scrubberFocused}>
+        <div ref={row} className={`pc-row${behindMenu || seeking ? ' pc-row--back' : ''}`} data-group="transport" data-row data-wheel-rows inert={seeking && model.scrubberFocused}>
           <Control id="back10" look="coin" icon="back10" label="Back 10 seconds" tip onPress={() => actions.step(-1)}/>
           <Control id={PLAY_PAUSE_ID} look="disc" main icon={model.playing ? 'pause' : 'play'} label={model.playing ? 'Pause' : 'Play'} autoFocus onPress={actions.togglePause}/>
           <Control id="forward10" look="coin" icon="fwd10" label="Forward 10 seconds" tip disabled={model.atEdge} why={EDGE_WHY} onPress={() => actions.step(1)}/>

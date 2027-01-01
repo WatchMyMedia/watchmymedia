@@ -1,5 +1,5 @@
 import { Key } from '../../ui/Keys'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { cueBlocks } from '../../../src/lib/play/cues'
 import { clock } from '../../../src/lib/clock'
@@ -17,7 +17,7 @@ import { Slide } from './Slide'
 
 // The parts of the player that move while it plays: the bar and the time
 // over it, the clock, Skip's wash and the subtitles. Each reads only what it draws, so the engine's ticks
-// redraw these and nothing else.
+// redraw these and nothing else, and a press that changes neither the clock nor the bar redraws neither.
 
 type Props = { playback: FilePlayback }
 
@@ -32,14 +32,14 @@ const progressOf = (s: FilePlaybackState) => ({
 const TRACK_REM = 108
 
 /** The time of day, top right, redrawn each minute. */
-export function WallClock() {
+export const WallClock = memo(function WallClock() {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setTimeout(() => setNow(Date.now()), 60_000 - now % 60_000 + 50)
     return () => clearTimeout(timer)
   }, [now])
   return <>{timeOfDay(now)}</>
-}
+})
 
 /**
  * The bar and the line over it: the time at the left; what is left and
@@ -51,7 +51,7 @@ export function WallClock() {
  * over the bar shows the same at the time under it, and a click plays
  * from there.
  */
-export function ScrubberRow({ playback, focused }: Props & { focused: boolean }) {
+export const ScrubberRow = memo(function ScrubberRow({ playback, focused }: Props & { focused: boolean }) {
   const p = useSelect(playback, progressOf)
   const now = useNow(60_000)
   const track = useRef<HTMLDivElement>(null)
@@ -108,7 +108,7 @@ export function ScrubberRow({ playback, focused }: Props & { focused: boolean })
         thumbnail={p.hover.thumbnail} targetMs={p.hover.targetMs}/>}
     </div>
   </div>
-}
+})
 
 /**
  * Above the target while seeking, or the pointer's time: the seek thumbnail

@@ -636,8 +636,8 @@ of its own.
   that goes round the focused control or menu choice wherever a `RingSpot`
   stands last among its siblings. It isn't an outline, which Chromium 85
   draws with square corners. It is three pieces moved and stretched, so
-  nothing is laid out as it glides; it reads the layout once for a move, and
-  a key pressed on the way starts from where it is.
+  nothing is laid out as it glides. It follows focus in the next frame, and a
+  key pressed on the way starts from where it is.
 - `ControlMenu`: a short list opened from its own control and drawn over it
   (Quality). The controls stay under it, stepped back. A file's Quality stays
   open on a choice and has Stream details last, which opens in a panel at the
@@ -648,12 +648,24 @@ of its own.
 - Coming and going (`motion.ts`, `Slide`, `useSlide`): a piece names how it
   moves in the one table there, 150 to 250 ms, `transform` and `opacity`
   only. No key waits for it. What comes in is focusable from its first frame.
-  What leaves is taken off the page at once, and a picture of it with no
-  focus ids, no roles and no pointer does the leaving; opened again halfway,
-  it carries on from there. Nothing moves until the first play has begun, nor
-  slides where the TV asks for less motion. `controlsCss.test.ts` fails on
-  `will-change` in the players' stylesheets: a layer kept for later is memory
-  a TV hasn't got.
+  What leaves is out of React's hands at once, and its own element stays as a
+  picture with no focus ids, no roles and no pointer until it is out; opened
+  again halfway, it carries on from there. It isn't copied: the browser would
+  style and lay out the copy in the press that closed it. Nothing moves until
+  the first play has begun, nor slides where the TV asks for less motion.
+  `controlsCss.test.ts` fails on `will-change` in the players' stylesheets: a
+  layer kept for later is memory a TV hasn't got.
+- What a press costs (`drawn.ts`): asking where something is (`offsetWidth`,
+  `getBoundingClientRect`, `scrollTop`, `getComputedStyle`) after changing the
+  page has the browser style and lay it out before it answers, and giving
+  something focus does too, which on a slow TV is most of what a press takes.
+  So a press changes the page and gives focus once; whatever else needs to
+  know where things are asks in `onceDrawn`, which asks for everyone in the
+  next frame and only then changes anything, before it is painted. Don't read
+  the layout in a layout effect or a `focusin` listener.
+  `pressCost.test.tsx` counts the layouts for each press, in both players. A
+  rule whose left side is any element (`* + *`) restyles everything beside
+  what comes or goes, anywhere in the app: use `gap`.
 - Focus never rests on nothing (`useKeepFocus`, in both players): when a
   control goes by itself while it has focus, focus goes to the one before it
   in its row, else to Pause. A panel or a dialog that closes says where focus

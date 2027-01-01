@@ -1,5 +1,5 @@
 /// <reference types="vite" /> Node's types come with Vite's: the TV app's own code has none.
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 // The player's CSS: how much there is to point at, and how well words read
@@ -40,7 +40,22 @@ describe('what moves over the video', () => {
   })
 })
 
+// `* + *` has the browser style everything beside an element, and all that is
+// in it, each time one comes or goes anywhere in the app: a panel opening over
+// the controls would restyle every one of them.
+it('no stylesheet says how whatever follows anything looks', () => {
+  const root = `${import.meta.dirname}/../..`
+  const sheets = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css'))
+  expect(sheets.length).toBeGreaterThan(10)
+  expect(sheets.filter((f) => /\*\s*[+~]/.test(css(`../../${f}`)))).toEqual([])
+})
+
 describe('what the pointer can hit', () => {
+  it('is nothing of what is leaving', () => {
+    expect(rule('.tv-pointer .pc-leaving')['pointer-events']).toBe('none')
+    expect(rule('.tv-pointer .pc-leaving .pc')['pointer-events']).toBe('none')
+  })
+
   /** How far a control's area reaches past it, at each side. */
   const reach = (look = '') => ({ ...rule('.tv-pointer .pc::before'), ...(look && rule(`.tv-pointer .pc--${look}::before`)) })
   const gap = px(rule('.pc-row').gap)

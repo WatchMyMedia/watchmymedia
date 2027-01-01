@@ -3,6 +3,7 @@ import { useKeys } from '../../app/hooks'
 import type { KeyInput } from '../../app/keys'
 import { Modal } from '../../ui/Overlays'
 import { RingSpot } from './Control'
+import { onceDrawn } from './drawn'
 import { useSlide } from './motion'
 import { boxOf, pagePixel } from './ring'
 
@@ -39,16 +40,18 @@ export function ControlMenu({ title, sub, foot, of, onClose, onKey, children }: 
   const menu = useRef<HTMLElement>(null)
   useSlide(host, 'menu')
   // Placed once, as it opens: the control's words may change under it, and it stays where it is.
-  useLayoutEffect(() => {
+  useLayoutEffect(() => onceDrawn(() => {
     const el = menu.current
     const control = document.querySelector<HTMLElement>(`[data-focus="${of}"]`)
     if (!el || !control) return
-    const box = boxOf(control), u = pagePixel(), page = document.documentElement
-    const left = Math.min(box.x - SIDE * u, page.clientWidth - SAFE * u - el.offsetWidth)
-    const bottom = page.clientHeight - box.y + OVER * u
-    el.style.left = `${left}px`
-    el.style.bottom = `${bottom}px`
-  }, [of])
+    const box = boxOf(control), u = pagePixel()
+    const left = Math.min(box.x - SIDE * u, window.innerWidth - SAFE * u - el.offsetWidth)
+    const bottom = window.innerHeight - box.y + OVER * u
+    return () => {
+      el.style.left = `${left}px`
+      el.style.bottom = `${bottom}px`
+    }
+  }), [of])
   return <Modal onClose={onClose} className="pc-clear" hostRef={host} returnFocus={() => true}>
     <OverlayKeys onKey={onKey}/>
     <div className="pc-outside" onClick={onClose}/>

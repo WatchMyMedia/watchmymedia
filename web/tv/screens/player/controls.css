@@ -43,8 +43,8 @@
 /* Its menu or panel is open. A tint, as the ring is only ever focus. */
 .pc--open { background: var(--accent-tint); box-shadow: inset 0 0 0 2px var(--accent-rim); text-shadow: none; }
 /* Behind an open menu, or a seek, the rest steps back, and further beside a panel, with the picture; what a panel would cut in half isn't drawn. */
-.pc-row--back > .pc:not(.pc--open) { opacity: var(--stepped, .4); }
-.pc[data-cut] { visibility: hidden; }
+.pc-row--back > .pc:not(.pc--open) { opacity: .4; }
+.pc[data-cut] { visibility: hidden; transition: none; }
 /* A round control's name, over the time and the bar rather than on them. */
 .pc > .tv-tip--above-start { left: -.625rem; bottom: calc(100% + 7.625rem); }
 .pc > .tv-tip { text-shadow: none; }
@@ -85,8 +85,8 @@
 /* OK held: the control and its ring shrink together, and the line thickens. */
 .tv-pressed ~ .pc-spot > .pc-ring { transform: scale(var(--press)); --line: .375rem; }
 
-/* What is leaving is a picture: nothing under it is blocked. */
-.pc-leaving, .pc-leaving * { pointer-events: none !important; }
+/* What is leaving is a picture: with the pointer showing, nothing under it is blocked. */
+.tv-pointer .pc-leaving, .tv-pointer .pc-leaving .pc { pointer-events: none; }
 
 /* The menu a control opens from itself: Quality. */
 .pc-outside { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
