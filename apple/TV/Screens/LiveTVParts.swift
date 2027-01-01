@@ -63,13 +63,15 @@ struct TVSheetRow: View {
     var recordDot = false
     /// The picture before the title, inside its text so it grows with the focus.
     var symbol: Symbol?
+    /// Over a playing picture, `.main` for what the sheet offers first and `.bare` for the rest.
+    var rest = TVButtonRest.row
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             RowContent(title: title, value: value, line: line, warns: warns, recordDot: recordDot, symbol: symbol)
         }
-        .buttonStyle(TVListRowStyle())
+        .buttonStyle(TVListRowStyle(rest: rest))
     }
 
     private struct RowContent: View {

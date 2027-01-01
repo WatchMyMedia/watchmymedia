@@ -717,7 +717,7 @@ private fun MicKey(listening: Boolean, onPress: () -> Unit, modifier: Modifier =
             Icon(WmmIcons.Speak, contentDescription = null, tint = if (listening) WmmColors.OnAccent else WmmColors.Text, modifier = Modifier.size(30.dp))
         }
         // A picture alone: its name shows beside it while it has focus, over the end of the box.
-        NameWhileFocused(if (listening) "Stop listening" else "Speak", focused, beside = true)
+        NameWhileFocused(if (listening) "Stop listening" else "Speak", focused)
     }
 }
 

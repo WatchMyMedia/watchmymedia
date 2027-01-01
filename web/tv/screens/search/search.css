@@ -33,8 +33,7 @@
 
 /* The results: a column 784px wide beside the keyboard, smaller cards than a full row. */
 .search-results { position: absolute; left: 65rem; top: var(--safe-y); right: 0; bottom: 0; --poster-w: 10rem; --poster-h: 15rem; --wide-w: 16.25rem; --wide-h: 9.125rem; --card-gap: 1.75rem; }
-.search-results .tv-vscroll__track { padding-bottom: 3rem; }
-.search-results .tv-vscroll__track > * + * { margin-top: 2.125rem; }
+.search-results .tv-vscroll__track { display: flex; flex-direction: column; gap: 2.125rem; padding-bottom: 3rem; }
 .search-intro { display: flex; flex-direction: column; gap: .875rem; max-width: 49rem; padding-top: 4.125rem; font-size: var(--t-body); color: var(--muted); }
 .search-intro .tv-title, .search-intro .tv-head { color: var(--text); }
 .search-status { display: flex; align-items: center; gap: 1rem; }

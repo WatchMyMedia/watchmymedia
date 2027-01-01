@@ -5,7 +5,8 @@ import WMMModel
 
 /// A controller whose first start fails, as when the server cannot start the
 /// stream; Try again plays. The apps' `-playerError` launch argument wraps the
-/// fake player in one, for screenshots of the can't-play state.
+/// fake player in one, for screenshots of the can't-play state. An admin's
+/// stop takes the failure's place, as it does in the real player.
 @MainActor
 @Observable
 public final class FailingFirstController: PlaybackController {
@@ -16,7 +17,7 @@ public final class FailingFirstController: PlaybackController {
 
     public var state: PlayerState {
         var s = base.state
-        if starts == 1 {
+        if starts == 1, s.stopMessage == nil {
             s.status = .error
             s.error = "The server couldn’t start the stream: ffmpeg exited while remuxing this file. Try again, pick a lower quality, or check the server’s log."
         }

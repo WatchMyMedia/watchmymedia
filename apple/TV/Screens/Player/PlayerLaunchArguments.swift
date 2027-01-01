@@ -13,10 +13,12 @@ import WMMModel
 ///     -playerStillWatching               Are you still watching?
 ///     -playerStopped                     an admin's stop message
 ///     -playerError                       the can't-play state; Try again plays
+///     -playerError -playerStopped        the can't-play state, then the stop message 4 s later
 ///     -playerTiming 400                        the subtitle's timing, 0.4 s later (with -fakesDialogue)
 ///     -playerTimingShared 600                  a timing an admin saved for everyone
 ///     -playerAutomatic slowed|recovered|failed  Automatic quality note and current step
 ///     -playerPanel episodes|tracks|quality  a tab of the info panel, over the video
+///     -playerSlowMotion 20                      what comes and goes over the picture takes 20 times as long
 @MainActor
 enum PlayerLaunchArguments {
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
@@ -34,6 +36,10 @@ enum PlayerLaunchArguments {
         return value(after: "-playerPanel").flatMap(PlayerPanelPreview.init(rawValue:))
     }
 
+    /// `-playerSlowMotion 20`: how many times longer the pieces over the
+    /// picture take to come and go, so a test can press while one does.
+    static let slowMotion = arguments.contains("-fakes") ? value(after: "-playerSlowMotion").flatMap(Double.init) ?? 1 : 1
+
     static func wrap(_ controller: any PlaybackController) -> any PlaybackController {
         guard controller is FakePlaybackController, arguments.contains("-playerError") else { return controller }
         return FailingFirstController(base: controller)
@@ -49,7 +55,8 @@ enum PlayerLaunchArguments {
         if let ms = value(after: "-playerTimingShared").flatMap(Int.init) { fake.previewTiming(ms, shared: true) }
         Task {
             // The fake plays after 0.6 s and finds online subtitles 0.8 s later.
-            try? await Task.sleep(for: .milliseconds(1_600))
+            // A stop after a failure leaves the failure up long enough to be seen first.
+            try? await Task.sleep(for: .milliseconds(arguments.contains("-playerError") ? 4_000 : 1_600))
             if arguments.contains("-playerStillWatching") { fake.askStillWatching() }
             if arguments.contains("-playerStopped") { fake.stopByAdmin("Dinner’s ready. Pause it and come down.") }
         }

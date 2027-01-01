@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.fake.FakeData
 import media.watchmy.client.model.AudioOption
+import media.watchmy.client.model.GrowingRecording
 import media.watchmy.client.model.PlaybackProgress
 import media.watchmy.client.model.PlayerStatus
 import media.watchmy.client.model.PlayerUiState
@@ -85,6 +86,36 @@ class PlayerRecompositionTest {
         assertEquals(0, runs["TransportRow"])
     }
 
+    @Test fun `Go live counts by the second, and nothing beside it is composed for it`() {
+        val progress = MutableStateFlow(PlaybackProgress(60_000, 120_000))
+        compose.setContent {
+            val p = progress.collectAsState()
+            val focus = remember {
+                ChromeFocus(null, FocusRequester(), FocusRequester(), PickerSection.entries.associateWith { FocusRequester() })
+            }
+            Box(Modifier.fillMaxSize()) {
+                PlayerChrome(
+                    state.copy(status = PlayerStatus.Paused, growing = GrowingRecording(0, 3_600_000)),
+                    positionMs = { p.value.positionMs }, progress = { p.value }, focus = focus, actions = actions,
+                )
+            }
+        }
+        compose.onNodeWithText("1:00 behind").assertExists()
+        runs.clear()
+
+        // Two seconds more recorded while it is paused.
+        repeat(TICKS) { tick ->
+            progress.value = PlaybackProgress(60_000, 120_000 + (tick + 1) * 250L)
+            compose.waitForIdle()
+        }
+
+        compose.onNodeWithText("1:02 behind").assertExists()
+        assertEquals(2, runs["GoLive"])
+        assertEquals(2, runs["PlayerControl"])
+        assertEquals(0, runs["TransportRow"])
+        assertEquals(0, runs["PlayerChrome"])
+    }
+
     @Test fun `a held seek recomposes the scrubber row and the seek thumbnail's time, and nothing else`() {
         val seek = SeekState()
         val seeking = state.copy(trickplay = FakeData.trickplay)
@@ -116,12 +147,62 @@ class PlayerRecompositionTest {
         assertEquals(0, runs["TransportRow"])
     }
 
+    @Test fun `the ring's glide recomposes the two controls it goes between, once, and no frame of it anything`() {
+        lateinit var focus: ChromeFocus
+        compose.setContent {
+            focus = remember {
+                ChromeFocus(null, FocusRequester(), FocusRequester(), PickerSection.entries.associateWith { FocusRequester() })
+            }
+            Box(Modifier.fillMaxSize()) {
+                PlayerChrome(state, positionMs = { 60_000 }, progress = { PlaybackProgress(60_000, 3_120_000) }, focus = focus, actions = actions)
+            }
+        }
+        compose.runOnIdle { focus.openers.getValue(PickerSection.Quality).requestFocus() }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        runs.clear()
+
+        compose.runOnUiThread { focus.openers.getValue(PickerSection.Info).requestFocus() }
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals("the one left and the one reached", 2, runs["ControlWords"])
+        assertEquals(0, runs["PlayerChrome"])
+        assertEquals(0, runs["TransportRow"])
+        assertEquals(0, runs["ScrubberRow"])
+
+        runs.clear()
+        compose.mainClock.advanceTimeBy(GLIDE_MS + 300L)
+        assertEquals("composed while it glided: $runs", 0, runs.total)
+    }
+
+    @Test fun `with the controls away nothing of them is composed, whatever the position does`() {
+        val progress = MutableStateFlow(PlaybackProgress(60_000, 3_120_000, 30_000))
+        compose.setContent {
+            val p = progress.collectAsState()
+            val focus = remember {
+                ChromeFocus(null, FocusRequester(), FocusRequester(), PickerSection.entries.associateWith { FocusRequester() })
+            }
+            Box(Modifier.fillMaxSize()) {
+                PlayerChrome(state, positionMs = { p.value.positionMs }, progress = { p.value }, focus = focus, actions = actions, shown = ChromeShown(title = false, controls = false))
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(0, runs["ScrubberRow"])
+        assertEquals(0, runs["PlayerControl"])
+        runs.clear()
+
+        repeat(TICKS) { tick ->
+            progress.value = progress.value.copy(positionMs = 60_000 + (tick + 1) * 250L)
+            compose.waitForIdle()
+        }
+        assertEquals("composed while away: $runs", 0, runs.total)
+    }
+
     @Test fun `the picker keeps its rows while the rest of the state changes`() {
         val shown = MutableStateFlow(state)
         compose.setContent {
             val s = shown.collectAsState()
             val focus = remember { PickerSection.entries.associateWith { FocusRequester() } }
-            PickerSheet(s.value.tracks, PickerSection.Audio, focus, onChoose = {})
+            PickerSheet(s.value.tracks, focus, onChoose = {})
         }
         compose.waitForIdle()
         runs.clear()
@@ -142,7 +223,11 @@ class PlayerRecompositionTest {
 
         operator fun get(name: String) = synchronized(counts) { counts[name] ?: 0 }
 
+        val total get() = synchronized(counts) { counts.values.sum() }
+
         fun clear() = synchronized(counts) { counts.clear() }
+
+        override fun toString() = synchronized(counts) { counts.toString() }
 
         override fun isTraceInProgress() = tracing
 

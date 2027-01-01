@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -74,6 +73,7 @@ import media.watchmy.client.model.liveTVError
 import media.watchmy.client.model.nextAt
 import media.watchmy.client.model.onAt
 import media.watchmy.client.model.progressAt
+import media.watchmy.client.model.splitLabel
 import media.watchmy.client.presentation.live.OnNow
 import media.watchmy.client.presentation.live.nextLiveChannel
 import media.watchmy.client.tv.components.FocusGrowth
@@ -81,20 +81,30 @@ import media.watchmy.client.tv.components.FocusMemory
 import media.watchmy.client.tv.components.FocusableBox
 import media.watchmy.client.tv.components.HintBar
 import media.watchmy.client.tv.components.KeyHint
-import media.watchmy.client.tv.components.OptionRow
 import media.watchmy.client.tv.components.PanelSide
 import media.watchmy.client.tv.components.RemoteKey
 import media.watchmy.client.tv.components.SafeX
 import media.watchmy.client.tv.components.SafeY
 import media.watchmy.client.tv.components.TvButton
-import media.watchmy.client.tv.components.TvButtonSize
-import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvSidePanel
-import media.watchmy.client.tv.components.TvTag
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.tv.components.focusMemory
+import media.watchmy.client.tv.player.ControlAnchor
+import media.watchmy.client.tv.player.ControlsEnd
+import media.watchmy.client.tv.player.ControlsFoot
+import media.watchmy.client.tv.player.ControlsStart
 import media.watchmy.client.tv.player.MatchFrameRate
+import media.watchmy.client.tv.player.PickerChoice
+import media.watchmy.client.tv.player.PickerRow
+import media.watchmy.client.tv.player.PlayerControl
+import media.watchmy.client.tv.player.PlayerControls
+import media.watchmy.client.tv.player.ProblemButton
+import media.watchmy.client.tv.player.PromptControls
+import media.watchmy.client.tv.player.PromptInset
+import media.watchmy.client.tv.player.behindLabel
+import media.watchmy.client.tv.player.controlsGroup
+import media.watchmy.client.tv.player.rememberControlsStand
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.components.LiveProgress
@@ -111,21 +121,8 @@ internal fun LiveFakeBackdrop(channel: LiveChannel, modifier: Modifier = Modifie
     }
 }
 
-/** The dark under the banner and the controls, so their words read over any picture. */
-@Composable
-internal fun LiveChromeScrim(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().heightIn(min = 560.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .94f)))))
-}
-
 /** "0:31 behind live": how far a paused or rewound channel is behind what is on now. */
-internal fun behindLiveLabel(behindMs: Long?): String {
-    if (behindMs == null || behindMs < 1_000) return "Behind live"
-    val seconds = behindMs / 1_000
-    val hours = seconds / 3_600
-    val minutes = seconds % 3_600 / 60
-    val rest = (seconds % 60).toString().padStart(2, '0')
-    return if (hours > 0) "$hours:${minutes.toString().padStart(2, '0')}:$rest behind live" else "$minutes:$rest behind live"
-}
+internal fun behindLiveLabel(behindMs: Long?): String = "${behindLabel(behindMs)} live"
 
 /**
  * The channel's banner, along the foot of the screen at every change and
@@ -153,7 +150,7 @@ internal fun LiveChannelBanner(
     val on = channel.onAt(now).takeIf { listings && format != null }
     val next = channel.nextAt(now).takeIf { listings && format != null }
     Row(
-        modifier.fillMaxWidth().padding(start = SafeX, end = SafeX, bottom = if (controls) 158.dp else SafeY),
+        modifier.fillMaxWidth().padding(start = SafeX, end = SafeX, bottom = if (controls) BannerOverControls else SafeY),
         horizontalArrangement = Arrangement.spacedBy(36.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -161,7 +158,7 @@ internal fun LiveChannelBanner(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(channel.number, style = TvType.Title, color = WmmColors.Text, maxLines = 1)
-                Text(channel.name, style = TvType.CardTitle, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(channel.name, style = TvType.CardTitle, color = TvPalette.OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 when {
                     tuning -> TuningTag(Modifier.padding(start = 8.dp))
                     state.status == PlayerStatus.Paused -> PlainTag("Paused", Modifier.padding(start = 8.dp))
@@ -173,7 +170,7 @@ internal fun LiveChannelBanner(
                 Text(
                     buildAnnotatedString {
                         append(on.title)
-                        on.episodeLine()?.let { line -> withStyle(SpanStyle(color = WmmColors.TextSoft, fontWeight = FontWeight.Medium)) { append(" · $line") } }
+                        on.episodeLine()?.let { line -> withStyle(SpanStyle(color = TvPalette.OnVideo, fontWeight = FontWeight.Medium)) { append(" · $line") } }
                     },
                     style = TvType.Heading, color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -184,20 +181,20 @@ internal fun LiveChannelBanner(
                         append(" · ${format.span(on.startMs, on.endMs)}")
                         next?.let { append(" · next: ${it.title} at ${format.time(it.startMs)}") }
                     },
-                    style = TvType.Body, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = TvType.Body, color = TvPalette.OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             } else {
-                Text("No listings for this channel", style = TvType.Body, color = WmmColors.TextSoft)
+                Text("No listings for this channel", style = TvType.Body, color = TvPalette.OnVideo)
             }
             if (state.status == PlayerStatus.Paused && cast == null) {
                 val pause = state.session?.pauseRemainingSeconds ?: 300
                 Text(
                     "The tuner is given back in ${pause / 60}:${(pause % 60).toString().padStart(2, '0')} if this stays paused. Play goes live if it has been.",
-                    style = TvType.Second, color = TvPalette.Muted,
+                    style = TvType.Second, color = TvPalette.OnVideo,
                 )
             }
             // Cast Connect: the TV keeps Up, Down and OK; the rest is on the phone.
-            if (cast != null) HintBar(listOf(KeyHint(RemoteKey.UpDown, "Change channel"), KeyHint(RemoteKey.Ok, "Controls")))
+            if (cast != null) HintBar(listOf(KeyHint(RemoteKey.UpDown, "Change channel"), KeyHint(RemoteKey.Ok, "Controls")), onVideo = true)
         }
         cast?.let { CastFromBox(it.name) }
         if (!controls && cast == null) {
@@ -206,10 +203,13 @@ internal fun LiveChannelBanner(
                 KeyHint(RemoteKey.Right, "Guide").takeIf { listings },
                 KeyHint(RemoteKey.Ok, "Controls"),
             )
-            HintBar(hints, vertical = true)
+            HintBar(hints, vertical = true, onVideo = true)
         }
     }
 }
+
+/** The banner's foot over the controls. */
+private val BannerOverControls = 204.dp
 
 /** An outlined tag in its own words (`.tag`), not upper case: "Watching", "0:31 behind live"; [gold] for the channel being watched. */
 @Composable
@@ -218,7 +218,7 @@ internal fun PlainTag(text: String, modifier: Modifier = Modifier, gold: Boolean
         text,
         modifier = modifier.border(2.dp, if (gold) WmmColors.Accent else TvPalette.Line3, RoundedCornerShape(8.dp)).heightIn(min = 38.dp).padding(horizontal = 10.dp, vertical = 3.dp),
         style = TvType.Caption.copy(fontWeight = FontWeight.Bold),
-        color = if (gold) WmmColors.Accent else WmmColors.TextSoft,
+        color = if (gold) WmmColors.Accent else TvPalette.OnVideo,
         maxLines = 1,
     )
 }
@@ -242,8 +242,11 @@ internal fun LiveNotice(message: String, modifier: Modifier = Modifier) {
  * The live player's controls, along the foot inside the safe area: Pause,
  * Go live (dimmed while live, and still focusable), Record (which records
  * this programme and then reads Recording), On now (Channels without
- * listings), Quality, and Guide at the right. A cast channel keeps Pause,
- * Go live, the channel buttons and Stop casting; the rest is on the phone.
+ * listings), Quality, and Guide at the right. Go live says how far behind
+ * the channel is, Record until when, and Quality what it is set to, whose
+ * menu opens from it ([quality]) with the controls stepped back under it
+ * ([choosing]). A cast channel keeps Pause, Go live, the channel buttons
+ * and Stop casting; the rest is on the phone.
  */
 @Composable
 internal fun LiveControls(
@@ -265,36 +268,43 @@ internal fun LiveControls(
     cast: Boolean = false,
     record: LiveRecordButton? = null,
     recordFocus: FocusRequester? = null,
+    behindMs: Long? = null,
+    quality: ControlAnchor = remember { ControlAnchor() },
+    choosing: Boolean = false,
 ) {
-    Row(modifier.fillMaxWidth().padding(start = SafeX, end = SafeX, bottom = SafeY).focusGroup(), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+    PlayerControls(
+        modifier.controlsGroup(behind = choosing).fillMaxWidth().padding(start = ControlsStart, end = ControlsEnd, bottom = ControlsFoot),
+        stand = rememberControlsStand(steppedBack = choosing),
+    ) {
         val paused = state.status == PlayerStatus.Paused
-        TvButton(if (paused) "Play" else "Pause", onToggle, Modifier.focusRequester(playFocus), icon = if (paused) WmmIcons.Play else WmmIcons.Pause, growFrom = TransformOrigin(0f, 0.5f))
-        TvButton("Go live", onLive, enabled = !state.atLiveEdge, icon = WmmIcons.GoLive)
+        PlayerControl(if (paused) "Play" else "Pause", onToggle, Modifier.focusRequester(playFocus), icon = if (paused) WmmIcons.Play else WmmIcons.Pause, nameWithFocus = true)
+        PlayerControl(
+            "Go live", onLive, enabled = !state.atLiveEdge, icon = WmmIcons.GoLive,
+            value = if (state.atLiveEdge) "You’re live" else behindLabel(behindMs),
+        )
         if (cast) {
             val previous = nextLiveChannel(channels, current.id, -1)
             val next = nextLiveChannel(channels, current.id, 1)
             // The channel keys as chevrons, named Channel down and Channel up.
-            TvButton("Ch ${previous?.number.orEmpty()}", onPrevious, Modifier.semantics { contentDescription = "Channel down, ${previous?.number.orEmpty()}" }, enabled = previous != null, icon = WmmIcons.ChannelDown)
-            TvButton("Ch ${next?.number.orEmpty()}", onNext, Modifier.semantics { contentDescription = "Channel up, ${next?.number.orEmpty()}" }, enabled = next != null, icon = WmmIcons.ChannelUp)
-            Spacer(Modifier.weight(1f))
-            TvButton("Stop casting", onGuide, icon = WmmIcons.Stop)
-            return@Row
+            PlayerControl("Ch ${previous?.number.orEmpty()}", onPrevious, enabled = previous != null, icon = WmmIcons.ChannelDown, spoken = "Channel down, ${previous?.number.orEmpty()}")
+            PlayerControl("Ch ${next?.number.orEmpty()}", onNext, enabled = next != null, icon = WmmIcons.ChannelUp, spoken = "Channel up, ${next?.number.orEmpty()}")
+            PlayerControl("Stop casting", onGuide, icon = WmmIcons.Stop, atEnd = true)
+            return@PlayerControls
         }
-        if (record != null) TvButton(
+        if (record != null) PlayerControl(
             if (record.recording) "Recording" else if (record.busy) "Recording…" else "Record",
             record.onClick,
             if (recordFocus != null) Modifier.focusRequester(recordFocus) else Modifier,
-            icon = WmmIcons.Record, iconTint = RecRim,
+            icon = WmmIcons.Record, iconTint = RecRim, value = record.until?.let { "Until $it" },
         )
-        TvButton(if (listings) "On now" else "Channels", onChannels, Modifier.focusRequester(channelFocus), icon = WmmIcons.ListView)
-        TvButton("Quality · ${state.liveQualityLabel()}", onQuality, Modifier.focusRequester(qualityFocus))
-        Spacer(Modifier.weight(1f))
-        TvButton("Guide", onGuide)
+        PlayerControl(if (listings) "On now" else "Channels", onChannels, Modifier.focusRequester(channelFocus), icon = WmmIcons.ListView)
+        PlayerControl("Quality", onQuality, Modifier.focusRequester(qualityFocus), icon = WmmIcons.Quality, value = state.liveQualityLabel(), open = choosing, anchor = quality)
+        PlayerControl("Guide", onGuide, icon = WmmIcons.Guide, atEnd = true)
     }
 }
 
-/** The live player's Record button: whether this programme records, and what OK does. */
-internal class LiveRecordButton(val recording: Boolean, val busy: Boolean, val onClick: () -> Unit)
+/** The live player's Record button: whether this programme records, until when ("8:30 PM", its end), and what OK does. */
+internal class LiveRecordButton(val recording: Boolean, val busy: Boolean, val until: String?, val onClick: () -> Unit)
 
 /**
  * On now, from the left over the picture: Last channel first when there is
@@ -332,6 +342,7 @@ internal fun LiveChannelsPanel(
             title = if (listings) "On now" else "Channels",
             side = PanelSide.Left,
             width = 800.dp,
+            dim = Color.Transparent,
             context = listOfNotNull(
                 if (format != null) "Every channel · ${format.time(now)}" else "Every channel",
                 current?.let { "${it.number} keeps playing while you look" },
@@ -438,24 +449,18 @@ private fun ChannelRow(channel: LiveChannel, watching: Boolean, listings: Boolea
     }
 }
 
-/** Quality, from the right: the fixed choices (and Automatic where the server has it), focus on the one in use. */
-@Composable
-internal fun LiveQualityPanel(quality: StreamQuality, focus: FocusRequester, onSelect: (StreamQuality) -> Unit, modifier: Modifier = Modifier, automatic: Boolean = false) {
-    Box(modifier.fillMaxSize()) {
-        TvSidePanel(
-            title = "Quality",
-            context = if (automatic) "Automatic changes with the connection, without tuning again. Another choice starts the channel again at live." else "Changing quality starts the channel again at live.",
-            modifier = Modifier.focusGroup(),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                LIVE_QUALITIES.filter { it != StreamQuality.Auto || automatic }.forEach { option ->
-                    OptionRow(option.label, option == quality, { onSelect(option) }, modifier = if (option == quality) Modifier.focusRequester(focus) else Modifier)
-                }
-            }
-            Text("A choice here is this TV’s, for Live TV.", style = TvType.Second, color = TvPalette.Muted)
-        }
+/** Live TV's qualities for Quality's menu: the fixed ones, and Automatic where the server has it. */
+internal fun liveQualityRows(quality: StreamQuality, automatic: Boolean): List<PickerRow> =
+    LIVE_QUALITIES.filter { it != StreamQuality.Auto || automatic }.map { option ->
+        val (label, detail) = splitLabel(option.label)
+        PickerRow(PickerChoice.Quality(option), label, detail, selected = option == quality)
     }
-}
+
+/** What a choice in that menu does, under it. */
+internal fun liveQualityNotes(automatic: Boolean): List<String> = listOf(
+    "A choice here is this TV’s, for Live TV.",
+    if (automatic) "Automatic changes with the connection, without tuning again. Another choice starts the channel again at live." else "Changing quality starts the channel again at live.",
+)
 
 /** What the player says when a channel stops or won't start, and what its buttons do. */
 internal enum class ProblemAction { KeepWatching, Retry, WatchRecording, OpenRecordings }
@@ -513,22 +518,21 @@ internal fun liveProblem(state: LivePlayerState, channel: LiveChannel, takeover:
 
 /**
  * A channel that stopped or won't start, full screen: the channel at the
- * top left, the problem in words a third of the way down, and its buttons,
- * the first focused.
+ * top left, the problem in words a third of the way down ([rise] brings
+ * them in), and its buttons, the first focused.
  */
 @Composable
-internal fun LivePlayerProblem(problem: LiveProblem, channel: LiveChannel, onAction: () -> Unit, onLeave: () -> Unit, focus: FocusRequester, modifier: Modifier = Modifier) {
+internal fun LivePlayerProblem(problem: LiveProblem, channel: LiveChannel, onAction: () -> Unit, onLeave: () -> Unit, focus: FocusRequester, modifier: Modifier = Modifier, rise: Modifier = Modifier) {
     Box(modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF2A2A30), Color(0xFF0B0B0D))))) {
         Row(Modifier.padding(start = SafeX, top = 58.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(channel.number, style = TvType.Title, color = WmmColors.Text)
             Text(channel.name, style = TvType.CardTitle, color = WmmColors.TextSoft, maxLines = 1)
         }
         LiveStateMessage(
-            problem.title, problem.body, Modifier.padding(start = SafeX, top = 330.dp).focusGroup().semantics { liveRegion = LiveRegionMode.Assertive },
+            problem.title, problem.body, rise.padding(start = SafeX, top = 330.dp).focusGroup().semantics { liveRegion = LiveRegionMode.Assertive },
             note = problem.note,
         ) {
-            TvButton(problem.actionLabel, onAction, Modifier.focusRequester(focus), style = TvButtonStyle.Primary, growFrom = TransformOrigin(0f, 0.5f))
-            TvButton(problem.leaveLabel, onLeave)
+            PromptControls(listOf(ProblemButton(problem.actionLabel, onAction), ProblemButton(problem.leaveLabel, onLeave)), focus, Modifier.padding(start = PromptInset))
         }
     }
 }

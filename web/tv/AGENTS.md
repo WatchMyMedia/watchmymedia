@@ -118,7 +118,8 @@ checks and tests see Samsung's.
   `:where`, `:has`, `@layer`, the `translate`, `rotate` and `scale`
   properties, `color-mix`, `oklch` or nesting. Tailwind v4's CSS is beyond
   it, so this app is plain CSS. `pnpm check:tizen` catches some of this, not
-  all.
+  all, and reads only the built style sheet: `inlineStyles.test.ts` holds
+  styles set from the script (`style={{ … }}`, a move's frames) to the same.
 - **Only `transform`, `opacity` and `background` change over time**, in
   transitions and keyframes: anything that lays the page out again on every
   frame drops frames on a TV. A new slide, nudge or pulse also gets a
@@ -310,7 +311,11 @@ still while the focused card is in view (`rowWindow`'s and `gridWindow`'s
 `keep`), and what only a pointer needs draws (`.tv-pointer-only`): a row's
 arrows, a card's More (its Hold OK), Home's buttons that move a row up or
 down, the player's Back and the Back of the guide over the live picture. None of them takes focus, and nothing needs the pointer.
-`usePointerMove` lets a player bring up its controls when it moves.
+`usePointerMove` lets a player bring up its controls when it moves. A control
+over the video has more to point at than it draws, 96px high and with no gap
+to the next, in a row, a prompt's answers and Up next alike; a menu's
+choices are 76px high and touch, and a click outside the menu closes it
+(`screens/player/controlsCss.test.ts` holds the sizes).
 
 Keys are named actions from one table (`app/keys.ts`): `up`, `down`,
 `left`, `right`, `ok`, `hold`, `back`, `playPause`, `play`, `pause`,
@@ -537,7 +542,8 @@ inside the safe area (96px at the sides, 54px top and bottom; pictures run
 to the edges); six type sizes (`--t-display` 68 to `--t-small` 22) and
 nothing under 22px; one focus treatment, a 5px gold ring 5px off the item
 with growth (`--grow-card` 1.08, `--grow-button` 1.05, `--grow-row` 1.025;
-guide cells don't grow) and a shadow; selected is never a ring. Burgundy
+guide cells don't grow) and a shadow; selected is never a ring. Over the
+video the players draw the ring themselves (Over the video, below). Burgundy
 fills the main button and the avatar, gold is focus, progress, selection
 and badges, orange a warning; the Recording and Live marks stay red. A title's page
 and the players use the full width without the rail (`chrome: 'full'`).
@@ -610,6 +616,64 @@ same at the time under it (`FilePlayback.hoverAt`, the state's `hover`),
 and a click plays from there with no stops; any key clears it. The bar
 takes only the pointer's own click (a click with `detail` 0, as OK makes
 on a focused control, would seek to the start).
+
+### Over the video
+
+Both players draw their controls from one set, in `screens/player/`, styled
+by `controls.css`; a new control, menu or prompt uses these and adds no look
+of its own.
+
+- `Control` (`Control.tsx`): a picture, a name and what it is set to,
+  straight on the shade with no box, so the shade behind it (`Shade`) is part
+  of what makes it readable: check a new place for controls over a white
+  picture. Quiet words on the picture (the line under a title, Ends at, a
+  key hint) are `--over-video`, never `--muted`, which is for the app's dark
+  grounds; `controlsCss.test.ts` holds each at 4.5:1 there, so add a new one
+  to its list. `main` is burgundy at rest: Pause, Skip, and the first answer of
+  Up next and of a prompt. `open` tints it while its menu or panel is open,
+  and one that can't be used is dimmed, takes focus and says why.
+- The ring (`ring.ts`, turned on by `useRing()` in the player): one gold ring
+  that goes round the focused control or menu choice wherever a `RingSpot`
+  stands last among its siblings. It isn't an outline, which Chromium 85
+  draws with square corners. It is three pieces moved and stretched, so
+  nothing is laid out as it glides. It follows focus in the next frame, and a
+  key pressed on the way starts from where it is.
+- `ControlMenu`: a short list opened from its own control and drawn over it
+  (Quality). The controls stay under it, stepped back. A file's Quality stays
+  open on a choice and has Stream details last, which opens in a panel at the
+  side; Return there goes back to that row. Live TV's closes on a choice, as
+  a fixed quality tunes again at live. Audio and subtitles, Episodes and
+  Stream details are panels at the side (`PlayerPanel`).
+- `Prompt`: a question or a problem over the dimmed picture and its answers.
+- Coming and going (`motion.ts`, `Slide`, `useSlide`): a piece names how it
+  moves in the one table there, 150 to 250 ms, `transform` and `opacity`
+  only. No key waits for it. What comes in is focusable from its first frame.
+  What leaves is out of React's hands at once, and its own element stays as a
+  picture with no focus ids, no roles and no pointer until it is out; opened
+  again halfway, it carries on from there. It isn't copied: the browser would
+  style and lay out the copy in the press that closed it. Nothing moves until
+  the first play has begun, nor slides where the TV asks for less motion.
+  `controlsCss.test.ts` fails on `will-change` in the players' stylesheets: a
+  layer kept for later is memory a TV hasn't got.
+- What a press costs (`drawn.ts`): asking where something is (`offsetWidth`,
+  `getBoundingClientRect`, `scrollTop`, `getComputedStyle`) after changing the
+  page has the browser style and lay it out before it answers, and giving
+  something focus does too, which on a slow TV is most of what a press takes.
+  So a press changes the page and gives focus once; whatever else needs to
+  know where things are asks in `onceDrawn`, which asks for everyone in the
+  next frame and only then changes anything, before it is painted. Don't read
+  the layout in a layout effect or a `focusin` listener.
+  `pressCost.test.tsx` counts the layouts for each press, in both players. A
+  rule whose left side is any element (`* + *`) restyles everything beside
+  what comes or goes, anywhere in the app: use `gap`.
+- Focus never rests on nothing (`useKeepFocus`, in both players): when a
+  control goes by itself while it has focus, focus goes to the one before it
+  in its row, else to Pause. A panel or a dialog that closes says where focus
+  goes; in a panel whose rows change under focus, the panel does.
+
+`testing/remote.tsx` draws a screen for a test as the shell does, on the
+fictional server, and presses the remote's keys; `holdMoves` stops every
+move where the test wants it (`screens/player/controlsFlow.test.tsx`).
 
 ### Voice commands
 
@@ -750,25 +814,26 @@ Where focus goes:
   as ever.
 - **The player**: the three questions are folded into one icon at the top
   left, named "Ask about this moment" as the hint under the buttons is. The
-  icon is never a stop for the arrows: with the controls showing, ▲ from
-  the buttons, the bar or Skip brings the questions out and lands on the
-  one asked last, else the first (`openQuestions` in `FilePlayer.tsx`), so
-  each costs the presses the row of three did, as `keys.test.ts` counts.
-  ◀ ▶ move along them in order and stop at either end (`questionBeside`),
-  and ▼ or Return folds them and goes back to the control ▲ left. Focus
-  that moves anywhere else folds them too, and an answer closed by Resume
-  leaves them folded. LG's pointer brings them out by resting on the icon,
-  which widens to its name, and folds them a second after it leaves the
+  icon is never a stop for the arrows: with the controls showing, ▲ from the
+  buttons, the bar or Skip brings the questions out and lands on the one
+  asked last, else the first (`openQuestions` in `FilePlayer.tsx`), so each
+  costs the presses the row of three did, as `keys.test.ts` counts. ◀ ▶ move
+  along them in order and stop at either end (`questionBeside`), and ▼ or
+  Return folds them and goes back to the control ▲ left. Focus that moves
+  anywhere else folds them too, and an answer closed by Resume leaves them
+  folded. While they are out the shade behind them is deeper: their words
+  have no box, and a bright sky may be under them. LG's pointer brings them
+  out by resting on the icon and folds them a second after it leaves the
   group (`POINTER_FOLD_MS`); an arrow pressed on the icon goes to the first
-  question, ▼ folds them. OK
-  pauses and opens the answer at the right with Resume focused and the next
-  question beside it. When the answer is longer than the panel, its words
-  are a stop above Resume: ▲ reaches them, ▲ ▼ move them, and ▼ at their end
-  goes back to Resume. Resume, or the remote's Play, plays on and hides the
-  controls; Return closes the answer and leaves the picture paused, with
-  the questions out and focus on the one asked. While the answer is
-  awaited, Resume keeps focus and Return stops waiting and plays on, as a
-  hint beside Resume says; the answer is kept for that moment if it comes. LG's pointer clicks the questions and the panel's
+  question, ▼ folds them. OK pauses and opens the answer at the right with
+  Resume focused and the next question beside it. When the answer is longer
+  than the panel, its words are a stop above Resume: ▲ reaches them, ▲ ▼
+  move them, and ▼ at their end goes back to Resume. Resume, or the remote's
+  Play, plays on and hides the controls; Return closes the answer and leaves
+  the picture paused, with the questions out and focus on the one asked.
+  While the answer is awaited, Resume keeps focus and Return stops waiting
+  and plays on, as a hint beside Resume says; the answer is kept for that
+  moment if it comes. LG's pointer clicks the questions and the panel's
   buttons, and its wheel moves the answer's words.
 
 ### Fakes

@@ -123,7 +123,6 @@ import media.watchmy.client.mobile.player.pipAspectRatio
 import media.watchmy.client.mobile.player.playerControlsInsets
 import media.watchmy.client.mobile.player.playerNow
 import media.watchmy.client.mobile.player.rememberPictureInPicture
-import media.watchmy.client.mobile.settings.rememberReducedMotion
 import media.watchmy.client.model.CastState
 import media.watchmy.client.model.LIVE_QUALITIES
 import media.watchmy.client.model.LIVE_TAKEOVER_DONT_RECORD
@@ -156,6 +155,7 @@ import media.watchmy.client.ui.components.LiveMark
 import media.watchmy.client.ui.components.WmmIcons
 import media.watchmy.client.ui.components.rememberLiveClockFormat
 import media.watchmy.client.ui.components.rememberLiveNow
+import media.watchmy.client.ui.components.rememberReducedMotion
 
 /** What lies over the full picture: On now at the side, the guide with the picture in its corner (a phone on its side), or Quality. */
 private enum class LiveLayer { None, OnNow, Guide, Quality }

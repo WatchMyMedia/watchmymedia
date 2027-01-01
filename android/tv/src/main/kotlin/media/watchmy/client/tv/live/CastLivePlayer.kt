@@ -25,7 +25,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -43,9 +42,10 @@ import media.watchmy.client.model.LiveCastSender
 import media.watchmy.client.model.LiveChannel
 import media.watchmy.client.model.LivePlayerState
 import media.watchmy.client.model.LiveRepository
-import media.watchmy.client.tv.components.TvButton
-import media.watchmy.client.tv.components.TvButtonStyle
 import media.watchmy.client.tv.components.inter
+import media.watchmy.client.tv.player.ProblemButton
+import media.watchmy.client.tv.player.PromptControls
+import media.watchmy.client.tv.player.PromptInset
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.WmmColors
 import media.watchmy.client.ui.onBack
@@ -110,33 +110,34 @@ internal fun CastPill(label: String, modifier: Modifier = Modifier) {
 
 /**
  * A cast's problem, full screen: the pill (and the channel asked for) at the
- * top, then the icon, title, words and actions in the middle, the first
- * action focused.
+ * top, then the icon, title, words and buttons in the middle ([rise] brings
+ * them in), the first button focused.
  */
 @Composable
 internal fun CastProblem(
     pill: String,
     title: String,
     body: String,
+    buttons: List<ProblemButton>,
     focus: FocusRequester,
     modifier: Modifier = Modifier,
+    rise: Modifier = Modifier,
     channel: String? = null,
     small: String? = null,
-    actions: @Composable () -> Unit,
 ) {
     Box(modifier.fillMaxSize().background(Color(0xFF070708))) {
         Row(Modifier.padding(start = 58.dp, top = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             channel?.let { Text(it, style = inter(24.sp, FontWeight.Bold), color = WmmColors.Text) }
             CastPill(pill)
         }
-        Column(Modifier.align(Alignment.Center).width(980.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        Column(rise.align(Alignment.Center).width(980.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Box(Modifier.size(76.dp).background(WmmColors.Surface2, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(WmmIcons.Cast, contentDescription = null, tint = WmmColors.TextSoft, modifier = Modifier.size(38.dp))
             }
             Text(title, style = inter(48.sp, FontWeight.Bold), color = WmmColors.Text)
             Text(body, style = inter(24.sp, lineHeight = 34.sp), color = WmmColors.TextMuted, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
             small?.let { Text(it, style = inter(22.sp), color = WmmColors.TextFaint) }
-            Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) { actions() }
+            PromptControls(buttons, focus, Modifier.padding(start = PromptInset))
         }
     }
     LaunchedEffect(focus) {
@@ -159,11 +160,10 @@ internal fun CastStoppedScreen(sender: String, channel: String, onClose: () -> U
         title = "$sender stopped casting",
         body = "$channel stopped on this TV, and its tuner is free again.",
         small = "This TV goes back to what it showed before in ${STOPPED_SHOWN_MS / 1000} s.",
+        buttons = listOf(ProblemButton("Close") { close() }),
         focus = focus,
         modifier = modifier.onBack { close() },
-    ) {
-        TvButton("Close", { close() }, Modifier.focusRequester(focus), style = TvButtonStyle.Primary)
-    }
+    )
 }
 
 /** The pause note while a cast channel is paused: from the phone, or from this TV's remote. */
@@ -185,6 +185,7 @@ internal fun CastPrompt(
     onRetry: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    rise: Modifier = Modifier,
 ) {
     when {
         state.askStillWatching -> {
@@ -196,17 +197,14 @@ internal fun CastPrompt(
                 }
             }
             Box(modifier.fillMaxSize().background(Color.Black.copy(alpha = .75f)), contentAlignment = Alignment.Center) {
-                Column(Modifier.width(980.dp).background(WmmColors.Surface, RoundedCornerShape(28.dp)).padding(48.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(rise.width(980.dp).background(WmmColors.Surface, RoundedCornerShape(28.dp)).padding(48.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     Text("${channel.number} ${channel.name} · on for 4 hours · cast from $sender", style = inter(22.sp), color = WmmColors.TextMuted)
                     Text("Still watching?", style = inter(34.sp, FontWeight.Bold), color = WmmColors.Text)
                     Text(
                         "Nothing has been pressed here or on $sender for 4 hours. Live TV stops in 0:${left.toString().padStart(2, '0')} so the tuner is free for someone else. Any press here or on the phone counts as an answer.",
                         style = inter(24.sp, lineHeight = 34.sp), color = WmmColors.TextMuted, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                        TvButton("Keep watching", onKeepWatching, Modifier.focusRequester(focus), style = TvButtonStyle.Primary)
-                        TvButton("Stop casting", onStop)
-                    }
+                    PromptControls(listOf(ProblemButton("Keep watching", onKeepWatching), ProblemButton("Stop casting", onStop)), focus, Modifier.padding(start = PromptInset))
                 }
             }
         }
@@ -215,12 +213,11 @@ internal fun CastPrompt(
             channel = "${channel.number}  ${channel.name}",
             title = "All tuners are in use",
             body = "$sender asked for ${channel.number}, but every tuner is in use. Try again when one comes free, or pick another channel on the phone.",
+            buttons = listOf(ProblemButton("Try again", onRetry), ProblemButton("Stop casting", onStop)),
             focus = focus,
             modifier = modifier,
-        ) {
-            TvButton("Try again", onRetry, Modifier.focusRequester(focus), style = TvButtonStyle.Primary)
-            TvButton("Stop casting", onStop)
-        }
+            rise = rise,
+        )
         else -> LivePlayerProblem(
             // The phone chooses what plays next, so the TV only tries again or stops.
             liveProblem(state, channel).let { it.copy(actionLabel = if (it.action == ProblemAction.Retry) it.actionLabel else "Try again", leaveLabel = "Stop casting") },
@@ -229,6 +226,7 @@ internal fun CastPrompt(
             onLeave = onStop,
             focus = focus,
             modifier = modifier,
+            rise = rise,
         )
     }
 }

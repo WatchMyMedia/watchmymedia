@@ -12,6 +12,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import media.watchmy.client.fake.FakeAppServices
 import media.watchmy.client.fake.FakePlaybackController
+import media.watchmy.client.model.AiState
 import media.watchmy.client.model.AppServices
 import media.watchmy.client.model.PlayRequest
 import media.watchmy.client.model.PlaybackControllerFactory
@@ -35,6 +36,9 @@ import media.watchmy.client.ui.WmmColors
  * - `scene`: what else happens (HarnessScene): plain, autoskip, still,
  *   stopped, error, banner, auto, autorecovery.
  * - `speed`: how fast the fake's clock runs.
+ * - `fileId`: what plays, by its id only; 19335, one of the fake library's episodes
+ *   of Harbor Lights brings the Episodes button with it.
+ * - `ai`: true for questions about the scene, under what is playing.
  * - `autoDelayMs`: how long autoskip's fill runs (3000, as the real one).
  */
 class PlayerHarnessActivity : ComponentActivity() {
@@ -48,8 +52,8 @@ class PlayerHarnessActivity : ComponentActivity() {
         val speed = intent.getFloatExtra("speed", 1f)
         val startMs = intent.getLongExtra("startMs", -1L).takeIf { it >= 0 }
         val autoDelayMs = intent.getLongExtra("autoDelayMs", 3_000L)
-        val services = HarnessServices(scene, speed, autoDelayMs)
-        val request = PlayRequest(fileId = 9101, startMs = startMs, title = "Harbor Lights", subtitle = "S03 E07 · The Long Dark")
+        val services = HarnessServices(scene, speed, autoDelayMs, FakeAppServices(signedIn = true, tv = true, ai = if (intent.getBooleanExtra("ai", false)) AiState.Own else null))
+        val request = PlayRequest(fileId = intent.getLongExtra("fileId", 9101L), startMs = startMs, title = "Harbor Lights", subtitle = "S03 E07 · The Long Dark")
         setContent {
             ProvideAppServices(services) {
                 TvTheme {
@@ -66,7 +70,7 @@ private class HarnessServices(
     scene: HarnessScene,
     speed: Float,
     autoDelayMs: Long,
-    base: AppServices = FakeAppServices(signedIn = true, tv = true),
+    base: AppServices,
 ) : AppServices by base {
     override val playback = PlaybackControllerFactory { HarnessPlaybackController(FakePlaybackController(speed = speed), scene, autoDelayMs) }
 }

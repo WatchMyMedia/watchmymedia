@@ -117,6 +117,111 @@ extension View {
     }
 }
 
+/// How a button, chip or row looks at rest: its words, what they stand on
+/// and the edge around that. With focus every one of them is white.
+struct TVButtonRest {
+    var words: Color
+    var fill: Color = .clear
+    var edge: Color?
+    var edgeWidth: CGFloat = 2
+    var shadow = TVButtonShadow.none
+
+    /// The screen's one main action: burgundy with its rim.
+    static let main = TVButtonRest(words: .white, fill: Palette.burgundy, edge: Palette.burgundyEdge)
+    /// Only its words, straight on the picture with a soft shadow under them:
+    /// a remote moves focus and presses what has it, so nothing needs a box
+    /// to say where to press.
+    static let bare = TVButtonRest(words: Palette.text, shadow: .words)
+    /// A row on a panel's ground.
+    static let row = TVButtonRest(words: Palette.text, fill: .tvRow)
+}
+
+/// The shadow a button casts. With no fill, its words cast it.
+struct TVButtonShadow {
+    var opacity: Double
+    var radius: CGFloat
+    var drop: CGFloat
+
+    static let none = TVButtonShadow(opacity: 0, radius: 0, drop: 0)
+    static let words = TVButtonShadow(opacity: 0.85, radius: 6, drop: 2)
+}
+
+extension View {
+    /// Words standing on the picture with nothing behind them but a shade.
+    func bareWordsShadow() -> some View {
+        let shadow = TVButtonShadow.words
+        return self.shadow(color: .black.opacity(shadow.opacity), radius: shadow.radius, y: shadow.drop)
+    }
+}
+
+/// A button's body, whatever style it has, so what focus does is written
+/// once: it grows, turns white and casts a deep shadow; held down, it is a
+/// little greyer at its resting size; unavailable, dimmed and still
+/// reachable. The height sets the margins and the corners.
+private struct TVButtonBody<Outline: InsettableShape>: View {
+    let configuration: ButtonStyleConfiguration
+    let rest: TVButtonRest
+    var focusedWords = Palette.ground
+    let height: CGFloat
+    let fontSize: CGFloat
+    let margin: CGFloat
+    let outline: Outline
+    /// How much it grows, and the shadow it casts lifted and held down.
+    let scale: CGFloat
+    let lifted: TVButtonShadow
+    let held: TVButtonShadow
+    /// How much of a countdown has gone, filling the button from the left; nil without one.
+    var progress: Double?
+    @Environment(\.isFocused) private var focused
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let pressed = configuration.isPressed && focused
+        let shadow = focused ? (pressed ? held : lifted) : rest.shadow
+        configuration.label
+            .font(.system(size: fontSize, weight: .semibold))
+            .lineLimit(1)
+            .foregroundStyle(focused ? focusedWords : rest.words)
+            .padding(.horizontal, margin)
+            .frame(height: height)
+            .background {
+                if let progress {
+                    (focused ? Palette.burgundy.opacity(0.3) : Palette.burgundyEdge.opacity(0.55))
+                        // Not quite 0: a scale of 0 can't be undone, as drawing sometimes has to.
+                        .scaleEffect(x: max(progress, 0.001), anchor: .leading)
+                        .animation(.linear(duration: 0.25), value: progress)
+                        .clipShape(outline)
+                }
+            }
+            .background(focused ? (pressed ? Color.tvPressed : Palette.text) : rest.fill, in: outline)
+            .overlay {
+                if !focused, let edge = rest.edge { outline.strokeBorder(edge, lineWidth: rest.edgeWidth) }
+            }
+            .scaleEffect(focused && !pressed ? scale : 1)
+            .shadow(color: .black.opacity(shadow.opacity), radius: shadow.radius, y: shadow.drop)
+            .animation(.easeOut(duration: 0.15), value: focused)
+            .opacity(enabled ? 1 : 0.42)
+    }
+}
+
+extension TVButtonBody where Outline == RoundedRectangle {
+    /// A button's measures.
+    init(button configuration: ButtonStyleConfiguration, rest: TVButtonRest, focusedWords: Color = Palette.ground, height: CGFloat, fontSize: CGFloat, progress: Double? = nil) {
+        self.init(configuration: configuration, rest: rest, focusedWords: focusedWords, height: height, fontSize: fontSize, margin: height * 0.5,
+                  outline: RoundedRectangle(cornerRadius: height * 0.225), scale: 1.08,
+                  lifted: TVButtonShadow(opacity: 0.65, radius: 30, drop: 24), held: TVButtonShadow(opacity: 0.5, radius: 8, drop: 6), progress: progress)
+    }
+}
+
+extension TVButtonBody where Outline == Capsule {
+    /// A chip's measures.
+    init(chip configuration: ButtonStyleConfiguration, rest: TVButtonRest, height: CGFloat, fontSize: CGFloat) {
+        let lifted = TVButtonShadow(opacity: 0.6, radius: 25, drop: 20)
+        self.init(configuration: configuration, rest: rest, height: height, fontSize: fontSize, margin: height * 0.41,
+                  outline: Capsule(), scale: 1.07, lifted: lifted, held: lifted)
+    }
+}
+
 /// A 10-foot button: 80 pt high with Body text, translucent; burgundy with its
 /// rim for the screen's one main action, or red for a destructive one.
 /// Focused, it grows and turns white with dark words (red for a destructive
@@ -133,61 +238,26 @@ struct TVButtonStyle: ButtonStyle {
     var fontSize: CGFloat = TVText.body.rawValue
 
     func makeBody(configuration: Configuration) -> some View {
-        Styled(configuration: configuration, kind: kind, height: height, fontSize: fontSize)
+        TVButtonBody(button: configuration, rest: rest, focusedWords: focusedWords, height: height, fontSize: fontSize)
     }
 
-    private struct Styled: View {
-        let configuration: Configuration
-        let kind: Kind
-        let height: CGFloat
-        let fontSize: CGFloat
-        @Environment(\.isFocused) private var focused
-        @Environment(\.isEnabled) private var enabled
-
-        var body: some View {
-            let pressed = configuration.isPressed && focused
-            configuration.label
-                .font(.system(size: fontSize, weight: .semibold))
-                .lineLimit(1)
-                .foregroundStyle(foreground)
-                .padding(.horizontal, height * 0.5)
-                .frame(height: height)
-                .background(pressed ? Color.tvPressed : background, in: RoundedRectangle(cornerRadius: height * 0.225))
-                .overlay {
-                    if !focused, let edge {
-                        RoundedRectangle(cornerRadius: height * 0.225).strokeBorder(edge, lineWidth: kind == .goldText ? 3 : 2)
-                    }
-                }
-                .scaleEffect(focused && !pressed ? 1.08 : 1)
-                .shadow(color: .black.opacity(focused ? (pressed ? 0.5 : 0.65) : 0), radius: focused ? (pressed ? 8 : 30) : 0, y: focused ? (pressed ? 6 : 24) : 0)
-                .animation(.easeOut(duration: 0.15), value: focused)
-                .opacity(enabled ? 1 : 0.42)
+    private var rest: TVButtonRest {
+        let fill = Color.white.opacity(0.14)
+        return switch kind {
+        case .primary: .main
+        case .secondary: TVButtonRest(words: .white, fill: fill)
+        case .danger: TVButtonRest(words: .white, fill: .tvDanger, edge: .tvDangerEdge)
+        case .redText: TVButtonRest(words: .tvRedText, fill: fill)
+        case .paleRedText: TVButtonRest(words: .tvPaleRedText, fill: fill)
+        case .goldText: TVButtonRest(words: Palette.gold, fill: fill, edge: Palette.gold, edgeWidth: 3)
         }
+    }
 
-        private var edge: Color? {
-            switch kind {
-            case .primary: Palette.burgundyEdge
-            case .danger: .tvDangerEdge
-            case .goldText: Palette.gold
-            case .secondary, .redText, .paleRedText: nil
-            }
-        }
-
-        private var foreground: Color {
-            switch kind {
-            case .danger, .redText, .paleRedText: focused ? .tvDanger : kind == .redText ? .tvRedText : kind == .paleRedText ? .tvPaleRedText : .white
-            case .goldText: focused ? Color(hex: 0x8A5A00) : Palette.gold
-            case .primary, .secondary: focused ? Palette.ground : .white
-            }
-        }
-
-        private var background: Color {
-            if focused { return Palette.text }
-            switch kind {
-            case .primary: return Palette.burgundy
-            case .secondary, .redText, .paleRedText, .goldText: return .white.opacity(0.14)
-            case .danger: return .tvDanger
-            }
+    private var focusedWords: Color {
+        switch kind {
+        case .danger, .redText, .paleRedText: .tvDanger
+        case .goldText: Color(hex: 0x8A5A00)
+        case .primary, .secondary: Palette.ground
         }
     }
 }
@@ -201,34 +271,40 @@ struct TVChipStyle: ButtonStyle {
     var fontSize: CGFloat = TVText.body.rawValue
 
     func makeBody(configuration: Configuration) -> some View {
-        Styled(configuration: configuration, selected: selected, height: height, fontSize: fontSize)
+        TVButtonBody(chip: configuration, rest: rest, height: height, fontSize: fontSize)
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private struct Styled: View {
-        let configuration: Configuration
-        let selected: Bool
-        let height: CGFloat
-        let fontSize: CGFloat
-        @Environment(\.isFocused) private var focused
-        @Environment(\.isEnabled) private var enabled
+    private var rest: TVButtonRest {
+        selected ? TVButtonRest(words: Palette.gold, fill: Palette.gold.opacity(0.16), edge: Palette.gold)
+            : TVButtonRest(words: Palette.textSecondary, fill: .white.opacity(0.1))
+    }
+}
 
-        var body: some View {
-            let pressed = configuration.isPressed && focused
-            configuration.label
-                .font(.system(size: fontSize, weight: .semibold))
-                .lineLimit(1)
-                .foregroundStyle(focused ? Palette.ground : selected ? Palette.gold : Palette.textSecondary)
-                .padding(.horizontal, height * 0.41)
-                .frame(height: height)
-                .background(focused ? (pressed ? Color.tvPressed : Palette.text) : selected ? Palette.gold.opacity(0.16) : .white.opacity(0.1), in: Capsule())
-                .overlay {
-                    if selected && !focused { Capsule().strokeBorder(Palette.gold, lineWidth: 2) }
-                }
-                .scaleEffect(focused && !pressed ? 1.07 : 1)
-                .shadow(color: .black.opacity(focused ? 0.6 : 0), radius: focused ? 25 : 0, y: focused ? 20 : 0)
-                .animation(.easeOut(duration: 0.15), value: focused)
-                .opacity(enabled ? 1 : 0.42)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+/// A button over a playing picture (the questions, Up next, Still watching,
+/// a play that stopped or failed): a button or a chip as on other screens,
+/// but with no box at rest, only its words. The main action keeps its
+/// burgundy, since it has to be found before focus reaches it, and can fill
+/// as a countdown runs. The picture behind bare words needs a shade
+/// (``PlayerTopShade``) or a panel under them.
+struct TVPlayerButtonStyle: ButtonStyle {
+    enum Shape { case button, chip }
+
+    var shape: Shape = .button
+    /// The one main action.
+    var main = false
+    var height: CGFloat = 80
+    /// How much of the main action's countdown has gone; nil without one.
+    var progress: Double?
+
+    /// Between two of them: the one with focus grows without covering the edge of the next.
+    static let spacing: CGFloat = 12
+
+    func makeBody(configuration: Configuration) -> some View {
+        let rest = main ? TVButtonRest.main : .bare
+        switch shape {
+        case .button: TVButtonBody(button: configuration, rest: rest, height: height, fontSize: TVText.body.rawValue, progress: progress)
+        case .chip: TVButtonBody(chip: configuration, rest: rest, height: height, fontSize: TVText.body.rawValue)
         }
     }
 }
@@ -258,15 +334,17 @@ struct ChipMenuLabel: View {
 struct TVListRowStyle: ButtonStyle {
     var checked: Bool?
     var minHeight: CGFloat = 88
+    var rest = TVButtonRest.row
 
     func makeBody(configuration: Configuration) -> some View {
-        Styled(configuration: configuration, checked: checked, minHeight: minHeight)
+        Styled(configuration: configuration, checked: checked, minHeight: minHeight, rest: rest)
     }
 
     private struct Styled: View {
         let configuration: Configuration
         let checked: Bool?
         let minHeight: CGFloat
+        let rest: TVButtonRest
         @Environment(\.isFocused) private var focused
         @Environment(\.isEnabled) private var enabled
 
@@ -284,7 +362,7 @@ struct TVListRowStyle: ButtonStyle {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(.tv(.body, .semibold))
-            .foregroundStyle(focused ? Palette.ground : Palette.text)
+            .foregroundStyle(focused ? Palette.ground : rest.words)
             .environment(\.tvRowFocused, focused)
             .padding(.horizontal, 28)
             .padding(.vertical, 12)
@@ -292,8 +370,11 @@ struct TVListRowStyle: ButtonStyle {
             // The shadow is the row's own: over the whole row, its words cast one on the white too.
             .background {
                 RoundedRectangle(cornerRadius: 18)
-                    .fill(focused ? (pressed ? Color.tvPressed : Palette.text) : Color.tvRow)
+                    .fill(focused ? (pressed ? Color.tvPressed : Palette.text) : rest.fill)
                     .shadow(color: .black.opacity(focused ? 0.6 : 0), radius: focused ? 25 : 0, y: focused ? 20 : 0)
+            }
+            .overlay {
+                if !focused, let edge = rest.edge { RoundedRectangle(cornerRadius: 18).strokeBorder(edge, lineWidth: rest.edgeWidth) }
             }
             .scaleEffect(focused && !pressed ? 1.04 : 1)
             .animation(.easeOut(duration: 0.15), value: focused)
@@ -414,7 +495,9 @@ struct TVSidePanel<Content: View>: View {
 /// A choice in the middle of the screen, 1040 pt wide: a programme's
 /// Record and Remind me, a clash. As tall as what it holds, inside the
 /// safe area: text that could run longer goes in a `TVReadingBody` that
-/// isn't `fills`, between the heading and the choices.
+/// isn't `fills`, between the heading and the choices. Over a playing
+/// picture (``PlayerPiece/prompt``) the sheet slides and the dim behind it
+/// only fades.
 struct TVSheet<Content: View>: View {
     var width: CGFloat = 1040
     @ViewBuilder let content: () -> Content
@@ -430,6 +513,7 @@ struct TVSheet<Content: View>: View {
             .frame(width: width, alignment: .leading)
             .background(Color(hex: 0x1E1E22).opacity(0.98), in: RoundedRectangle(cornerRadius: 32))
             .shadow(color: .black.opacity(0.75), radius: 60, y: 50)
+            .slidesWithPiece()
         }
     }
 }

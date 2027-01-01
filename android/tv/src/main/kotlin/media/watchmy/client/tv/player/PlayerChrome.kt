@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,12 +28,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import media.watchmy.client.model.chapterDescription
@@ -54,7 +58,7 @@ import media.watchmy.client.model.PlayerStatus
 import media.watchmy.client.model.PlayerUiState
 import media.watchmy.client.model.SCENE_ROW_LABEL
 import media.watchmy.client.model.behindRecording
-import media.watchmy.client.model.episodeCode
+import media.watchmy.client.model.cardTitle
 import media.watchmy.client.model.formatClock
 import media.watchmy.client.model.fractionOf
 import media.watchmy.client.model.recordingEdgeMs
@@ -62,8 +66,8 @@ import media.watchmy.client.model.scrubberBands
 import media.watchmy.client.model.tracks
 import media.watchmy.client.tv.components.SafeX
 import media.watchmy.client.tv.components.SafeY
-import media.watchmy.client.tv.components.TvButton
 import media.watchmy.client.tv.components.TvClock
+import media.watchmy.client.tv.components.TvPalette
 import media.watchmy.client.tv.components.TvType
 import media.watchmy.client.model.endsAt
 import media.watchmy.client.tv.components.rememberNow
@@ -91,6 +95,8 @@ internal class ChromeFocus(
     val openers: Map<PickerSection, FocusRequester>,
     /** The Episodes button's, for an episode. */
     val episodes: FocusRequester? = null,
+    /** Where Quality is in its row, which its menu opens from. */
+    val quality: ControlAnchor = ControlAnchor(),
     /** The first question about the scene, where ▲ from the scrubber goes when there is no Skip (the player opens their icon first); null without them. */
     val questions: FocusRequester? = null,
 )
@@ -105,26 +111,37 @@ internal class ChromeActions(
     val onOpenEpisodes: () -> Unit = {},
 )
 
-/** The dark washes behind the chrome, top and bottom, so the words read over any picture. */
-@Composable
-internal fun BoxScope.ChromeShades(bottom: Boolean = true) {
-    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(300.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent))))
-    if (bottom) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(460.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))))
-}
+/**
+ * What is open from one of the controls: the one it came from ([control],
+ * its focus target) and, for a panel at the side, how far across the screen
+ * it starts ([edge]).
+ */
+@Immutable
+internal data class OpenedFrom(val control: FocusRequester, val edge: Dp = Dp.Unspecified)
+
+/** Which of the chrome is up: what is playing and the clock, the scrubber with the buttons, and the [foot]'s shade, which Up next sits on too. */
+@Immutable
+internal data class ChromeShown(val title: Boolean = true, val controls: Boolean = true, val foot: Boolean = controls)
 
 /**
  * The controls over the video: what is playing at the top left and the
  * clock at the top right, all inside the safe area; at the foot the
  * scrubber, with the time, how long is left and when it ends under it, and
- * the buttons: Pause, Episodes for an episode, Audio & subtitles, Quality,
- * Playback info, and Next episode at the far end when there is one. No
- * Back button: the remote has one.
+ * the buttons: Pause, Go live for a recording still being made, Episodes for
+ * an episode, Audio & subtitles, Quality, Playback info, and Next episode at
+ * the far end when there is one. No Back button: the remote has one.
  *
  * [positionMs] is the scrubber's position (a seek's target while the viewer
- * is seeking) and [progress] the player's; only the scrubber row reads
- * them, so the rest stays put while the position moves. While [seek] has a
+ * is seeking) and [progress] the player's; only the scrubber row and Go live
+ * read them, so the rest stays put while the position moves. While [seek] has a
  * target, a seek thumbnail shows it above the scrubber with the step beside
- * the time, when the file has them.
+ * the time, when the file has them, and the buttons step back.
+ *
+ * [shown] is which of it is up; each part comes from its own edge of the
+ * screen and leaves the same way. While something is [opened] from one of
+ * the buttons they stay up under it, faded back with the scrubber, the one it
+ * came from marked: only to be seen, with no focus, no pointer (the screen
+ * covers them) and nothing for TalkBack.
  */
 @Composable
 internal fun BoxScope.PlayerChrome(
@@ -134,36 +151,52 @@ internal fun BoxScope.PlayerChrome(
     focus: ChromeFocus,
     actions: ChromeActions,
     seek: SeekState? = null,
-    /** "S03 E07" for an episode with a list to open; null hides Episodes. */
+    /** "Season 3" for an episode with a list to open; null hides Episodes. */
     episodes: String? = null,
     /** The questions about the scene in their icon, under what is playing; null where they aren't offered. */
     questions: (@Composable () -> Unit)? = null,
+    /** The questions are out of their icon. */
+    asking: Boolean = false,
+    shown: ChromeShown = ChromeShown(),
+    opened: OpenedFrom? = null,
+    /** The room at the right that what is playing keeps clear of: an answer's panel. */
+    titleEnd: Dp = SafeX,
 ) {
-    ChromeShades()
-    Column(Modifier.align(Alignment.TopStart).padding(start = SafeX, top = SafeY, end = SafeX), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        TitleBlock(state)
-        questions?.invoke()
+    val title = rememberReveal(shown.title, Slide.Title)
+    Shade(title, VideoShade.Title, Modifier.align(Alignment.TopCenter))
+    Shade(rememberReveal(asking && shown.title, Slide.Questions), VideoShade.Questions, Modifier.align(Alignment.TopCenter))
+    Revealed(title, Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.align(Alignment.TopStart).padding(start = SafeX, top = SafeY, end = titleEnd), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                TitleBlock(state)
+                questions?.invoke()
+            }
+            TvClock()
+        }
     }
-    TvClock()
-    // Go live only while the play is more than 10 s behind what has recorded; focus goes back to the scrubber as it leaves.
-    val behind by remember(progress) { derivedStateOf { state.growing != null && progress().behindRecording() } }
-    if (behind) {
-        TvButton(
-            "Go live",
-            { actions.onSeekTo(progress().recordingEdgeMs()); runCatching { focus.scrubber.requestFocus() } },
-            Modifier.align(Alignment.TopEnd).padding(top = SafeY + 56.dp, end = SafeX).onFocusChanged { if (it.isFocused) actions.onFocusArea(FocusArea.Buttons) },
-            icon = WmmIcons.GoLive,
-        )
-    }
-    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = SafeX, end = SafeX, bottom = ChromeBottom)) {
-        ScrubberRow(state, positionMs, progress, seek, focus, actions)
-        Spacer(Modifier.height(20.dp))
-        TransportRow(state, focus, actions, episodes)
+    val controls = rememberReveal(shown.controls, Slide.Controls)
+    Shade(rememberReveal(shown.foot, Slide.Controls), VideoShade.Controls, Modifier.align(Alignment.BottomCenter))
+    Revealed(controls, Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+        val behind = opened != null
+        val back = rememberFade(if (behind) STEPPED_BACK else 1f)
+        Column(
+            Modifier
+                .controlsGroup(behind)
+                .fillMaxWidth()
+                .padding(bottom = ControlsFoot),
+        ) {
+            ScrubberRow(
+                state, positionMs, progress, seek, focus, actions,
+                Modifier.padding(horizontal = SafeX).graphicsLayer {
+                    alpha = back.value
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
+            )
+            Spacer(Modifier.height(8.dp))
+            TransportRow(state, progress, focus, actions, episodes, seek, opened, Modifier.padding(start = ControlsStart, end = ControlsEnd))
+        }
     }
 }
-
-/** Where the buttons' foot sits: inside the safe area, with room for a focused button to grow. */
-private val ChromeBottom = 66.dp
 
 /**
  * What is playing: for an episode the show in a smaller line over the
@@ -175,7 +208,7 @@ internal fun TitleBlock(state: PlayerUiState, modifier: Modifier = Modifier) {
     Column(modifier.widthIn(max = 1200.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (state.growing != null) RecordingMark()
         val over = state.title.takeIf { state.subtitle != null }
-        if (over != null) Text(over, style = TvType.Second, color = WmmColors.TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (over != null) Text(over, style = TvType.Second, color = TvPalette.OnVideo, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(state.subtitle ?: state.title, style = TvType.Heading, color = WmmColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -268,12 +301,13 @@ private fun ScrubberRow(
             },
             remaining = { Spacer(Modifier) },
             modifier = Modifier.fillMaxWidth(),
-            preview = if (trickplay != null && seek?.targetMs != null) {
-                { SeekThumbnail(trickplay, shownMs, SeekThumbnailStyle.Tv, chip = { SeekStepChip(stepMs = { seek.stepMs }, atChapter = { seek.stopMs != null }) }) }
-            } else {
-                null
+            // Both fade as a seek starts and ends; meanwhile they follow the thumb as it goes.
+            preview = {
+                Sliding(trickplay?.takeIf { seeking }, Slide.SeekPicture) { pictures ->
+                    SeekThumbnail(pictures, shownMs, SeekThumbnailStyle.Tv, chip = { SeekStepChip(stepMs = { seek?.stepMs ?: 0 }, atChapter = { seek?.stopMs != null }) })
+                }
             },
-            label = chapterName?.let { name -> { ChapterName(name, ChapterNameStyle.Tv) } },
+            label = { Sliding(chapterName, Slide.SeekPicture) { ChapterName(it, ChapterNameStyle.Tv) } },
             labelGap = ChapterNameStyle.Tv.gap,
         )
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -300,7 +334,7 @@ private fun ScrubberRow(
 @Composable
 private fun TimeLeft(state: PlayerUiState, positionMs: Long) {
     if (state.growing != null) {
-        Text(formatClock(state.durationMs), style = Tabular, color = WmmColors.TextSoft, maxLines = 1)
+        Text(formatClock(state.durationMs), style = Tabular, color = TvPalette.OnVideo, maxLines = 1)
         return
     }
     val now by rememberNow()
@@ -308,7 +342,7 @@ private fun TimeLeft(state: PlayerUiState, positionMs: Long) {
     val remaining = (state.durationMs - positionMs).coerceAtLeast(0)
     val line = buildAnnotatedString {
         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = WmmColors.Text)) { append(timeLeft(remaining)) }
-        withStyle(SpanStyle(color = WmmColors.TextSoft)) { append(" · ${endsAt(remaining, now, format)}") }
+        withStyle(SpanStyle(color = TvPalette.OnVideo)) { append(" · ${endsAt(remaining, now, format)}") }
     }
     Text(line, style = Tabular, maxLines = 1)
 }
@@ -323,27 +357,34 @@ private fun ScrubberKeys(paused: Boolean, questions: Boolean) {
             KeyHint(RemoteKey.Up, SCENE_ROW_LABEL).takeIf { questions },
         ),
         Modifier.clearAndSetSemantics {},
+        onVideo = true,
     )
 }
 
 /** The key being held, and what letting it go does. */
 @Composable
 private fun HeldKey(forward: Boolean, does: String) {
-    HintBar(listOf(KeyHint(if (forward) RemoteKey.Right else RemoteKey.Left, does)), Modifier.clearAndSetSemantics {})
+    HintBar(listOf(KeyHint(if (forward) RemoteKey.Right else RemoteKey.Left, does)), Modifier.clearAndSetSemantics {}, onVideo = true)
 }
 
 private val Tabular = TvType.Second.copy(fontFeatureSettings = "tnum")
 
 /**
- * The buttons under the scrubber: Pause, Episodes, Audio & subtitles,
- * Quality and Playback info, then Next episode at the far end. ◀ ▶ move
- * along them and stop at the ends; ▲ goes back to the scrubber; ▼ stops.
+ * The buttons under the scrubber: Pause, Go live, Episodes, Audio &
+ * subtitles, Quality and Playback info, then Next episode at the far end,
+ * each with what it is set to under its name. ◀ ▶ move along them and stop at the
+ * ends; ▲ goes back to the scrubber; ▼ stops. They step back while the
+ * viewer seeks and behind what is [opened] from one of them.
  */
 @Composable
-private fun TransportRow(state: PlayerUiState, focus: ChromeFocus, actions: ChromeActions, episodes: String?, modifier: Modifier = Modifier) {
+private fun TransportRow(state: PlayerUiState, progress: () -> PlaybackProgress, focus: ChromeFocus, actions: ChromeActions, episodes: String?, seek: SeekState?, opened: OpenedFrom?, modifier: Modifier = Modifier) {
     val playing = state.status == PlayerStatus.Playing || state.status == PlayerStatus.Buffering
     val tracks = state.tracks
-    Row(
+    val seeking by remember(seek) { derivedStateOf { seek?.targetMs != null } }
+    val tracksFocus = focus.openers.getValue(PickerSection.Audio)
+    val qualityFocus = focus.openers.getValue(PickerSection.Quality)
+    val infoFocus = focus.openers.getValue(PickerSection.Info)
+    PlayerControls(
         modifier
             .fillMaxWidth()
             .focusProperties {
@@ -351,51 +392,60 @@ private fun TransportRow(state: PlayerUiState, focus: ChromeFocus, actions: Chro
                     if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right || requestedFocusDirection == FocusDirection.Down) cancelFocusChange()
                 }
             }
-            .focusGroup()
             .onFocusChanged { if (it.hasFocus) actions.onFocusArea(FocusArea.Buttons) },
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        stand = rememberControlsStand(steppedBack = opened != null || seeking, edge = opened?.edge ?: Dp.Unspecified),
     ) {
-        ControlButton(
+        PlayerControl(
+            if (playing) "Pause" else "Play",
             actions.onTogglePlay,
             Modifier.focusRequester(focus.playPause),
             icon = if (playing) WmmIcons.Pause else WmmIcons.Play,
-            contentDescription = if (playing) "Pause" else "Play",
+            nameWithFocus = true,
         )
+        GoLive(state.growing != null, progress, focus.playPause, actions)
         // Episodes before the rest, for an episode with a list to open.
         val episodesFocus = focus.episodes
         if (episodes != null && episodesFocus != null) {
-            ControlButton(actions.onOpenEpisodes, Modifier.focusRequester(episodesFocus), icon = WmmIcons.Episodes, text = "Episodes")
+            PlayerControl(
+                "Episodes", actions.onOpenEpisodes, Modifier.focusRequester(episodesFocus),
+                icon = WmmIcons.Episodes, value = episodes, open = opened?.control === episodesFocus,
+            )
         }
         if (offersTracks(tracks)) {
-            ControlButton(
-                { actions.onOpenPicker(PickerSection.Audio) },
-                Modifier.focusRequester(focus.openers.getValue(PickerSection.Audio)),
-                icon = WmmIcons.Subtitles,
-                text = "Audio & subtitles",
+            PlayerControl(
+                "Audio & subtitles", { actions.onOpenPicker(PickerSection.Audio) }, Modifier.focusRequester(tracksFocus),
+                icon = WmmIcons.Subtitles, value = tracksSummary(tracks), valueCuts = true, open = opened?.control === tracksFocus,
             )
         }
-        ControlButton(
-            { actions.onOpenPicker(PickerSection.Quality) },
-            Modifier.focusRequester(focus.openers.getValue(PickerSection.Quality)),
-            icon = WmmIcons.Quality,
-            text = "Quality",
-            detail = qualitySummary(tracks),
+        PlayerControl(
+            "Quality", { actions.onOpenPicker(PickerSection.Quality) }, Modifier.focusRequester(qualityFocus),
+            icon = WmmIcons.Quality, value = qualitySummary(tracks), open = opened?.control === qualityFocus, anchor = focus.quality,
         )
-        ControlButton(
-            { actions.onOpenPicker(PickerSection.Info) },
-            Modifier.focusRequester(focus.openers.getValue(PickerSection.Info)),
-            icon = WmmIcons.Info,
-            text = "Playback info",
+        PlayerControl(
+            "Playback info", { actions.onOpenPicker(PickerSection.Info) }, Modifier.focusRequester(infoFocus),
+            icon = WmmIcons.Info, value = playbackSummary(tracks), open = opened?.control === infoFocus,
         )
         state.nextEpisode?.let { next ->
-            Spacer(Modifier.weight(1f))
-            ControlButton(
-                actions.onPlayNext,
-                icon = WmmIcons.Next,
-                text = "Next episode",
-                contentDescription = "Next episode, ${episodeCode(next.season, next.episode)}",
-            )
+            PlayerControl("Next episode", actions.onPlayNext, icon = WmmIcons.Next, value = next.cardTitle, atEnd = true)
         }
     }
+}
+
+/**
+ * Go live, beside Pause: on a recording still being made, while the play is
+ * more than 10 s behind what has recorded, with how far under its name. It
+ * alone reads the position, a second at a time. Catching up takes it away;
+ * where it has focus then, Pause takes that first, so focus stays in the row.
+ */
+@Composable
+private fun PlayerControlsScope.GoLive(growing: Boolean, progress: () -> PlaybackProgress, pause: FocusRequester, actions: ChromeActions) {
+    val behind by remember(progress, growing) { derivedStateOf { growing && progress().behindRecording() } }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(behind) { if (!behind && focused) pause.requestFocus() }
+    if (!behind && !focused) return
+    val how by remember(progress) { derivedStateOf { behindLabel(progress().run { durationMs - positionMs }) } }
+    PlayerControl(
+        "Go live", { actions.onSeekTo(progress().recordingEdgeMs()) }, Modifier.onFocusChanged { focused = it.isFocused },
+        icon = WmmIcons.GoLive, value = how,
+    )
 }

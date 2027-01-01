@@ -78,6 +78,16 @@ enum TVLiveLaunchArguments {
         if args.contains("-liveNoSignal") { fake.showError(reason: "no_signal") }
         if args.contains("-liveTakeover") { fake.showTakeover() }
         if args.contains("-liveTakenOver") { fake.showStopped(reason: "recording") }
+        if args.contains("-liveRetryFails") { fake.failsAgain = "no_signal" }
+        // Still watching a moment in, unanswered until Live TV stops by itself.
+        if args.contains("-liveUnanswered") {
+            Task {
+                try? await Task.sleep(for: .milliseconds(1_500))
+                fake.showStillWatching()
+                try? await Task.sleep(for: .seconds(4))
+                fake.showStopped(reason: "inactive")
+            }
+        }
         if args.contains("-liveAutoLow") { fake.setAutomaticStep(.p480) }
         if args.contains("-liveGuide") { model.guideOpen = true }
         // Changes of channel, one every 10 s (`-liveChangeTo 7.1,14.1`), for the subtitles' line after each.
@@ -126,7 +136,6 @@ private struct TVLivePlayerContent: View {
     @State private var previewPanel: LivePanel?
     /// The reminder banner Menu put away; the store keeps it up for its ten seconds elsewhere.
     @State private var closedBanner: String?
-    @FocusState private var focused: String?
     @Environment(LiveExtrasStore.self) private var extras
     @Environment(LiveRecordingsStore.self) private var recordings
     @Environment(Navigator.self) private var navigator
@@ -192,27 +201,9 @@ private struct TVLivePlayerContent: View {
                 TVLiveGuideScreen(repository: services.liveTV, extras: extras, overPicture: true)
                     .transition(.opacity)
             }
-            if let problem, previewPanel == nil {
-                problemSheet(problem)
-            } else if model.overlay == .stillWatching {
-                TVSheet(width: 900) {
-                    Text("Are you still watching?").font(.tv(.title3)).foregroundStyle(Palette.text)
-                    Text("Live TV stops in \(model.state.stillWatchingSeconds) seconds so the tuner is free for someone else.")
-                        .font(.tv(.body)).foregroundStyle(Palette.textSecondary)
-                    VStack(spacing: 12) {
-                        TVSheetRow(title: "Keep watching", symbol: .play) { model.answerStillWatching(keepWatching: true) }
-                            .focused($focused, equals: "keep")
-                            .accessibilityLabel("Keep watching")
-                            .accessibilityIdentifier("live-keep-watching")
-                        // Stop, as the film player's prompt names it.
-                        TVSheetRow(title: "Stop", symbol: .stop) { model.answerStillWatching(keepWatching: false) }
-                            .accessibilityLabel("Stop")
-                            .accessibilityIdentifier("live-stop-watching")
-                    }
-                    .padding(.top, 8)
-                    .focusSection()
-                }
-                .defaultFocus($focused, "keep", priority: .userInitiated)
+            PlayerPieceLayer(.prompt, previewPanel == nil ? problem : nil) { LiveProblemSheet(problem: $0, perform: perform) }
+            PlayerPieceLayer(.prompt, stopsIn) { seconds in
+                LiveStillWatchingSheet(seconds: seconds) { model.answerStillWatching(keepWatching: $0) }
             }
             if let previewPanel, model.overlay == nil || problem != nil {
                 // The fake player has no AVPlayerItem, so AVKit cannot open its
@@ -263,38 +254,10 @@ private struct TVLivePlayerContent: View {
         return banner
     }
 
-    /// Why the channel can't play, then what can be done, the first focused.
-    private func problemSheet(_ problem: TVLiveProblem) -> some View {
-        TVSheet {
-            Text(problem.title).font(.tv(.title3)).foregroundStyle(Palette.text)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("live-problem-title")
-            Text(problem.why).font(.tv(.body)).foregroundStyle(Palette.textSecondary)
-            VStack(spacing: 12) {
-                ForEach(Array(problem.rows.enumerated()), id: \.element.id) { index, row in
-                    TVSheetRow(title: row.title, value: row.value) { perform(row.action) }
-                        .focused($focused, equals: index == 0 ? "problem-first" : "problem-\(index)")
-                        .accessibilityIdentifier(identifier(row.action))
-                }
-            }
-            .padding(.top, 8)
-            .focusSection()
-        }
-        .defaultFocus($focused, "problem-first", priority: .userInitiated)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("live-problem")
-    }
-
-    private func identifier(_ action: TVLiveProblem.Action) -> String {
-        switch action {
-        case .watch: "live-watch-recording"
-        case .stopARecording: "live-stop-a-recording"
-        case .tryAgain: "live-retry"
-        case .otherChannels: "live-other-channels"
-        case .backToGuide: "live-back"
-        case .backToChannel: "live-back-to-channel"
-        case .tryChange: "live-try-change"
-        }
+    /// The seconds until Live TV stops by itself, while it asks whether anyone is watching.
+    private var stopsIn: Int? {
+        guard model.overlay == .stillWatching, problem == nil || previewPanel != nil else { return nil }
+        return model.state.stillWatchingSeconds
     }
 
     private func perform(_ action: TVLiveProblem.Action) {
@@ -326,6 +289,79 @@ private struct TVLivePlayerContent: View {
         if navigator.tab != .liveTV {
             navigator.setPath([], for: .liveTV)
             navigator.select(.liveTV)
+        }
+    }
+}
+
+/// "Are you still watching?" over the channel, with focus on Keep watching.
+/// Unanswered, Live TV stops by itself in `seconds`.
+private struct LiveStillWatchingSheet: View {
+    let seconds: Int
+    let onAnswer: (Bool) -> Void
+    @FocusState private var focus: Bool?
+
+    var body: some View {
+        TVSheet(width: 900) {
+            Text("Are you still watching?").font(.tv(.title3)).foregroundStyle(Palette.text)
+            Text("Live TV stops in \(seconds) seconds so the tuner is free for someone else.")
+                .font(.tv(.body)).foregroundStyle(Palette.textSecondary)
+            VStack(spacing: 12) {
+                TVSheetRow(title: "Keep watching", symbol: .play, rest: .main) { onAnswer(true) }
+                    .focused($focus, equals: true)
+                    .accessibilityLabel("Keep watching")
+                    .accessibilityIdentifier("live-keep-watching")
+                // Stop, as the film player's prompt names it.
+                TVSheetRow(title: "Stop", symbol: .stop, rest: .bare) { onAnswer(false) }
+                    .focused($focus, equals: false)
+                    .accessibilityLabel("Stop")
+                    .accessibilityIdentifier("live-stop-watching")
+            }
+            .padding(.top, 8)
+            .focusSection()
+        }
+        .defaultFocus($focus, true, priority: .userInitiated)
+        .onAppear { focus = true }
+    }
+}
+
+/// Why the channel can't play, then what can be done, with focus on the first.
+private struct LiveProblemSheet: View {
+    let problem: TVLiveProblem
+    let perform: (TVLiveProblem.Action) -> Void
+    /// The row with focus, counted from the top.
+    @FocusState private var focus: Int?
+
+    var body: some View {
+        TVSheet {
+            Text(problem.title).font(.tv(.title3)).foregroundStyle(Palette.text)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("live-problem-title")
+            Text(problem.why).font(.tv(.body)).foregroundStyle(Palette.textSecondary)
+            VStack(spacing: 12) {
+                ForEach(Array(problem.rows.enumerated()), id: \.element.id) { index, row in
+                    TVSheetRow(title: row.title, value: row.value, rest: index == 0 ? .main : .bare) { perform(row.action) }
+                        .focused($focus, equals: index)
+                        .accessibilityIdentifier(identifier(row.action))
+                }
+            }
+            .padding(.top, 8)
+            .focusSection()
+        }
+        .defaultFocus($focus, 0, priority: .userInitiated)
+        .onAppear { focus = 0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("live-problem")
+    }
+
+    private func identifier(_ action: TVLiveProblem.Action) -> String {
+        switch action {
+        case .watch: "live-watch-recording"
+        case .stopARecording: "live-stop-a-recording"
+        case .tryAgain: "live-retry"
+        case .otherChannels: "live-other-channels"
+        case .backToGuide: "live-back"
+        case .backToChannel: "live-back-to-channel"
+        case .tryChange: "live-try-change"
         }
     }
 }

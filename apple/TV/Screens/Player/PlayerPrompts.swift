@@ -28,13 +28,13 @@ struct UpNextCard: View {
                 Text("Up next").font(.tv(.caption1)).foregroundStyle(Palette.muted)
                 Text(next.title).font(.tv(.callout)).foregroundStyle(Palette.text).lineLimit(2)
                 Text(next.tvMeta).font(.tv(.caption1)).foregroundStyle(Palette.textSecondary)
-                HStack(spacing: 16) {
+                HStack(spacing: TVPlayerButtonStyle.spacing) {
                     Button(action: onPlay) { Text("\(Image(symbol: .play)) \(prompt.tvButtonLabel)").monospacedDigit() }
                     .accessibilityLabel(prompt.tvButtonLabel)
-                    .buttonStyle(CountdownButtonStyle(progress: prompt.countdownProgress))
+                    .buttonStyle(TVPlayerButtonStyle(main: true, height: 72, progress: prompt.countdownMs == nil ? nil : prompt.countdownProgress))
                     .focused($focus, equals: .play)
                     Button("Watch credits", action: onWatchCredits)
-                        .buttonStyle(TVButtonStyle(height: 72))
+                        .buttonStyle(TVPlayerButtonStyle(height: 72))
                         .focused($focus, equals: .credits)
                 }
                 .fixedSize()
@@ -45,51 +45,12 @@ struct UpNextCard: View {
         .padding(32)
         .background(Color(hex: 0x18181B).opacity(0.94), in: RoundedRectangle(cornerRadius: 28))
         .shadow(color: .black.opacity(0.6), radius: 40, y: 30)
+        .slidesWithPiece()
         .focusSection()
         .defaultFocus($focus, .play)
         .onAppear { focus = .play }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Up next")
-    }
-}
-
-/// Up next's main button: burgundy with its rim, the countdown filling it
-/// from the left; focused, white, with the fill a paler burgundy.
-private struct CountdownButtonStyle: ButtonStyle {
-    let progress: Double
-
-    func makeBody(configuration: Configuration) -> some View {
-        Styled(configuration: configuration, progress: progress)
-    }
-
-    private struct Styled: View {
-        let configuration: Configuration
-        let progress: Double
-        @Environment(\.isFocused) private var focused
-
-        var body: some View {
-            let pressed = configuration.isPressed && focused
-            configuration.label
-                .font(.tv(.body, .semibold))
-                .lineLimit(1)
-                .foregroundStyle(focused ? Palette.ground : Palette.text)
-                .padding(.horizontal, 28)
-                .frame(height: 72)
-                .background {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            focused ? (pressed ? Color.tvPressed : Palette.text) : Palette.burgundy
-                            (focused ? Palette.burgundy.opacity(0.3) : Palette.burgundyEdge.opacity(0.55)).frame(width: geo.size.width * progress)
-                        }
-                    }
-                    .animation(.linear(duration: 0.25), value: progress)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay { if !focused { RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.burgundyEdge, lineWidth: 2) } }
-                .scaleEffect(focused && !pressed ? 1.08 : 1)
-                .shadow(color: .black.opacity(focused ? 0.65 : 0), radius: focused ? 30 : 0, y: focused ? 24 : 0)
-                .animation(.easeOut(duration: 0.15), value: focused)
-        }
     }
 }
 
@@ -110,13 +71,13 @@ struct StillWatchingPrompt: View {
             if !title.isEmpty {
                 Text(title).font(.tv(.body)).foregroundStyle(Palette.textSecondary).lineLimit(2)
             }
-            HStack(spacing: 20) {
+            HStack(spacing: TVPlayerButtonStyle.spacing) {
                 Button { onAnswer(true) } label: { Text("\(Image(symbol: .play)) Keep watching") }
-                    .buttonStyle(TVButtonStyle(kind: .primary))
+                    .buttonStyle(TVPlayerButtonStyle(main: true))
                     .focused($focus, equals: true)
                     .accessibilityLabel("Keep watching")
                 Button { onAnswer(false) } label: { Text("\(Image(symbol: .stop)) Stop") }
-                    .buttonStyle(TVButtonStyle())
+                    .buttonStyle(TVPlayerButtonStyle())
                     .accessibilityLabel("Stop")
                     .focused($focus, equals: false)
             }
@@ -143,12 +104,14 @@ struct PlayerEndState: View {
     enum Kind {
         case stopped(message: String, line: String, note: String?)
         case failed(words: TVCantPlay, lower: StreamQuality?, details: String?)
+
+        var isStopped: Bool { if case .stopped = self { true } else { false } }
     }
 
     let kind: Kind
     let onBack: () -> Void
-    var onRetry: () -> Void = {}
-    var onLower: () -> Void = {}
+    let onRetry: () -> Void
+    let onLower: () -> Void
     @FocusState private var focus: Choice?
     @State private var showsDetails = false
 
@@ -198,27 +161,27 @@ struct PlayerEndState: View {
 
     @ViewBuilder
     private var buttons: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: TVPlayerButtonStyle.spacing) {
             switch kind {
             case .stopped:
                 Button("Back", action: onBack)
-                    .buttonStyle(TVButtonStyle(kind: .primary))
+                    .buttonStyle(TVPlayerButtonStyle(main: true))
                     .focused($focus, equals: .primary)
             case .failed(_, let lower, let details):
                 Button(action: onRetry) { TVTryAgain() }
-                    .buttonStyle(TVButtonStyle(kind: .primary))
+                    .buttonStyle(TVPlayerButtonStyle(main: true))
                     .focused($focus, equals: .primary)
                 if let lower {
                     Button(tvPlayAtLabel(lower), action: onLower)
-                        .buttonStyle(TVButtonStyle())
+                        .buttonStyle(TVPlayerButtonStyle())
                         .focused($focus, equals: .lower)
                 }
                 Button("Back", action: onBack)
-                    .buttonStyle(TVButtonStyle())
+                    .buttonStyle(TVPlayerButtonStyle())
                     .focused($focus, equals: .back)
                 if details != nil {
                     Button(showsDetails ? "Hide details" : "Details") { showsDetails.toggle() }
-                        .buttonStyle(TVButtonStyle())
+                        .buttonStyle(TVPlayerButtonStyle())
                         .focused($focus, equals: .details)
                 }
             }

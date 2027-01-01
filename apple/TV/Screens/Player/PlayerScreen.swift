@@ -112,19 +112,13 @@ private struct PlayerContent: View {
 
             if model.overlay == nil, let panelPreview { preview(panelPreview) }
 
-            if model.showsQuestions {
-                let subtitle = state.subtitle ?? model.request.subtitle
-                if let shown = questions.shown {
-                    TVSceneAnswer(model: questions, shown: shown, title: title, subtitle: subtitle, ask: ask, resume: resume)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                } else {
-                    TVSceneQuestionRow(first: questions.lastQuestion ?? .who, ask: ask, hide: { model.hideQuestions() })
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+            PlayerPieceLayer(.questions, model.showsQuestions && questions.shown == nil ? questions.lastQuestion ?? .who : nil) { first in
+                TVSceneQuestionRow(first: first, ask: ask, hide: { model.hideQuestions() })
             }
-
-            switch model.overlay {
-            case .upNext(let prompt):
+            PlayerPieceLayer(.answer, model.showsQuestions ? questions.shown : nil) { shown in
+                TVSceneAnswer(model: questions, shown: shown, title: title, subtitle: state.subtitle ?? model.request.subtitle, ask: ask, resume: resume)
+            }
+            PlayerPieceLayer(.upNext, upNext) { prompt in
                 UpNextCard(
                     prompt: prompt,
                     still: services.library.imageURL(prompt.next.stillPath, size: .w780),
@@ -134,36 +128,19 @@ private struct PlayerContent: View {
                 .padding(.trailing, TVLayout.gutter)
                 .padding(.bottom, TVLayout.safeBottom)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .transition(.opacity.combined(with: .move(edge: .trailing)))
-            case .stillWatching:
-                StillWatchingPrompt(title: playerTitleLine(title: title, subtitle: state.subtitle)) { model.answerStillWatching(keepWatching: $0) }
-                    .transition(.opacity)
-            case .stopped(let message):
-                PlayerEndState(
-                    kind: .stopped(message: message, line: tvStoppedLine(serverName: serverName),
-                                   note: model.stoppedAt.map { tvStoppedNote(at: $0, watchedMs: model.stoppedAtMs) }),
-                    onBack: { model.close() }
-                )
-                .transition(.opacity)
-            case .failed(let message):
-                PlayerEndState(
-                    kind: .failed(words: TVCantPlay(error: message, serverName: serverName),
-                                  lower: model.lowerQuality,
-                                  details: services.auth.user?.isAdmin == true ? message : nil),
-                    onBack: { model.close() },
-                    onRetry: { model.retry() },
-                    onLower: { model.playAtLowerQuality() }
-                )
-                .transition(.opacity)
-            case nil:
-                EmptyView()
+            }
+            PlayerPieceLayer(.prompt, model.overlay == .stillWatching ? playerTitleLine(title: title, subtitle: state.subtitle) : nil) { title in
+                StillWatchingPrompt(title: title) { model.answerStillWatching(keepWatching: $0) }
+            }
+            PlayerPieceLayer(.prompt, ended) { kind in
+                PlayerEndState(kind: kind, onBack: { model.close() }, onRetry: { model.retry() }, onLower: { model.playAtLowerQuality() })
+                    // An admin's stop can take a failure's place: a new state, which asks for focus.
+                    .id(kind.isStopped)
             }
 
             LoadingCover(loading: state.status == .loading && model.overlay == nil)
         }
-        .animation(.easeOut(duration: 0.25), value: model.overlay)
-        .animation(.easeOut(duration: 0.25), value: model.showsQuestions)
-        .animation(.easeOut(duration: 0.25), value: questions.shown == nil)
+        .animation(.easeOut(duration: 0.25), value: model.showsVideo)
         .task(id: model.request) { await episodes.follow(model.request) }
         // The questions went (Menu, Down, Resume): so does the answer, kept for its moment.
         .onChange(of: model.questionsUp) { _, up in if !up { questions.close() } }
@@ -183,6 +160,25 @@ private struct PlayerContent: View {
             if panelPreview != nil { panelPreview = nil } else { model.back(questions: questions) }
         }
         .onPlayPauseCommand { model.playPause() }
+    }
+
+    private var upNext: UpNextPrompt? {
+        if case .upNext(let prompt) = model.overlay { prompt } else { nil }
+    }
+
+    /// Why there is nothing to watch, once an admin stopped the play or it can't be played.
+    private var ended: PlayerEndState.Kind? {
+        switch model.overlay {
+        case .stopped(let message):
+            .stopped(message: message, line: tvStoppedLine(serverName: serverName),
+                     note: model.stoppedAt.map { tvStoppedNote(at: $0, watchedMs: model.stoppedAtMs) })
+        case .failed(let message):
+            .failed(words: TVCantPlay(error: message, serverName: serverName),
+                    lower: model.lowerQuality,
+                    details: services.auth.user?.isAdmin == true ? message : nil)
+        case .upNext, .stillWatching, nil:
+            nil
+        }
     }
 
     /// A question about this moment: the picture pauses and the answer opens at the side.

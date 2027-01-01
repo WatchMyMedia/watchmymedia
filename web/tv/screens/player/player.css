@@ -1,8 +1,9 @@
 /* The player over the video. The page is see-through while it shows
    (app/surface.ts), so nothing here paints a full-screen background except
-   the shades and the dims. Sizes are the boards' pixels in rem (÷16); text
-   and controls stay inside the safe area. Pause is the burgundy fill; gold is
-   focus, what has played and the seek picture's edge. */
+   the shades and the dims. Sizes are the 1920px page's in rem (÷16); text
+   and controls stay inside the safe area. The controls themselves, which Live
+   TV shares, are in controls.css. Gold is focus, what has played and the seek
+   picture's edge. */
 .pl {
   --pl-plate: rgba(21, 21, 24, .96);
   --pl-track: rgba(255, 255, 255, .28);
@@ -10,31 +11,29 @@
   position: absolute; inset: 0; overflow: hidden; color: var(--text);
 }
 
-/* Shades behind the controls */
-.pl-shade { position: absolute; left: 0; right: 0; pointer-events: none; }
-.pl-shade--top { top: 0; height: 18.75rem; background: linear-gradient(180deg, rgba(0, 0, 0, .82), rgba(0, 0, 0, 0)); }
-.pl-shade--bottom { bottom: 0; height: 32.5rem; background: linear-gradient(0deg, rgba(0, 0, 0, .92) 10%, rgba(0, 0, 0, .6) 55%, rgba(0, 0, 0, 0)); }
-
 /* The title and its line, top left; the clock top right */
 .pl-title { position: absolute; left: var(--safe-x); top: var(--safe-y); right: 30rem; display: flex; align-items: flex-start; gap: 1.5rem; z-index: 1; }
-.pl-title--dim { opacity: .7; }
 .pl-title__text { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
 .pl-title__name { font-size: var(--t-head); font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pl-title__line { font-size: var(--t-label); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-title__line { font-size: var(--t-label); color: var(--over-video); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-clock { position: absolute; right: var(--safe-x); top: var(--safe-y); z-index: 1; font-size: var(--t-label); font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
 /* Recording, while it still records: one of the marks Live TV keeps red. */
 .pl-rec { display: inline-flex; align-items: center; gap: .5rem; height: 2.75rem; margin: .5rem 0 0 .75rem; padding: 0 .875rem; border-radius: .4375rem; background: var(--danger); color: #fff; font-size: var(--t-small); font-weight: 700; white-space: nowrap; flex: none; }
 .pl-dot { width: .625rem; height: .625rem; border-radius: 50%; background: currentColor; flex: none; }
 .pl-dot--live { width: .875rem; height: .875rem; color: var(--danger-line); }
 
-/* The foot: the time over the bar, then the buttons */
+/* The foot: the time over the bar, then the controls */
 .pl-foot { position: absolute; left: var(--safe-x); right: var(--safe-x); bottom: var(--safe-y); z-index: 1; }
-.pl-scrub { position: relative; }
+.pl-scrub { position: relative; transition: opacity 150ms linear; }
+.pl-foot--back > .pl-scrub { opacity: .4; }
+.pl-foot[data-beside] > .pl-scrub, .pl-foot[data-beside] > .pc-row > .pc:not(.pc--open) { opacity: .22; }
+/* The last row leaves its ring inside the safe area. */
+.pl-foot > .pc-row:last-child { margin-bottom: .875rem; }
 .pl-scrub__line { display: flex; justify-content: space-between; align-items: baseline; gap: 2rem; font-size: var(--t-body); white-space: nowrap; }
 .pl-scrub__time { font-weight: 600; font-variant-numeric: tabular-nums; }
 .pl-scrub__left { color: var(--text-2); }
 .pl-scrub__left b { font-weight: 600; }
-.pl-scrub__left span { margin-left: 1.125rem; color: var(--muted); }
+.pl-scrub__left span { margin-left: 1.125rem; color: var(--over-video); }
 .pl-scrub__track { position: relative; height: .75rem; margin-top: 1.125rem; border-radius: .375rem; background: var(--pl-track); }
 .pl-scrub__track > span { position: absolute; top: 0; height: 100%; }
 .pl-scrub__played { left: 0; border-radius: .375rem; background: var(--accent); }
@@ -49,46 +48,32 @@
 .pl-scrub__track > .pl-scrub__mark { top: -.1875rem; bottom: -.1875rem; height: auto; width: .3125rem; margin-left: -.125rem; background: var(--ground); }
 .pl-scrub__track > .pl-scrub__chapter { top: -.3125rem; bottom: -.3125rem; height: auto; border-radius: .3125rem; background: rgba(255, 255, 255, .4); overflow: hidden; }
 .pl-scrub__chapter > b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
-/* With LG's pointer showing, the bar is taller, to point at. */
-.tv-pointer .pl-scrub__track { height: 1.25rem; border-radius: .625rem; }
-.tv-pointer .pl-scrub__track > .pl-scrub__thumb { top: -.5rem; }
+/* The remote's pointer (LG) has 40px of the bar to point at, unseen. */
+.tv-pointer .pl-scrub__track::before { content: ""; position: absolute; left: 0; right: 0; top: -.875rem; bottom: -.875rem; }
 
-/* Seeking: the picture with a gold edge and the time you would land on, above the target. */
+/* Seeking: the picture with a gold edge and the time you would land on, above the target. Its height comes from the
+   tile's shape (--tall, height over width): the oldest TVs have no aspect-ratio. */
 .pl-seek { position: absolute; bottom: 5.25rem; left: clamp(0rem, calc(var(--at) - 11.5rem), calc(100% - 23rem)); width: 23rem; display: flex; flex-direction: column; align-items: center; gap: .75rem; pointer-events: none; }
 .pl-seek--bare { left: clamp(0rem, calc(var(--at) - 5rem), calc(100% - 10rem)); width: 10rem; }
-.pl-seek__frame { width: 23rem; border-radius: var(--radius); border: .1875rem solid var(--accent); background-color: var(--surface-2); background-repeat: no-repeat; box-shadow: var(--focus-shadow); }
+.pl-seek__frame { width: 23rem; height: calc(23rem * var(--tall)); flex: none; border-radius: var(--radius); border: .1875rem solid var(--accent); background-color: var(--surface-2); background-repeat: no-repeat; box-shadow: var(--focus-shadow); }
 .pl-seek__when { font-size: var(--t-head); font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 .125rem .75rem rgba(0, 0, 0, .8); }
 .pl-seek--chapters { width: 30rem; }
 .pl-seek__chapter { display: block; max-width: 100%; box-sizing: border-box; padding: .375rem 1rem; border-radius: .625rem; background: rgba(0, 0, 0, .8); font-size: 1.75rem; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-seek__line { display: flex; align-items: center; justify-content: center; gap: .875rem; width: 23rem; }
 .pl-seek--bare .pl-seek__line { width: auto; }
 .pl-seek__step--chapter { color: var(--accent); border-color: var(--accent); }
-.pl-hints { display: flex; align-items: center; gap: 2.25rem; margin-top: 1.875rem; font-size: var(--t-small); color: var(--muted); white-space: nowrap; }
-.pl-hints > span { display: inline-flex; align-items: center; gap: .75rem; }
+/* Between the time and what is left. A long chapter's name gives way at its end; the keys and the other hints never do. */
+.pl-hints { position: absolute; left: 9rem; right: 24rem; top: .1875rem; display: flex; align-items: center; justify-content: center; gap: 2.25rem; font-size: var(--t-small); color: var(--over-video); white-space: nowrap; overflow: hidden; }
+.pl-hints > span { display: inline-flex; align-items: center; gap: .75rem; flex: none; }
+.pl-hints > .pl-hints__chapter { flex: 0 1 auto; min-width: 0; }
+.pl-hints__chapter > .tv-kbd { flex: none; }
+.pl-hints__chapter > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
-/* The buttons: Back 10, Pause and Forward 10, then the panels' */
-.pl-row { display: flex; align-items: center; gap: 1.5rem; margin-top: 2.125rem; }
-.pl-row__fill { flex: 1; }
-.pl-btn { display: inline-flex; align-items: center; justify-content: center; gap: .875rem; height: var(--button-h); padding: 0 2.125rem; border-radius: 2.375rem; flex: none;
-  background: var(--quiet); border: 2px solid var(--line-3); color: var(--text); font-size: var(--t-button); font-weight: 600; white-space: nowrap; transition: transform var(--focus-time) ease-out; }
-.pl-btn svg { width: 1.75rem; height: 1.75rem; flex: none; }
-.pl-btn small { font-size: var(--t-button); font-weight: 500; color: var(--muted); }
-.pl-btn--round, .pl-btn--big { position: relative; }
-.pl-btn--round { width: var(--button-h); padding: 0; }
-.pl-btn--round svg { width: 2rem; height: 2rem; }
-.pl-btn--big { width: 6.5rem; height: 6.5rem; padding: 0; border-radius: 50%; background: var(--brand); border-color: var(--brand-line); }
-.pl-btn--big svg { width: 2.5rem; height: 2.5rem; }
-.pl-btn:focus { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); transform: scale(var(--grow-button)); box-shadow: var(--focus-shadow); }
-.pl-btn.tv-pressed { transform: scale(1); }
-.pl-footline { margin-top: 1.125rem; font-size: var(--t-small); color: var(--muted); }
+.pl-footline { position: relative; margin-top: 1.125rem; font-size: var(--t-small); color: var(--over-video); }
 
 /* Skip, and a recording at now */
-.pl-skip-host, .pl-atnow { position: absolute; right: var(--safe-x); bottom: 19rem; z-index: 2; }
-.pl-skip { position: relative; display: inline-flex; align-items: center; height: var(--button-h); padding: 0 2.125rem; border-radius: 2.375rem; overflow: hidden; background: var(--quiet-glass); border: 2px solid var(--line-3); font-size: var(--t-button); font-weight: 600; transition: transform var(--focus-time) ease-out; }
-.pl-skip__fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255, 182, 18, .45); transition: width 250ms linear; }
-.pl-skip__label { position: relative; display: inline-flex; align-items: center; gap: .75rem; }
-.pl-skip svg { width: 1.75rem; height: 1.75rem; }
-.pl-skip:focus { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); transform: scale(var(--grow-button)); box-shadow: var(--focus-shadow); background: var(--quiet); }
+.pl-skip, .pl-atnow { position: absolute; right: var(--safe-x); bottom: 20rem; z-index: 2; }
+.pl-skip { right: calc(var(--safe-x) + .625rem); }
 .pl-atnow { display: inline-flex; align-items: center; gap: .75rem; padding: .875rem 1.5rem; border-radius: var(--radius-m); background: var(--pl-plate); border: 2px solid var(--line-3); font-size: var(--t-label); font-weight: 500; }
 
 /* Starting, buffering, and the note that takes no focus */
@@ -97,7 +82,7 @@
 .pl-wait { pointer-events: none; top: 26.25rem; }
 .pl-start::before { content: ""; position: fixed; inset: 0; z-index: -1; background: rgba(0, 0, 0, .62); }
 .pl-start__spin, .pl-wait__spin { width: 5.25rem; height: 5.25rem; border-width: .5rem; border-top-color: var(--text); }
-.pl-start .tv-btn { margin-top: 1.125rem; }
+.pl-start .pc { margin-top: 1.125rem; }
 .pl-note-host { position: absolute; left: 0; right: 0; top: 10rem; display: flex; justify-content: center; pointer-events: none; z-index: 2; }
 .pl-note { display: inline-flex; align-items: center; gap: .875rem; min-height: 4.5rem; padding: .75rem 1.75rem; border-radius: var(--radius-m); background: var(--pl-plate); border: 2px solid var(--line-3); font-size: var(--t-button); font-weight: 500; box-shadow: 0 .75rem 2.5rem rgba(0, 0, 0, .45); }
 .pl-note svg { width: 1.75rem; height: 1.75rem; color: var(--accent); flex: none; }
@@ -108,12 +93,13 @@
 .pl-cues--top { top: 4.5rem; bottom: auto; }
 /* Beside the open Audio and subtitles panel, over its dim (a portal, above the scrim). */
 .pl-cues--beside { position: fixed; z-index: 22; left: var(--safe-x); right: calc(var(--panel-w) + 3rem); bottom: 4.5rem; }
+.pl-cues--beside.pl-cues--raised { bottom: 18rem; }
 .pl-cues--beside.pl-cues--top { top: 4.5rem; bottom: auto; }
 .pl-cue { display: flex; flex-direction: column; align-items: center; gap: .08em; line-height: 1.3; font-weight: 500; }
 .pl-cue__line { padding: .06em .4em; border-radius: .2em; background: rgba(0, 0, 0, .72); color: #fff; text-shadow: 0 0 .15em rgba(0, 0, 0, .9); white-space: pre-wrap; }
 
 /* Up next, bottom right while the credits roll */
-.pl-credits { position: absolute; left: var(--safe-x); bottom: var(--safe-y); max-width: 60rem; z-index: 1; font-size: var(--t-label); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-credits { position: absolute; left: var(--safe-x); bottom: var(--safe-y); max-width: 60rem; z-index: 1; font-size: var(--t-label); color: var(--over-video); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-next { position: absolute; right: var(--safe-x); bottom: var(--safe-y); z-index: 2; width: 40rem; padding: 2rem; border-radius: 1.5rem; background: var(--pl-plate); border: 2px solid #34343a; }
 .pl-next__body { display: flex; align-items: flex-start; gap: 1.5rem; margin-top: 1.125rem; }
 .pl-next__art { position: relative; width: 15rem; height: 8.4375rem; flex: none; border-radius: var(--radius); overflow: hidden; background: radial-gradient(120% 80% at 20% 0%, rgba(255, 255, 255, .10), transparent 55%), linear-gradient(165deg, var(--surface-3), var(--ground-deep)); }
@@ -121,15 +107,14 @@
 .pl-next__text { min-width: 0; }
 .pl-next__title { font-size: var(--t-head); font-weight: 600; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pl-next__line { margin-top: .375rem; font-size: var(--t-label); color: var(--muted); }
-.pl-next__actions { margin-top: 1.75rem; }
-
-/* Still watching, an administrator's stop, a failure: a dialog over the dimmed video */
-.pl-prompt-host { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: rgba(0, 0, 0, .62); }
-.tv-dialog.pl-prompt { width: 65rem; }
+.pl-next__actions { margin-top: 1.75rem; gap: 1.25rem; }
 
 /* The panels: the kit's SidePanel */
 .pl-panel .tv-panel__body { gap: 0; }
+/* The rows, and a page opened inside the panel coming in where they were; the page leaving lies over them. */
+.pl-panel__pages { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .pl-panel__list { flex: 1 1 auto; min-height: 0; }
+.pl-panel__list.pc-leaving { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
 .pl-panel__rows { display: flex; flex-direction: column; gap: .25rem; padding: .25rem 0 .5rem; }
 .pl-panel__heading { margin: 1rem 0 .5rem; font-size: var(--t-label); font-weight: 500; color: var(--muted); }
 .pl-panel__heading:first-child { margin-top: 0; }
@@ -185,8 +170,5 @@
 .pl-ep__line { font-size: var(--t-small); color: var(--muted); }
 
 /* The pointer's Back, before the title (LG): the Magic Remote's own Back works as ever. */
-.tv-pointer .pl-back { display: flex; }
-.pl-back { position: absolute; left: var(--safe-x); top: var(--safe-y); z-index: 2; width: 4.75rem; height: 4.75rem; align-items: center; justify-content: center;
-  border-radius: 50%; border: 0.125rem solid var(--line-2); background: var(--raised); color: var(--text); }
-.pl-back svg { width: 2.125rem; height: 2.125rem; }
-.tv-pointer .pl-title { left: calc(var(--safe-x) + 6.25rem); }
+.pl-back { position: absolute; left: var(--safe-x); top: var(--safe-y); z-index: 2; }
+.tv-pointer .pl-title { left: calc(var(--safe-x) + 6.75rem); }

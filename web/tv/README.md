@@ -128,7 +128,8 @@ The screens:
   Notify me, Delete episode for admins); YouTube trailers inside the app.
 - The player for files, recordings and trailer files: the controls, held
   seeking with thumbnails, Skip, the Next episode card, Still watching, the
-  Audio, Subtitles and Quality panels, Episodes, the administrator's stop.
+  Audio and subtitles panel, Quality's menu with Stream details, Episodes, the
+  administrator's stop.
   A file's chapters (from servers at API level 45) are marks on the bar, with
   the chapter's name over the seek thumbnail, and a held seek stops for half a
   second at each chapter's start, where letting go plays from it.
@@ -181,6 +182,8 @@ LG TV**, so everything below that a TV decides is a claim to check there.
   a More button (its Hold OK actions), Home's focused row has buttons beside
   its name that move a row up or down and a click on the next row brings it
   up, and the player and the guide over the live picture have a Back button.
+  The player's controls have more to point at than they draw, 96px high with
+  no gaps, and a click outside Quality's menu closes it.
   Over the player's bar, the pointer shows the picture, the time and the
   chapter under it, and a click plays from there.
 - **The TV's own calls** (`platform/lg/webos.ts`), made through the system

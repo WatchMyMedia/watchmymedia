@@ -195,7 +195,9 @@
 /* The guide over the picture: a layer of the player, without the menu or tabs. */
 .live-tabs--over { left: var(--safe-x); top: var(--safe-y); right: calc(var(--safe-x) + 35rem); }
 .live-tabs__title { margin-right: 1.625rem; font-size: var(--t-head); font-weight: 700; white-space: nowrap; }
-.live-tabs__back { width: 4rem; height: 4rem; margin-right: .875rem; }
+.live-tabs__back { position: relative; align-items: center; justify-content: center; flex: none; width: 4rem; height: 4rem; margin-right: .875rem; border: 2px solid var(--line-3); border-radius: 50%; background: var(--quiet); color: var(--text); }
+.live-tabs__back > svg { width: 1.75rem; height: 1.75rem; }
+.tv-pointer .live-tabs__back { display: inline-flex; }
 .live-guide--over .live-hero { left: var(--safe-x); width: 72rem; }
 .live-guide--over .live-guide__grid { left: var(--safe-x); width: 108rem; --live-track-w: 87.25rem; }
 

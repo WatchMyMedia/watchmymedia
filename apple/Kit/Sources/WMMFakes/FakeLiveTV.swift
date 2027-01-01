@@ -278,6 +278,9 @@ public final class FakeLivePlaybackController: LivePlaybackController {
     /// channel until ``finishChange()``, ``failChange(reason:backPlaying:)``
     /// or Stay, for screenshots and UI checks.
     public var holdsChanges = false
+    /// `-liveRetryFails`: why a channel tried again after it failed fails once
+    /// more, a moment later; nil when it plays.
+    public var failsAgain: String?
     /// The old channel's state during a held change.
     private var before: LivePlayerState?
     public init(automatic: Bool = false) { self.automatic = automatic }
@@ -294,6 +297,13 @@ public final class FakeLivePlaybackController: LivePlaybackController {
         } else {
             before = nil
             readFakeTracks()
+        }
+        if previous.status == .error, let failsAgain {
+            state.status = .tuning
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                showError(reason: failsAgain)
+            }
         }
     }
     public func showSubtitles(_ choice: LiveSubtitleChoice) {

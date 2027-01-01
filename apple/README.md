@@ -295,7 +295,12 @@ xcrun simctl launch <udid> media.watchmy.client -fakes -open 'watchmymedia://sho
 Its player takes these too, on the fakes and in debug builds
 (`TV/Screens/Player/PlayerLaunchArguments.swift`): `-playerSeek 2970000`
 (the Next Episode card), `-playerSubtitle s4`, `-playerStillWatching`,
-`-playerStopped` and `-playerError`, after `-open watchmymedia://play/9101`.
+`-playerStopped` and `-playerError` (both together: the play fails, then an
+admin stops it), after `-open watchmymedia://play/9101`;
+`-playerSlowMotion 20`, in Live TV too, makes what comes and goes over the
+picture take 20 times as long, to press in the middle of it or look at it
+(the Next Episode card slides in from `-playerSeek 2964000`, before the
+credits; at them it is there from the start).
 The fakes have no video, so the system player runs empty over the backdrop,
 with the title, the episode and when it would end where the system's title
 view draws them: Skip, Up next and the prompts show, but not the transport
@@ -1324,7 +1329,8 @@ says whose key is used and which of them are on.
   touch surface, while nothing of the system's is up, to pull the questions
   out along the top: a gold sparkle and "Ask about this moment", then the
   three questions and Ask something else…, which opens tvOS's keyboard
-  screen. Nothing shows at the top before Up, focus opens on Who (or the
+  screen, all of them words with no box, on a shade, until one has focus.
+  Nothing shows at the top before Up, focus opens on Who (or the
   question asked last), so Who is two presses from watching and Ask
   something else… five, and Down or Menu folds them away again. AVKit uses
   Down, Left, Right and Select, and has no use for Up
@@ -1803,7 +1809,10 @@ Debug fake states add `-liveStillWatching`, `-livePauseExpired`, `-liveBusy`,
 `-liveTakeover` (a recording needs the tuner in 2 minutes) or `-liveTakenOver`
 (stopped for a recording). `-liveChanging` holds a change to the next channel
 while it tunes, and `-liveFailedChange` fails it with the old channel playing
-(on Apple TV, `-liveNoSignal` gives the first channel no signal). `-liveGuide`
+(on Apple TV, `-liveNoSignal` gives the first channel no signal,
+`-liveUnanswered` asks Still watching a moment in and stops the channel when
+nobody answers, and `-liveRetryFails` beside `-liveBusy` fails Try again too).
+`-liveGuide`
 opens the guide as Guide does: the player's own on iPhone, the Live TV tab's
 with the channel kept on iPad, and on Apple TV the guide over the picture. On iPhone `-liveChannels` opens
 the Channels panel and `-liveLandscape` turns the phone on its side, as Full
@@ -2381,7 +2390,15 @@ brand views and the QR code in `WMMUI`. The two targets share no files.
   last tab is the account). Focus is the system's look with nothing drawn
   around it: buttons, chips and rows grow and turn white (`TVButtonStyle`,
   `TVChipStyle`, `TVListRowStyle`) and cards lift and catch the light
-  (`focusLift`, `FocusSheen`), drawn from `isFocused`. Gold marks what is
+  (`focusLift`, `FocusSheen`), drawn from `isFocused`. Over a playing
+  picture a button is only its words until it has focus
+  (`TVPlayerButtonStyle`, and `TVSheetRow` with `rest: .bare`), with a black
+  shade behind them that a test holds to 4.5:1 over a white picture
+  (`PlayerTopShade` in the Kit), and the one main action keeps its burgundy.
+  What the app draws there comes and goes in a `PlayerPieceLayer`: it fades,
+  what says `slidesWithPiece()` inside it slides a short way unless Reduce
+  Motion is on (`PlayerPiece` in the Kit has the distances and times), and on
+  its way out it takes no press. Gold marks what is
   chosen (a chip's edge, a check mark, the selected tab's title), progress and
   badges; burgundy fills the main button. A row of cards is a `ShelfRow`, a
   focus section that remembers its focused card. Every row of cards shows

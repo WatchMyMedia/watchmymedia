@@ -37,6 +37,10 @@
   --brand-busy-line: #5a2a2a;
   --accent: #ffb612;
   --accent-soft: rgba(255, 182, 18, .14);
+  /* Over the video: a control whose menu or panel is open, and Skip's seconds. */
+  --accent-tint: rgba(255, 182, 18, .16);
+  --accent-rim: rgba(255, 182, 18, .6);
+  --accent-wash: rgba(255, 182, 18, .35);
   --on-accent: #0f0f10;
   --warn: #fb923c;
   --warn-ground: #24180f;
@@ -49,6 +53,8 @@
   --text-2: #e4e4e8;
   --text-3: #d8d8dc;
   --muted: #b8b8bd;
+  /* Quiet words on the picture itself, where --muted is too dark: a line under a title, an hour, a hint. */
+  --over-video: var(--text-3);
   --faint: #9a9aa2;
   --dim: #7c7c85;
   --quiet: #26262b;

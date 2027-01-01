@@ -12,16 +12,9 @@ import media.watchmy.client.model.SceneAsk
 import media.watchmy.client.presentation.player.SceneViewModel
 import media.watchmy.client.model.at
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,13 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -67,13 +60,14 @@ import media.watchmy.client.model.PlayerEvent
 import media.watchmy.client.model.PlayerStatus
 import media.watchmy.client.model.PlayerUiState
 import media.watchmy.client.model.SubtitleRequestMode
+import media.watchmy.client.model.seasonName
 import media.watchmy.client.model.tracks
 import media.watchmy.client.presentation.player.PlayerEpisodesViewModel
 import media.watchmy.client.presentation.player.PlayerViewModel
 import media.watchmy.client.tv.components.PanelWidth
+import media.watchmy.client.tv.components.PointerShield
 import media.watchmy.client.tv.components.SafeX
 import media.watchmy.client.tv.components.SafeY
-import media.watchmy.client.tv.components.TvClock
 import media.watchmy.client.ui.LocalAppServices
 import media.watchmy.client.ui.components.Artwork
 import media.watchmy.client.ui.components.CaptionLook
@@ -193,6 +187,9 @@ private class PlayerFocus(val root: FocusRequester) {
     val openers = PickerSection.entries.associateWith { if (it.panel == PickerSection.Audio) tracksButton else FocusRequester() }
     val episodes = FocusRequester()
 
+    /** Where Quality's button is, which its menu opens from. */
+    val quality = ControlAnchor()
+
     /** The first question about the scene; the answer's Resume; the keyboard's first key for one's own question. */
     val questions = FocusRequester()
     val sceneResume = FocusRequester()
@@ -272,6 +269,23 @@ private fun PlayerContent(
     // For the keys and the questions' fold, which run in callbacks made by an earlier composition.
     val skipShownNow by rememberUpdatedState(skipShown)
     val chromeVisible = controlsVisible && overlay == Overlay.None
+    // What was opened from one of the buttons, which stay up under it.
+    val section = picker
+    val opened = when {
+        overlay == Overlay.Picker && section != null && pickerOpenedFromControls -> OpenedFrom(
+            focus.openers.getValue(section),
+            edge = when (section) {
+                PickerSection.Quality -> Dp.Unspecified
+                PickerSection.Info -> ScreenWidth - WidePanelWidth
+                PickerSection.Audio, PickerSection.Subtitles -> ScreenWidth - PanelWidth
+            },
+        )
+        overlay == Overlay.Episodes && episodesOpenedFromControls -> OpenedFrom(focus.episodes, edge = ScreenWidth - PanelWidth)
+        else -> null
+    }
+    val controlsUp = chromeVisible || opened != null
+    // The subtitles' timing has focus in Audio & subtitles, whose dim lightens then.
+    var timingFocused by remember { mutableStateOf(false) }
     // The questions fold with the controls, whatever took them away: an answer, a panel, the controls hiding.
     LaunchedEffect(chromeVisible) { if (!chromeVisible) questionsOpen = false }
 
@@ -363,7 +377,8 @@ private fun PlayerContent(
             PickerSection.Subtitles -> if (offersSubtitles(tracks)) section else if (tracks.audio.isNotEmpty()) PickerSection.Audio else return
             PickerSection.Audio -> if (tracks.audio.isNotEmpty()) section else if (offersSubtitles(tracks)) PickerSection.Subtitles else return
         }
-        pickerOpenedFromControls = controlsVisible && area == FocusArea.Buttons
+        // Quality's menu belongs to its button, which is the only way to it: it always goes back there.
+        pickerOpenedFromControls = section == PickerSection.Quality || (controlsVisible && area == FocusArea.Buttons)
         picker = start
         shell.wanted = focus.picker.getValue(start)
     }
@@ -599,7 +614,7 @@ private fun PlayerContent(
     // Kept across the state's updates (the countdowns, the Skip button's fill), so the buttons skip recomposing.
     val chromeFocus = remember(skipShown, sceneOffered) {
         ChromeFocus(
-            skip = if (skipShown) focus.skip else null, scrubber = focus.scrubber, playPause = focus.playPause, openers = focus.openers, episodes = focus.episodes,
+            skip = if (skipShown) focus.skip else null, scrubber = focus.scrubber, playPause = focus.playPause, openers = focus.openers, episodes = focus.episodes, quality = focus.quality,
             questions = if (sceneOffered) focus.questions else null,
         )
     }
@@ -662,120 +677,118 @@ private fun PlayerContent(
         focusKeys = arrayOf<Any?>(controlsVisible, overlay, skipShown),
         onFocusChanged = { if (it.isFocused || !it.hasFocus) area = FocusArea.Root },
     ) {
+        val prompt = overlay == Overlay.StillWatching || overlay == Overlay.Message
         // Audio & subtitles from the right: the cues move left of it, above its dim, where the timing can be seen.
-        val cuesBesidePanel = overlay == Overlay.Picker && picker?.panel == PickerSection.Audio
-        VideoLayer(controller, state, imageUrl, raisedSubtitles = chromeVisible || overlay == Overlay.UpNext, cues = !cuesBesidePanel)
+        val cuesBesidePanel = overlay == Overlay.Picker && section?.panel == PickerSection.Audio
+        VideoLayer(controller, state, imageUrl, raisedSubtitles = controlsUp || overlay == Overlay.UpNext, cues = !cuesBesidePanel)
+        ScreenDim(
+            when (overlay) {
+                Overlay.None, Overlay.UpNext -> 0f
+                Overlay.Picker -> pickerDim(section, timingFocused)
+                Overlay.Episodes, Overlay.Scene -> PANEL_DIM
+                Overlay.StillWatching, Overlay.Message -> PROMPT_DIM
+            },
+        )
 
-        AnimatedVisibility(chromeVisible, Modifier.fillMaxSize(), enter = fadeIn(tween(150)), exit = fadeOut(tween(250))) {
-            Box(Modifier.fillMaxSize()) { PlayerChrome(state, shownMs, readProgress, chromeFocus, chromeActions, seek, episodes = episodeList?.playingCode?.takeIf { episodeList.available }, questions = questionsRow) }
+        // What is playing and the clock stay up over everything that opens; the buttons stay under what one of them opened.
+        PlayerChrome(
+            state, shownMs, readProgress, chromeFocus, chromeActions, seek,
+            episodes = episodeList?.playingSeason?.let(::seasonName),
+            // An answer has the questions of its own, and a prompt is about something else.
+            questions = questionsRow.takeIf { overlay != Overlay.Scene && !prompt },
+            asking = questionsOpen,
+            shown = ChromeShown(title = chromeVisible || overlay != Overlay.None, controls = controlsUp, foot = controlsUp || overlay == Overlay.UpNext || overlay == Overlay.Scene),
+            opened = opened,
+            titleEnd = if (overlay == Overlay.Scene) WidePanelWidth + 48.dp else SafeX,
+        )
+        if (opened != null) PointerShield(Modifier.fillMaxSize())
+        if (cuesBesidePanel) VideoCues(controller, state, raised = controlsUp, besidePanel = true)
+
+        Sliding(state.skip?.takeIf { skipShown }, Slide.Skip, Modifier.align(Alignment.TopEnd).padding(top = SkipTop, end = ControlsEnd)) { skip ->
+            SkipButton(
+                skip,
+                onClick = { controller.skip() },
+                modifier = Modifier
+                    .focusRequester(focus.skip)
+                    .onFocusChanged { if (it.isFocused) area = FocusArea.Skip },
+            )
         }
 
-        // What is playing and the clock stay up over Up next and the panels, as they are over the controls.
-        if (overlay == Overlay.UpNext || overlay == Overlay.Picker || overlay == Overlay.Episodes) {
-            Box(Modifier.fillMaxSize()) {
-                ChromeShades(bottom = false)
-                TitleBlock(state, Modifier.align(Alignment.TopStart).padding(start = SafeX, top = SafeY))
-                TvClock()
-            }
-        }
-
-        val skip = state.skip
-        if (skip != null && skipShown) {
-            Entering(fadeIn(tween(200)), Modifier.align(Alignment.TopEnd).padding(top = SkipTop, end = SafeX)) {
-                SkipButton(
-                    skip,
-                    onClick = { controller.skip() },
-                    modifier = Modifier
-                        .focusRequester(focus.skip)
-                        .onFocusChanged { if (it.isFocused) area = FocusArea.Skip },
-                )
-            }
-        }
-
-        val upNext = state.upNext
-        if (upNext != null && overlay == Overlay.UpNext) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(460.dp).background(Brush.verticalGradient(listOf(Color.Transparent, UpNextShade))))
-            Entering(fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 4 }, Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = SafeY)) {
-                NextEpisodeCard(
-                    upNext,
-                    stillUrl = imageUrl(upNext.next.stillPath, ImageSize.W780),
-                    onPlayNow = { controller.playNext() },
-                    onWatchCredits = { controller.watchCredits() },
-                    playFocus = focus.upNext,
-                )
-            }
+        Sliding(state.upNext?.takeIf { overlay == Overlay.UpNext }, Slide.UpNext, Modifier.align(Alignment.BottomEnd).padding(end = SafeX, bottom = SafeY)) { upNext ->
+            NextEpisodeCard(
+                upNext,
+                stillUrl = imageUrl(upNext.next.stillPath, ImageSize.W780),
+                onPlayNow = { controller.playNext() },
+                onWatchCredits = { controller.watchCredits() },
+                playFocus = focus.upNext,
+            )
         }
 
         if (state.status == PlayerStatus.Loading || state.status == PlayerStatus.Buffering) Spinner(Modifier.align(Alignment.Center))
 
         // Automatic's note: over the video, with or without the controls, and never focused.
-        val note = state.note
-        if (note != null && overlay != Overlay.Picker && overlay != Overlay.Episodes && overlay != Overlay.Message) {
-            Entering(fadeIn(tween(200)), Modifier.align(Alignment.TopCenter).padding(top = 150.dp)) {
-                AutoNote(note)
-            }
-        }
+        val note = state.note?.takeIf { (overlay != Overlay.Picker || section == PickerSection.Quality) && overlay != Overlay.Episodes && overlay != Overlay.Message }
+        Sliding(note, Slide.Fade, Modifier.align(Alignment.TopCenter).padding(top = 150.dp)) { AutoNote(it) }
 
         val error = state.error
         if (error != null && state.status != PlayerStatus.Error && overlay != Overlay.Message) {
             ErrorBanner(error, Modifier.align(Alignment.TopCenter).padding(top = 150.dp))
         }
 
-        val open = picker
-        if (overlay == Overlay.Picker && open != null) {
-            if (open == PickerSection.Info) {
-                Entering(fadeIn(tween(180))) {
-                    PlaybackInfoPanel(state.tracks, serverName, readProgress, closeFocus = focus.picker.getValue(PickerSection.Info), onClose = ::closePicker)
-                }
-            } else {
-                Entering(fadeIn(tween(180))) {
-                    PickerSheet(
-                        state.tracks, open, focus.picker, onChoose = { choose(controller, it) }, extras = pickerExtras(controller, admin),
-                        choosing = soundChoice, onChoosing = { soundChoice = it },
-                    )
-                }
-                if (cuesBesidePanel) VideoCues(controller, state, raised = false, besidePanel = true)
-            }
+        // One at a time: Quality's menu over its button, the others from the right.
+        Sliding(Unit.takeIf { overlay == Overlay.Picker && section == PickerSection.Quality }, Slide.Menu) {
+            QualityMenu(
+                remember(state.tracks) { qualityRows(state.tracks) },
+                focus.quality,
+                focus.picker.getValue(PickerSection.Quality),
+                onChoose = { choose(controller, it) },
+                // Every choice here is kept for this TV, as the TV's own Settings keep it.
+                notes = QualityNotes,
+            )
+        }
+        Sliding(Unit.takeIf { cuesBesidePanel }, Slide.Panel) {
+            PickerSheet(
+                state.tracks, focus.picker, onChoose = { choose(controller, it) }, extras = pickerExtras(controller, admin),
+                choosing = soundChoice, onChoosing = { soundChoice = it }, onTimingFocus = { timingFocused = it },
+            )
+        }
+        Sliding(Unit.takeIf { overlay == Overlay.Picker && section == PickerSection.Info }, Slide.Panel) {
+            PlaybackInfoPanel(state.tracks, serverName, readProgress, closeFocus = focus.picker.getValue(PickerSection.Info), onClose = ::closePicker)
         }
 
-        // The answer at the side, over the paused picture, with what is playing and where it paused beside it.
-        if (overlay == Overlay.Scene) {
-            Entering(fadeIn(tween(180))) {
-                if (typing) SceneTypePanel(typed, focus.sceneKeys, onAsk = { askScene(SceneQuestion.Own, typed.text.toString()) })
-                else SceneAnswerPanel(scene, focus.sceneResume, sceneCalls)
-            }
-            // Over the panel's dim, so they read as clearly as over the controls.
-            Box(Modifier.fillMaxSize().padding(end = WidePanelWidth)) {
-                ChromeShades(bottom = false)
-                TitleBlock(state, Modifier.align(Alignment.TopStart).padding(start = SafeX, top = SafeY, end = 48.dp))
-                scene.asked?.let { PausedAt(scenePausedAt(it.positionMs), Modifier.align(Alignment.BottomStart).padding(start = SafeX, bottom = SafeY)) }
-            }
+        // The answer at the side, over the paused picture, with where it paused beside it.
+        Sliding(Unit.takeIf { overlay == Overlay.Scene }, Slide.Panel) {
+            if (typing) SceneTypePanel(typed, focus.sceneKeys, onAsk = { askScene(SceneQuestion.Own, typed.text.toString()) })
+            else SceneAnswerPanel(scene, focus.sceneResume, sceneCalls)
+        }
+        Sliding(scene.asked?.takeIf { overlay == Overlay.Scene }, Slide.Fade, Modifier.align(Alignment.BottomStart).padding(start = SafeX, bottom = SafeY)) {
+            PausedAt(scenePausedAt(it.positionMs))
         }
 
-        if (overlay == Overlay.Episodes && episodeList != null && episodes != null) {
-            Entering(fadeIn(tween(180))) {
-                EpisodesPanel(
-                    episodeList, episodesFocus, imageUrl,
-                    positionMinutes = { minutesIn },
-                    onSeason = episodes::selectSeason,
-                    onPlay = ::playEpisode,
-                    onRetry = episodes::retry,
-                )
-            }
+        Sliding(episodeList?.takeIf { overlay == Overlay.Episodes }, Slide.Panel) { list ->
+            EpisodesPanel(
+                list, episodesFocus, imageUrl,
+                positionMinutes = { minutesIn },
+                onSeason = { episodes?.selectSeason(it) },
+                onPlay = ::playEpisode,
+                onRetry = { episodes?.retry() },
+            )
         }
 
-        if (overlay == Overlay.StillWatching || overlay == Overlay.Message) {
+        val asked = rememberReveal(prompt, Slide.Prompt)
+        Revealed(asked) {
             val problem = problemOf(state, serverName, progress.value.positionMs)
             if (problem != null) {
                 ProblemFor(
                     problem,
-                    state,
+                    state.title,
                     retries = retries,
                     firstFocus = focus.prompt,
                     onRetry = ::retry,
                     onLeave = ::finishMessage,
                     onKeepWatching = { controller.answerStillWatching(true) },
                     onStopWatching = { controller.answerStillWatching(false) },
+                    modifier = Modifier.rising(asked),
                 )
             }
         }
@@ -783,9 +796,11 @@ private fun PlayerContent(
 }
 
 /** Where Skip intro sits: at the right, over the scrubber. */
-private val SkipTop = 720.dp
+private val SkipTop = 716.dp
 
-private val UpNextShade = Color(0xE6070708)
+private val ScreenWidth = MOCKUP_WIDTH.dp
+
+private val QualityNotes = listOf("Lower it if the picture keeps stopping.", "Your choice becomes this TV’s default.")
 
 /**
  * The problem screen for [problem], with its buttons: Try again and Stop for
@@ -796,15 +811,17 @@ private val UpNextShade = Color(0xE6070708)
 @Composable
 private fun ProblemFor(
     problem: Problem,
-    state: PlayerUiState,
+    /** What was playing, for the way back to it. */
+    playing: String,
     retries: Int,
     firstFocus: FocusRequester,
     onRetry: () -> Unit,
     onLeave: () -> Unit,
     onKeepWatching: () -> Unit,
     onStopWatching: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val back = "Back to ${state.title.ifEmpty { "the library" }}"
+    val back = "Back to ${playing.ifEmpty { "the library" }}"
     var countdown by remember { mutableIntStateOf(0) }
     if (problem.kind == ProblemKind.Lost) {
         val retryNow by rememberUpdatedState(onRetry)
@@ -823,7 +840,7 @@ private fun ProblemFor(
         ProblemKind.Stopped -> problem.note to listOf(ProblemButton(back, onLeave))
         ProblemKind.StillWatching -> problem.note to listOf(ProblemButton("Keep watching", onKeepWatching), ProblemButton("Stop", onStopWatching))
     }
-    ProblemScreen(state, problem.title, problem.body, note, buttons, firstFocus)
+    ProblemScreen(problem.title, problem.body, note, buttons, firstFocus, modifier)
 }
 
 private fun overlayFocus(overlay: Overlay, picker: PickerSection?, focus: PlayerFocus, episodes: EpisodesFocus, typing: Boolean = false): FocusRequester? = when (overlay) {

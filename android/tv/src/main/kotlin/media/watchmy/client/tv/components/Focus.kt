@@ -1,5 +1,6 @@
 package media.watchmy.client.tv.components
 
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -13,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -81,10 +83,23 @@ object FocusGrowth {
 
 /** Pressing OK sinks a focused thing a little and thickens its ring, held until the key comes up. */
 internal const val PRESSED_SCALE = 0.98f
-private val PressedRing = 6.dp
+internal val PressedRing = 6.dp
 
 /** The shadow under a focused thing, so it stands off the screen behind it. */
-private val FocusShadow = 24.dp
+internal val FocusShadow = 24.dp
+
+/**
+ * How OK held on a focused thing sinks it: to [scale] in [inMs], and back in
+ * [outMs] once the key comes up.
+ */
+@Immutable
+class PressLook(val scale: Float, val inMs: Int, val outMs: Int = 140) {
+    fun <T> spec(pressed: Boolean): TweenSpec<T> = tween(if (pressed) inMs else outMs)
+
+    companion object {
+        val Default = PressLook(PRESSED_SCALE, inMs = 60)
+    }
+}
 
 /**
  * A D-pad target with the TV's one focus treatment: a 4 dp gold ring 4 dp
@@ -133,9 +148,12 @@ fun FocusableBox(
     growFrom: TransformOrigin = TransformOrigin.Center,
     /** False for things that draw their own focus inside (a card's picture grows, not the card). */
     ring: Boolean = true,
+    /** Its presses, for something outside it that follows them. */
+    interactionSource: MutableInteractionSource? = null,
+    press: PressLook = PressLook.Default,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
+    val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val hasFocus by interaction.collectIsFocusedAsState()
     // A panel opens in a window of its own; what had focus under it keeps it there, but only one thing on the screen
     // may look focused, so focus is drawn only in the window that has it.
@@ -149,10 +167,10 @@ fun FocusableBox(
     val pressed by interaction.collectIsPressedAsState()
     val target = when {
         !focused -> 1f
-        pressed -> PRESSED_SCALE
+        pressed -> press.scale
         else -> focusedScale
     }
-    val scale by animateFloatAsState(target, tween(if (pressed) 60 else 140), label = "focusScale")
+    val scale by animateFloatAsState(target, press.spec(pressed), label = "focusScale")
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     Box(
         modifier

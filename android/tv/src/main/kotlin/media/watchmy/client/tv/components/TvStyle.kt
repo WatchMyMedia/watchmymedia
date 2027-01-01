@@ -48,6 +48,14 @@ object TvPalette {
     /** Second-line grey: lighter than the phone's, so it reads at 3 m. */
     val Muted = Color(0xFFB4B4B4)
 
+    /**
+     * The quiet words that sit right on a playing video, with only a shade
+     * behind them: a time, a key's hint, the show over the episode's title.
+     * Lighter than the greys on the app's own ground, as the picture may be
+     * white, and still quieter than the names, in `WmmColors.Text`.
+     */
+    val OnVideo = Color(0xFFE0E0E0)
+
     /** Hairlines: a panel's edge, a resting card's frame. */
     val Line = Color(0xFF3A3A3F)
 

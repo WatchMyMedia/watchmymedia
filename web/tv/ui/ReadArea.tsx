@@ -78,7 +78,11 @@ export function ReadArea({ id, label, children, className, viewClass, resetKey, 
     }
   }, [])
 
+  // A new one is at its top already: saying so again would lay the whole panel out as it opens.
+  const shown = useRef(resetKey)
   useLayoutEffect(() => {
+    if (shown.current === resetKey) return
+    shown.current = resetKey
     aim.current = null
     if (view.current) view.current.scrollTop = 0
   }, [resetKey])
