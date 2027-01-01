@@ -70,12 +70,19 @@ export const until = (check: () => void) => vi.waitFor(async () => { await act(a
 export const thing = (id: string) => document.querySelector<HTMLElement>(`[data-focus="${id}"]`)
 export const focused = () => (document.activeElement as HTMLElement | null)?.dataset?.focus
 
-/** A key pressed and let go; `held` repeats it before that. */
+/** The browser's next frame, when the player does what it left for it (`screens/player/drawn.ts`). */
+export const frame = () => act(async () => {
+  if (vi.isFakeTimers()) vi.advanceTimersToNextFrame()
+  else await new Promise((drawn) => { requestAnimationFrame(drawn) })
+})
+
+/** A key pressed and let go; `held` repeats it before that. The page is as the next frame shows it. */
 export async function key(name: string, held = 0) {
   const send = (type: string, repeat = false) => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent(type, { key: name, bubbles: true, cancelable: true, repeat }))
   await act(async () => { send('keydown') })
   for (let i = 0; i < held; i++) await act(async () => { send('keydown', true) })
   await act(async () => { send('keyup') })
+  await frame()
 }
 
 /** Focus on `id`, then OK. */
@@ -110,4 +117,64 @@ export function holdMoves(): Moving[] {
 /** The TV asks for less motion. */
 export function askForLessMotion() {
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: query.includes('prefers-reduced-motion: reduce') }) as MediaQueryList)
+}
+
+/** What a script can ask of an element that has the browser style and lay out the page first, if anything has changed since it last did. */
+const ASKS = ['offsetLeft', 'offsetTop', 'offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight', 'scrollTop', 'scrollHeight'] as const
+
+/**
+ * What a press costs: how many times the page is laid out for it beyond the
+ * once a frame that any change takes. That is each time something asks where
+ * a thing is, or gives it focus, after something changed. happy-dom lays
+ * nothing out, so this follows what Chromium does: focus asks first, changes
+ * how two things look, and asks again once every `focusin` listener has run.
+ */
+export function countLayouts(): (name: string) => Promise<number> {
+  let changed = false, count = 0
+  const changes = new MutationObserver(() => { changed = true })
+  changes.observe(document, { attributes: true, childList: true, characterData: true, subtree: true })
+  const ask = () => {
+    if (changes.takeRecords().length) changed = true
+    if (changed) count++
+    changed = false
+  }
+  const page = HTMLElement.prototype
+  const own = (name: string) => {
+    let owner: object = page
+    while (!Object.getOwnPropertyDescriptor(owner, name)) owner = Object.getPrototypeOf(owner) as object
+    return Object.getOwnPropertyDescriptor(owner, name)!
+  }
+  for (const name of ASKS) {
+    const { get } = own(name)
+    vi.spyOn(page, name, 'get').mockImplementation(function (this: HTMLElement) { ask(); return get!.call(this) as never })
+  }
+  for (const name of ['getClientRects', 'getBoundingClientRect', 'scrollIntoView'] as const) {
+    const was = own(name).value as (this: HTMLElement) => never
+    vi.spyOn(page, name).mockImplementation(function (this: HTMLElement) { ask(); return was.call(this) })
+  }
+  const styles = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => { ask(); return styles(el) })
+  const focus = own('focus').value as (this: HTMLElement) => void
+  vi.spyOn(page, 'focus').mockImplementation(function (this: HTMLElement) {
+    ask()
+    changed = document.activeElement !== this
+    ask()
+    focus.call(this)
+    ask()
+  })
+  // The first thing asked in a frame has the page laid out for that frame, which it would be anyway.
+  let spare = 0
+  const nextFrame = window.requestAnimationFrame.bind(window)
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((draw) => nextFrame((at) => {
+    const before = count
+    draw(at)
+    if (spare && count > before) count -= spare--
+  }))
+  return async (name) => {
+    ask()
+    count = 0
+    spare = 1
+    await key(name)
+    return count
+  }
 }

@@ -25,8 +25,8 @@
 /* The foot: the time over the bar, then the controls */
 .pl-foot { position: absolute; left: var(--safe-x); right: var(--safe-x); bottom: var(--safe-y); z-index: 1; }
 .pl-scrub { position: relative; transition: opacity 150ms linear; }
-.pl-foot--back .pl-scrub { opacity: var(--stepped, .4); }
-.pl-foot--side { --stepped: .22; }
+.pl-foot--back > .pl-scrub { opacity: .4; }
+.pl-foot[data-beside] > .pl-scrub, .pl-foot[data-beside] > .pc-row > .pc:not(.pc--open) { opacity: .22; }
 /* The last row leaves its ring inside the safe area. */
 .pl-foot > .pc-row:last-child { margin-bottom: .875rem; }
 .pl-scrub__line { display: flex; justify-content: space-between; align-items: baseline; gap: 2rem; font-size: var(--t-body); white-space: nowrap; }

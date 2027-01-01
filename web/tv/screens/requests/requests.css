@@ -49,7 +49,7 @@
 .requests-tab[aria-selected="true"] .requests-tab__count { background: var(--on-accent); color: var(--accent); }
 
 .requests-list { position: absolute; left: var(--content-left); right: var(--gutter); top: 14.75rem; bottom: 6.5rem; }
-.requests-list .tv-vscroll__track > * + * { margin-top: .625rem; }
+.requests-list .tv-vscroll__track { display: flex; flex-direction: column; gap: .625rem; }
 .req { display: flex; align-items: center; gap: 1.5rem; width: 100%; padding: .75rem 1.125rem; border-radius: var(--radius-m); background: var(--surface); border: 1px solid var(--line); text-align: left; }
 button.req:focus { outline: var(--focus-width) solid var(--accent); outline-offset: calc(-1 * var(--focus-width)); background: var(--surface-2); }
 .req__poster { position: relative; width: 4rem; height: 6rem; border-radius: .5rem; overflow: hidden; flex: none; background: linear-gradient(165deg, var(--ph-a) 0%, var(--ph-b) 100%); }

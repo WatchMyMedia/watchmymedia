@@ -1,5 +1,6 @@
 import { useLayoutEffect } from 'react'
-import { dropLeavingRings, EASING, isArriving, lessMotion, progressOf } from './motion'
+import { onceDrawn } from './drawn'
+import { EASING, isArriving, LEAVING_CLASS, lessMotion, progressOf } from './motion'
 
 // Focus over the video: one gold ring, drawn once, which glides to whatever
 // control has focus. A CSS outline won't do: the oldest TVs draw one with
@@ -25,7 +26,7 @@ const MIDDLE = 100
 
 type Box = { x: number; y: number; w: number; h: number }
 
-/** An element's place in the page before any transform of its own or around it. Reads layout once. */
+/** An element's place in the page before any transform of its own or around it. Ask only `onceDrawn`. */
 export function boxOf(el: HTMLElement): Box {
   const box = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }
   for (let p = el.offsetParent as HTMLElement | null; p; p = p.offsetParent as HTMLElement | null) {
@@ -35,8 +36,8 @@ export function boxOf(el: HTMLElement): Box {
   return box
 }
 
-/** The page's pixels for one of the 1920px page's. */
-export const pagePixel = () => (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16
+/** The page's pixels for one of the 1920px page's, which the whole app is drawn to (tokens.css). */
+export const pagePixel = () => window.innerWidth / 1920
 
 const between = (a: Box, b: Box, t: number): Box => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, w: a.w + (b.w - a.w) * t, h: a.h + (b.h - a.h) * t })
 const same = (a: Box, b: Box) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
@@ -62,46 +63,56 @@ class Ring {
   private gap = 0
   private unit = 0
   private glide?: { from: Box; moves: Animation[] }
+  private following = false
+  private gone = false
   /** The control's words changed, or its neighbours': the ring follows with no glide. */
   private readonly sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.settle()) : undefined
 
   constructor() {
     document.addEventListener('focusin', this.onFocus)
-    if (document.activeElement) this.go(document.activeElement)
+    this.onFocus()
   }
 
   dispose() {
+    this.gone = true
     document.removeEventListener('focusin', this.onFocus)
     this.sizes?.disconnect()
     this.stop()
     this.el?.remove()
   }
 
-  private onFocus = (e: FocusEvent) => this.go(e.target as Element)
+  /** Focus moved. Changing anything while it is still being given would have the browser lay the page out again, so the ring follows in the next frame. */
+  private onFocus = () => {
+    if (this.following) return
+    this.following = true
+    onceDrawn(() => {
+      this.following = false
+      return this.gone ? undefined : this.follow(document.activeElement as HTMLElement | null)
+    })
+  }
 
-  private go(target: Element) {
-    const spot = target.matches(CONTROL) ? [...target.parentElement!.children].find((c) => c.classList.contains('pc-spot')) : undefined
-    if (!spot) { dropLeavingRings(); this.hide(); return }
-    const control = target as HTMLElement
-    const before = this.target
-    const row = control.parentElement!
-    // Every read of the layout comes first, then every change.
+  /** Asks where `control` and the ring are, and returns what puts the ring there. */
+  private follow(control: HTMLElement | null): () => void {
+    const row = control?.matches(CONTROL) ? control.parentElement! : undefined
+    const spot = row && [...row.children].find((c) => c.classList.contains('pc-spot'))
+    if (!control || !row || !spot) return () => this.hide()
     this.unit ||= pagePixel()
     const box = this.around(control)
-    const from = this.whereFrom(control, before)
-    const el = this.el ?? this.make()
-    this.stop()
-    if (el.parentNode !== spot) spot.appendChild(el)
-    el.classList.remove('pc-ring--off')
-    dropLeavingRings()
-    this.target = control
-    this.place(box, control)
-    if (from && !same(from, box)) this.glideFrom(from, box)
-    else this.rest()
-    this.sizes?.disconnect()
-    this.sizes?.observe(control)
-    const fill = row.querySelector('.pc-row__fill')
-    if (fill) this.sizes?.observe(fill)
+    const from = this.whereFrom(control)
+    return () => {
+      const el = this.el ?? this.make()
+      this.stop()
+      if (el.parentNode !== spot) spot.appendChild(el)
+      el.classList.remove('pc-ring--off')
+      this.target = control
+      this.place(box, control)
+      if (from && !same(from, box)) this.glideFrom(from, box)
+      else this.rest()
+      this.sizes?.disconnect()
+      this.sizes?.observe(control)
+      const fill = row.querySelector('.pc-row__fill')
+      if (fill) this.sizes?.observe(fill)
+    }
   }
 
   /** The ring's box round a control, from its row's corner. */
@@ -117,10 +128,11 @@ class Ring {
   }
 
   /** Where a glide starts: where the ring is now. None when it wasn't shown, went with what it was in, or would add to a slide. */
-  private whereFrom(to: HTMLElement, before: HTMLElement | undefined): Box | undefined {
-    if (!this.box || !before?.isConnected || !this.el?.isConnected || this.el.classList.contains('pc-ring--off')) return undefined
+  private whereFrom(to: HTMLElement): Box | undefined {
+    const before = this.target
+    if (!this.box || !before?.isConnected || before.closest(`.${LEAVING_CLASS}`) || !this.el?.isConnected || this.el.classList.contains('pc-ring--off')) return undefined
     if (before.closest('[data-scope]') !== to.closest('[data-scope]') || !this.el.animate || isArriving(to) || lessMotion()) return undefined
-    const now = this.glide ? between(this.glide.from, this.box, progressOf({ animation: this.glide.moves[0] })) : this.box
+    const now = this.glide ? between(this.glide.from, this.box, progressOf(this.glide.moves[0])) : this.box
     if (before.parentElement === to.parentElement) return now
     // From another row: the same place, from this one's corner.
     const rows = [before.offsetParent, to.offsetParent] as (HTMLElement | null)[]

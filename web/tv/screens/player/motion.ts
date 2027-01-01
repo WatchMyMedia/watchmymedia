@@ -1,13 +1,15 @@
 import { useEffectEvent, useLayoutEffect, type RefObject } from 'react'
+import { onceDrawn } from './drawn'
 
 // How the player's pieces come in and leave: from where they belong and back
 // the same way, short and quick, moving only `transform` and `opacity` so a
 // slow TV lays nothing out again while they move. Nothing here is waited for.
-// What comes in is drawn, focusable and taking keys from its first frame, and
-// what leaves is gone from the page at once: a picture of it, which takes no
-// focus, no keys and no pointer and is not read aloud, does the leaving.
-// Opened again halfway, a piece carries on from where its picture had got to.
-// Where the TV asks for less motion, pieces fade in place.
+// What comes in is drawn, focusable and taking keys from its first frame. What
+// leaves is done with at once as far as anyone can tell: React has let it go,
+// and its element, which takes no focus, no keys and no pointer and is not
+// read aloud, stays only as a picture until it is out. Opened again halfway, a
+// piece carries on from where the one leaving had got to. Where the TV asks
+// for less motion, pieces fade in place.
 
 type Slide = {
   /** Where it comes from, in the 1920px page's pixels, right and down. */
@@ -29,6 +31,7 @@ const SHADE: Slide = { in: 200, out: 200 }
 
 const SLIDES = {
   title: TOP,
+  back: TOP,
   clock: TOP,
   scene: TOP,
   foot: { y: 24, in: 200, out: 200 },
@@ -60,21 +63,19 @@ export const lessMotion = () => window.matchMedia?.('(prefers-reduced-motion: re
 
 /** On what is leaving: a picture only. */
 export const LEAVING_CLASS = 'pc-leaving'
-/** On the picture of the control that had focus, which keeps focus's look while it fades. */
+/** On the control that had focus in it, which keeps focus's look while it fades. */
 export const HELD_CLASS = 'pc--held'
 
 /** `from` and `to` are how much of it is there: 0 is out of the page, 1 in its place. */
-type Move = { animation: Animation; from: number; to: number }
-type Picture = { el: HTMLElement; move: Move; end(): void }
+type Move = { animation?: Animation; from: number; to: 0 | 1 }
 
 const arriving = new Map<Element, Move>()
-const leaving = new Map<SlideName, Picture>()
+const leaving = new Map<SlideName, Move & { end(): void }>()
 
-/** How much of a moving piece is there now, from its animation's clock: it lays nothing out. */
-export function progressOf({ animation }: { animation: Animation }) {
-  return animation.effect?.getComputedTiming().progress ?? 1
-}
-const thereNow = (m: Move) => m.from + (m.to - m.from) * progressOf(m)
+/** How far an animation has got, from its own clock: it lays nothing out. */
+export const progressOf = (animation: Animation | undefined) => (animation ? animation.effect?.getComputedTiming().progress ?? 1 : 0)
+/** How much of a moving piece is there now. */
+const thereNow = (m: Move) => m.from + (m.to - m.from) * progressOf(m.animation)
 
 /** Whether this is inside something still coming in: the ring is then drawn in its place, and doesn't glide there. */
 export function isArriving(el: Element) {
@@ -82,77 +83,101 @@ export function isArriving(el: Element) {
   return false
 }
 
-function run(el: HTMLElement, slide: Slide, from: number, to: 0 | 1): Move {
+function run(el: HTMLElement, slide: Slide, { from, to }: Move): Animation {
   const part = (slide.part && el.querySelector<HTMLElement>(slide.part)) || el
   const slides = (slide.x || slide.y) && !(to === 0 && slide.stays) && !lessMotion()
   const place = (there: number) => `translate(${((1 - there) * (slide.x ?? 0)) / 16}rem, ${((1 - there) * (slide.y ?? 0)) / 16}rem)`
   const timing: KeyframeAnimationOptions = { duration: (to ? slide.in : slide.out) * Math.abs(to - from), easing: EASING, fill: to ? 'none' : 'forwards' }
   const frames = (fades: boolean, moves: boolean): Keyframe[] => [from, to].map((there) => ({ ...(fades && { opacity: there }), ...(moves && { transform: place(there) }) }))
   if (slide.frame && slides && part !== el) part.animate(frames(false, true), timing)
-  const animation = slide.frame ? el.animate(frames(true, false), timing) : part.animate(frames(true, !!slides), timing)
-  return { animation, from, to }
+  return slide.frame ? el.animate(frames(true, false), timing) : part.animate(frames(true, !!slides), timing)
 }
 
-/** Comes in, from where its own picture had got to if that is still leaving. */
+/** Comes in, from where the last one of it had got to if that is still leaving. */
 export function arrive(el: HTMLElement, name: SlideName) {
-  const picture = leaving.get(name)
-  const from = picture ? thereNow(picture.move) : 0
-  picture?.end()
-  if (!el.animate || from >= 1) return
-  const move = run(el, SLIDES[name], from, 1)
+  const last = leaving.get(name)
+  const move: Move = { from: last ? thereNow(last) : 0, to: 1 }
+  last?.end()
+  if (!el.animate || move.from >= 1) return
   arriving.set(el, move)
-  move.animation.onfinish = () => arriving.delete(el)
+  onceDrawn(() => () => {
+    if (arriving.get(el) !== move) return
+    move.animation = run(el, SLIDES[name], move)
+    move.animation.onfinish = () => arriving.delete(el)
+  })
 }
 
 /** What the page reads as something to focus, to press or to say. */
 const LIVE_MARKS = ['data-focus', 'data-scope', 'data-autofocus', 'data-group', 'data-row', 'data-vscroll', 'id', 'role', 'tabindex']
 const LIVE = LIVE_MARKS.map((m) => `[${m}]`).join()
 
-function pictureOf(el: HTMLElement): HTMLElement {
+/** From here on `el` is a picture of itself. */
+function makePicture(el: HTMLElement) {
   const active = document.activeElement
-  const held = active && active !== el && el.contains(active) ? active : undefined
-  held?.classList.add(HELD_CLASS)
-  const picture = el.cloneNode(true) as HTMLElement
-  held?.classList.remove(HELD_CLASS)
-  for (const node of [picture, ...picture.querySelectorAll(LIVE)]) for (const mark of LIVE_MARKS) node.removeAttribute(mark)
-  picture.classList.add(LEAVING_CLASS)
-  picture.setAttribute('aria-hidden', 'true')
-  picture.setAttribute('inert', '')
-  return picture
+  if (active && active !== el && el.contains(active)) active.classList.add(HELD_CLASS)
+  for (const node of [el, ...el.querySelectorAll(LIVE)]) for (const mark of LIVE_MARKS) node.removeAttribute(mark)
+  el.classList.add(LEAVING_CLASS)
+  el.setAttribute('aria-hidden', 'true')
 }
 
-/** Words scrolled down keep their place as their panel leaves. */
-function keepScroll(from: HTMLElement, to: HTMLElement) {
-  const top = from.querySelector('.tv-panel__body')?.scrollTop
-  if (top) to.querySelector('.tv-panel__body')!.scrollTop = top
-}
-
-/** Leaves: called as React takes `el` away, it puts a picture of it in the same place to do the moving. */
+/**
+ * Leaves: called as React is about to take `el` off the page. It stays where
+ * it is instead and slides out as it stands. A copy of it put in its place
+ * would be styled and laid out anew, and lose its place in a scrolled list.
+ */
 export function leave(el: HTMLElement, name: SlideName) {
   const came = arriving.get(el)
   const from = came ? thereNow(came) : 1
   arriving.delete(el)
-  if (!el.animate || !el.parentNode || from <= 0) return
-  const slide: Slide = SLIDES[name]
-  const picture = pictureOf(el)
-  el.parentNode.insertBefore(picture, el)
-  if (slide.part === '.tv-panel') keepScroll(el, picture)
-  leaving.get(name)?.end()
-  const move = run(picture, slide, from, 0)
-  const end = () => {
-    clearTimeout(late)
-    picture.remove()
-    if (leaving.get(name)?.el === picture) leaving.delete(name)
-  }
-  move.animation.onfinish = end
-  // Whatever becomes of the animation, no picture stays over the video.
-  const late = setTimeout(end, slide.out + 500)
-  leaving.set(name, { el: picture, move, end })
+  if (!el.animate || from <= 0) return
+  keepOnPage(el, () => {
+    const slide: Slide = SLIDES[name]
+    leaving.get(name)?.end()
+    makePicture(el)
+    const end = () => {
+      clearTimeout(late)
+      el.remove()
+      if (leaving.get(name) === move) leaving.delete(name)
+    }
+    const move: Move & { end(): void } = { from, to: 0, end }
+    leaving.set(name, move)
+    // Whatever becomes of the animation, no picture stays over the video.
+    const late = setTimeout(end, slide.out + 500)
+    onceDrawn(() => () => {
+      if (leaving.get(name) !== move) return
+      move.animation = run(el, slide, move)
+      move.animation.onfinish = end
+    })
+  })
 }
 
-/** Focus is somewhere new: what is leaving shows no ring of its own. */
-export function dropLeavingRings() {
-  for (const { el } of leaving.values()) el.querySelector('.pc-ring')?.remove()
+/** What stays on the page when React removes it, and what is done then. */
+const kept = new Map<Node, () => void>()
+
+function removeUnlessKept<T extends Node>(this: Node, child: T): T {
+  const stays = kept.get(child)
+  if (!stays) return Node.prototype.removeChild.call(this, child) as T
+  kept.delete(child)
+  stays()
+  return child
+}
+
+/**
+ * React takes an element out with its parent's `removeChild`, right after the
+ * cleanup this is called from: that one call leaves `el` where it is and calls
+ * `stays`. When it is a larger part of the page that goes, no such call comes,
+ * and `el` goes with the rest. Were React to take elements out some other way,
+ * they would go at once, with no motion.
+ */
+function keepOnPage(el: HTMLElement, stays: () => void) {
+  const parent = el.parentNode
+  if (!parent) return
+  kept.set(el, stays)
+  parent.removeChild = removeUnlessKept
+  queueMicrotask(() => {
+    kept.delete(el)
+    Reflect.deleteProperty(parent, 'removeChild')
+  })
 }
 
 /**

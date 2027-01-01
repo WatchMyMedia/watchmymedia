@@ -35,8 +35,11 @@ const PARK_MS = 30_000
 /** How long a screen has to put focus somewhere itself after a card's whole row went. */
 const SETTLE_MS = 150
 
-/** Nothing has focus: what had it left the page, which gives it to the page itself. */
-export const nothingFocused = () => !document.activeElement || document.activeElement === document.body
+/** Nothing has focus: what had it left the page, which gives it to the page itself, or is on its way out, hidden from everyone (the player's controls). */
+export function nothingFocused() {
+  const active = document.activeElement
+  return !active || active === document.body || !!active.closest('[aria-hidden="true"]')
+}
 
 function usable(el: HTMLElement) {
   return !el.hasAttribute('disabled') && !el.hasAttribute('data-skip') && !el.closest('[inert]') && el.getClientRects().length > 0
