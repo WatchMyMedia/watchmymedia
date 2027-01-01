@@ -83,7 +83,8 @@ export function ListMoreMenu({ label, children }: { label: string; children: (cl
     >
       <IconButton label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="ib" icon="more" size={20} tip="below-end" />
       {open && (
-        <div role="menu" aria-label={label} className="menu absolute right-0 top-[calc(100%+6px)]">
+        // The item pressed is about to go: focus returns to the button, which a dialog it opens gives it back to.
+        <div role="menu" aria-label={label} onClick={() => root.current?.querySelector('button')?.focus()} className="menu absolute right-0 top-[calc(100%+6px)]">
           {children(() => setOpen(false))}
         </div>
       )}
