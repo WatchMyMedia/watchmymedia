@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { bulkWatch, bulkWatchlist, undoBulkWatch, undoWatchlistBulk } from '../../api/bulk'
 import { askSonarr } from '../../api/requests'
@@ -164,8 +163,7 @@ export function TitleActions({ titles, canDelete, onEnd, onDelete, watchlist, so
           }}
         />
       )}
-      {/* The bar stays at the top in a layer of its own, below the app's header: a dialog inside it would be too. */}
-      {asking && createPortal(<WhoCanWatchThese titles={titles} onClose={() => setAsking(false)} />, document.body)}
+      {asking && <WhoCanWatchThese titles={titles} onClose={() => setAsking(false)} />}
     </>
   )
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { libraryCandidatesQuery, seasonPreviewQuery, useMatchSeasons } from '../api/queries'
+import { AbovePage } from './AbovePage'
 import { Poster } from './Poster'
 import { ownTitle } from '../lib/episodeTitle'
 import { formatDate } from '../lib/format'
@@ -198,7 +199,7 @@ function SeasonLineUpDialog({
   const showName = pv && showLoaded ? `${pv.show.title}${pv.show.year ? ` (${pv.show.year})` : ''}` : ''
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:p-10" onClick={onClose}>
+    <AbovePage className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:p-10" onClick={onClose}>
       <div className="w-full max-w-3xl rounded-xl border border-line-2 bg-surface shadow-xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="season-lineup-title">
         <div className="flex items-start justify-between gap-4 px-6 pt-5">
           <div className="min-w-0">
@@ -389,6 +390,6 @@ function SeasonLineUpDialog({
           </button>
         </div>
       </div>
-    </div>
+    </AbovePage>
   )
 }

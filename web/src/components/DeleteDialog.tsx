@@ -30,6 +30,7 @@ import {
   type DeletableTitle,
 } from '../lib/bulk'
 import { formatBytes, plural } from '../lib/format'
+import { AbovePage } from './AbovePage'
 import { usePasswordConfirm } from './passkeys'
 import { useAway } from './settings/hooks'
 import { deletePreviewQuery, useDeleteItem, useReplaceFile, type DeleteItem, type DeleteResult, type ReplaceResult } from '../api/delete'
@@ -75,7 +76,7 @@ function Modal({ titleId, onClose, children }: { titleId: string; onClose: () =>
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/65 px-4 pb-10 pt-20" onClick={onClose}>
+    <AbovePage className="fixed inset-0 z-50 overflow-y-auto bg-black/65 px-4 pb-10 pt-20" onClick={onClose}>
       <section
         ref={ref}
         tabIndex={-1}
@@ -87,7 +88,7 @@ function Modal({ titleId, onClose, children }: { titleId: string; onClose: () =>
       >
         {children}
       </section>
-    </div>
+    </AbovePage>
   )
 }
 

@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { activityAddressQuery } from '../../api/activity'
@@ -42,8 +41,7 @@ export function Address({ ip, network }: { ip: string; network?: string }) {
       >
         {ip}
       </button>
-      {/* Over the page and not in the panel the address is in, some of which hold what is fixed inside them. */}
-      {own && createPortal(<AddressPanel ip={ip} network={network} onClose={() => setOwn(false)} />, document.body)}
+      {own && <AddressPanel ip={ip} network={network} onClose={() => setOwn(false)} />}
     </>
   )
 }
@@ -88,7 +86,7 @@ export function AddressesHeld({ back, children }: { back: () => void; children: 
   return (
     <Held value={{ ip: shown?.ip, open: (ip, network) => setShown({ ip, network }) }}>
       {children}
-      {shown && createPortal(<AddressPanel ip={shown.ip} network={shown.network} onClose={() => setShown(undefined)} />, document.body)}
+      {shown && <AddressPanel ip={shown.ip} network={shown.network} onClose={() => setShown(undefined)} />}
     </Held>
   )
 }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Link } from '@tanstack/react-router'
 import { bellWords, followFailLine, type FollowFailure } from '../lib/newEpisodes'
+import { AbovePage } from './AbovePage'
 import { BellIcon, primaryAction, secondaryAction } from './liveTV/LiveReminders'
 
 // Notify me on a show's page. The state and the press are
@@ -60,7 +61,7 @@ export function FollowExplainer({ show, onAnswer }: { show: string; onAnswer: (a
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [onAnswer])
-  return <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/65 p-4 pt-24 sm:pt-36" onClick={(e) => { if (e.target === e.currentTarget) onAnswer(false) }}>
+  return <AbovePage className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/65 p-4 pt-24 sm:pt-36" onClick={(e) => { if (e.target === e.currentTarget) onAnswer(false) }}>
     <section role="dialog" aria-modal="true" aria-labelledby="follow-head" className="flex w-full max-w-[34rem] flex-col gap-3.5 rounded-2xl border border-line-2 bg-surface-2 p-5 shadow-2xl sm:p-6">
       <div className="flex items-start gap-3.5">
         <span aria-hidden="true" className="hidden h-11 w-11 shrink-0 place-items-center rounded-full bg-accent/10 text-accent sm:grid"><BellIcon size={20} /></span>
@@ -76,5 +77,5 @@ export function FollowExplainer({ show, onAnswer }: { show: string; onAnswer: (a
         <button type="button" autoFocus className={primaryAction} onClick={() => onAnswer(true)}>Continue</button>
       </div>
     </section>
-  </div>
+  </AbovePage>
 }
