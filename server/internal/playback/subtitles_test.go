@@ -56,6 +56,7 @@ func TestExtractionOutlivesTheRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	subs := NewSubtitles(bin, filepath.Join(t.TempDir(), "subs"))
+	subs.ReadsAtNormalPriority()
 
 	// The first request gives up; the extraction carries on.
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -91,6 +92,7 @@ func TestPrepareReadsOnceForAllTracks(t *testing.T) {
 		t.Fatal(err)
 	}
 	subs := NewSubtitles(bin, filepath.Join(t.TempDir(), "subs"))
+	subs.ReadsAtNormalPriority()
 	subs.PrepareDelay = time.Hour // only a request starts it early
 	subs.Prepare(1, video, []Track{{2, "webvtt"}, {3, "webvtt"}, {3, "ass"}, {2, "webvtt"}})
 	if n := countRuns(t, runs); n != 0 {
@@ -264,6 +266,7 @@ func TestBurnInTrack(t *testing.T) {
 		t.Fatalf("ffmpeg: %v\n%s", err, b)
 	}
 	subs := NewSubtitles(ffmpeg, filepath.Join(t.TempDir(), "subs"))
+	subs.ReadsAtNormalPriority()
 	t.Cleanup(subs.Close)
 	path, err := subs.BurnIn(context.Background(), 7, video, 2)
 	if err != nil {
@@ -331,6 +334,7 @@ func TestTopCuesKeepTheirPlace(t *testing.T) {
 		t.Fatalf("ffmpeg sample: %v\n%s", err, b)
 	}
 	subs := NewSubtitles(ffmpeg, filepath.Join(dir, "subs"))
+	subs.ReadsAtNormalPriority()
 	t.Cleanup(subs.Close)
 
 	beside, err := subs.Outside(context.Background(), Sidecar{Path: srt, Codec: "subrip"}, "webvtt", Retime{})
@@ -408,6 +412,7 @@ func TestMP4TracksPlaceNoLine(t *testing.T) {
 		t.Fatalf("ffmpeg no longer marks the lines, %v:\n%s", err, out)
 	}
 	subs := NewSubtitles(ffmpeg, filepath.Join(dir, "subs"))
+	subs.ReadsAtNormalPriority()
 	t.Cleanup(subs.Close)
 	want := []string{"00:00:01.000 00:00:03.000 [] First", "00:00:04.000 00:00:06.000 [] Second"}
 	cut, whole, err := subs.EmbeddedWindow(context.Background(), 1, video, 1, 0, 10_000_000)

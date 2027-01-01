@@ -3,6 +3,7 @@ package livetv
 import (
 	"context"
 	"io"
+	"sync"
 	"time"
 
 	"watchmymedia/server/internal/livetv/hdhomerun"
@@ -38,30 +39,41 @@ func (s *Service) openTuner(ctx context.Context, address, deviceID, path string)
 	if device.ID != deviceID {
 		return nil, hdhomerun.ErrIdentity
 	}
+	ctx, cancel = context.WithCancel(ctx)
 	body, err := client.Open(ctx, path)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-	reader := &tunerReader{ReadCloser: body}
-	reader.cancel = context.AfterFunc(ctx, func() { _ = body.Close() })
-	return reader, nil
+	return &tunerReader{body: body, cancel: cancel}, nil
 }
 
+// tunerReader is a tuner's stream. Canceling its request is what ends a read
+// in progress: when the stream's context ends, when a read has had nothing
+// for TuneTimeout, and when another goroutine closes the stream. The body is
+// closed only between reads. Closed during one, net/http tries to drain it
+// for 50 ms first, waiting for a lock the read holds, before it lets the
+// connection and so the tuner go; under synctest's clock, which doesn't move
+// while a goroutine waits for a lock, those 50 ms never pass.
 type tunerReader struct {
-	io.ReadCloser
-	cancel func() bool
+	cancel  context.CancelFunc
+	reading sync.Mutex // held for each read, and to close body
+	body    io.ReadCloser
 }
 
 func (r *tunerReader) Read(p []byte) (int, error) {
-	timer := time.AfterFunc(TuneTimeout, func() { _ = r.ReadCloser.Close() })
+	r.reading.Lock()
+	defer r.reading.Unlock()
+	timer := time.AfterFunc(TuneTimeout, r.cancel)
 	defer timer.Stop()
-	return r.ReadCloser.Read(p)
+	return r.body.Read(p)
 }
+
 func (r *tunerReader) Close() error {
-	if r.cancel != nil {
-		r.cancel()
-	}
-	return r.ReadCloser.Close()
+	r.cancel()
+	r.reading.Lock()
+	defer r.reading.Unlock()
+	return r.body.Close()
 }
 
 // Tuners is how many of the server's tuners are in use, of how many.

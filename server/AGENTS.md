@@ -939,6 +939,15 @@ priority too (`detectAdBreaks` with `low` false, `AdDetector.normal`), and
 seconds of broadcast that took 3.8 s at low priority took 40 s beside
 twelve busy loops on a ten-core Mac, and past the tests' two minutes in a
 full run (2026-12-29).
+Seek thumbnails are the same: `TestRealSheets` and
+`TestRealDolbyVision5Sheets` (`internal/trickplay`) set `Generator.normal`,
+since sheets that took 1 to 5 s at low priority took over 70 s beside forty
+busy loops, and `TestSheetsRunAtLowPriority` checks the real ones. Asking
+for a track someone waits for doesn't help when a cut started the read
+first: `EmbeddedWindow` starts it with nobody waiting, so not `Awaited`, and
+a request that joins it waits on a background process.
+`TestMP4TracksPlaceNoLine` was stopped so, having read nothing for a minute
+on GitHub's macOS runner (2026-12-31).
 Test the timing of such a process on a fake clock (`TestStallWatch`), not by
 waiting on one.
 
@@ -1881,6 +1890,14 @@ waits on timers runs in a synctest bubble on an in-memory server
   synctest package for code driven by timers (the watcher's debouncer,
   coalesced scans), or wait on an event or channel; give code that compares
   real file dates an injectable clock (the scanner's `now` and `after`).
+- A synctest bubble's clock stands still while a goroutine in it waits for a
+  `sync.Mutex`, so whoever holds the lock must not be waiting for time to
+  pass. Closing an HTTP response's body while another goroutine reads it does
+  that: net/http waits up to 50 ms to drain it, for a lock the read holds.
+  `TestRunTimerFinishesRecordingWithoutPollingOrAnotherMutation` hung so for
+  19 minutes on CI, now and then (2026-12-30 and 31). End a read from outside
+  by canceling its request, as `tunerReader` (`internal/livetv/tuners.go`)
+  does, and close the body between reads.
 - A synctest bubble's clock moves only while its test runs: a goroutine
   still sleeping when the test returns fails it with "blocked goroutines
   remain". `Manager.Stop` doesn't wait for a stopped playback session's

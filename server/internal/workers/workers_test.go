@@ -200,6 +200,7 @@ func newServer(t *testing.T, ffmpeg string, caps playback.Capabilities) *pool {
 		}
 	}
 	subs := playback.NewSubtitles(ffmpeg, filepath.Join(t.TempDir(), "subtitles"))
+	subs.ReadsAtNormalPriority()
 	t.Cleanup(subs.Close)
 	p.logs = &records{next: testLog.Handler()}
 	if p.srv, err = NewServer(context.Background(), Options{Keys: keys, Queries: p.q, Settings: settings.New(p.q), Version: "test", Log: slog.New(p.logs), Subtitles: subs}); err != nil {

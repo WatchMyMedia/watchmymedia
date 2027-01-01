@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"watchmymedia/server/internal/db/dbtest"
@@ -20,6 +22,60 @@ func TestTuneOutlastsTunerReply(t *testing.T) {
 	t.Parallel()
 	if TuneTimeout <= hdhomerun.TuneReplyWait {
 		t.Fatalf("TuneTimeout %v must outlast the tuner's reply wait %v", TuneTimeout, hdhomerun.TuneReplyWait)
+	}
+}
+
+// A read waiting for a tuner that sends nothing ends at once when its stream
+// does, whoever ends it, and the tuner is free with no time gone by. Each
+// runs many times: closing the body during the read instead lost a race only
+// now and then, and the bubble's clock then stood still for good.
+func TestEndingAStreamEndsItsRead(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		end  func(stop context.CancelFunc, stream io.Closer)
+		wait time.Duration
+	}{
+		{"its context ends", func(stop context.CancelFunc, _ io.Closer) { stop() }, 0},
+		{"closed by another goroutine", func(_ context.CancelFunc, stream io.Closer) { _ = stream.Close() }, 0},
+		{"both at once", func(stop context.CancelFunc, stream io.Closer) { go stop(); _ = stream.Close() }, 0},
+		{"nothing for TuneTimeout", func(context.CancelFunc, io.Closer) {}, TuneTimeout},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				_, q := dbtest.Open(t)
+				fake := hdhrtest.New(nil)
+				server := httptest.NewTestServer(t, fake)
+				live := New(q, settings.New(q), func(a string) (*hdhomerun.Client, error) {
+					return hdhomerun.New(a, hdhrtest.Transport(server.URL, server.Client().Transport))
+				})
+				for range 200 {
+					ctx, stop := context.WithCancel(t.Context())
+					stream, err := live.openTuner(ctx, "tuner.test", fake.DeviceID, "/auto/v"+fake.Channels[0].GuideNumber)
+					if err != nil {
+						t.Fatal(err)
+					}
+					ended := make(chan error, 1)
+					go func() { _, err := stream.Read(make([]byte, 188)); ended <- err }()
+					synctest.Wait()
+					start := time.Now()
+					c.end(stop, stream)
+					if err := <-ended; err == nil {
+						t.Fatal("the read went on")
+					}
+					synctest.Wait()
+					if took := time.Since(start); took != c.wait {
+						t.Fatalf("the read ended after %v, want %v", took, c.wait)
+					}
+					if active, _, _ := fake.Counts(); active != 0 {
+						t.Fatal("the tuner is still held")
+					}
+					_ = stream.Close()
+					stop()
+				}
+			})
+		})
 	}
 }
 

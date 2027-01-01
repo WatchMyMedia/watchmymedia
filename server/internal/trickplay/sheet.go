@@ -67,7 +67,7 @@ func (g *Generator) ffmpegSheet(ctx context.Context, s sheetJob) error {
 	part := s.out + ".part"
 	defer func() { _ = os.Remove(part) }()
 	cmd := ffexec.Command(ctx, g.ffmpeg, g.sheetArgs(s)...)
-	cmd.LowPriority = true
+	cmd.LowPriority = !g.normal
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {

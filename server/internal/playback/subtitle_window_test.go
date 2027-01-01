@@ -198,6 +198,7 @@ sleep 30
 		t.Fatal(err)
 	}
 	subs := NewSubtitles(bin, filepath.Join(dir, "subs"))
+	subs.ReadsAtNormalPriority()
 	subs.stall = 600 * time.Millisecond
 	t.Cleanup(subs.Close)
 	began := time.Now()
