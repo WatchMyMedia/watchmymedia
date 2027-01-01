@@ -60,6 +60,8 @@
 .tv-pointer .pc--disc + .pc::before { left: -.625rem; }
 .tv-pointer .pc--line::before { top: -1rem; bottom: -1rem; }
 .tv-pointer .pc--back::before { left: -.375rem; right: -.375rem; }
+/* Answers stand further apart than a row's controls: their areas meet between them too. */
+.tv-pointer .pc-answers > .pc::before { left: -.625rem; right: -.625rem; }
 .pc.tv-pointer-only { display: none; }
 .tv-pointer .pc.tv-pointer-only { display: inline-flex; }
 .tv-pointer .pc--back:hover { background: var(--quiet-focus); transform: scale(var(--grow-button)); }
@@ -114,5 +116,5 @@
 .pc-answers .pc { justify-content: center; min-width: 10rem; text-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .pc, .pc-ring, .pc-wash > i, .pc-menu .tv-option { transition: none; }
+  .pc-ring, .pc-wash > i { transition: none; }
 }

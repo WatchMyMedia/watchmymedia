@@ -127,7 +127,7 @@ function SeekPreview({ at, trackRem, chapters, name, thumbnail: tile, targetMs, 
     : { '--at': `${at.toFixed(2)}%` }) as CSSProperties
   return <Slide how="seek" className={`pl-seek${tile ? '' : ' pl-seek--bare'}${column ? ' pl-seek--chapters' : ''}`} style={style} aria-hidden="true">
     {column && name && <span className="pl-seek__chapter">{name}</span>}
-    {tile && <div className="pl-seek__frame" style={{ aspectRatio: `${tile.width} / ${tile.height}`, ...(tile.loaded ? tile.background : {}) }}/>}
+    {tile && <div className="pl-seek__frame" style={{ '--tall': (tile.height / tile.width).toFixed(4), ...(tile.loaded ? tile.background : {}) } as CSSProperties}/>}
     {column
       ? <span className="pl-seek__line"><span className="pl-seek__when">{clock(targetMs)}</span>
         {step && <span className={`tv-tag pl-seek__step${chapterStart ? ' pl-seek__step--chapter' : ''}`}>{step}</span>}</span>
@@ -151,7 +151,7 @@ export function SeekHints({ playback }: Props) {
   if (p.chapterStart && p.targetMs !== undefined) {
     const name = chapterAt(p.chapters, p.targetMs, p.durationMs)?.name
     return <p className="pl-hints" aria-hidden="true">
-      <span><Key k="ok"/>{chapterPlayHint(name)}</span>
+      <span className="pl-hints__chapter"><Key k="ok"/><span>{chapterPlayHint(name)}</span></span>
       <span><Key k="back"/>Stay at {clock(p.positionMs)}</span>
       {p.holding && <span>{KEEP_HOLDING}</span>}
     </p>

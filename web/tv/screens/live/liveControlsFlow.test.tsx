@@ -11,10 +11,10 @@ import { PlayerScreen } from '../player/PlayerScreen'
 let close: (() => Promise<void>) | undefined
 let moves: Moving[]
 
-async function watch() {
+async function watch(channelId = 'ch-9-1') {
   moves = holdMoves()
   const player = new FakePlayer()
-  const route = { name: 'player' as const, play: { kind: 'live' as const, channelId: 'ch-9-1' } }
+  const route = { name: 'player' as const, play: { kind: 'live' as const, channelId } }
   close = (await openScreen(route, <PlayerScreen route={route}/>, { player })).close
   await until(() => expect(player.state).toBe('playing'))
   await until(() => expect(document.querySelector('.lp-banner')).toBeTruthy())
@@ -80,4 +80,38 @@ it('On now slides in from the left with a channel focused, and leaves nothing th
   expect(document.querySelector('.lp-onnow.pc-leaving')?.querySelector('[data-focus]')).toBeNull()
   await act(async () => { moves.filter((m) => m.running).forEach((m) => m.finish()) })
   expect(document.querySelector('.pc-leaving')).toBeNull()
+})
+
+it('Still watching answered with Quality’s menu open closes the menu, so OK is Pause’s with nothing over it', async () => {
+  const player = await watch()
+  await press('live/quality')
+  expect(menu()).toBeTruthy()
+  // Four hours without a key.
+  const now = Date.now
+  vi.spyOn(Date, 'now').mockImplementation(() => now() + 4 * 60 * 60_000 + 1000)
+  await until(() => expect(focused()).toBe('prompt/keep'))
+  expect(menu()).toBeNull()
+  await key('Enter')
+  await until(() => expect(focused()).toBe('live/play'))
+  expect(menu()).toBeNull()
+  expect(document.querySelector('.pc--open')).toBeNull()
+  expect(player.state).toBe('playing')
+})
+
+it('Don’t record it, which goes once pressed, hands focus to the control before it', async () => {
+  await watch('ch-7-1')
+  await until(() => expect(thing('live/cancel')).toBeTruthy())
+  const before = (thing('live/cancel')!.previousElementSibling as HTMLElement).dataset.focus
+  await press('live/cancel')
+  expect(thing('live/cancel')).toBeNull()
+  expect(before).toMatch(/^live\//)
+  expect(focused()).toBe(before)
+})
+
+it('Record’s panel gives focus back to Record', async () => {
+  await watch()
+  await press('live/record')
+  expect(document.querySelector('[data-scope="modal"]')).toBeTruthy()
+  await key('Escape')
+  await until(() => expect(focused()).toBe('live/record'))
 })

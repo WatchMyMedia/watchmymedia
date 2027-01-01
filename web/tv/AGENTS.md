@@ -118,7 +118,8 @@ checks and tests see Samsung's.
   `:where`, `:has`, `@layer`, the `translate`, `rotate` and `scale`
   properties, `color-mix`, `oklch` or nesting. Tailwind v4's CSS is beyond
   it, so this app is plain CSS. `pnpm check:tizen` catches some of this, not
-  all.
+  all, and reads only the built style sheet: `inlineStyles.test.ts` holds
+  styles set from the script (`style={{ … }}`, a move's frames) to the same.
 - **Only `transform`, `opacity` and `background` change over time**, in
   transitions and keyframes: anything that lays the page out again on every
   frame drops frames on a TV. A new slide, nudge or pulse also gets a
@@ -312,8 +313,9 @@ arrows, a card's More (its Hold OK), Home's buttons that move a row up or
 down, the player's Back and the Back of the guide over the live picture. None of them takes focus, and nothing needs the pointer.
 `usePointerMove` lets a player bring up its controls when it moves. A control
 over the video has more to point at than it draws, 96px high and with no gap
-to the next, a menu's choices are 76px high and touch, and a click outside
-the menu closes it (`screens/player/controlsCss.test.ts` holds the sizes).
+to the next, in a row, a prompt's answers and Up next alike; a menu's
+choices are 76px high and touch, and a click outside the menu closes it
+(`screens/player/controlsCss.test.ts` holds the sizes).
 
 Keys are named actions from one table (`app/keys.ts`): `up`, `down`,
 `left`, `right`, `ok`, `hold`, `back`, `playPause`, `play`, `pause`,
@@ -649,9 +651,13 @@ of its own.
   What leaves is taken off the page at once, and a picture of it with no
   focus ids, no roles and no pointer does the leaving; opened again halfway,
   it carries on from there. Nothing moves until the first play has begun, nor
-  slides where the TV asks for less motion. `controlsCss.test.ts` fails on a
-  transition of anything else in the players' stylesheets, and on
-  `will-change`: a layer kept for later is memory a TV hasn't got.
+  slides where the TV asks for less motion. `controlsCss.test.ts` fails on
+  `will-change` in the players' stylesheets: a layer kept for later is memory
+  a TV hasn't got.
+- Focus never rests on nothing (`useKeepFocus`, in both players): when a
+  control goes by itself while it has focus, focus goes to the one before it
+  in its row, else to Pause. A panel or a dialog that closes says where focus
+  goes; in a panel whose rows change under focus, the panel does.
 
 `testing/remote.tsx` draws a screen for a test as the shell does, on the
 fictional server, and presses the remote's keys; `holdMoves` stops every

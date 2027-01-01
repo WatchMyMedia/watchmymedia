@@ -60,8 +60,7 @@ describe('what moves on the TV', () => {
   it('changes nothing over time that lays the page out again', () => {
     const cheap = new Set(['transform', 'opacity', 'background'])
     const found = rules.flatMap((r) => parts(r.body, 'transition').map((p) => p.split(/\s+/)[0]).filter((p) => !cheap.has(p)).map((p) => `${where(r)}: ${p}`))
-    // The player's countdown fills its button by width.
-    expect(found).toEqual(['screens/player/player.css .pl-skip__fill: width'])
+    expect(found).toEqual([])
     const frames = [...keyframes].flatMap(([name, changed]) => changed.filter((p) => !cheap.has(p)).map((p) => `${name}: ${p}`))
     // The light across the lines an answer will fill: paint, not layout.
     expect(frames).toEqual(['ai-wait: background-position'])

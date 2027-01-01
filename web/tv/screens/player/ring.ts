@@ -16,8 +16,8 @@ const GLIDE_MS = 160
 
 /** How the ring sits round each: how much the control grows with focus, the gap to the ring, and what a choice leaves above and below. In the 1920px page's pixels. */
 const AROUND = {
-  control: { grow: 1.05, gap: 5, inset: 0 },
-  choice: { grow: 1.02, gap: 2, inset: 3 },
+  control: { grow: 1.05, gap: 5, trim: 0 },
+  choice: { grow: 1.02, gap: 2, trim: 3 },
 }
 const LINE = 5
 /** The middle's own width, which is only ever stretched. */
@@ -81,7 +81,7 @@ class Ring {
 
   private go(target: Element) {
     const spot = target.matches(CONTROL) ? [...target.parentElement!.children].find((c) => c.classList.contains('pc-spot')) : undefined
-    if (!spot) { this.hide(); return }
+    if (!spot) { dropLeavingRings(); this.hide(); return }
     const control = target as HTMLElement
     const before = this.target
     const row = control.parentElement!
@@ -106,13 +106,13 @@ class Ring {
 
   /** The ring's box round a control, from its row's corner. */
   private around(control: HTMLElement): Box {
-    const { grow, gap, inset } = AROUND[control.classList.contains('pc') ? 'control' : 'choice']
+    const { grow, gap, trim } = AROUND[control.classList.contains('pc') ? 'control' : 'choice']
     const u = this.unit
     const w = control.offsetWidth, h = control.offsetHeight
     this.gap = gap * u
     const out = 2 * (gap + LINE) * u
     // An even height, so each cap is whole pixels wide.
-    const width = Math.round(w * grow + out), height = 2 * Math.round(((h - 2 * inset * u) * grow + out) / 2)
+    const width = Math.round(w * grow + out), height = 2 * Math.round(((h - 2 * trim * u) * grow + out) / 2)
     return { x: Math.round(control.offsetLeft + w / 2 - width / 2), y: Math.round(control.offsetTop + h / 2 - height / 2), w: width, h: height }
   }
 

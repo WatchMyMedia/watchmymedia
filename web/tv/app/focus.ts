@@ -35,6 +35,9 @@ const PARK_MS = 30_000
 /** How long a screen has to put focus somewhere itself after a card's whole row went. */
 const SETTLE_MS = 150
 
+/** Nothing has focus: what had it left the page, which gives it to the page itself. */
+export const nothingFocused = () => !document.activeElement || document.activeElement === document.body
+
 function usable(el: HTMLElement) {
   return !el.hasAttribute('disabled') && !el.hasAttribute('data-skip') && !el.closest('[inert]') && el.getClientRects().length > 0
 }
@@ -138,12 +141,6 @@ export class FocusEngine {
     remember(this.memory, id, groupsOf(el))
   }
 
-  /** Whether anything has focus: not the page itself, as when the focused element was taken away. */
-  private get anyFocused(): boolean {
-    const active = document.activeElement
-    return !!active && active !== document.body
-  }
-
   /**
    * The focused card left the page (its title went from the row or grid
    * the server sent again): focus goes to the same card drawn anew, else
@@ -156,7 +153,7 @@ export class FocusEngine {
     const card = this.card
     if (!card || card.el.isConnected) return
     this.card = undefined
-    if (this.anyFocused || this.restoring || this.parked || this.scope('modal')) return
+    if (!nothingFocused() || this.restoring || this.parked || this.scope('modal')) return
     const content = this.scope('content')
     if (!content) return
     if (this.focusId(card.id, content)) return
@@ -168,7 +165,7 @@ export class FocusEngine {
     clearTimeout(this.settling)
     this.settling = setTimeout(() => {
       const scope = this.scope('content')
-      if (!scope || this.anyFocused || this.restoring || this.parked || this.scope('modal')) return
+      if (!scope || !nothingFocused() || this.restoring || this.parked || this.scope('modal')) return
       const shown = all(scope).filter(onScreen)
       const at = closest(card.box, shown.map((el) => el.getBoundingClientRect()))
       if (at >= 0) this.focus(shown[at])

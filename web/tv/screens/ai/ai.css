@@ -69,6 +69,8 @@
 /* The icon: the spark on a round dark button, so it sits quietly on the picture; gold round it while the questions are out. */
 .pc.ai-icon { width: 4.75rem; height: 4.75rem; background: rgba(26, 26, 29, .86); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .2); }
 .ai-icon > svg { color: var(--accent); filter: none; }
+/* Smaller than the row's controls, with as much for the pointer. */
+.tv-pointer .ai-icon.pc::before { top: -.625rem; bottom: -.625rem; }
 .ai-qrow--out > .ai-icon { background: var(--accent-tint); box-shadow: inset 0 0 0 2px var(--accent-rim); }
 .ai-qs { position: relative; z-index: 0; display: flex; align-items: center; gap: .5rem; }
 .ai-qname { margin-right: 1.625rem; font-size: var(--t-label); font-weight: 600; color: var(--accent); text-shadow: 0 .125rem .75rem rgba(0, 0, 0, .85); white-space: nowrap; }
