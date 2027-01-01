@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -29,14 +31,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,18 +40,13 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -67,9 +58,6 @@ import media.watchmy.client.ui.components.Badge
 import media.watchmy.client.ui.components.BadgeStyle
 import media.watchmy.client.ui.components.ProgressStrip
 import media.watchmy.client.ui.components.WatchedCheck
-import kotlin.math.abs
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /** Left edge of screen content: the rail's icons at the safe edge (96), 72 wide, and a gap of 48. */
 val ContentStart = 216.dp
@@ -87,9 +75,8 @@ val PosterHeight = 324.dp
 
 /**
  * A card in a row or grid: artwork [artWidth]×[artHeight] with [overlay]
- * (badges, progress), then the title and an optional grey line. The whole
- * card takes the focus ring, as the mockups' focused `<a>` does. In a
- * [CardRow] the artwork grows while the row has focus (see [CardRowFocus]).
+ * (badges, progress), then the title and an optional grey line. With focus
+ * the artwork grows and takes the ring ([FocusedArt]), not the whole card.
  * The grey line's space is kept when there is none, so every card in a row
  * is as tall as the next and the row does not change height as it scrolls.
  */
@@ -111,22 +98,10 @@ fun MediaCard(
     subtitleLine: Boolean = true,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
-    val row = LocalCardRowFocus.current
-    val landscape = artWidth > artHeight
-    val scale: () -> Float = { row?.scale(landscape) ?: 1f }
-    val density = LocalDensity.current
-    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val inRow = if (row == null) {
-        Modifier
-    } else {
-        Modifier
-            .onPlaced { placed[0] = it }
-            .onFocusChanged { if (it.isFocused) row.cardFocused(placed[0], with(density) { artWidth.toPx() }, landscape) }
-    }
     FocusableBox(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.then(inRow).scaledSize(artWidth, null, scale),
+        modifier = modifier.requiredWidth(artWidth),
         cornerRadius = 14.dp,
         ring = false,
     ) { focused ->
@@ -137,7 +112,7 @@ fun MediaCard(
                     seed = seed,
                     // The title under it names the card; TalkBack would read it twice.
                     contentDescription = null,
-                    modifier = Modifier.scaledSize(artWidth, artHeight, scale),
+                    modifier = Modifier.requiredSize(artWidth, artHeight),
                     shape = RoundedCornerShape(14.dp),
                     // Decoded at the size it is drawn focused.
                     decodeSize = DpSize(artWidth, artHeight) * focusedScale,
@@ -197,114 +172,13 @@ fun FocusedArt(focused: Boolean, scale: Float = FocusGrowth.CARD, cornerRadius: 
 
 /**
  * A card in a [CardRow] that is all artwork, with no title under it (a
- * row's See all card): [width]×[height] as the row's artwork is, growing
- * with the row and held in place while it grows as a [MediaCard] is, so it
- * stays the size of the cards beside it. [content] fills it.
+ * row's See all card): [width]×[height], as the row's artwork is, so it is
+ * the size of the cards beside it. [content] fills it.
  */
 @Composable
 fun RowArtCard(width: Dp, height: Dp, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable BoxScope.(focused: Boolean) -> Unit) {
-    val row = LocalCardRowFocus.current
-    val landscape = width > height
-    val scale: () -> Float = { row?.scale(landscape) ?: 1f }
-    val density = LocalDensity.current
-    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val inRow = if (row == null) {
-        Modifier
-    } else {
-        Modifier
-            .onPlaced { placed[0] = it }
-            .onFocusChanged { if (it.isFocused) row.cardFocused(placed[0], with(density) { width.toPx() }, landscape) }
-    }
-    FocusableBox(onClick = onClick, modifier = modifier.then(inRow).scaledSize(width, height, scale), cornerRadius = 14.dp, focusedScale = FocusGrowth.CARD, content = content)
+    FocusableBox(onClick = onClick, modifier = modifier.requiredSize(width, height), cornerRadius = 14.dp, focusedScale = FocusGrowth.CARD, content = content)
 }
-
-/**
- * Lays the content out [width] wide (and [height] tall, if given) times
- * [scale], read while laying out, so a growing row re-lays its cards out
- * each frame without composing them again.
- */
-private fun Modifier.scaledSize(width: Dp, height: Dp?, scale: () -> Float): Modifier = layout { measurable, constraints ->
-    val s = scale()
-    val w = (width.toPx() * s).roundToInt()
-    val h = height?.let { (it.toPx() * s).roundToInt() }
-    val placeable = measurable.measure(
-        if (h != null) Constraints.fixed(w, h) else Constraints(minWidth = w, maxWidth = w, maxHeight = constraints.maxHeight),
-    )
-    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-}
-
-/**
- * Whether a [CardRow] has focus, as it animates: the focused row's cards are
- * the largest on screen. Rows at rest show their cards at [REST]; a focused
- * row at [FOCUSED_POSTER] for posters and [FOCUSED_LANDSCAPE] for 16:9
- * cards, which start shorter. A focused 16:9 row (180 × 1.5 = 270 tall)
- * stands above the tallest poster row at rest (Search's 285 × 0.9 = 256).
- */
-@Stable
-class CardRowFocus internal constructor(private val animated: State<Float>, private val list: LazyListState) {
-    /** 0 at rest, 1 focused, in between while it grows or shrinks. */
-    val progress: Float get() = animated.value
-
-    fun scale(landscape: Boolean): Float {
-        val focused = if (landscape) FOCUSED_LANDSCAPE else FOCUSED_POSTER
-        return REST + (focused - REST) * progress
-    }
-
-    /** The row's viewport, for placing its cards. */
-    internal var viewport: LayoutCoordinates? = null
-
-    private class Anchor(val index: Int, val widthPx: Float, val landscape: Boolean)
-
-    private var anchor: Anchor? = null
-    private var anchorX: Float? = null
-    private var lastProgress = 0f
-
-    /** A card in the row took focus: the row grows and shrinks around it. */
-    internal fun cardFocused(card: LayoutCoordinates?, widthPx: Float, landscape: Boolean) {
-        val viewport = viewport ?: return
-        if (card == null || !card.isAttached || !viewport.isAttached) return
-        val x = viewport.localPositionOf(card, Offset.Zero).x
-        val item = list.layoutInfo.visibleItemsInfo.minByOrNull { abs(it.offset - x) } ?: return
-        anchor = Anchor(item.index, widthPx, landscape)
-    }
-
-    /**
-     * Keeps the card that has (or last had) focus where it was while the row
-     * grows or shrinks, moving it left only as far as it must to stay whole
-     * on screen. The cards before it widen too, and would otherwise push it
-     * off the edge until the row scrolled after it. Runs before each frame's
-     * layout, which reads the new sizes, so the two land together.
-     */
-    internal fun holdAnchor(progress: Float, leading: Float, trailing: Float, gap: Float) {
-        if (progress == lastProgress) return
-        if (REST == FOCUSED_POSTER && REST == FOCUSED_LANDSCAPE) {
-            lastProgress = progress
-            return
-        }
-        val starting = lastProgress == 0f || lastProgress == 1f
-        lastProgress = progress
-        val a = anchor ?: return
-        val viewport = viewport ?: return
-        if (starting) anchorX = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == a.index }?.offset?.toFloat()
-        val from = anchorX ?: return
-        val width = a.widthPx * scale(a.landscape)
-        val end = viewport.size.width - trailing
-        // The card before it grows as well and stays whole in view, as the row's KeylineSpec keeps it once this is done.
-        val keyline = leading + width + gap
-        val start = if (a.index > 0 && keyline + width <= end) keyline else leading
-        val x = min(from, end - width).coerceAtLeast(start)
-        list.requestScrollToItem(a.index, (leading - x).roundToInt())
-    }
-
-    companion object {
-        // Every row's cards are one size, focused or not: the focused card grows on its own (FocusedArt).
-        const val REST = 1f
-        const val FOCUSED_POSTER = 1f
-        const val FOCUSED_LANDSCAPE = 1f
-    }
-}
-
-private val LocalCardRowFocus = compositionLocalOf<CardRowFocus?> { null }
 
 /** A flag on artwork (`.flag`): 22 sp, bold, on gold for New or dark for the rest. */
 @Composable
@@ -371,10 +245,11 @@ fun EpisodesLeft(count: Int, modifier: Modifier = Modifier) {
  * focused card in view with the least scroll and the card before it in view
  * too ([KeylineSpec]), and gives focus back to the
  * card it had when focus comes back to the row; the first time, to [enter]
- * when given, else the card nearest where focus came from. Its cards grow
- * while it has focus, so the row in focus is the tallest on screen
- * ([CardRowFocus]). Cards it has scrolled past fade at its leading edge, and
- * a run of ◀ stops at its first card ([RowStart]).
+ * when given, else the card nearest where focus came from. Every card keeps
+ * its size whether or not the row has focus: the focused one grows as it is
+ * drawn ([FocusedArt]), so focus coming to a row measures none of its other
+ * cards. Cards it has scrolled past fade at its leading edge, and a run of ◀
+ * stops at its first card ([RowStart]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -392,17 +267,12 @@ fun CardRow(
     val spec = remember(leading, gap, trailing) { KeylineSpec(leading, gap, trailing) }
     val own = rememberLazyListState()
     val list = state ?: own
-    var hasFocus by remember { mutableStateOf(false) }
-    val progress = animateFloatAsState(if (hasFocus) 1f else 0f, tween(220), label = "rowFocus")
-    val rowFocus = remember(progress, list) { CardRowFocus(progress, list) }
     val rowStart = rememberRowStart()
-    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, LocalCardRowFocus provides rowFocus) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
         LazyRow(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(start = start - RowInset)
-                .onPlaced { rowFocus.viewport = it }
-                .onFocusChanged { hasFocus = it.hasFocus }
                 .fadePassedCards(list)
                 .rowStart(rowStart)
                 .focusRestorer(enter),
@@ -412,7 +282,6 @@ fun CardRow(
             content = content,
         )
     }
-    HoldFocusedCard(rowFocus, leading, trailing, gap)
 }
 
 /** The space between a row's cards. */
@@ -436,13 +305,6 @@ internal fun Modifier.fadePassedCards(list: LazyListState): Modifier = drawWithC
 }
 
 private val PassedFade = 56.dp
-
-/** Composes again each frame the row grows or shrinks, to hold its focused card in place. */
-@Composable
-private fun HoldFocusedCard(row: CardRowFocus, leading: Float, trailing: Float, gap: Float) {
-    val progress = row.progress
-    SideEffect { row.holdAnchor(progress, leading, trailing, gap) }
-}
 
 /**
  * A row heading (`.rowh`): "Recently added" at 28 with a grey "TV Shows"

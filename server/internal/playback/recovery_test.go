@@ -845,7 +845,7 @@ func TestStalledRun(t *testing.T) {
 			t.Errorf("%s: stalled %v, want %v", what, got, want)
 		}
 	}
-	v.waiting = 1
+	v.waits = []*chainWait{{}}
 	at(0, false, "as it starts")
 	at(stallAfter-time.Second, false, "a slow first seek")
 	at(stallAfter, true, "nothing made, with time left for another run")
@@ -853,9 +853,9 @@ func TestStalledRun(t *testing.T) {
 	at(stallAfter+time.Second, false, "moving again")
 	at(2*stallAfter, false, "just short")
 	at(2*stallAfter+time.Second, true, "stuck")
-	v.waiting = 0
+	v.waits = nil
 	at(time.Hour, false, "nobody waits")
-	v.waiting = 1
+	v.waits = []*chainWait{{}}
 	s.cpu.Store(true)
 	at(time.Hour, false, "on the processor")
 }

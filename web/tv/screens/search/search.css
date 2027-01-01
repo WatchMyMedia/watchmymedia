@@ -119,3 +119,8 @@
 .search-ask__focused { margin-top: .25rem; }
 .search-ask__focused-title { font-size: var(--t-body); font-weight: 700; }
 .search-ask__focused-facts { margin-top: .25rem; font-size: var(--t-label); color: var(--muted); }
+
+/* Less motion asked for: a row of results goes to its place at once. */
+@media (prefers-reduced-motion: reduce) {
+  .search-section__track { transition: none; }
+}

@@ -674,7 +674,7 @@ arranged rows); a row scrolled along keeps its place.
 - **See all on the TV**: the list row's card, now on
   every row with a `seeAll` link (`TvSeeAll`, `tvHomeSeeAll`,
   `tvLibrarySeeAll` in `tv/rows/TvRows.kt`), as large as the row's artwork
-  as it grows (`RowArtCard`). On Home the words above the row say it too
+  (`RowArtCard`). On Home the words above the row say it too
   ("See all TV shows", "By last aired", `CardTarget.Library`). OK opens TV
   Shows or Movies through the same request, and the screen puts focus on
   the grid's first card under All shows; Back comes back to the card.
@@ -829,7 +829,7 @@ rows; either way the page ends as before. The rows are Home's poster rows:
   people cards that take focus (OK opens nothing until the server says which
   titles a person is in), and ▼ from the cast or About the show
   comes to the row's first card (`CardRow`'s `enter`); ▲ goes back. The row is
-  kept whole in view as it grows, Hold OK marks nothing, and Back from the
+  kept whole in view, Hold OK marks nothing, and Back from the
   title a card opened puts focus back on that card. For TalkBack the heading
   is a heading and the row carries its name.
 
