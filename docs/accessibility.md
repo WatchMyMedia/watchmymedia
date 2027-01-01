@@ -85,6 +85,9 @@ remote's Left or Right, keeps moving them. **Reset** puts them back.
 - Subtitles that are part of the picture take the timing too: the video picks up again where
   it was a moment after the last press.
 - A download watched without a connection keeps a timing change for that play only.
+- The server can also put a subtitle's timing right by itself, for one that starts early or
+  late or drifts out of step. That is off until an admin turns it on
+  ([Subtitles and languages](playback.md#subtitles-and-languages)).
 
 ## Subtitles and audio languages
 

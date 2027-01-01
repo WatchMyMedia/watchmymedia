@@ -13,6 +13,7 @@ describe('media addresses', () => {
       '//other.example/api/images/w500/a.jpg', 'http://user:pw@192.168.1.20:27587/api/images/w92/a.jpg', 'javascript:alert(1)']) {
       expect(tokenedUrl(base, path, 'm1'), path).toBeUndefined()
     }
+    expect(tokenedUrl(base, '/api/files/7/subtitles/x1.vtt?v=3&shift=5000', 'm1')).toBe(`${base}/api/files/7/subtitles/x1.vtt?v=3&shift=5000&access_token=m1`)
     expect(tokenedUrl(base, '/api/files/7/stream?play=abc#x', 'm1')).toBe(`${base}/api/files/7/stream?play=abc&access_token=m1`)
   })
 

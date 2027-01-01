@@ -54,6 +54,7 @@ import (
 	"watchmymedia/server/internal/shares"
 	"watchmymedia/server/internal/sidecars"
 	"watchmymedia/server/internal/sorting"
+	"watchmymedia/server/internal/subcheck"
 	"watchmymedia/server/internal/subtitles"
 	"watchmymedia/server/internal/tmdb"
 	"watchmymedia/server/internal/trailers"
@@ -95,6 +96,9 @@ type Deps struct {
 	ImagesDir string
 	Playback  *playback.Manager
 	Subtitles *playback.Subtitles
+	// SubtitleChecks puts right the timing of subtitles from outside a
+	// video, when Settings says so; nil serves them all as they came.
+	SubtitleChecks *subcheck.Service
 	// OnlineSubtitles searches a provider and keeps downloads; nil turns
 	// online subtitles off.
 	OnlineSubtitles *subtitles.Service
@@ -198,6 +202,8 @@ type Deps struct {
 	listsState *listsState
 	// automaticSubtitles binds opt-in work to the exact sign-in and play.
 	automaticSubtitles *automaticSubtitlePlays
+	// handedSubtitles remembers which version of its subtitles a play has.
+	handedSubtitles *handedSubtitles
 	// approvals are the sign-ins made to approve a machine's request, for
 	// the 401 their browser gets once one ends (approval-ended).
 	approvals *approvalSignIns
@@ -260,6 +266,12 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 	}
 	if deps.Net == nil {
 		deps.Net = netguard.Default()
+	}
+	if deps.handedSubtitles == nil {
+		deps.handedSubtitles = newHandedSubtitles()
+	}
+	if deps.OnlineSubtitles != nil {
+		deps.OnlineSubtitles.OnForget(deps.handedSubtitles.forget)
 	}
 	if deps.automaticSubtitles == nil {
 		deps.automaticSubtitles = newAutomaticSubtitlePlays()
@@ -391,6 +403,7 @@ func New(deps Deps) (*chi.Mux, huma.API) {
 		registerPlayback(h, r, deps)
 		registerSubtitles(h, deps)
 		registerSubtitleTiming(h, deps)
+		registerSubtitleSync(h, deps)
 		registerPlans(h, deps)
 		registerActivity(h, deps)
 		registerActivityDevices(h, deps)

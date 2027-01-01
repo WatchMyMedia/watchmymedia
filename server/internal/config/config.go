@@ -105,7 +105,7 @@ const DefaultPlacesURL = "https://downloads.watchmy.media/geo"
 
 // OpenSubtitlesConfig is the online subtitle provider's API key and address
 // (the address exists for tests). The account downloads count against is
-// set in Settings › Subtitles.
+// set in Settings › Audio & subtitles.
 type OpenSubtitlesConfig struct {
 	APIKey  string `yaml:"api_key"`
 	BaseURL string `yaml:"base_url"`

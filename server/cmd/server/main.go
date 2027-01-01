@@ -66,6 +66,7 @@ import (
 	"watchmymedia/server/internal/shares"
 	"watchmymedia/server/internal/sidecars"
 	"watchmymedia/server/internal/stallreset"
+	"watchmymedia/server/internal/subcheck"
 	onlinesubs "watchmymedia/server/internal/subtitles"
 	"watchmymedia/server/internal/tmdb"
 	"watchmymedia/server/internal/trailers"
@@ -442,6 +443,7 @@ func serve(parent context.Context) error {
 		filepath.Join(cfg.DataDir, backup.DownloadedSubtitlesDir), in(logline.Playback))
 	online.Load(ctx)
 	log.Info("online subtitles", "available", online.Available())
+	subtitleChecks := subcheck.New(queries, store, subtitles, in(logline.Playback))
 	keyframes := playback.NewKeyframes(cfg.FFmpeg.FFprobe, filepath.Join(cfg.DataDir, "keyframes"), in(logline.Playback))
 	// Seek thumbnails are made in the background, at low priority, and
 	// wait while anything plays. Live TV and recordings are made further
@@ -660,7 +662,7 @@ func serve(parent context.Context) error {
 	}
 	last.workers = pool
 	router, _ := api.New(api.Deps{Version: version, Host: cfg.Updates.Host, Queries: queries, Log: log, Bus: bus, Scanner: sc, Shares: shareSignIns, Matcher: matcher,
-		AdaptiveHLS: cfg.Transcode.AdaptiveHLS, Images: imageCache.Handler(), Artwork: customArt, ImagesDir: imageCache.Dir(), Playback: sessions, Subtitles: subtitles, OnlineSubtitles: online, Keyframes: keyframes, Sidecars: subtitleFiles, Prober: prober, Auth: authSvc,
+		AdaptiveHLS: cfg.Transcode.AdaptiveHLS, Images: imageCache.Handler(), Artwork: customArt, ImagesDir: imageCache.Dir(), Playback: sessions, Subtitles: subtitles, SubtitleChecks: subtitleChecks, OnlineSubtitles: online, Keyframes: keyframes, Sidecars: subtitleFiles, Prober: prober, Auth: authSvc,
 		Settings: store, TMDB: tmdbClient, Conn: conn, DataDir: cfg.DataDir, ConfigFile: cfg.File, DefaultHWAccel: cfg.Transcode.HWAccel, DefaultHWDevice: cfg.Transcode.HWDevice,
 		Net: guard, RemoteAdminConfig: cfg.Network.RemoteAdmin, TMDBKeyFromConfig: cfg.TMDB.APIKey != "",
 		Upload: uploadLimiter,
@@ -806,6 +808,7 @@ func serve(parent context.Context) error {
 	}
 	aiWait(shutdownCtx)
 	keyframes.Close()
+	subtitleChecks.Close() // it reads through the subtitle cache
 	subtitles.Close()
 	if advertiser != nil {
 		// Let the goodbye go out, so apps drop the server from their list now.

@@ -171,6 +171,18 @@ type SubtitleTrack struct {
 	TimingMs      int64 `json:"timingMs,omitempty" required:"false" doc:"The person's saved timing for this track, in milliseconds: positive shows each cue later, negative earlier, absent for none. Their own timing, else the one an admin saved for everyone (timingShared). Saved with PUT /api/files/{id}/subtitles/{track}/timing. From apiLevel 35."`
 	TimingShared  bool  `json:"timingShared,omitempty" required:"false" doc:"timingMs is the one an admin saved for everyone who plays the file, not the person's own (API level 35)."`
 	TimingApplied bool  `json:"timingApplied,omitempty" required:"false" doc:"The server burned this track into the picture with timingMs already applied: the app shows it as it comes. A change of timing needs a new decision (API level 35)."`
+	// The server's own correction of the track's times, which the URL serves.
+	TimingFixed  bool `json:"timingFixed,omitempty" required:"false" doc:"The server found this subtitle's own timing off and serves a copy with it put right, which timingMs is on top of. Its URL names that copy, so a track fetched again during the play is the same one (API level 54)."`
+	CanFixTiming bool `json:"canFixTiming,omitempty" required:"false" doc:"The caller may have the server check this track's timing (fixSubtitleTiming) and choose which it serves (useSubtitleTiming): an admin, for a text subtitle from outside the video that isn't an exact match, while the server fixes timing (API level 54)."`
+	// File is the subtitle's own file, for one from outside the video.
+	// Version numbers the copy of it that this play gets, 0 for the one
+	// that came, and Fix is how that copy's times differ from it (package
+	// subcheck). Exact marks a download made for this very file, whose
+	// timing is right.
+	File    Sidecar `json:"-"`
+	Version int64   `json:"-"`
+	Fix     Retime  `json:"-"`
+	Exact   bool    `json:"-"`
 }
 
 type VideoPlan struct {
@@ -322,6 +334,16 @@ type Sidecar struct {
 	Language string
 	Codec    string // subrip, ass, webvtt
 	Forced   bool
+}
+
+// SidecarTrack is the nth subtitle file beside a video as a decision's
+// track, for an app that takes the subtitle formats given besides WebVTT.
+func SidecarTrack(n int, sc Sidecar, formats []string) SubtitleTrack {
+	t := SubtitleTrack{ID: fmt.Sprintf("x%d", n), Language: sc.Language, Codec: sc.Codec, Forced: sc.Forced, External: true, Format: "webvtt", Source: "sidecar", File: sc}
+	if sc.Codec == "ass" && has(formats, "ass") {
+		t.Format = "ass"
+	}
+	return t
 }
 
 // FindSidecars lists subtitle files that share the video's base name:
@@ -659,11 +681,7 @@ func Decide(info *probe.MediaInfo, ext string, req Request, sidecars []Sidecar, 
 		d.Subtitles = append(d.Subtitles, t)
 	}
 	for i, sc := range sidecars {
-		t := SubtitleTrack{ID: fmt.Sprintf("x%d", i), Language: sc.Language, Codec: sc.Codec, Forced: sc.Forced, External: true, Format: "webvtt", Source: "sidecar"}
-		if sc.Codec == "ass" && wantASS {
-			t.Format = "ass"
-		}
-		d.Subtitles = append(d.Subtitles, t)
+		d.Subtitles = append(d.Subtitles, SidecarTrack(i, sc, p.SubtitleFormats))
 	}
 	burn := false
 	if req.SubtitleID != "" {

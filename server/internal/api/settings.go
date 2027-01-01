@@ -93,6 +93,7 @@ type SubtitlesUpdate struct {
 	Password  string   `json:"password,omitempty" maxLength:"200"`
 	Languages []string `json:"languages,omitempty" maxItems:"10" doc:"Languages to search, in order (ISO 639-1, pt-br style for regions)."`
 	Downloads *string  `json:"downloads,omitempty" enum:"everyone,admins"`
+	FixTiming *bool    `json:"fixTiming,omitempty" doc:"Fix subtitle timing. Turning it off serves every subtitle as it came; what was worked out is kept for when it is on again (API level 54)."`
 }
 
 // CastSettings is how casting is set up; it comes from config.yaml or the
@@ -838,6 +839,7 @@ func currentSettings(ctx context.Context, deps Deps) Settings {
 		s.Subtitles = deps.OnlineSubtitles.Status(sctx)
 		cancel()
 	}
+	s.Subtitles.FixTiming = mustGet(ctx, deps, settings.KeySubtitleFixTiming, "") == "1"
 	if deps.TMDB != nil {
 		s.TMDBConfigured = deps.TMDB.Configured()
 	}
@@ -1179,6 +1181,19 @@ func browseFolders(p string) BrowseResult {
 }
 
 func saveSubtitles(ctx context.Context, deps Deps, u SubtitlesUpdate) error {
+	if u.FixTiming != nil {
+		// Files beside the video need no online provider.
+		on := "0"
+		if *u.FixTiming {
+			on = "1"
+		}
+		if err := deps.Settings.Set(ctx, settings.KeySubtitleFixTiming, on); err != nil {
+			return err
+		}
+		if u.Username == nil && u.Languages == nil && u.Downloads == nil {
+			return nil
+		}
+	}
 	if deps.OnlineSubtitles == nil {
 		return huma.Error503ServiceUnavailable("online subtitles are not available on this server")
 	}

@@ -59,6 +59,7 @@ func TestHash(t *testing.T) {
 
 // fakeAPI is enough of the OpenSubtitles API for the client.
 type fakeAPI struct {
+	found     string // what a search finds, when not the usual
 	logins    atomic.Int32
 	searches  atomic.Int32
 	remaining int
@@ -105,6 +106,10 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		}
 		f.searches.Add(1)
 		f.lastQuery = r.URL.RawQuery
+		if f.found != "" {
+			_, _ = w.Write([]byte(f.found))
+			return
+		}
 		_, _ = w.Write([]byte(`{"data":[
 			{"attributes":{"language":"en","download_count":900,"release":"Popular","files":[{"file_id":1}]}},
 			{"attributes":{"language":"en","download_count":5,"release":"Exact","moviehash_match":true,"files":[{"file_id":2}]}},
@@ -170,6 +175,49 @@ func TestSearchRanksAndFilters(t *testing.T) {
 	}
 	if f.lastQuery != "episode_number=3&languages=en&parent_tmdb_id=1399&season_number=2&type=episode" {
 		t.Errorf("episode query = %s", f.lastQuery)
+	}
+}
+
+// After an exact match come the results made for the file's frame rate, as
+// uploaders write it, and only then who uploaded them and how often they
+// were taken. A result that doesn't say, or says 0, is treated as before,
+// and so is every one when the file's rate isn't known. The release named
+// most like the file settles a tie.
+func TestSearchRanksByFrameRate(t *testing.T) {
+	f := newFakeAPI(t)
+	c := newClient(f)
+	result := func(id int, release, rest string) string {
+		return fmt.Sprintf(`{"attributes":{"language":"en","release":%q,%s"files":[{"file_id":%d}]}}`, release, rest, id)
+	}
+	f.found = `{"data":[` + strings.Join([]string{
+		result(1, "Trusted at 24", `"fps":24,"from_trusted":true,"download_count":5000,`),
+		result(2, "Trusted, rate not said", `"from_trusted":true,"download_count":6000,`),
+		result(3, "Popular at 0", `"fps":0,"download_count":900,`),
+		result(4, "The.Quiet.Station.2031.WEB", `"fps":23.976,"download_count":7,`),
+		result(5, "The.Quiet.Station.2031.Extended.BluRay", `"fps":23.98,"download_count":7,`),
+		result(6, "Popular at 23.97", `"fps":23.97,"download_count":8,`),
+		result(7, "Exact at 25", `"fps":25,"moviehash_match":true,`),
+	}, ",") + `]}`
+	for _, tt := range []struct {
+		name string
+		fps  float64
+		want string
+	}{
+		{"23.976", 24000.0 / 1001, "[7 6 5 4 2 1 3]"},
+		{"24", 24, "[7 1 2 3 6 5 4]"},
+		{"not known", 0, "[7 2 1 3 6 5 4]"},
+	} {
+		got, err := c.Search(t.Context(), Query{TMDBID: 603, Languages: []string{"en"}, FPS: tt.fps, FileName: "The Quiet Station (2031) Extended BluRay"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, r := range got {
+			ids = append(ids, r.FileID)
+		}
+		if fmt.Sprint(ids) != tt.want {
+			t.Errorf("a file at %s: %v, want %s", tt.name, ids, tt.want)
+		}
 	}
 }
 

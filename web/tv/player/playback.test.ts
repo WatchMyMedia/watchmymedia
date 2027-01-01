@@ -13,7 +13,7 @@ import { STUCK_MESSAGE, STUCK_MS, STUCK_UNSEEN_MS } from './stuck'
 import { GONE_MESSAGE as GONE } from './labels'
 
 const HOUR = 3_600_000
-type Sent = { method: string; path: string; body?: Record<string, unknown> }
+type Sent = { method: string; path: string; body?: Record<string, unknown>; /** The version of a subtitle track it is about, where it names one. */ v?: string }
 type Route = (body: Record<string, unknown> | undefined, path: string) => unknown
 
 function decision(patch: Partial<Decision> = {}): Decision {
@@ -36,10 +36,10 @@ function harness(o: { decide?: Route; progress?: Route; settings?: Partial<Playb
   vi.useFakeTimers({ now: 10 * HOUR })
   const sent: Sent[] = []
   const fetcher = async (request: Request) => {
-    const path = new URL(request.url).pathname
+    const { pathname: path, searchParams } = new URL(request.url)
     const text = request.method === 'POST' || request.method === 'PUT' || request.method === 'DELETE' ? await request.text() : ''
     const body = text ? JSON.parse(text) as Record<string, unknown> : undefined
-    sent.push({ method: request.method, path, body })
+    sent.push({ method: request.method, path, body, ...(searchParams.has('v') && { v: searchParams.get('v')! }) })
     const route = (reply: unknown) => reply instanceof Response ? reply : Response.json(reply)
     const custom = o.routes?.[`${request.method} ${path}`]
     if (custom) return route(await custom(body, path))
@@ -1049,6 +1049,46 @@ describe('sound and subtitle timing (API level 35)', () => {
     await h.run(1000)
     expect(h.sent.filter((r) => r.path.endsWith('/timing')).map((r) => r.body)).toEqual([{ timingMs: 400 }])
     expect(h.c.snapshot().subtitles.cues.map((c) => c.lines[0])).toEqual(['cue one'])
+  })
+
+  it('reads a track at the address it was given, version and all, and saves its timing for that version', async () => {
+    const asked: string[] = []
+    let version = 0
+    const h = harness({
+      ctx: { apiLevel: 54 },
+      decide: () => decision({ subtitles: [{ ...textTrack, id: 'x1', url: `/api/files/1/subtitles/x1.vtt?v=${version}`, timingMs: version ? 0 : 200 }] }),
+      routes: { 'PUT /api/files/1/subtitles/x1/timing': (body) => ({ timingMs: body?.timingMs, timingShared: false }) },
+      fetchText: async (url) => { asked.push(url); return vtt('cue') },
+    })
+    await started(h)
+    h.c.selectSubtitle('x1')
+    h.c.stepTiming(1)
+    // The play is decided again before the second is up, with the track's timing put right since.
+    version = 3
+    h.c.setQuality('720')
+    await h.run(2000)
+    expect(h.sent.filter((r) => r.path.endsWith('/timing'))).toMatchObject([{ body: { timingMs: 300 }, v: '0' }])
+    expect(h.c.snapshot().subtitles.timing).toMatchObject({ ms: 0, status: 'idle' })
+    expect(asked.map((url) => new URL(url).searchParams.get('v'))).toEqual(['0', '3'])
+    expect(asked.every((url) => new URL(url).searchParams.get('access_token'))).toBe(true)
+  })
+
+  it('keeps a timing set in this play when its track is picked again', async () => {
+    const h = harness({
+      ctx: { apiLevel: 35 },
+      decide: () => decision({ subtitles: [{ ...textTrack, timingMs: 200 }, { ...textTrack, id: 's4', url: '/api/files/1/subtitles/s4.vtt' }] }),
+      routes: { 'PUT /api/files/1/subtitles/s3/timing': (body) => ({ timingMs: body?.timingMs, timingShared: false }) },
+    })
+    await started(h)
+    h.c.selectSubtitle('s3')
+    h.c.stepTiming(1)
+    await h.run(1500)
+    h.c.selectSubtitle('s4')
+    await h.settle()
+    expect(h.c.snapshot().subtitles.timing?.ms).toBe(0)
+    h.c.selectSubtitle('s3')
+    await h.settle()
+    expect(h.c.snapshot().subtitles.timing?.ms).toBe(300)
   })
 
   it('starts at a shared timing, and Reset goes back to it', async () => {

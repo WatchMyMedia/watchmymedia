@@ -57,6 +57,8 @@ Under `internal/`:
 | `passkey`, `internal/passkey/passkeytest` | Passkeys: the only package that imports go-webauthn (the site a ceremony belongs to, read from the browser's Origin; the options; the checks on a reply), and a software authenticator for tests. The ceremonies, the "has passkeys" answer per site and the passkey routes are in `auth` (`passkeys.go`) and `api` (`passkeys.go`) |
 | `restorekey`, `internal/restorekey/restorekeytest` | Restore keys, the Android app's key that signs it in again on a new phone: the checks on a key's reply with the standard library alone (`Assertion.Verify`: the challenge, the label, the app's origin, the signature), since go-webauthn refuses a label that is not a domain name and the server's ID is the label; and a key for tests that answers as Android's does. The ceremonies, the keys' records and lifetime are in `auth` (`restorekeys.go`), the routes in `api` (`restore_keys.go`) |
 | `segments`, `subtitles`, `opensubtitles` | Intro and credits detection; subtitles from files and OpenSubtitles |
+| `subsync` | How one subtitle's times differ from another's: the comparison alone, from two lists of when lines start. A run of close starts counts as one (`Firsts`): a sign drawn frame by frame, or a line that comes word by word, would otherwise prove any shift. Past `mostLines` and `mostParts` it says nothing, since its work grows with their square. It reads no file and knows nothing of the server |
+| `subcheck`, `internal/subcheck/subchecktest` | The timing of subtitles from outside the video put right, off until an admin turns on Fix subtitle timing: what each is compared with (`references.go`), when (as a file is played, after a download, or when an admin asks; never on a schedule or for a library), what was found, which version of a track a play gets, and the one correction it makes (`judge`: one speed and one shift). `subchecktest` has made-up films and an ffmpeg that writes their tracks |
 | `shares` | The server as a Windows service (`cmd/server/service*.go`, which sets the account it runs as): one sign-in per NAS or computer, its password sealed for the service's account with DPAPI in `<data_dir>/share-sign-ins` and never in the database, a backup, a reply or a log (a `shares.Secret`, which never prints); a deviceless connection to each share before the watcher and the scans (`Reach`, `ReachAll`), again after the NAS restarts, and after Windows error 1219; and the words for a share that refuses, doesn't answer or needs a sign-in. Off Windows, and on Windows outside a service, it keeps nothing. Local folders the service can't read, its libraries' and for a quarter of an hour those a folder check found closed while an admin adds them (`NoteClosed`), are listed for the tray (`Manager.Unreadable`, in `/api/playback/local`). A service also rewrites the drive letters the Windows app left in `drive-map.json` (`library.ApplyDriveMap`) before anything is scanned |
 | `sidecars` | The subtitle files beside each video, folder by folder, as the scanner and the folder watcher last saw them; a play start reads them here (`playback.SidecarsFor`) instead of listing the folder |
 | `trickplay` | Seek thumbnails: the background job that makes the JPEG sheets under `<data_dir>/trickplay`, their versions and the sweep, and the I-frame track VOD master playlists offer Apple TV, made from the sheets on first request |
@@ -926,7 +928,8 @@ one test that runs a download's ffmpeg at low priority, before its package's
 parallel tests; tests of what a download serves call
 `Manager.DownloadsAtNormalPriority` first, as `TestOfflineHLSDownloads` does.
 Tests that wait for a subtitle extraction start it at normal priority
-(`Subtitles.start` with `low` false) unless priority is what they test, as
+(`Subtitles.start` with `low` false, or `Subtitles.ReadsAtNormalPriority`
+where something else starts it) unless priority is what they test, as
 `TestVideoReadsRunAtLowPriority`'s is: under the background policy,
 `TestSubtitlesCloseStopsExtractions`'s stand-in ffmpeg hadn't started after
 30 s on GitHub's macOS runner, with the other packages' tests beside it
@@ -1339,6 +1342,59 @@ is unchanged, so a change to what a WebVTT track's file holds raises
 `webVTTVersion`: the cache's WebVTT tracks are then removed once, before it
 is first read (`Subtitles.upToDate`), and converted again as they are asked
 for.
+
+**Subtitles from outside the video.** A file beside the video or a download
+is read only through `Subtitles.Outside` and `Subtitles.OutsideFile`
+(`internal/playback/subtitles.go`), which take how its times are changed
+(`playback.Retime`), and nothing hands ffmpeg or an app the file itself
+another way: the server may have found the subtitle off for this video
+(`internal/subcheck`), and a place that skipped it would show the film at
+another timing than the rest. A copy to burn in at other times is ASS,
+whatever the subtitle is: WebVTT would drop a sign from the top of the picture
+onto the dialogue, and its color. (WebVTT is used only when there is no turn to
+make the ASS copy, while films are read.) The change comes from the track's version
+(`SubtitleTrack.Fix`, set by `withSubtitleVersions`). Six places read one:
+the subtitle route, the HLS renditions (`vodOptions`), burn-in
+(`withBurnInTiming`), questions about a scene (`sceneTracks`), and an offline
+download's route and session (`TestCorrectedSubtitlesEverywhere`). There is
+one place that moves cues, `RetimeSubtitle`.
+
+**A play keeps its version of a subtitle.** Version 0 is the subtitle as it
+came and each correction has the next number. The server often finds a
+correction during a new subtitle's first play, while the person is moving it
+by hand, and an app adds their timing to whatever it fetches: corrected under
+them, it would be out of step again by as much as they moved it. So a
+decision's URL names the version (`?v=`), the subtitle route serves that one,
+a session's renditions and an offline download keep theirs, a new decision
+with the same `playId` gives the same ones, and a saved timing belongs to one
+version (`subtitle_timing.base`): the one its request names, else the one that
+sign-in was last handed for the file, else the person (`handedSubtitles`, in
+memory, bounded), since released apps name none and someone can watch on two
+devices at once. A download that goes, deleted or replaced, goes from that
+memory too (`subtitles.Service.OnForget`): the next can have its ID. A URL
+with no `v` gets the version served now and isn't cached.
+`TestAPlayKeepsItsVersion` holds all of it. The number is in the query, beside
+the token and `shift`, because released apps check the path: the Samsung and
+LG app adds its token only to `/subtitles/<track>.vtt` or `.ass`. Corrections
+are never deleted while their subtitle is there, since a play or a download
+can still name one. A change to the checking that can change an answer raises
+`method` in `subcheck.go`. An admin's choice of the original is kept through a
+check that was running when they made it (`SaveSubtitleCheck`); only their own
+request to check the track takes it back.
+
+**Automatic downloads on a guess.** With no exact match, and only while Fix
+subtitle timing is on, automatic download may take the best of the other
+results (`guessedSubtitle` in `internal/api/subtitle_automatic.go`), and shows
+it only once the check says it fits. A wrong guess spends a download, so
+`subtitles.Guess` counts each in `subtitle_guesses` before it is made: two for
+a file and language, ever, and never the same result twice, whether or not the
+download is still there. One for which the provider gave no link spent nothing
+and is given back (`opensubtitles.SpentError` marks the others); the attempt
+ends there all the same, so a provider that is down is asked once a play. None
+is made without something to check it with, or when it would leave people
+fewer than five of the day's. A guess that wasn't found to fit never starts a
+play by itself (`subcheck.Unproven`, read by `decideTracks`); a person can
+still pick it.
 
 **Event sessions of copied video.** ffmpeg starts copied video at the
 keyframe at or before an input `-ss`, while converted audio starts on the

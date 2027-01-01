@@ -1,3 +1,5 @@
+import type { components } from '../../api/schema'
+
 /**
  * Subtitle timing: how much later (positive) or earlier a subtitle track
  * shows, in milliseconds, saved on the server for the person, for that
@@ -36,11 +38,61 @@ export const SHARE_DONE = 'Saved for everyone'
 export const TIMING_FAILED = 'Couldn’t save, so this timing is for this play only.'
 export const TIMING_BURNED = 'These subtitles are part of the picture, so the video restarts here a second after you stop changing the timing.'
 
+/**
+ * Fix subtitle timing (API level 54): the server compares a subtitle from
+ * outside the video with what is known to fit it, and serves everyone a
+ * copy in step, or, asked to, the one that came again.
+ */
+export const FIX_LABEL = 'Fix timing'
+export const FIX_HELP = 'Compares it with this video’s other subtitles and fixes it for everyone.'
+export const FIXED_TITLE = 'The server fixed this subtitle’s timing'
+export const ORIGINAL_LABEL = 'Use original timing'
+export const ORIGINAL_HELP = 'For everyone who plays this file.'
+
+/** Where Fix timing or Use original timing has got to for a track, or what came of it. */
+export type FixState =
+  | 'checking' | 'restoring' | 'restored' | 'checkFailed' | 'restoreFailed'
+  /** An admin turned the setting off since this play began. */
+  | 'off'
+  /** Nothing to compare with yet: the server is still reading the video's own subtitles. */
+  | 'reading'
+  | components['schemas']['SubtitleCheck']['answer']
+
+/**
+ * A state's words under the button. The heard ones are for screen readers
+ * alone: on screen the button's spinner and the button changing back say it.
+ */
+export const FIX_WORDS: Record<FixState, { words: string; tone: 'busy' | 'ok' | 'plain' | 'err' | 'heard' }> = {
+  checking: { words: 'Checking…', tone: 'busy' },
+  corrected: { words: 'Fixed for everyone.', tone: 'ok' },
+  inStep: { words: 'Already in step.', tone: 'ok' },
+  notSure: { words: 'Couldn’t tell how far out it is, so nothing changed. Use Earlier and Later.', tone: 'plain' },
+  notThis: { words: 'This subtitle looks like it was made for another video. Try another one.', tone: 'plain' },
+  noReference: { words: 'This video has no other subtitles to compare it with. Use Earlier and Later.', tone: 'plain' },
+  reading: { words: 'Still reading this video’s own subtitles. Try again in a few minutes.', tone: 'plain' },
+  restoring: { words: 'Going back to the original timing…', tone: 'heard' },
+  restored: { words: 'Back to the original timing for everyone.', tone: 'heard' },
+  checkFailed: { words: 'Couldn’t check it. Try again.', tone: 'err' },
+  restoreFailed: { words: 'Couldn’t change it. Try again.', tone: 'err' },
+  off: { words: 'Fix subtitle timing is turned off in Settings.', tone: 'plain' },
+}
+
 /** A track's timing as a decision gives it. */
 export type TrackTiming = { timingMs?: number; timingShared?: boolean }
 
-/** Which track a timing belongs to. */
-export type TimingTarget = { fileId: number; trackId: string }
+/**
+ * Which track a timing belongs to. A timing is for the cues it was set on,
+ * and the server can serve a track corrected or as it came, so `v` says
+ * which of them: the version in the address the track was read from
+ * (trackVersion). Without one, the server takes the version it last gave
+ * the person.
+ */
+export type TimingTarget = { fileId: number; trackId: string; v?: string }
+
+/** The version in a track's address (?v=), absent on servers before API level 54. */
+export function trackVersion(url: string | undefined): string | undefined {
+  return /[?&]v=(\d{1,9})(?=[&#]|$)/.exec(url ?? '')?.[1]
+}
 
 /** The server's answer to a save or a reset: the timing the person's plays now get. */
 export type SavedTiming = { timingMs: number; timingShared: boolean }
@@ -81,25 +133,40 @@ export type TimingView = {
 
 const IDLE_VIEW: TimingView = { ms: 0, words: 'In step', setForEveryone: false, canReset: false, resetTo: 0, canShare: false, burned: false, status: 'idle' }
 
+/** One track's timing while a play lasts, at one version of its cues. */
+type TrackState = {
+  readonly target: TimingTarget
+  /** The decision's timing last taken: one that says the same again is no news. */
+  from: Required<TrackTiming> | undefined
+  ms: number
+  /** The admin's timing for everyone, when known: what Reset goes back to. */
+  sharedMs: number | undefined
+  /** ms is the shared one, not the person's own. */
+  onShared: boolean
+  status: TimingStatus
+  failedOp: 'save' | 'reset' | 'share'
+  /** Counts what the person did, so an answer to something older is let go. */
+  revision: number
+}
+
 /**
  * The timing of the subtitle track a player shows, one per play. Earlier
  * and Later move it at once and save it a second after the last press;
  * Reset and Save for everyone save at once. A failed save keeps the timing
  * for this play and offers Try again. When the play moves to another track,
- * a change still waiting is saved for the track it was made on.
+ * or to another version of the one it shows, a change still waiting is saved
+ * for the track and version it was made on, and the timing is the new one's.
+ * Each keeps its own for the play, because the decision a player goes back
+ * to a track with was made before the change.
  */
 export class SubtitleTiming {
-  private target: TimingTarget | undefined
-  private ms = 0
-  /** The admin's timing for everyone, when known: what Reset goes back to. */
-  private sharedMs: number | undefined
-  /** ms is the shared one, not the person's own. */
-  private onShared = false
+  /** The tracks of this file shown so far. */
+  private states: TrackState[] = []
+  private on: TrackState | undefined
   private burned = false
-  private status: TimingStatus = 'idle'
-  private failedOp: 'save' | 'reset' | 'share' = 'save'
   private timer: unknown
-  private revision = 0
+  /** The last save, reset or share asked for, ended however it did. */
+  private asked: Promise<void> = Promise.resolve()
   private closed = false
   private snapshot: TimingView = IDLE_VIEW
   private admin: boolean
@@ -125,44 +192,50 @@ export class SubtitleTiming {
   private get timers() { return this.opts.timers ?? browserTimers }
 
   /**
-   * The track the player shows now, with its timing from the decision. The
-   * same track again (a reload) keeps a change of this play's that the
-   * decision may not have yet.
+   * The track the player shows now, with its timing from the decision. A
+   * track shown before (a reload, or picked again) keeps a change of this
+   * play's until a decision says something new.
    */
   track(target: TimingTarget | undefined, from: TrackTiming | undefined, burned = false) {
-    const same = !!target && !!this.target && target.fileId === this.target.fileId && target.trackId === this.target.trackId
-    if (same) {
-      this.burned = burned
-      if (this.status === 'idle' || this.status === 'shared') this.take(from)
-      this.publish()
-      return
+    const next = target && this.stateOf(target)
+    if (next !== this.on) {
+      if (this.on?.status === 'changed') this.flush()
+      if (this.on?.status === 'shared') this.on.status = 'idle'
+      this.on = next
     }
-    if (this.status === 'changed' && this.target) this.flush()
-    this.timers.clearTimeout(this.timer)
-    this.revision++
-    this.target = target
     this.burned = burned
-    this.status = 'idle'
-    this.sharedMs = undefined
-    this.take(from)
+    if (next && (next.status === 'idle' || next.status === 'shared')) this.take(next, from)
     this.publish()
   }
 
-  private take(from: TrackTiming | undefined) {
-    this.ms = clampTiming(from?.timingMs ?? 0)
-    this.onShared = !!from?.timingShared
-    if (this.onShared) this.sharedMs = this.ms
+  private stateOf(target: TimingTarget): TrackState {
+    this.states = this.states.filter((s) => s.target.fileId === target.fileId)
+    const known = this.states.find((s) => s.target.trackId === target.trackId && s.target.v === target.v)
+    if (known) return known
+    const state: TrackState = { target, from: undefined, ms: 0, sharedMs: undefined, onShared: false, status: 'idle', failedOp: 'save', revision: 0 }
+    this.states.push(state)
+    return state
+  }
+
+  private take(state: TrackState, from: TrackTiming | undefined) {
+    const said = { timingMs: clampTiming(from?.timingMs ?? 0), timingShared: !!from?.timingShared }
+    if (state.from?.timingMs === said.timingMs && state.from.timingShared === said.timingShared) return
+    state.from = said
+    state.ms = said.timingMs
+    state.onShared = said.timingShared
+    if (said.timingShared) state.sharedMs = said.timingMs
   }
 
   /** Earlier (-1) or Later (+1) by 0.1 s. */
   step(by: 1 | -1) {
-    if (!this.target || this.closed) return
-    const next = clampTiming(this.ms + by * TIMING_STEP_MS)
-    if (next === this.ms && !this.onShared) return
-    this.ms = next
-    this.onShared = false
-    this.status = 'changed'
-    this.revision++
+    const on = this.on
+    if (!on || this.closed) return
+    const next = clampTiming(on.ms + by * TIMING_STEP_MS)
+    if (next === on.ms && !on.onShared) return
+    on.ms = next
+    on.onShared = false
+    on.status = 'changed'
+    on.revision++
     this.timers.clearTimeout(this.timer)
     this.timer = this.timers.setTimeout(() => this.flush(), TIMING_SETTLE_MS)
     this.publish()
@@ -170,72 +243,78 @@ export class SubtitleTiming {
 
   /** Back to the timing saved for everyone, else in step. */
   reset() {
-    const target = this.target
-    if (!target || this.closed) return
-    this.timers.clearTimeout(this.timer)
-    const revision = ++this.revision
-    this.ms = this.sharedMs ?? 0
-    this.onShared = this.sharedMs !== undefined
-    this.status = 'saving'
-    this.publish()
-    this.run(revision, 'reset', this.opts.saver.reset(target))
+    const on = this.on
+    if (!on || this.closed) return
+    on.ms = on.sharedMs ?? 0
+    on.onShared = on.sharedMs !== undefined
+    this.run(on, 'reset', () => this.opts.saver.reset(on.target))
   }
 
   /** An admin's Save for everyone: this timing becomes the file's, and their own goes. */
   share() {
-    const target = this.target
-    if (!target || this.closed || !this.admin) return
-    this.timers.clearTimeout(this.timer)
-    const revision = ++this.revision
-    this.status = 'saving'
-    this.publish()
-    this.run(revision, 'share', this.opts.saver.save(target, this.ms, true))
+    const on = this.on
+    if (!on || this.closed || !this.admin) return
+    this.run(on, 'share', () => this.opts.saver.save(on.target, on.ms, true))
   }
 
   /** Try again after a failed save. */
   retry() {
-    if (this.status !== 'failed') return
-    if (this.failedOp === 'reset') this.reset()
-    else if (this.failedOp === 'share') this.share()
+    if (this.on?.status !== 'failed') return
+    if (this.on.failedOp === 'reset') this.reset()
+    else if (this.on.failedOp === 'share') this.share()
     else this.flush()
   }
 
   /** Saves a change now rather than when the presses settle. */
   flush() {
-    const target = this.target
-    if (!target || this.closed || (this.status !== 'changed' && this.status !== 'failed')) return
-    this.timers.clearTimeout(this.timer)
-    const revision = ++this.revision
-    this.status = 'saving'
-    this.publish()
-    this.run(revision, 'save', this.opts.saver.save(target, this.ms, false))
+    const on = this.on
+    if (!on || this.closed || (on.status !== 'changed' && on.status !== 'failed')) return
+    this.run(on, 'save', () => this.opts.saver.save(on.target, on.ms, false))
   }
 
-  private run(revision: number, op: 'save' | 'reset' | 'share', request: Promise<SavedTiming>) {
-    const target = this.target
-    request.then((saved) => {
-      if (this.closed || revision !== this.revision) return
+  /**
+   * Has a change saved now, and waits for it: before the server is asked for
+   * the track's other version, so the timing set on this one is kept with
+   * it. False when it couldn't be saved.
+   */
+  async settle(): Promise<boolean> {
+    const on = this.on
+    if (on?.status === 'failed') this.retry()
+    else this.flush()
+    await this.asked
+    return on?.status !== 'failed'
+  }
+
+  private run(state: TrackState, op: TrackState['failedOp'], ask: () => Promise<SavedTiming>) {
+    this.timers.clearTimeout(this.timer)
+    const revision = ++state.revision
+    state.status = 'saving'
+    this.publish()
+    this.asked = ask().then((saved) => {
+      if (this.closed || revision !== state.revision) return
       if (op === 'save') {
-        this.onShared = saved.timingShared
-        if (saved.timingShared) this.sharedMs = saved.timingMs
+        state.onShared = saved.timingShared
+        if (saved.timingShared) state.sharedMs = saved.timingMs
       } else {
-        this.ms = clampTiming(saved.timingMs)
-        this.onShared = saved.timingShared
-        this.sharedMs = saved.timingShared ? this.ms : undefined
+        state.ms = clampTiming(saved.timingMs)
+        state.onShared = saved.timingShared
+        state.sharedMs = saved.timingShared ? state.ms : undefined
       }
-      this.status = op === 'share' ? 'shared' : 'idle'
+      const on = state === this.on
+      state.status = op === 'share' && on ? 'shared' : 'idle'
+      if (!on) return
       this.publish()
-      if (this.burned && target) this.opts.onBurnedSaved?.(target)
+      if (this.burned) this.opts.onBurnedSaved?.(state.target)
     }, () => {
-      if (this.closed || revision !== this.revision) return
-      this.failedOp = op
-      this.status = 'failed'
-      this.publish()
+      if (this.closed || revision !== state.revision) return
+      state.failedOp = op
+      state.status = 'failed'
+      if (state === this.on) this.publish()
     })
   }
 
   close() {
-    if (this.status === 'changed') this.flush()
+    if (this.on?.status === 'changed') this.flush()
     this.closed = true
     this.timers.clearTimeout(this.timer)
   }
@@ -246,17 +325,17 @@ export class SubtitleTiming {
   }
 
   private publish() {
-    const base = this.sharedMs ?? 0
-    const own = !this.onShared
+    const { ms, sharedMs, onShared, status } = this.on ?? { ms: 0, sharedMs: undefined, onShared: false, status: 'idle' as const }
+    const base = sharedMs ?? 0
     this.snapshot = {
-      ms: this.ms,
-      words: timingWords(this.ms),
-      setForEveryone: this.onShared && this.ms !== 0,
-      canReset: own && this.ms !== base,
+      ms,
+      words: timingWords(ms),
+      setForEveryone: onShared && ms !== 0,
+      canReset: !onShared && ms !== base,
       resetTo: base,
-      canShare: this.admin && !this.burned && own && this.ms !== base && this.status !== 'saving',
+      canShare: this.admin && !this.burned && !onShared && ms !== base && status !== 'saving',
       burned: this.burned,
-      status: this.status,
+      status,
     }
     this.opts.onChange()
   }

@@ -333,6 +333,26 @@ describe('captions and sound from Cast’s own controls', () => {
     expect(asked[1].body).toMatchObject({ subtitleId: 'de', burnIn: true })
   })
 
+  it('keep a timing a sender set through a reload, but only on the version of the track it was set on', async () => {
+    const track = (v: number, timingMs?: number) => ({ subtitles: [{ id: 'x1', language: 'eng', format: 'webvtt', external: true, url: `/api/files/7/subtitles/x1.vtt?v=${v}`, timingMs }] })
+    const timing = () => (context.lastState() as { subtitles: { timingMs?: number }[] }).subtitles[0].timingMs
+    more = track(0)
+    await castFile(7)
+    context.command({ type: 'subtitle', id: 'x1' })
+    context.command({ type: 'subtitleTiming', timingMs: 400 })
+    expect(timing()).toBe(400)
+    context.command({ type: 'sound' })
+    await settle()
+    expect(playbackAsked(7)).toHaveLength(2)
+    expect(timing()).toBe(400)
+    // Its timing has been put right since: 0.4 s more would move it out of step.
+    more = track(3)
+    context.command({ type: 'sound' })
+    await settle()
+    expect(playbackAsked(7)).toHaveLength(3)
+    expect(timing()).toBeUndefined()
+  })
+
   it('change nothing for a style alone', async () => {
     await castFile(7)
     expect(await player().message('EDIT_TRACKS_INFO', { textTrackStyle: { fontScale: 1.5 } })).toBeNull()

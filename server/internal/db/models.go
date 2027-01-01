@@ -167,18 +167,19 @@ type Device struct {
 }
 
 type DownloadedSubtitle struct {
-	ID              int64  `json:"id"`
-	MediaFileID     int64  `json:"media_file_id"`
-	Provider        string `json:"provider"`
-	ProviderFileID  string `json:"provider_file_id"`
-	Language        string `json:"language"`
-	Release         string `json:"release"`
-	HearingImpaired int64  `json:"hearing_impaired"`
-	Forced          int64  `json:"forced"`
-	HashMatch       int64  `json:"hash_match"`
-	Path            string `json:"path"`
-	DownloadedBy    *int64 `json:"downloaded_by"`
-	CreatedAt       string `json:"created_at"`
+	ID              int64   `json:"id"`
+	MediaFileID     int64   `json:"media_file_id"`
+	Provider        string  `json:"provider"`
+	ProviderFileID  string  `json:"provider_file_id"`
+	Language        string  `json:"language"`
+	Release         string  `json:"release"`
+	HearingImpaired int64   `json:"hearing_impaired"`
+	Forced          int64   `json:"forced"`
+	HashMatch       int64   `json:"hash_match"`
+	Path            string  `json:"path"`
+	DownloadedBy    *int64  `json:"downloaded_by"`
+	CreatedAt       string  `json:"created_at"`
+	Fps             float64 `json:"fps"`
 }
 
 type Episode struct {
@@ -1289,6 +1290,39 @@ type ShowsSearch struct {
 	Words         string `json:"words"`
 }
 
+type SubtitleCheck struct {
+	FileID        int64  `json:"file_id"`
+	TrackKey      string `json:"track_key"`
+	FileSize      int64  `json:"file_size"`
+	SubtitleSize  int64  `json:"subtitle_size"`
+	SubtitleMtime int64  `json:"subtitle_mtime"`
+	Method        int64  `json:"method"`
+	Answer        string `json:"answer"`
+	Reference     string `json:"reference"`
+	Tried         string `json:"tried"`
+	Base          int64  `json:"base"`
+	UseOriginal   int64  `json:"use_original"`
+	CheckedAt     string `json:"checked_at"`
+}
+
+type SubtitleCorrection struct {
+	FileID        int64   `json:"file_id"`
+	TrackKey      string  `json:"track_key"`
+	Base          int64   `json:"base"`
+	Speed         float64 `json:"speed"`
+	ShiftMs       int64   `json:"shift_ms"`
+	SubtitleSize  int64   `json:"subtitle_size"`
+	SubtitleMtime int64   `json:"subtitle_mtime"`
+}
+
+type SubtitleGuess struct {
+	FileID         int64  `json:"file_id"`
+	Provider       string `json:"provider"`
+	ProviderFileID string `json:"provider_file_id"`
+	Language       string `json:"language"`
+	GuessedAt      string `json:"guessed_at"`
+}
+
 type SubtitleTiming struct {
 	UserID    *int64 `json:"user_id"`
 	FileID    int64  `json:"file_id"`
@@ -1296,6 +1330,7 @@ type SubtitleTiming struct {
 	TimingMs  int64  `json:"timing_ms"`
 	FileSize  int64  `json:"file_size"`
 	UpdatedAt string `json:"updated_at"`
+	Base      int64  `json:"base"`
 }
 
 type TitleRating struct {

@@ -56,7 +56,12 @@ export class CueSchedule {
   }
 }
 
-/** The cue file's address without its token or query, so a renewed token doesn't fetch it again. */
+/**
+ * What a track's cues are kept under: the address the server gave for them,
+ * query and all, since the query says which version of the track it is (?v=)
+ * and how far its times are moved (?shift=). It is taken before a token is
+ * added, so a renewed token doesn't fetch the track again.
+ */
 export function trackKey(url: string): string {
   return url.split('#')[0]
 }

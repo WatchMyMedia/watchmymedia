@@ -2,7 +2,10 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +33,7 @@ import (
 	"watchmymedia/server/internal/playback"
 	"watchmymedia/server/internal/probe"
 	"watchmymedia/server/internal/segments"
+	"watchmymedia/server/internal/subcheck"
 	"watchmymedia/server/internal/subtitles"
 	"watchmymedia/server/internal/upload"
 )
@@ -460,15 +464,18 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	if signedIn {
 		watch = watchForFile(ctx, deps, user, row)
 	}
+	withSubtitleVersions(ctx, deps, row, d.Subtitles, deps.handedSubtitles.play(user.ID, row.ID, cmp.Or(continues, d.PlayID)))
 	if signedIn {
-		withSubtitleTimings(ctx, deps, user.ID, row, sidecars, &d)
+		withSubtitleTimings(ctx, deps, user.ID, row, d.Subtitles)
+		deps.handedSubtitles.remember(user, row.ID, d.PlayID, d.Subtitles)
 	}
+	syncBurnIn(&d)
 	playback.MarkStart(ctx, "watch")
 	encoder := ""
 	for i := range d.Subtitles {
 		t := &d.Subtitles[i]
 		if t.Format != "image" {
-			t.URL = fmt.Sprintf("%s/files/%d/subtitles/%s.%s", Prefix, row.ID, t.ID, subtitleExt(t.Format))
+			t.URL = subtitleTrackURL(row.ID, *t)
 		}
 	}
 	switch d.Protocol {
@@ -489,14 +496,14 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 			return nil, huma.Error503ServiceUnavailable("transcoder not available")
 		}
 		spec := sessionSpec(row, user.ID, d, in.Body.Profile.MaxBitrate, sidecars)
-		withBurnInTiming(ctx, deps, row, sidecars, caps, &d, &spec)
+		withBurnInTiming(ctx, deps, row, caps, &d, &spec)
 		spec.PreservePrevious = switchUpgrade
 		if continues != "" {
 			deps.Playback.StopPlay(continues, user.ID)
 		}
 		d.Playlist = "event"
 		if in.Body.Playlist == "vod" {
-			if opts, err := vodOptions(ctx, deps, row, info, d, in.Body, sidecars); err == nil {
+			if opts, err := vodOptions(ctx, deps, row, info, d, in.Body); err == nil {
 				opts.IFrames = iframeStream(ctx, deps, row, info.DurationMs)
 				spec.VOD = opts
 				d.Playlist = "vod"
@@ -558,12 +565,12 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	// subtitles' at the file's: the server moves the cues to match.
 	if d.Protocol == "hls" && d.Playlist == "event" && d.StartMs > 0 {
 		for i := range d.Subtitles {
-			if d.Subtitles[i].URL != "" {
-				d.Subtitles[i].URL += "?shift=" + strconv.FormatInt(d.StartMs, 10)
+			if t := &d.Subtitles[i]; t.URL != "" {
+				t.URL = withQuery(t.URL, "shift", d.StartMs)
 			}
 		}
 	}
-	prepareSubtitles(deps, row, d)
+	checkSubtitles(ctx, deps, row, info, sidecars, d, prepareSubtitles(ctx, deps, row, info, d))
 	addMarkers(ctx, deps, row, info, &d)
 	d.ResumeMs = resumePoint(watch)
 	if m, ok := fileTrickplay(ctx, deps, row); ok {
@@ -895,13 +902,21 @@ func serveSubtitle(deps Deps) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		writeSubtitle(w, r, deps, row, chi.URLParam(r, "track"))
+		number := currentSubtitle
+		if v := r.URL.Query().Get("v"); v != "" {
+			if number, err = strconv.ParseInt(v, 10, 64); err != nil || number < 0 {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		writeSubtitle(w, r, deps, row, chi.URLParam(r, "track"), func(string) int64 { return number })
 	}
 }
 
 // writeSubtitle sends one of a present file's subtitle tracks, by the
-// name its URL gives it (s2.vtt, x0.ass, d7.vtt), in that format.
-func writeSubtitle(w http.ResponseWriter, r *http.Request, deps Deps, row db.MediaFile, track string) {
+// name its URL gives it (s2.vtt, x0.ass, d7.vtt), in that format. number
+// says which version of one from outside the video, by its key.
+func writeSubtitle(w http.ResponseWriter, r *http.Request, deps Deps, row db.MediaFile, track string, number func(key string) int64) {
 	m := trackRe.FindStringSubmatch(track)
 	if m == nil || deps.Subtitles == nil {
 		http.NotFound(w, r)
@@ -925,6 +940,15 @@ func writeSubtitle(w http.ResponseWriter, r *http.Request, deps Deps, row db.Med
 		format = "ass"
 	}
 	var data []byte
+	cache := "private, max-age=3600"
+	outside := func(t subcheck.Track) {
+		n := number(t.Key)
+		if n == currentSubtitle {
+			// What a URL that names no version gives can change at any time.
+			cache = "private, no-cache"
+		}
+		data, err = deps.Subtitles.Outside(r.Context(), t.File, format, subtitleVersion(r.Context(), deps, row, t, n).Fix)
+	}
 	switch m[1] {
 	case "s":
 		if row.Probe == nil {
@@ -942,14 +966,14 @@ func writeSubtitle(w http.ResponseWriter, r *http.Request, deps Deps, row db.Med
 			http.NotFound(w, r)
 			return
 		}
-		data, err = deps.Subtitles.Sidecar(r.Context(), row.ID, n, sidecars[n], format)
+		outside(subcheck.Track{Key: subcheck.BesideKey(sidecars[n]), File: sidecars[n]})
 	case "d":
 		d, getErr := deps.OnlineSubtitles.Get(r.Context(), row.ID, int64(n))
 		if getErr != nil {
 			http.NotFound(w, r)
 			return
 		}
-		data, err = deps.Subtitles.Downloaded(r.Context(), d.ID, d.Path, format)
+		outside(subcheck.Download(d))
 	}
 	if err != nil {
 		if errors.Is(err, playback.ErrSubtitleBusy) {
@@ -969,7 +993,16 @@ func writeSubtitle(w http.ResponseWriter, r *http.Request, deps Deps, row db.Med
 	} else {
 		w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
 	}
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+	// The tag follows what is sent, so it changes with the version, and
+	// with a subtitle put in place of another.
+	sum := sha256.Sum256(data)
+	tag := `"` + hex.EncodeToString(sum[:8]) + `"`
+	w.Header().Set("Cache-Control", cache)
+	w.Header().Set("ETag", tag)
+	if etagMatches(r.Header.Get("If-None-Match"), tag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	_, _ = w.Write(data)
 }
 
@@ -1236,15 +1269,18 @@ func downloadedTrack(r db.DownloadedSubtitle) playback.SubtitleTrack {
 	return playback.SubtitleTrack{
 		ID: subtitles.TrackID(r.ID), Language: r.Language, Codec: "subrip", Format: "webvtt", External: true,
 		Forced: r.Forced == 1, Source: subtitles.Provider, Release: r.Release, HearingImpaired: r.HearingImpaired == 1,
+		File: subcheck.Download(r).File, Exact: r.HashMatch == 1,
 	}
 }
 
 // prepareSubtitles starts extracting the file's embedded text tracks in the
 // background, in the formats this play will ask for, so a pick finds them
-// ready instead of waiting for a read of the whole file.
-func prepareSubtitles(deps Deps, row db.MediaFile, d playback.Decision) {
+// ready instead of waiting for a read of the whole file. That read also
+// notes when the file's picture tracks show something, where the server
+// fixes other subtitles' timing. The channel closes when it has ended.
+func prepareSubtitles(ctx context.Context, deps Deps, row db.MediaFile, info *probe.MediaInfo, d playback.Decision) <-chan struct{} {
 	if deps.Subtitles == nil {
-		return
+		return nil
 	}
 	var tracks []playback.Track
 	for _, t := range d.Subtitles {
@@ -1260,5 +1296,5 @@ func prepareSubtitles(deps Deps, row db.MediaFile, d playback.Decision) {
 			tracks = append(tracks, playback.Track{Index: n, Format: "webvtt"})
 		}
 	}
-	deps.Subtitles.Prepare(row.ID, row.Path, tracks)
+	return deps.Subtitles.Prepare(row.ID, row.Path, tracks, deps.SubtitleChecks.PictureTracks(ctx, info)...)
 }

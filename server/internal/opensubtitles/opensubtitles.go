@@ -11,13 +11,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"golang.org/x/time/rate"
 
@@ -138,6 +141,10 @@ type Query struct {
 	Year         int64
 	MovieHash    string
 	Languages    []string
+	// FPS is the file's frame rate, 0 when not known, and FileName its
+	// name: what the results are ranked by.
+	FPS      float64
+	FileName string
 }
 
 // Result is one subtitle found. FileID is what Download takes.
@@ -157,9 +164,10 @@ type Result struct {
 }
 
 // Search finds subtitles, best first: made for this release (hash match),
-// then from trusted uploaders, then human translations, then most
-// downloaded. Machine translations are left out; results split over
-// several files (CD1, CD2) are skipped.
+// then for the file's frame rate, then from trusted uploaders, then human
+// translations, then most downloaded, then for a release named most like the
+// file. Machine translations are left out; results split over several files
+// (CD1, CD2) are skipped.
 func (c *Client) Search(ctx context.Context, q Query) ([]Result, error) {
 	if !c.Configured() {
 		return nil, ErrNoAPIKey
@@ -245,14 +253,45 @@ func (c *Client) Search(ctx context.Context, q Query) ([]Result, error) {
 		switch {
 		case a.HashMatch != b.HashMatch:
 			return a.HashMatch
+		case SameRate(a.FPS, q.FPS) != SameRate(b.FPS, q.FPS):
+			return SameRate(a.FPS, q.FPS)
 		case a.Trusted != b.Trusted:
 			return a.Trusted
 		case a.AITranslated != b.AITranslated:
 			return !a.AITranslated
 		}
-		return a.Downloads > b.Downloads
+		if a.Downloads != b.Downloads {
+			return a.Downloads > b.Downloads
+		}
+		return likeness(a.Release, q.FileName) > likeness(b.Release, q.FileName)
 	})
 	return results, nil
+}
+
+// SameRate reports whether two frame rates are known and the same. Uploaders
+// write 23.976 as 23.98 and 23.97 too, while 24 is another rate: a subtitle
+// made for it is 3.6 s out after an hour.
+func SameRate(a, b float64) bool {
+	return a > 0 && b > 0 && math.Abs(a-b) < 0.01
+}
+
+// likeness is how much of a file's name a release's shares, 0 to 1, word by
+// word: the edition, the source and who made it are all in there.
+func likeness(release, fileName string) float64 {
+	words := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	}
+	in, of := words(release), words(fileName)
+	if len(of) == 0 {
+		return 0
+	}
+	shared := 0
+	for _, w := range of {
+		if slices.Contains(in, w) {
+			shared++
+		}
+	}
+	return float64(shared) / float64(len(of))
 }
 
 // Downloaded is a fetched subtitle file (SRT, UTF-8) and what is left of
@@ -263,6 +302,13 @@ type Downloaded struct {
 	Remaining int
 	ResetAt   time.Time
 }
+
+// SpentError is a download that failed after the provider gave a link to the
+// file, which is what it counts. Any other failure spent nothing.
+type SpentError struct{ Err error }
+
+func (e *SpentError) Error() string { return e.Err.Error() }
+func (e *SpentError) Unwrap() error { return e.Err }
 
 // Download spends one download on fileID and fetches the file at once (the
 // link it gives is temporary).
@@ -292,7 +338,7 @@ func (c *Client) Download(ctx context.Context, fileID int64) (Downloaded, error)
 	}
 	data, err := c.fetch(ctx, out.Link)
 	if err != nil {
-		return Downloaded{}, err
+		return Downloaded{}, &SpentError{err}
 	}
 	c.mu.Lock()
 	if c.account != nil {

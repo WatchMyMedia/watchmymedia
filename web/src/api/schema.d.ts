@@ -1148,8 +1148,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Try one exact-file subtitle download for an opted-in active play
-         * @description Call in the background after playback starts, only while automatic subtitle selection remains active. Validates the original sign-in, active play, current preferences and download permission. Searches the first preferred language and downloads only a hash match. Repeated calls share and reuse one attempt. Send cancel true after a manual subtitle choice to prevent a pending search spending quota; cancellation does not contact the provider and remains available if download permission changes. A provider download already started cannot be unspent. Provider failures return an error note without failing playback. A player must discard a late result after any manual subtitle choice, play change or sign-out. Cast and media tokens cannot call this quota-spending route.
+         * Download a subtitle that fits the file for an opted-in active play
+         * @description Call in the background after playback starts, only while automatic subtitle selection remains active. Validates the original sign-in, active play, current preferences and download permission. Searches the first preferred language and downloads only a hash match, or, from apiLevel 54 on a server that fixes subtitles' timing, the best of the others when the server can check it against the file and finds that it fits. Repeated calls share and reuse one attempt. Send cancel true after a manual subtitle choice to prevent a pending search spending quota; cancellation does not contact the provider and remains available if download permission changes. A provider download already started cannot be unspent. Provider failures return an error note without failing playback. A player must discard a late result after any manual subtitle choice, play change or sign-out. Cast and media tokens cannot call this quota-spending route.
          */
         post: operations["automaticSubtitle"];
         delete?: never;
@@ -1210,6 +1210,30 @@ export interface paths {
         post?: never;
         /** Remove a downloaded subtitle (admins, or whoever downloaded it) */
         delete: operations["deleteSubtitle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/files/{id}/subtitles/{track}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose a subtitle's own timing or the corrected one, for everyone (admins)
+         * @description From apiLevel 54. The choice holds for this subtitle until the track is checked again on purpose (fixSubtitleTiming). Timings people saved belong to the version they were made on, so choosing one brings its timings back. 409 (fix-timing-off) while the server doesn't fix subtitles' timing, and 409 for corrected when there is no corrected timing.
+         */
+        put: operations["useSubtitleTiming"];
+        /**
+         * Check a subtitle's timing against the file now (admins)
+         * @description From apiLevel 54, for a track with canFixTiming. Works out whether the subtitle's lines fall where the file's do, and if they are off by one speed and one shift, serves everyone a corrected copy from their next play on. An admin's earlier choice of the original timing is cleared. 409 (fix-timing-off) while the server doesn't fix subtitles' timing.
+         */
+        post: operations["fixSubtitleTiming"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -13533,6 +13557,11 @@ export interface components {
             downloads: number;
             /** @description Only the foreign-language parts. */
             forced: boolean;
+            /**
+             * Format: double
+             * @description The frame rate of the video it was made for, as its uploader gave it. One made for another rate than fileFps drifts out of step as the film goes on. Absent when not known, and on servers before API level 54.
+             */
+            fps?: number;
             /** @description Made for this exact file, so in sync. */
             hashMatch: boolean;
             hearingImpaired: boolean;
@@ -16577,8 +16606,23 @@ export interface components {
             /** @enum {string} */
             state: "active" | "suppressed";
         };
+        SubtitleCheck: {
+            /**
+             * @description inStep: it fits the video as it is. corrected: it was off, and is served with its timing put right. notSure: nothing says well enough how far off it is, so it is served as it came. notThis: its lines are not this video's. noReference: the file has nothing to compare it with, neither a subtitle track of its own nor a download that is an exact match, or none has been read yet (reading).
+             * @enum {string}
+             */
+            answer: "inStep" | "corrected" | "notSure" | "notThis" | "noReference";
+            /** @description With noReference: the server is still reading the file's own subtitles, which can take minutes for a large file, and checks the track when it has. Asking again later gives the answer. */
+            reading?: boolean;
+            /** @description The track as the caller's next play gets it: its URL at the version served now, and the timing they get on top. */
+            track: components["schemas"]["SubtitleTrack"];
+        };
+        SubtitleChoice: {
+            /** @description The track as the caller's next play gets it. */
+            track: components["schemas"]["SubtitleTrack"];
+        };
         SubtitlePreferences: {
-            /** @description When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow one exact-file subtitle download per play. Off by default. */
+            /** @description When mode is on (or forced with foreignAudio, for foreign audio) and no local track matches, allow an automatic subtitle download: an exact match for the file, or on a server that fixes subtitles' timing one it has checked fits. Off by default. */
             automaticDownload: boolean;
             /** @description With mode forced: when the audio isn't in the person's languages, start as on does, in their subtitle languages or else their audio languages. Turned on when a person first saves audio languages without having saved a subtitle mode (API level 21), and read as on while their audio languages are the household's and they have chosen neither this nor a mode (API level 53). */
             foreignAudio?: boolean;
@@ -16611,6 +16655,11 @@ export interface components {
             canDownload: boolean;
             /** @description Why the search failed; the results are then empty. */
             error?: string;
+            /**
+             * Format: double
+             * @description The file's own frame rate, to set beside each result's fps. Absent when not known, and on servers before API level 54.
+             */
+            fileFps?: number;
             languages: string[];
             /** @enum {string} */
             provider: "opensubtitles";
@@ -16628,6 +16677,8 @@ export interface components {
              */
             downloads: "everyone" | "admins";
             error?: string;
+            /** @description Fix subtitle timing: the server checks subtitles from outside the video against what is known to fit it, and serves the ones that are off with their timing put right. Off unless an admin turns it on. Absent on servers before API level 54. */
+            fixTiming?: boolean;
             languages: string[];
             username?: string;
         };
@@ -16653,6 +16704,8 @@ export interface components {
         };
         SubtitleTrack: {
             burnInOnly: boolean;
+            /** @description The caller may have the server check this track's timing (fixSubtitleTiming) and choose which it serves (useSubtitleTiming): an admin, for a text subtitle from outside the video that isn't an exact match, while the server fixes timing (API level 54). */
+            canFixTiming?: boolean;
             /** @example subrip */
             codec: string;
             default: boolean;
@@ -16670,6 +16723,8 @@ export interface components {
             source?: "embedded" | "sidecar" | "opensubtitles";
             /** @description The server burned this track into the picture with timingMs already applied: the app shows it as it comes. A change of timing needs a new decision (API level 35). */
             timingApplied?: boolean;
+            /** @description The server found this subtitle's own timing off and serves a copy with it put right, which timingMs is on top of. Its URL names that copy, so a track fetched again during the play is the same one (API level 54). */
+            timingFixed?: boolean;
             /**
              * Format: int64
              * @description The person's saved timing for this track, in milliseconds: positive shows each cue later, negative earlier, absent for none. Their own timing, else the one an admin saved for everyone (timingShared). Saved with PUT /api/files/{id}/subtitles/{track}/timing. From apiLevel 35.
@@ -16683,6 +16738,8 @@ export interface components {
         SubtitlesUpdate: {
             /** @enum {string} */
             downloads?: "everyone" | "admins";
+            /** @description Fix subtitle timing. Turning it off serves every subtitle as it came; what was worked out is kept for when it is on again (API level 54). */
+            fixTiming?: boolean;
             /** @description Languages to search, in order (ISO 639-1, pt-br style for regions). */
             languages?: string[] | null;
             password?: string;
@@ -17295,7 +17352,7 @@ export interface components {
             updateAvailable: boolean;
         };
         UpdateSubtitlePreferences: {
-            /** @description Allow exact-file automatic downloads, off by default. */
+            /** @description Allow automatic downloads, off by default. */
             automaticDownload?: boolean;
             /** @description With mode forced, subtitles as on does when the audio isn't in the person's languages. From API level 21; older servers reject it. */
             foreignAudio?: boolean;
@@ -17345,6 +17402,13 @@ export interface components {
              * @description Reject a stale edit with 409; read the current revision from Settings.upload.policyRevision.
              */
             expectedPolicyRevision?: number;
+        };
+        UseSubtitleTimingInputBody: {
+            /**
+             * @description original serves the subtitle as it came, corrected with the timing the server worked out for it.
+             * @enum {string}
+             */
+            use: "original" | "corrected";
         };
         User: {
             /** @description Which AI features this person has, as getAI answers, while an admin has AI features on for the server. Sent by getMe and getAuthStatus only, for the signed-in person. Absent while they are off, which is the default, and on servers below API level 44: show no AI entry points then. */
@@ -20575,9 +20639,84 @@ export interface operations {
             };
         };
     };
-    setSubtitleTiming: {
+    useSubtitleTiming: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                /** @description Media file ID. */
+                id: number;
+                /** @description The track's id in a decision: s<index> inside the file, x<n> beside it, d<id> downloaded. */
+                track: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseSubtitleTimingInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubtitleChoice"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    fixSubtitleTiming: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Media file ID. */
+                id: number;
+                /** @description The track's id in a decision: s<index> inside the file, x<n> beside it, d<id> downloaded. */
+                track: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubtitleCheck"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setSubtitleTiming: {
+        parameters: {
+            query?: {
+                /** @description The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now. */
+                v?: string;
+            };
             header?: never;
             path: {
                 /** @description Media file ID. */
@@ -20615,7 +20754,10 @@ export interface operations {
     };
     deleteSubtitleTiming: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The version of the track the timing was made on: the v of the URL the app fetched it from (API level 54). Left out, it is the version the server last handed the caller for this file, else the one it serves now. */
+                v?: string;
+            };
             header?: never;
             path: {
                 /** @description Media file ID. */

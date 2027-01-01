@@ -1,5 +1,6 @@
 import type { components } from '../src/api/schema'
 import { CueTracks, cueBlocks, cueTime } from '../src/lib/play/cues'
+import { trackVersion } from '../src/lib/play/subtitleTiming'
 import type { Cue } from '../src/lib/play/vtt'
 import { cueFontPx, pictureBox, subtitleSize, type SubtitleSize } from '../src/lib/subtitleSize'
 
@@ -20,12 +21,20 @@ export function cueSource(track: SubtitleTrack | undefined, burnedId: string | u
 }
 
 /**
+ * What a timing a sender moved a track to is kept under for the play: the
+ * track and its version. A reload can bring the same track with its timing
+ * put right by the server, which a timing set on the old one would move out
+ * of step again.
+ */
+export const movedKey = (track: SubtitleTrack) => `${track.id} ${trackVersion(track.url) ?? ''}`
+
+/**
  * A track's timing on this TV: the one a sender just moved it to, else the
  * decision's (the person's own, or everyone's), and whether that is
  * everyone's.
  */
 export function trackTiming(track: SubtitleTrack, moved: ReadonlyMap<string, number>): { timingMs: number; timingShared: boolean } {
-  const own = moved.get(track.id)
+  const own = moved.get(movedKey(track))
   if (own !== undefined) return { timingMs: own, timingShared: false }
   return { timingMs: track.timingMs ?? 0, timingShared: !!track.timingShared }
 }

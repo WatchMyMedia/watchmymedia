@@ -160,7 +160,7 @@ func TestAutomaticSubtitleRunsAfterPlaybackAndSpendsQuotaOnce(t *testing.T) {
 	if p.searches.Load() != 1 || p.downloads.Load() != 1 || <-p.languages != "en" {
 		t.Fatal("automatic work repeated or searched beyond the first preferred language")
 	}
-	if got.Track == nil || got.Track.URL != fmt.Sprintf("/api/files/%d/subtitles/d1.vtt", file.ID) {
+	if got.Track == nil || got.Track.URL != fmt.Sprintf("/api/files/%d/subtitles/d1.vtt?v=0", file.ID) {
 		t.Fatalf("automatic track = %+v", got)
 	}
 	// A second play reuses the local copy at admission, with no provider call.

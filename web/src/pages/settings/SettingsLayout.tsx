@@ -81,11 +81,13 @@ function SettingsWithTabs({ path, query, onQuery }: { path: string; query: strin
   // The server runs as a Windows service: Libraries lists its network sign-ins.
   const signIns = useQuery({ ...shareSignInsQuery, enabled: admin })
   const service = !!signIns.data?.service
+  // Fix subtitle timing, on Audio & subtitles: the server says whether it is on (API level 54).
+  const fixTiming = admin && settings.data?.subtitles?.fixTiming !== undefined
   // Even when WatchMyMedia is closed, on Notifications (API level 45).
   const push = canWebPush(server.data?.apiLevel)
   const holds = useCallback(
-    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending, ai, push, service })[c],
-    [admin, follows, canRequest, reminders, sound, passkeys, sending, ai, push, service],
+    (c: SettingsCondition) => ({ admin, follows, requests: canRequest, reminders, sound, passkeys, sending, ai, push, service, fixTiming })[c],
+    [admin, follows, canRequest, reminders, sound, passkeys, sending, ai, push, service, fixTiming],
   )
   const marks = useNewMarks(admin)
   useRecordSeenOnLeave()

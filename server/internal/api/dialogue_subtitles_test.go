@@ -261,13 +261,14 @@ func TestSubtitleTimingRoute(t *testing.T) {
 }
 
 // A burned-in track's timing is applied in the conversion: an image track
-// by the session's offset, a text track by a copy with its cues moved.
+// by the session's offset, a text track by a copy with its cues moved, which
+// still puts a sign at the top of the picture and in its color.
 func TestBurnInTiming(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	video := filepath.Join(dir, "The Long Harbour.mkv")
 	sidecar := filepath.Join(dir, "The Long Harbour.en.srt")
-	if err := os.WriteFile(sidecar, []byte("1\n00:00:01,000 --> 00:00:02,000\nThe Long Harbour\n"), 0o600); err != nil {
+	if err := os.WriteFile(sidecar, []byte("1\n00:00:01,000 --> 00:00:02,000\n{\\an8}<font color=\"#ffff00\">HARBOUR CLOSED</font>\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	sidecars := playback.FindSidecars(video)
@@ -276,7 +277,7 @@ func TestBurnInTiming(t *testing.T) {
 	d := playback.Decision{Subtitles: []playback.SubtitleTrack{image}}
 	d.BurnIn = &d.Subtitles[0]
 	spec := playback.Spec{BurnIn: 3, BurnInImage: true}
-	withBurnInTiming(t.Context(), Deps{}, row, sidecars, playback.Capabilities{Overlay: true}, &d, &spec)
+	withBurnInTiming(t.Context(), Deps{}, row, playback.Capabilities{Overlay: true}, &d, &spec)
 	if spec.BurnInTimingMs != 1500 || !d.Subtitles[0].TimingApplied || !d.BurnIn.TimingApplied {
 		t.Errorf("image: spec %+v, track %+v", spec, d.Subtitles[0])
 	}
@@ -284,7 +285,7 @@ func TestBurnInTiming(t *testing.T) {
 	d = playback.Decision{Subtitles: []playback.SubtitleTrack{image}}
 	d.BurnIn = &d.Subtitles[0]
 	spec = playback.Spec{BurnIn: 3, BurnInImage: true}
-	withBurnInTiming(t.Context(), Deps{}, row, sidecars, playback.Capabilities{}, &d, &spec)
+	withBurnInTiming(t.Context(), Deps{}, row, playback.Capabilities{}, &d, &spec)
 	if spec.BurnInTimingMs != 0 || d.BurnIn.TimingApplied {
 		t.Errorf("no overlay: spec %+v, track %+v", spec, d.BurnIn)
 	}
@@ -294,16 +295,16 @@ func TestBurnInTiming(t *testing.T) {
 	}
 	subs := playback.NewSubtitles("ffmpeg", filepath.Join(t.TempDir(), "subtitles"))
 	defer subs.Close()
-	text := playback.SubtitleTrack{ID: "x0", Codec: "subrip", Format: "webvtt", External: true, TimingMs: -400}
+	text := playback.SubtitleTrack{ID: "x0", Codec: "subrip", Format: "webvtt", External: true, TimingMs: -400, File: sidecars[0]}
 	d = playback.Decision{Subtitles: []playback.SubtitleTrack{text}}
 	d.BurnIn = &d.Subtitles[0]
 	spec = playback.Spec{BurnIn: -1, BurnInFile: sidecar}
-	withBurnInTiming(t.Context(), Deps{Subtitles: subs}, row, sidecars, playback.Capabilities{LibASS: true}, &d, &spec)
+	withBurnInTiming(t.Context(), Deps{Subtitles: subs}, row, playback.Capabilities{LibASS: true}, &d, &spec)
 	shifted, err := os.ReadFile(spec.BurnInFile)
 	if err != nil || spec.BurnInFile == sidecar || !d.BurnIn.TimingApplied {
 		t.Fatalf("text: %s %v %+v", spec.BurnInFile, err, d.BurnIn)
 	}
-	if !strings.Contains(string(shifted), "00:00:00.600 --> 00:00:01.600") {
+	if s := string(shifted); !strings.Contains(s, "0:00:00.60,0:00:01.60,") || !strings.Contains(s, `{\an8}`) || !strings.Contains(s, "FFFF") || !strings.Contains(s, "HARBOUR CLOSED") {
 		t.Errorf("shifted copy: %q", shifted)
 	}
 }

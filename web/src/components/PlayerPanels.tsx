@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { OnlineSubtitle, SubtitleSearch, SubtitleTrack } from '../api/playback'
 import type { components } from '../api/schema'
-import { audioWords, onlineWords, playbackRows, streamStory, subtitleWords } from '../lib/play/words'
+import { audioWords, onlineWords, playbackRows, streamStory, subtitleWords, type SubtitleFit } from '../lib/play/words'
 import { SOUND_CHANGING, SOUND_LEVELS, SOUND_NOTE, SOUND_ROWS, SOUND_SAVED, soundFailed, type Sound, type SoundChangeState, type SoundLevel, type SoundSetting } from '../lib/sound'
-import { SHARE_DONE, SHARE_HELP, SHARE_LABEL, TIMING_BURNED, TIMING_FAILED, TIMING_HELP, TIMING_SHARED, type TimingView } from '../lib/play/subtitleTiming'
+import {
+  FIXED_TITLE, FIX_HELP, FIX_LABEL, FIX_WORDS, ORIGINAL_HELP, ORIGINAL_LABEL, SHARE_DONE, SHARE_HELP, SHARE_LABEL, TIMING_BURNED, TIMING_FAILED, TIMING_HELP, TIMING_SHARED,
+  type FixState, type TimingView,
+} from '../lib/play/subtitleTiming'
 import { Icon, IconButton } from './Icon'
 import { ReadArea } from './ReadArea'
 import { useCopy } from './useCopy'
@@ -68,12 +71,21 @@ export function PlayerSheet({ title, closeLabel = 'Close', onClose, footer, body
 const optClass = (on: boolean) =>
   `flex min-h-[46px] w-full items-center gap-2.5 rounded-lg border px-3 py-1 text-left text-sm disabled:cursor-default disabled:opacity-50 ${on ? 'border-line-3 bg-raise font-semibold' : 'border-transparent hover:bg-surface-2'}`
 
-export function Choice({ on, title, detail, disabled, onPick }: { on: boolean; title: string; detail?: string; disabled?: boolean; onPick: () => void }) {
+const FIT_TONE: Record<SubtitleFit['tone'], string> = { ok: 'text-emerald-300', warn: 'text-warn' }
+
+/** A track to pick: its name over a line about it, which wraps, since what it ends with can be what tells two of them apart. `fit` leads that line. */
+export function Choice({ on, title, fit, detail, disabled, onPick }: { on: boolean; title: string; fit?: SubtitleFit; detail?: string; disabled?: boolean; onPick: () => void }) {
   return (
     <button type="button" role="radio" aria-checked={on} disabled={disabled} tabIndex={on ? 0 : -1} onClick={onPick} className={optClass(on)}>
       <span className="min-w-0 flex-1">
         {title}
-        {detail && <small className="block truncate text-[12.5px] font-normal text-neutral-400">{detail}</small>}
+        {(fit || detail) && (
+          <small className="block text-[12.5px] leading-[1.45] font-normal wrap-anywhere text-neutral-400">
+            {fit && <span className={FIT_TONE[fit.tone]}>{fit.words}</span>}
+            {fit && detail && ' · '}
+            {detail}
+          </small>
+        )}
       </span>
       {on && <Icon name="check" size={18} className="shrink-0 text-accent" />}
     </button>
@@ -153,8 +165,8 @@ export function TracksPanel({
               <SubtitleChoice key={s.id} track={s} on={s.id === subtitleId} onPick={() => onSubtitle(s.id)} />
             ))}
             {toDownload.map((r) => {
-              const w = onlineWords(r)
-              return <Choice key={r.id} on={false} title={fetching === r.id ? `Downloading ${w.title}…` : w.title} detail={w.detail} disabled={!canGet(r)} onPick={() => onSubtitle(`online:${r.id}`)} />
+              const w = onlineWords(r, online?.fileFps)
+              return <Choice key={r.id} on={false} title={fetching === r.id ? `Downloading ${w.title}…` : w.title} fit={w.fit} detail={w.detail} disabled={!canGet(r)} onPick={() => onSubtitle(`online:${r.id}`)} />
             })}
           </>
         )}
@@ -274,13 +286,64 @@ function useHeldRepeat(act: () => void) {
   }
 }
 
+/** Fix timing for the track that is on: whether it is served corrected, and where the last press of its button has got to. */
+type TimingFix = { fixed: boolean; state?: FixState; onFix: () => void; onOriginal: () => void }
+
+const FIX_TONE = { busy: 'text-neutral-400', ok: 'text-emerald-300', plain: 'text-neutral-400', err: 'text-red-300', heard: 'sr-only' }
+
+/**
+ * Fix timing, or Use original timing once the server has fixed the track,
+ * and what came of it. They are one button, which says it is busy rather
+ * than being disabled, so focus stays on it from the press to the answer;
+ * a press meanwhile does nothing (useTimingFix).
+ */
+function FixBlock({ fix }: { fix: TimingFix }) {
+  const busy = fix.state === 'checking' || fix.state === 'restoring'
+  const said = fix.state && FIX_WORDS[fix.state]
+  const seen = said && said.tone !== 'heard'
+  // The answer is the last thing in the panel, often past its edge.
+  const answer = useRef<HTMLParagraphElement>(null)
+  const wasBusy = useRef(busy)
+  useEffect(() => {
+    if (wasBusy.current && !busy && seen) answer.current?.scrollIntoView({ block: 'nearest' })
+    wasBusy.current = busy
+  }, [busy, seen])
+  return (
+    <div className="flex flex-col items-start border-t border-line-2 pt-3">
+      {fix.fixed && <b id="player-fix-title" className="mb-[7px] text-sm font-semibold">{FIXED_TITLE}</b>}
+      <button
+        type="button"
+        aria-disabled={busy || undefined}
+        aria-describedby={fix.fixed ? 'player-fix-title player-fix-help' : 'player-fix-help'}
+        onClick={fix.fixed ? fix.onOriginal : fix.onFix}
+        className="btn btn-sm gap-1.5 aria-disabled:cursor-default aria-disabled:opacity-50"
+      >
+        {fix.state === 'restoring' && <Spin />}
+        {fix.fixed ? ORIGINAL_LABEL : FIX_LABEL}
+      </button>
+      <p id="player-fix-help" className="mt-[7px] text-[12.5px] leading-[1.45] text-neutral-400">{fix.fixed ? ORIGINAL_HELP : FIX_HELP}</p>
+      {/* There before it says anything, so a screen reader hears each answer. */}
+      <p ref={answer} id="player-fix-answer" role="status" className={`text-[12.5px] leading-[1.45] ${seen ? 'mt-[7px]' : ''}`}>
+        {said && (
+          <span className={`flex items-center gap-1.5 ${FIX_TONE[said.tone]}`}>
+            {said.tone === 'busy' && <Spin />}
+            {said.tone === 'ok' && <Icon name="check" size={14} />}
+            {said.words}
+          </span>
+        )}
+      </p>
+    </div>
+  )
+}
+
 /**
  * Subtitle timing, under the subtitles while a track is on: Earlier and
  * Later by 0.1 s (held, they repeat; the arrow keys do the same), Reset
- * when it would change something, and Save for everyone for admins. The
- * cues move as it changes.
+ * when it would change something, Fix timing for admins on a track the
+ * server can check, and Save for everyone for admins. The cues move as it
+ * changes.
  */
-export function TimingSection({ view, onStep, onReset, onShare, onRetry }: { view: TimingView; onStep: (by: 1 | -1) => void; onReset: () => void; onShare: () => void; onRetry: () => void }) {
+export function TimingSection({ view, fix, onStep, onReset, onShare, onRetry }: { view: TimingView; fix?: TimingFix; onStep: (by: 1 | -1) => void; onReset: () => void; onShare: () => void; onRetry: () => void }) {
   const earlier = useHeldRepeat(() => onStep(-1))
   const later = useHeldRepeat(() => onStep(1))
   const button = 'btn min-h-10 shrink-0 gap-1.5 px-3'
@@ -325,6 +388,7 @@ export function TimingSection({ view, onStep, onReset, onShare, onRetry }: { vie
             <button type="button" onClick={onRetry} className="min-h-7 px-0.5 font-semibold text-neutral-100 underline underline-offset-2">Try again</button>
           </p>
         )}
+        {fix && <FixBlock fix={fix} />}
         {view.canShare && (
           <div className="flex flex-col items-start gap-[7px] border-t border-line-2 pt-3">
             <button type="button" onClick={onShare} aria-describedby="player-share-help" className="btn btn-sm gap-1.5"><Icon name="users" size={16} />{SHARE_LABEL}</button>

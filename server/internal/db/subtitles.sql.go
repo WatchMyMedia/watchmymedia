@@ -24,7 +24,7 @@ func (q *Queries) DeleteDownloadedSubtitle(ctx context.Context, arg DeleteDownlo
 }
 
 const getDownloadedSubtitle = `-- name: GetDownloadedSubtitle :one
-SELECT id, media_file_id, provider, provider_file_id, language, "release", hearing_impaired, forced, hash_match, path, downloaded_by, created_at FROM downloaded_subtitles WHERE id = ? AND media_file_id = ?
+SELECT id, media_file_id, provider, provider_file_id, language, "release", hearing_impaired, forced, hash_match, path, downloaded_by, created_at, fps FROM downloaded_subtitles WHERE id = ? AND media_file_id = ?
 `
 
 type GetDownloadedSubtitleParams struct {
@@ -48,12 +48,13 @@ func (q *Queries) GetDownloadedSubtitle(ctx context.Context, arg GetDownloadedSu
 		&i.Path,
 		&i.DownloadedBy,
 		&i.CreatedAt,
+		&i.Fps,
 	)
 	return i, err
 }
 
 const getDownloadedSubtitleByProviderFile = `-- name: GetDownloadedSubtitleByProviderFile :one
-SELECT id, media_file_id, provider, provider_file_id, language, "release", hearing_impaired, forced, hash_match, path, downloaded_by, created_at FROM downloaded_subtitles WHERE media_file_id = ? AND provider = ? AND provider_file_id = ?
+SELECT id, media_file_id, provider, provider_file_id, language, "release", hearing_impaired, forced, hash_match, path, downloaded_by, created_at, fps FROM downloaded_subtitles WHERE media_file_id = ? AND provider = ? AND provider_file_id = ?
 `
 
 type GetDownloadedSubtitleByProviderFileParams struct {
@@ -78,12 +79,13 @@ func (q *Queries) GetDownloadedSubtitleByProviderFile(ctx context.Context, arg G
 		&i.Path,
 		&i.DownloadedBy,
 		&i.CreatedAt,
+		&i.Fps,
 	)
 	return i, err
 }
 
 const getFileSubtitleTarget = `-- name: GetFileSubtitleTarget :one
-SELECT mf.id, mf.path,
+SELECT mf.id, mf.path, mf.probe,
     m.tmdb_id AS movie_tmdb_id, m.imdb_id AS movie_imdb_id, m.title AS movie_title, m.year AS movie_year,
     sh.tmdb_id AS show_tmdb_id, sh.title AS show_title, se.number AS season_number, e.number AS episode_number
 FROM media_files mf
@@ -100,6 +102,7 @@ LIMIT 1
 type GetFileSubtitleTargetRow struct {
 	ID            int64   `json:"id"`
 	Path          string  `json:"path"`
+	Probe         *string `json:"probe"`
 	MovieTmdbID   *int64  `json:"movie_tmdb_id"`
 	MovieImdbID   *string `json:"movie_imdb_id"`
 	MovieTitle    *string `json:"movie_title"`
@@ -118,6 +121,7 @@ func (q *Queries) GetFileSubtitleTarget(ctx context.Context, id int64) (GetFileS
 	err := row.Scan(
 		&i.ID,
 		&i.Path,
+		&i.Probe,
 		&i.MovieTmdbID,
 		&i.MovieImdbID,
 		&i.MovieTitle,
@@ -131,23 +135,24 @@ func (q *Queries) GetFileSubtitleTarget(ctx context.Context, id int64) (GetFileS
 }
 
 const insertDownloadedSubtitle = `-- name: InsertDownloadedSubtitle :one
-INSERT INTO downloaded_subtitles (media_file_id, provider, provider_file_id, language, release, hearing_impaired, forced, hash_match, path, downloaded_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO downloaded_subtitles (media_file_id, provider, provider_file_id, language, release, hearing_impaired, forced, hash_match, fps, path, downloaded_by)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (media_file_id, provider, provider_file_id) DO NOTHING
-RETURNING id, media_file_id, provider, provider_file_id, language, "release", hearing_impaired, forced, hash_match, path, downloaded_by, created_at
+RETURNING id, media_file_id, provider, provider_file_id, language, "release", hearing_impaired, forced, hash_match, path, downloaded_by, created_at, fps
 `
 
 type InsertDownloadedSubtitleParams struct {
-	MediaFileID     int64  `json:"media_file_id"`
-	Provider        string `json:"provider"`
-	ProviderFileID  string `json:"provider_file_id"`
-	Language        string `json:"language"`
-	Release         string `json:"release"`
-	HearingImpaired int64  `json:"hearing_impaired"`
-	Forced          int64  `json:"forced"`
-	HashMatch       int64  `json:"hash_match"`
-	Path            string `json:"path"`
-	DownloadedBy    *int64 `json:"downloaded_by"`
+	MediaFileID     int64   `json:"media_file_id"`
+	Provider        string  `json:"provider"`
+	ProviderFileID  string  `json:"provider_file_id"`
+	Language        string  `json:"language"`
+	Release         string  `json:"release"`
+	HearingImpaired int64   `json:"hearing_impaired"`
+	Forced          int64   `json:"forced"`
+	HashMatch       int64   `json:"hash_match"`
+	Fps             float64 `json:"fps"`
+	Path            string  `json:"path"`
+	DownloadedBy    *int64  `json:"downloaded_by"`
 }
 
 // A row kept for the same result meanwhile wins: nothing is inserted and
@@ -162,6 +167,7 @@ func (q *Queries) InsertDownloadedSubtitle(ctx context.Context, arg InsertDownlo
 		arg.HearingImpaired,
 		arg.Forced,
 		arg.HashMatch,
+		arg.Fps,
 		arg.Path,
 		arg.DownloadedBy,
 	)
@@ -179,12 +185,13 @@ func (q *Queries) InsertDownloadedSubtitle(ctx context.Context, arg InsertDownlo
 		&i.Path,
 		&i.DownloadedBy,
 		&i.CreatedAt,
+		&i.Fps,
 	)
 	return i, err
 }
 
 const listDownloadedSubtitles = `-- name: ListDownloadedSubtitles :many
-SELECT id, media_file_id, provider, provider_file_id, language, "release", hearing_impaired, forced, hash_match, path, downloaded_by, created_at FROM downloaded_subtitles WHERE media_file_id = ? ORDER BY id
+SELECT id, media_file_id, provider, provider_file_id, language, "release", hearing_impaired, forced, hash_match, path, downloaded_by, created_at, fps FROM downloaded_subtitles WHERE media_file_id = ? ORDER BY id
 `
 
 func (q *Queries) ListDownloadedSubtitles(ctx context.Context, mediaFileID int64) ([]DownloadedSubtitle, error) {
@@ -209,6 +216,7 @@ func (q *Queries) ListDownloadedSubtitles(ctx context.Context, mediaFileID int64
 			&i.Path,
 			&i.DownloadedBy,
 			&i.CreatedAt,
+			&i.Fps,
 		); err != nil {
 			return nil, err
 		}

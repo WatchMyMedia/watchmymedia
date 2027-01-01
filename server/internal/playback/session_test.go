@@ -263,7 +263,7 @@ func TestSubtitleConversion(t *testing.T) {
 	if len(side) != 1 {
 		t.Fatalf("sidecars = %+v", side)
 	}
-	sv, err := subs.Sidecar(context.Background(), 1, 0, side[0], "webvtt")
+	sv, err := subs.Outside(context.Background(), side[0], "webvtt", Retime{})
 	if err != nil {
 		t.Fatal(err)
 	}

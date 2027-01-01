@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -43,8 +45,13 @@ type Subtitles struct {
 	// stall is how long a whole-file read may go without reading another
 	// packet before it is stopped; 0 is subtitleStall.
 	stall time.Duration
+	// readsNormal runs the reads of the video at normal priority, for tests
+	// (ReadsAtNormalPriority).
+	readsNormal atomic.Bool
 	// version runs upToDate's look at the cache once.
 	version sync.Once
+	// keeping lets one copy be written at a time (keep).
+	keeping sync.Mutex
 
 	mu     sync.Mutex
 	jobs   map[string]*extraction // by cache key, while running or waiting to run
@@ -117,28 +124,48 @@ type output struct {
 }
 
 // opts are more of an output's options: a Matroska output (BurnIn) is the
-// stream as it is, with the file's fonts.
+// stream as it is, with the file's fonts; one of times (TimesFormat) copies
+// the stream's packets without drawing a picture of them.
 func (o output) opts() []string {
-	if o.format == "matroska" {
+	switch o.format {
+	case "matroska":
 		return []string{"-map", "0:t?", "-c", "copy"}
+	case TimesFormat:
+		return []string{"-c", "copy"}
 	}
 	return nil
 }
 
 // muxer is the format ffmpeg writes the output in. A WebVTT track is
 // written as SubRip, which keeps where each cue is drawn, and made WebVTT
-// here (cuesFromSRT).
+// here (cuesFromSRT). A track's times are read from its packets' list.
 func (o output) muxer() string {
-	if o.format == "webvtt" {
+	switch o.format {
+	case "webvtt":
 		return "srt"
+	case TimesFormat:
+		return "framecrc"
 	}
 	return o.format
 }
 
-// Track is an embedded text track and the format a client will ask for.
+// finish makes what ffmpeg wrote at path, a file with no reader yet, what
+// the output is cached as. input is what ffmpeg read.
+func (o output) finish(path, input string) error {
+	switch o.format {
+	case "webvtt":
+		return srtToVTT(path, placesLines(input))
+	case TimesFormat:
+		return packetsToTimes(path)
+	}
+	return nil
+}
+
+// Track is an embedded track and the format it is wanted in: webvtt or ass
+// for one a client will ask for, TimesFormat for a picture track's times.
 type Track struct {
 	Index  int
-	Format string // webvtt or ass
+	Format string
 }
 
 func embeddedKey(fileID int64, index int, format string) string {
@@ -177,7 +204,7 @@ func (s *Subtitles) EmbeddedWindow(ctx context.Context, fileID int64, videoPath 
 	if b, ok := s.fresh(key, videoPath); ok {
 		return b, true, nil
 	}
-	s.start(videoPath, "", []output{{key, fmt.Sprintf("0:%d", streamIndex), "webvtt"}}, 0, true, false).kick()
+	s.start(videoPath, "", []output{{key, fmt.Sprintf("0:%d", streamIndex), "webvtt"}}, nil, 0, true, false).kick()
 	b, err := s.cut(ctx, videoPath, streamIndex, from, to)
 	return b, false, err
 }
@@ -211,7 +238,7 @@ func (s *Subtitles) cut(ctx context.Context, videoPath string, streamIndex int, 
 	defer func() { _ = os.Remove(tmp) }()
 	passed := make(chan struct{})
 	var once sync.Once
-	read := &frameTimes{packet: func(us int64) {
+	read := &frameTimes{packet: func(us, _ int64) {
 		if us >= limit {
 			once.Do(func() { close(passed) })
 		}
@@ -296,9 +323,9 @@ func watchStall(ctx context.Context, d time.Duration, stalled func()) *stallWatc
 
 // frameTimes reads ffmpeg's framecrc output as it comes and calls packet
 // with each packet's time in µs (from the stream's own time base, which a
-// "#tb" line gives).
+// "#tb" line gives) and its size in bytes, 0 when the line doesn't say.
 type frameTimes struct {
-	packet  func(us int64)
+	packet  func(us, size int64)
 	partial []byte
 	tb      map[string][2]int64
 }
@@ -353,63 +380,188 @@ func (f *frameTimes) line(l string) {
 			return
 		}
 	}
+	var size int64
+	if len(fields) > 4 {
+		size, _ = strconv.ParseInt(strings.TrimSpace(fields[4]), 10, 64)
+	}
 	if f.packet != nil {
-		f.packet(ts * 1_000_000 * tb[0] / tb[1])
+		f.packet(ts*1_000_000*tb[0]/tb[1], size)
 	}
 }
 
 // Prepare starts extracting a video's text tracks in the background, in one
 // read of the file and after PrepareDelay, so a track is usually ready by
 // the time someone picks it. Tracks already cached or on their way are
-// skipped.
-func (s *Subtitles) Prepare(fileID int64, videoPath string, tracks []Track) {
-	var outs []output
-	seen := map[string]bool{}
-	for _, t := range tracks {
-		if len(outs) >= 64 {
-			break
+// skipped. The tracks in also are read along when this starts a read, and
+// never start one: they aren't worth another of the whole file. The channel
+// it returns closes when the read has ended, however it went, and is closed
+// already when nothing had to be read.
+func (s *Subtitles) Prepare(fileID int64, videoPath string, tracks []Track, also ...Track) <-chan struct{} {
+	n, seen := 0, map[string]bool{}
+	uncached := func(tracks []Track) (outs []output) {
+		for _, t := range tracks {
+			key := embeddedKey(fileID, t.Index, t.Format)
+			if n >= 64 || seen[key] {
+				continue
+			}
+			seen[key] = true
+			if !s.cached(key, videoPath) {
+				outs = append(outs, output{key, fmt.Sprintf("0:%d", t.Index), t.Format})
+				n++
+			}
 		}
-		key := embeddedKey(fileID, t.Index, t.Format)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		if _, ok := s.fresh(key, videoPath); !ok {
-			outs = append(outs, output{key, fmt.Sprintf("0:%d", t.Index), t.Format})
+		return outs
+	}
+	outs := uncached(tracks)
+	if len(outs) == 0 {
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
+	return s.start(videoPath, "", outs, uncached(also), s.PrepareDelay, true, false).done
+}
+
+// Read extracts a video's tracks now, in one read of it, and waits for them
+// as long as ctx allows: the read carries on without whoever asked for it.
+func (s *Subtitles) Read(ctx context.Context, fileID int64, videoPath string, tracks []Track) error {
+	outs := make([]output, len(tracks))
+	for i, t := range tracks {
+		outs[i] = output{embeddedKey(fileID, t.Index, t.Format), fmt.Sprintf("0:%d", t.Index), t.Format}
+	}
+	// Waited for one by one: some may be on their way in another run.
+	for i, o := range outs {
+		if err := s.ready(ctx, o.key, videoPath, "", outs[i:], true); err != nil {
+			return err
 		}
 	}
-	if len(outs) > 0 {
-		s.start(videoPath, "", outs, s.PrepareDelay, true, false)
+	return nil
+}
+
+// Extracted reports in which of formats an embedded track is cached, the
+// first that it is, so that reading it doesn't mean reading the video.
+func (s *Subtitles) Extracted(fileID int64, videoPath string, index int, formats ...string) (format string, ok bool) {
+	for _, format := range formats {
+		if s.cached(embeddedKey(fileID, index, format), videoPath) {
+			return format, true
+		}
 	}
+	return "", false
 }
 
-// Sidecar converts a subtitle file next to the video.
-func (s *Subtitles) Sidecar(ctx context.Context, fileID int64, n int, sidecar Sidecar, format string) ([]byte, error) {
-	return s.file(ctx, fmt.Sprintf("%d-x%d.%s", fileID, n, ext(format)), sidecar.Path, sidecar.Codec, format)
+// Underway reports in which of formats an embedded track is being read out of
+// the video, or is about to be, so that whoever could use any of them waits
+// for that read rather than having the whole file read again.
+func (s *Subtitles) Underway(fileID int64, index int, formats ...string) (format string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, format := range formats {
+		if s.jobs[embeddedKey(fileID, index, format)] != nil {
+			return format, true
+		}
+	}
+	return "", false
 }
 
-// Downloaded converts a subtitle downloaded from a provider (SRT).
-func (s *Subtitles) Downloaded(ctx context.Context, id int64, path, format string) ([]byte, error) {
-	return s.file(ctx, fmt.Sprintf("d%d.%s", id, ext(format)), path, "subrip", format)
-}
-
-// file converts a subtitle file. One already in the wanted format and in
-// UTF-8 is served as it is; others that are not UTF-8 are read as
-// Windows-1252, the usual code page of older subtitle files, since ffmpeg
-// otherwise refuses them.
-func (s *Subtitles) file(ctx context.Context, key, path, codec, format string) ([]byte, error) {
-	data, err := readSubtitle(path)
+// Outside reads a subtitle from outside the video, a file beside it or a
+// download, in format, with its times changed by r.
+//
+// Every reader of one comes through here or OutsideFile, and has to say how
+// its times are changed: the server may have found them off for this video
+// (package subcheck), and a reader that left that out would show the film
+// at another timing than the next one.
+func (s *Subtitles) Outside(ctx context.Context, file Sidecar, format string, r Retime) ([]byte, error) {
+	path, err := s.OutsideFile(ctx, file, format, r)
 	if err != nil {
 		return nil, err
+	}
+	return readSubtitle(path)
+}
+
+// OutsideFile is Outside for a session to burn in: it returns the path of a
+// file that stays as it is. That is the subtitle itself when it is already
+// in format, in UTF-8 and at its own times, and else a cached copy, made
+// once for each version of the subtitle and each change of its times.
+//
+// Others that are not UTF-8 are read as Windows-1252, the usual code page of
+// older subtitle files, since ffmpeg otherwise refuses them.
+func (s *Subtitles) OutsideFile(ctx context.Context, file Sidecar, format string, r Retime) (string, error) {
+	st, err := os.Stat(file.Path)
+	if err != nil {
+		return "", err
+	}
+	// Named by the file itself: a track's x<n> counts the files beside the
+	// video, so another file there gives the number to a different one, and
+	// a file put in place of another can be older than the copy made of it.
+	id := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%d", file.Path, st.Size(), st.ModTime().UnixNano()))
+	name := "o" + hex.EncodeToString(id[:8])
+	if !r.None() {
+		moved := name + "." + r.String() + "." + ext(format)
+		if s.has(moved) {
+			return filepath.Join(s.dir, moved), nil
+		}
+		data, err := s.Outside(ctx, file, format, Retime{})
+		if err != nil {
+			return "", err
+		}
+		return s.keep(moved, RetimeSubtitle(data, format, r))
+	}
+	key := name + "." + ext(format)
+	if s.has(key) {
+		return filepath.Join(s.dir, key), nil
+	}
+	data, err := readSubtitle(file.Path)
+	if err != nil {
+		return "", err
 	}
 	charset := ""
 	if !utf8.Valid(data) && !bytes.HasPrefix(data, []byte{0xff, 0xfe}) && !bytes.HasPrefix(data, []byte{0xfe, 0xff}) {
 		charset = "CP1252"
 	}
-	if charset == "" && ((format == "webvtt" && codec == "webvtt") || (format == "ass" && codec == "ass")) {
-		return data, nil
+	if charset == "" && file.Codec == format && (format == "webvtt" || format == "ass") {
+		return file.Path, nil
 	}
-	return s.get(ctx, key, path, charset, []output{{key, "0:s:0", format}}, false)
+	if err := s.ready(ctx, key, file.Path, charset, []output{{key, "0:s:0", format}}, false); err != nil {
+		return "", err
+	}
+	return filepath.Join(s.dir, key), nil
+}
+
+// has reports whether the cache holds a file named for all it was made from.
+func (s *Subtitles) has(name string) bool {
+	s.upToDate()
+	st, err := os.Stat(filepath.Join(s.dir, name))
+	return err == nil && st.Mode().IsRegular()
+}
+
+// keep writes a file into the cache, whole or not at all, and returns its
+// path. One that holds the same already is left as it is, and only one is
+// written at a time: Windows doesn't let a file be replaced while a session
+// draws from it, so two requests for a new copy must not both make it.
+func (s *Subtitles) keep(name string, data []byte) (string, error) {
+	s.upToDate() // now, not once a session is drawing from the file
+	s.keeping.Lock()
+	defer s.keeping.Unlock()
+	path := filepath.Join(s.dir, name)
+	if old, err := readSubtitle(path); err == nil && bytes.Equal(old, data) {
+		return path, nil
+	}
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(s.dir, "."+name+".*.tmp")
+	if err != nil {
+		return "", err
+	}
+	_, werr := tmp.Write(data)
+	if cerr := tmp.Close(); werr != nil || cerr != nil {
+		_ = os.Remove(tmp.Name())
+		return "", errors.Join(werr, cerr)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", err
+	}
+	return path, nil
 }
 
 func ext(format string) string {
@@ -418,6 +570,8 @@ func ext(format string) string {
 		return "ass"
 	case "matroska":
 		return "mks"
+	case TimesFormat:
+		return "times"
 	}
 	return "vtt"
 }
@@ -474,6 +628,13 @@ func (s *Subtitles) cached(key, source string) bool {
 	return err == nil && !src.ModTime().After(st.ModTime())
 }
 
+// ReadsAtNormalPriority runs the reads of the video at normal priority, not
+// low. It is for tests of what comes of a read, and the server never calls
+// it: low priority gives a process little CPU while every core is busy, so
+// a test that waits for one slows or fails with the machine's load.
+// TestVideoReadsRunAtLowPriority checks that the reads are at low priority.
+func (s *Subtitles) ReadsAtNormalPriority() { s.readsNormal.Store(true) }
+
 // get returns the cached track, else waits (as long as ctx allows) for the
 // background run that makes it, starting one if none is on its way. low
 // runs ffmpeg at low priority: for a source that is the video itself.
@@ -492,7 +653,7 @@ func (s *Subtitles) ready(ctx context.Context, key, source, charset string, outs
 	if s.cached(key, source) {
 		return nil
 	}
-	e := s.start(source, charset, outs, 0, low, true)
+	e := s.start(source, charset, outs, nil, 0, low, true)
 	e.kick()
 	select {
 	case <-e.done:
@@ -516,25 +677,30 @@ func readSubtitle(path string) ([]byte, error) {
 }
 
 // start returns the run that makes outs[0], starting one for every output
-// neither cached nor already on its way. delay holds a new run back unless
+// neither cached nor already on its way. The ones in also go along with a run
+// it starts for outs, and are left out when that has nothing to start: what
+// is wanted may be on its way in a run that began without them. delay holds a new run back unless
 // someone kicks it. The cache is looked at again here, under the lock: a
 // run renames its files into the cache before it leaves s.jobs, so a run
 // that finished since the caller looked is not started again. low runs
 // ffmpeg at low priority; awaited says the caller will wait for the run,
 // which then runs Awaited if it has not started yet.
-func (s *Subtitles) start(input, charset string, outs []output, delay time.Duration, low, awaited bool) *extraction {
+func (s *Subtitles) start(input, charset string, outs, also []output, delay time.Duration, low, awaited bool) *extraction {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.jobs == nil {
 		s.jobs = map[string]*extraction{}
 	}
-	var todo []output
-	for _, o := range outs {
-		if _, ok := s.jobs[o.key]; !ok && !s.cached(o.key, input) {
-			todo = append(todo, o)
+	missing := func(outs []output) (todo []output) {
+		for _, o := range outs {
+			if _, ok := s.jobs[o.key]; !ok && !s.cached(o.key, input) {
+				todo = append(todo, o)
+			}
 		}
+		return todo
 	}
-	if len(todo) > 0 {
+	if todo := missing(outs); len(todo) > 0 {
+		todo = append(todo, missing(also)...)
 		if s.active >= maxSubtitleJobs {
 			if existing := s.jobs[outs[0].key]; existing != nil {
 				if awaited {
@@ -630,14 +796,14 @@ func (s *Subtitles) convert(input, charset string, outs []output, low, awaited b
 		args = append(args, "-map", "0:V:0?", "-map", "0:a:0?", "-c", "copy", "-f", "framecrc", "-")
 	}
 	cmd := ffexec.Command(ctx, s.ffmpeg, args...)
-	cmd.LowPriority = low
+	cmd.LowPriority = low && !s.readsNormal.Load()
 	cmd.Awaited = awaited
 	if low {
 		w := watchStall(ctx, cmp.Or(s.stall, subtitleStall), func() {
 			stalled.Store(true)
 			cancel()
 		})
-		cmd.Stdout = &frameTimes{packet: func(int64) { w.seen() }}
+		cmd.Stdout = &frameTimes{packet: func(int64, int64) { w.seen() }}
 	}
 	if err := cmd.Run(); err != nil {
 		if stalled.Load() {
@@ -651,10 +817,8 @@ func (s *Subtitles) convert(input, charset string, outs []output, low, awaited b
 		} else if st.Size() > maxSubtitleBytes {
 			return fmt.Errorf("subtitle track too large")
 		}
-		if o.format == "webvtt" {
-			if err := srtToVTT(tmps[i], placesLines(input)); err != nil {
-				return err
-			}
+		if err := o.finish(tmps[i], input); err != nil {
+			return err
 		}
 		if err := os.Rename(tmps[i], filepath.Join(s.dir, o.key)); err != nil {
 			return err
@@ -673,110 +837,10 @@ func srtToVTT(path string, places bool) error {
 	return os.WriteFile(path, vttFile(cuesFromSRT(data, places)), 0o600)
 }
 
-// ShiftSubtitle moves every cue of a WebVTT or ASS track ms earlier, or
-// for a negative ms later, dropping cues that end before zero: an event
-// playlist's time starts at the session's start, while tracks are in file
-// time; and a burned-in track is drawn at the person's timing.
-func ShiftSubtitle(data []byte, format string, ms int64) []byte {
-	if ms == 0 {
-		return data
-	}
-	if format == "ass" {
-		return shiftASS(data, ms)
-	}
-	var b strings.Builder
-	b.WriteString("WEBVTT\n\n")
-	us := ms * 1000
-	for _, c := range parseVTT(data) {
-		if c.end-us <= 0 {
-			continue
-		}
-		b.WriteString(formatVTTTime(max(c.start-us, 0)))
-		b.WriteString(" --> ")
-		b.WriteString(formatVTTTime(c.end - us))
-		if c.settings != "" {
-			b.WriteString(" " + c.settings)
-		}
-		b.WriteString("\n" + c.text + "\n\n")
-	}
-	return []byte(b.String())
-}
-
 // Shifted writes data, a track in format, with its cues timingMs later (or
 // earlier) into the cache, for a session to burn in, and returns the file.
 // key names the track; the file is written again only when its content
 // changes, so a session that restarts finds the same file.
 func (s *Subtitles) Shifted(key string, data []byte, format string, timingMs int64) (string, error) {
-	s.upToDate() // now, not once a session is drawing from the file
-	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return "", err
-	}
-	path := filepath.Join(s.dir, fmt.Sprintf("%s.t%d.%s", key, timingMs, ext(format)))
-	shifted := ShiftSubtitle(data, format, -timingMs)
-	if old, err := readSubtitle(path); err == nil && bytes.Equal(old, shifted) {
-		return path, nil
-	}
-	tmp, err := os.CreateTemp(s.dir, filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return "", err
-	}
-	_, werr := tmp.Write(shifted)
-	if cerr := tmp.Close(); werr != nil || cerr != nil {
-		_ = os.Remove(tmp.Name())
-		return "", errors.Join(werr, cerr)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return "", err
-	}
-	return path, nil
-}
-
-// shiftASS moves the Start and End of each Dialogue line (H:MM:SS.cc).
-func shiftASS(data []byte, ms int64) []byte {
-	lines := strings.SplitAfter(string(data), "\n")
-	var b strings.Builder
-	cs := ms / 10
-	for _, line := range lines {
-		rest, ok := strings.CutPrefix(line, "Dialogue:")
-		if !ok {
-			b.WriteString(line)
-			continue
-		}
-		f := strings.SplitN(rest, ",", 4)
-		if len(f) < 4 {
-			b.WriteString(line)
-			continue
-		}
-		start, ok1 := parseASSTime(f[1])
-		end, ok2 := parseASSTime(f[2])
-		if !ok1 || !ok2 {
-			b.WriteString(line)
-			continue
-		}
-		if end-cs <= 0 {
-			continue
-		}
-		b.WriteString("Dialogue:" + f[0] + "," + formatASSTime(max(start-cs, 0)) + "," + formatASSTime(end-cs) + "," + f[3])
-	}
-	return []byte(b.String())
-}
-
-// parseASSTime reads H:MM:SS.cc as centiseconds.
-func parseASSTime(s string) (int64, bool) {
-	parts := strings.Split(strings.TrimSpace(s), ":")
-	if len(parts) != 3 {
-		return 0, false
-	}
-	h, err1 := strconv.ParseInt(parts[0], 10, 64)
-	m, err2 := strconv.ParseInt(parts[1], 10, 64)
-	sec, err3 := strconv.ParseFloat(parts[2], 64)
-	if err1 != nil || err2 != nil || err3 != nil {
-		return 0, false
-	}
-	return (h*3600+m*60)*100 + int64(sec*100+0.5), true
-}
-
-func formatASSTime(cs int64) string {
-	return fmt.Sprintf("%d:%02d:%02d.%02d", cs/360000, cs/6000%60, cs/100%60, cs%100)
+	return s.keep(fmt.Sprintf("%s.t%d.%s", key, timingMs, ext(format)), RetimeSubtitle(data, format, Retime{ShiftMs: timingMs}))
 }

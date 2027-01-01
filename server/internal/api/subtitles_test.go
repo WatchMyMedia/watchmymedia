@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,7 +92,7 @@ func TestOnlineSubtitles(t *testing.T) {
 		return res.StatusCode, tr
 	}
 	code, tr := download("77")
-	if code != 200 || tr.ID != "d1" || tr.Source != "opensubtitles" || tr.Release != "Clip.2020.1080p" || tr.URL != fmt.Sprintf("/api/files/%d/subtitles/d1.vtt", f.ID) {
+	if code != 200 || tr.ID != "d1" || tr.Source != "opensubtitles" || tr.Release != "Clip.2020.1080p" || tr.URL != fmt.Sprintf("/api/files/%d/subtitles/d1.vtt?v=0", f.ID) {
 		t.Fatalf("download -> %d %+v", code, tr)
 	}
 	// Picking it again costs nothing.
@@ -125,7 +126,7 @@ func TestOnlineSubtitles(t *testing.T) {
 		t.Errorf("vtt = %q", vtt)
 	}
 	// An event playlist's shift moves the cues.
-	if shifted := getBody(t, srv.client, srv.URL+tr.URL+"?shift=500"); !strings.Contains(shifted, "00:00:00.500 --> 00:00:02.500") {
+	if shifted := getBody(t, srv.client, srv.URL+tr.URL+"&shift=500"); !strings.Contains(shifted, "00:00:00.500 --> 00:00:02.500") {
 		t.Errorf("shifted = %q", shifted)
 	}
 
@@ -135,7 +136,15 @@ func TestOnlineSubtitles(t *testing.T) {
 	_ = json.NewDecoder(res.Body).Decode(&mt)
 	_ = res.Body.Close()
 	for path, want := range map[string]int{tr.URL: 200, fmt.Sprintf("/api/files/%d/subtitles/search", f.ID): 401} {
-		res, err := http.Get(srv.URL + path + "?access_token=" + mt.Token)
+		u, err := url.Parse(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// As every app adds it: beside what the URL has already.
+		q := u.Query()
+		q.Set("access_token", mt.Token)
+		u.RawQuery = q.Encode()
+		res, err := http.Get(u.String())
 		if err != nil {
 			t.Fatal(err)
 		}

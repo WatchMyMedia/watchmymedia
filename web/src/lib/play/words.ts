@@ -10,7 +10,7 @@ type MediaInfo = components['schemas']['MediaInfo']
 /** A sound track as the decision lists it; only what the words need. */
 type AudioLike = { index: number; codec: string; channels: number; language?: string; title?: string }
 /** A subtitle track, or the parts of one the words need. */
-type SubtitleLike = { language?: string; title?: string; forced?: boolean; hearingImpaired?: boolean; external?: boolean; source?: string; release?: string; burnInOnly?: boolean }
+type SubtitleLike = { language?: string; title?: string; forced?: boolean; hearingImpaired?: boolean; external?: boolean; source?: string; release?: string; burnInOnly?: boolean; timingFixed?: boolean }
 
 // The player's words: its title, what is happening to the stream, the
 // tracks, the times beside the seek bar. Technical detail is said in
@@ -214,21 +214,54 @@ export function audioWords(a: AudioLike): { title: string; detail: string } {
   return { title, detail }
 }
 
-/** A subtitle's choice: "English" over "Full", "Signs and foreign speech only", "For the deaf and hard of hearing". */
+/** A subtitle's choice: "English" over "Full", "Signs and foreign speech only", "For the deaf and hard of hearing", and that the server put its timing right. */
 export function subtitleWords(s: SubtitleLike): { title: string; detail: string } {
   const lang = knownLanguage(s.language) ? languageName(s.language) : ''
   const title = lang || s.title || 'Unknown language'
   const kind = s.forced ? 'Signs and foreign speech only' : s.hearingImpaired ? 'For the deaf and hard of hearing' : 'Full'
   const from = s.source === 'opensubtitles' ? 'Downloaded' : s.external ? 'Beside the file' : ''
   const named = lang && s.title && !/^(sdh|forced|full)$/i.test(s.title) ? s.title : ''
-  const detail = [kind, named, from, s.burnInOnly ? 'Drawn into the picture' : ''].filter(Boolean).join(' · ')
+  const detail = [kind, named, from, s.burnInOnly ? 'Drawn into the picture' : '', s.timingFixed ? 'Timing fixed' : ''].filter(Boolean).join(' · ')
   return { title, detail }
 }
 
-/** A subtitle found online, not yet downloaded: "English" over "Matches this file · release". */
-export function onlineWords(r: { language: string; hashMatch?: boolean; hearingImpaired?: boolean; forced?: boolean; aiTranslated?: boolean; release?: string }): { title: string; detail: string } {
-  const detail = [r.hashMatch ? 'Matches this file' : '', r.forced ? 'Signs and foreign speech only' : '', r.hearingImpaired ? 'For the deaf and hard of hearing' : '', r.aiTranslated ? 'Machine translated' : '', r.release].filter(Boolean).join(' · ')
-  return { title: languageName(r.language), detail }
+/** The frame rates video comes in. Those just under a whole number are that number over 1.001, so none is its rounded name. */
+const FRAME_RATES = [24 / 1.001, 24, 25, 30 / 1.001, 30, 48 / 1.001, 48, 50, 60 / 1.001, 60, 100, 120 / 1.001, 120]
+
+/**
+ * A frame rate as written down, made the one it stands for: a provider's
+ * 23.98 and a file's 23.976 are both 24000/1001, a thousandth from 24, which
+ * is another rate: a subtitle made for one runs 3.6 s off in an hour of the
+ * other. Undefined for no figure.
+ */
+function frameRate(fps: number | undefined): number | undefined {
+  if (!fps || !Number.isFinite(fps) || fps <= 0) return undefined
+  return FRAME_RATES.find((rate) => Math.abs(rate - fps) < 0.01) ?? fps
+}
+
+/** "23.976", "25", "29.97": as people write it, up to three decimals. */
+const frameRateName = (rate: number) => String(Number(rate.toFixed(3)))
+
+/** Whether a subtitle found online suits the file, and how that is drawn: good news or a warning. */
+export type SubtitleFit = { words: string; tone: 'ok' | 'warn' }
+
+/** What an online result's match or frame rate says about the file, or undefined when nothing does. */
+export function subtitleFit(r: { hashMatch?: boolean; fps?: number }, fileFps: number | undefined): SubtitleFit | undefined {
+  if (r.hashMatch) return { words: 'Matches this file', tone: 'ok' }
+  const made = frameRate(r.fps)
+  const file = frameRate(fileFps)
+  if (made === undefined || file === undefined) return undefined
+  if (Math.abs(made - file) < 0.01) return { words: 'Made for this file’s frame rate', tone: 'ok' }
+  return { words: `Made for ${frameRateName(made)} frames a second; this file is ${frameRateName(file)}`, tone: 'warn' }
+}
+
+/** A subtitle found online, not yet downloaded: "English" over how it suits the file ("Matches this file"), then its kind and release. */
+export function onlineWords(
+  r: { language: string; hashMatch?: boolean; fps?: number; hearingImpaired?: boolean; forced?: boolean; aiTranslated?: boolean; release?: string },
+  fileFps?: number,
+): { title: string; fit?: SubtitleFit; detail: string } {
+  const detail = [r.forced ? 'Signs and foreign speech only' : '', r.hearingImpaired ? 'For the deaf and hard of hearing' : '', r.aiTranslated ? 'Machine translated' : '', r.release].filter(Boolean).join(' · ')
+  return { title: languageName(r.language), fit: subtitleFit(r, fileFps), detail }
 }
 
 /** "−29:02 · ends 8:41 PM": what is left and when it ends if it plays on now. */

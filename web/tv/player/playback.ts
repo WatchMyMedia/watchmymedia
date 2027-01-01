@@ -14,7 +14,7 @@ import { PlaybackFailure, faultOf, tellTries, uhd, type Player, type PlayerFailu
 import { systemClock, type Clock } from './clock'
 import type { Cue } from '../../src/lib/play/vtt'
 import { cueTime } from '../../src/lib/play/cues'
-import { SubtitleTiming, type TimingTarget, type TimingView } from '../../src/lib/play/subtitleTiming'
+import { SubtitleTiming, trackVersion, type TimingTarget, type TimingView } from '../../src/lib/play/subtitleTiming'
 import { subtitleTimingSaver } from '../../src/api/subtitleTiming'
 import { SOUND_LEVEL, soundLevel, type SoundLevel, type SoundSetting } from '../../src/lib/sound'
 import { audioWords, automaticStepNote, episodeWords, onlineWords, GONE_MESSAGE, SLOW_CONNECTION_NOTE, STOPPED_BY_ADMIN, streamPill, SUBTITLE_FAILED_NOTE, AUTOMATIC_SUBTITLE_FAILED, subtitleWords, videoWords, type OptionWords } from './labels'
@@ -1100,11 +1100,11 @@ export class FilePlayback {
     return !!this.timedTrack(v)
   }
 
-  /** The timing follows the track that is on. */
+  /** The timing follows the track that is on, and is for the version of it these cues are. */
   private trackTiming(v: Viewing) {
     const on = this.timedTrack(v)
     if (!on) { this.timing.track(undefined, undefined); return }
-    this.timing.track({ fileId: on.fileId, trackId: on.track.id }, on.track, burnsIn(on.track) || v.decision?.burnIn?.id === on.track.id)
+    this.timing.track({ fileId: on.fileId, trackId: on.track.id, v: trackVersion(on.track.url) }, on.track, burnsIn(on.track) || v.decision?.burnIn?.id === on.track.id)
   }
 
   /** A burned-in track's timing was saved: the server burns it in again from here. */

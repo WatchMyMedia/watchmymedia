@@ -20,7 +20,7 @@ var errNoVOD = errors.New("no VOD playlist for this file")
 // have one (errNoVOD) or not yet (playback.ErrKeyframesPending): copied
 // video needs the file's keyframes, which a background scan may still be
 // reading (a play then gets an event playlist).
-func vodOptions(ctx context.Context, deps Deps, row db.MediaFile, info *probe.MediaInfo, d playback.Decision, req playback.Request, sidecars []playback.Sidecar) (*playback.VODOptions, error) {
+func vodOptions(ctx context.Context, deps Deps, row db.MediaFile, info *probe.MediaInfo, d playback.Decision, req playback.Request) (*playback.VODOptions, error) {
 	if len(info.Video) == 0 || info.DurationMs <= 0 {
 		return nil, errNoVOD
 	}
@@ -74,23 +74,24 @@ func vodOptions(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 	}
 	if len(o.Subtitles) > 0 && deps.Subtitles != nil {
 		subs, id, path := deps.Subtitles, row.ID, row.Path
+		// The versions this play was decided with, which the session keeps.
+		outside := map[string]playback.SubtitleTrack{}
+		for _, t := range d.Subtitles {
+			if t.External {
+				outside[t.ID] = t
+			}
+		}
 		o.Subtitle = func(ctx context.Context, track string) ([]byte, error) {
+			if !strings.HasPrefix(track, "s") {
+				t, ok := outside[track]
+				if !ok {
+					return nil, fmt.Errorf("no subtitle track %s", track)
+				}
+				return subs.Outside(ctx, t.File, "webvtt", subtitleVersion(ctx, deps, row, outsideTrack(t), t.Version).Fix)
+			}
 			n, err := strconv.Atoi(track[1:])
 			if err != nil {
 				return nil, err
-			}
-			if track[0] == 'd' {
-				r, err := deps.OnlineSubtitles.Get(ctx, id, int64(n))
-				if err != nil {
-					return nil, err
-				}
-				return subs.Downloaded(ctx, r.ID, r.Path, "webvtt")
-			}
-			if track[0] == 'x' {
-				if n >= len(sidecars) {
-					return nil, fmt.Errorf("no sidecar %d", n)
-				}
-				return subs.Sidecar(ctx, id, n, sidecars[n], "webvtt")
 			}
 			return subs.Embedded(ctx, id, path, n, "webvtt")
 		}
