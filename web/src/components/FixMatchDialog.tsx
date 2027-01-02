@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { candidatesQuery, useApplyMatch } from '../api/queries'
+import { AbovePage } from './AbovePage'
 import { Poster } from './Poster'
 import { ID_SEARCH_HINT } from '../lib/searchHint'
 import type { components } from '../api/schema'
@@ -41,7 +42,7 @@ export function FixMatchDialog({ file, type, onClose }: { file: FixTarget; type:
     .filter((n) => Number.isInteger(n) && n > 0)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:p-10" onClick={onClose}>
+    <AbovePage className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:p-10" onClick={onClose}>
       <div
         className="w-full max-w-2xl rounded-lg border border-neutral-700 bg-neutral-900 p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
@@ -149,6 +150,6 @@ export function FixMatchDialog({ file, type, onClose }: { file: FixTarget; type:
           <p className="mt-3 text-xs text-amber-400">Enter the season and episode number(s) to apply a match.</p>
         )}
       </div>
-    </div>
+    </AbovePage>
   )
 }

@@ -4,6 +4,7 @@ import { ApiError } from '../api/client'
 import { posterOptionsQuery, useChangePoster, type PosterChange, type PosterChoice, type PosterKind } from '../api/posters'
 import { img } from '../lib/images'
 import { cropNote, firstPicture, isPictureLink, pictureProblem, saveProblem } from '../lib/posters'
+import { AbovePage } from './AbovePage'
 import { Icon, IconButton } from './Icon'
 
 /** What a poster can be changed for: a movie, a show, or one of the show's seasons. */
@@ -160,7 +161,7 @@ export function ChangePosterDialog({ title, targets, onClose }: { title: string;
     )
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-3 sm:p-10" onClick={onClose}>
+    <AbovePage className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-3 sm:p-10" onClick={onClose}>
       <div
         className="w-full max-w-[60rem] rounded-xl border border-line-2 bg-surface shadow-xl"
         onClick={(e) => e.stopPropagation()}
@@ -326,6 +327,6 @@ export function ChangePosterDialog({ title, targets, onClose }: { title: string;
           </div>
         </div>
       </div>
-    </div>
+    </AbovePage>
   )
 }

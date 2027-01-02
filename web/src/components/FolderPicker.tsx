@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { browseQuery } from '../api/settings'
+import { AbovePage } from './AbovePage'
 import { Icon, IconButton } from './Icon'
 
 /** Modal that walks the server's folders and returns the chosen path. */
@@ -13,7 +14,7 @@ export function FolderPicker({ initial, onPick, onClose }: { initial?: string; o
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:p-10" onClick={onClose}>
+    <AbovePage className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:p-10" onClick={onClose}>
       <div className="w-full max-w-xl rounded-lg border border-line-2 bg-surface p-4 shadow-xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-base font-semibold">Choose a folder on the server</h2>
@@ -43,6 +44,6 @@ export function FolderPicker({ initial, onPick, onClose }: { initial?: string; o
           </button>
         </div>
       </div>
-    </div>
+    </AbovePage>
   )
 }

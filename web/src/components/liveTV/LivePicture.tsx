@@ -10,6 +10,7 @@ import { markLook, recordingMarkWords, takeoverWords } from '../../lib/liveRecor
 import { filterLiveChannels, liveFailure, nextLiveChannel } from '../../lib/liveTV'
 import type { LiveLeaving, LiveState, LiveTVController } from '../../lib/liveTVController'
 import { behindWords, liveModeWords, livePlaybackWords } from '../../lib/liveWords'
+import { AbovePage } from '../AbovePage'
 import { CastButton } from '../Cast'
 import { Icon, IconButton, Tip } from '../Icon'
 import { ReadArea } from '../ReadArea'
@@ -513,7 +514,7 @@ export function PinnedRows({ pic }: { pic: Picture }) {
       </div>
       <Link to="/live-tv/recordings" className="text-[13.5px] text-neutral-300 hover:text-accent">Recordings</Link>
     </div>
-    {info && <div role="dialog" aria-modal="true" aria-label="About this program" className="fixed inset-0 z-[60] flex flex-col bg-surface"><InfoPanel pic={pic} onClose={() => setInfo(false)} compact /></div>}
+    {info && <AbovePage role="dialog" aria-modal="true" aria-label="About this program" className="fixed inset-0 z-50 flex flex-col bg-surface"><InfoPanel pic={pic} onClose={() => setInfo(false)} compact /></AbovePage>}
   </>
 }
 
@@ -525,24 +526,28 @@ export function LiveNotices({ pic, contained }: { pic: Picture; contained: boole
   // One takeover is one warning: OK, or Don't record it, puts it away until another comes.
   const takeoverKey = session?.takeoverAt ? `${session.takeoverRecordingId ?? ''}@${session.takeoverAt}` : ''
   const warning = !!takeoverKey && pic.playing && dismissed !== takeoverKey
+  const column = 'pointer-events-none mx-auto flex max-w-xl flex-col items-center gap-2'
+  const notices = (warning || pic.notice) && <>
+    {/* The warning is announced as it appears; OK puts it away for this takeover. */}
+    {warning && session?.takeoverAt && <section role="alert" className="pointer-events-auto flex w-full flex-wrap items-center gap-3 rounded-xl border border-warn/60 bg-ground/95 p-4">
+      <p className="min-w-0 flex-1 basis-64 text-sm text-neutral-200">{takeoverWords(session.takeoverAt, session.takeoverTitle ?? 'a program', pic.now)} You can watch the recording from the start.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={control} onClick={() => setDismissed(takeoverKey)}>OK</button>
+        {session.takeoverCanCancel && session.takeoverRecordingId && <button type="button" disabled={cancel.isPending || (cancel.isSuccess && cancel.variables === session.takeoverRecordingId)} className={control} onClick={() => cancel.mutate(session.takeoverRecordingId!, { onSuccess: () => setDismissed(takeoverKey) })}>Don’t record it</button>}
+      </div>
+      {cancel.isError && <p role="alert" className="basis-full text-sm text-warn">{cancel.error.message}</p>}
+    </section>}
+    {pic.notice && <p role="status" className="pointer-events-auto w-fit max-w-lg rounded-lg border border-white/20 bg-black/85 px-4 py-2 text-center text-sm text-white">{pic.notice}</p>}
+  </>
   return <>
-    {(warning || pic.notice) && <div className={`pointer-events-none mx-auto flex max-w-xl flex-col items-center gap-2 ${contained ? 'absolute inset-x-4 top-24 z-30' : 'fixed inset-x-4 top-20 z-[55]'}`}>
-      {/* The warning is announced as it appears; OK puts it away for this takeover. */}
-      {warning && session?.takeoverAt && <section role="alert" className="pointer-events-auto flex w-full flex-wrap items-center gap-3 rounded-xl border border-warn/60 bg-ground/95 p-4">
-        <p className="min-w-0 flex-1 basis-64 text-sm text-neutral-200">{takeoverWords(session.takeoverAt, session.takeoverTitle ?? 'a program', pic.now)} You can watch the recording from the start.</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={control} onClick={() => setDismissed(takeoverKey)}>OK</button>
-          {session.takeoverCanCancel && session.takeoverRecordingId && <button type="button" disabled={cancel.isPending || (cancel.isSuccess && cancel.variables === session.takeoverRecordingId)} className={control} onClick={() => cancel.mutate(session.takeoverRecordingId!, { onSuccess: () => setDismissed(takeoverKey) })}>Don’t record it</button>}
-        </div>
-        {cancel.isError && <p role="alert" className="basis-full text-sm text-warn">{cancel.error.message}</p>}
-      </section>}
-      {pic.notice && <p role="status" className="pointer-events-auto w-fit max-w-lg rounded-lg border border-white/20 bg-black/85 px-4 py-2 text-center text-sm text-white">{pic.notice}</p>}
-    </div>}
-    {pic.prompt === 'ask' && pic.playing && <div role="dialog" aria-modal="true" aria-labelledby="live-still-watching" className="fixed inset-0 z-[60] grid place-items-center bg-black/80 p-4"><div className="w-full max-w-sm rounded-xl border border-white/20 bg-surface p-6 text-white">
+    {notices && (contained
+      ? <div className={`${column} absolute inset-x-4 top-24 z-30`}>{notices}</div>
+      : <AbovePage modal={false} className={`${column} fixed inset-x-4 top-20 z-[55]`}>{notices}</AbovePage>)}
+    {pic.prompt === 'ask' && pic.playing && <AbovePage key={pic.fullscreen ? 'full' : 'page'} role="dialog" aria-modal="true" aria-labelledby="live-still-watching" className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"><div className="w-full max-w-sm rounded-xl border border-white/20 bg-surface p-6 text-white">
       <h2 id="live-still-watching" className="text-xl font-semibold">Are you still watching?</h2>
       <p className="mt-2 text-sm text-neutral-300">Your tuner will be released in one minute unless you continue.</p>
       <button type="button" autoFocus onClick={pic.controller.noteInput} className="btn btn-primary mt-5 min-h-11 w-full">Continue watching</button>
       <button type="button" onClick={pic.leave} className="btn mt-2 min-h-11 w-full">Stop watching</button>
-    </div></div>}
+    </div></AbovePage>}
   </>
 }

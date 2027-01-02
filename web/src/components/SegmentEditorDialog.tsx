@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { fileSegmentsQuery, useSaveSegments } from '../api/queries'
 import type { components } from '../api/schema'
 import { clock, parseClock } from '../lib/clock'
+import { AbovePage } from './AbovePage'
 import { Icon, IconButton } from './Icon'
 
 type Stored = components['schemas']['StoredSegment']
@@ -26,7 +27,7 @@ export function SegmentEditorDialog({ fileId, title, onClose }: { fileId: number
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:p-10" onClick={onClose}>
+    <AbovePage className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:p-10" onClick={onClose}>
       <div className="w-full max-w-2xl rounded-xl border border-line-2 bg-surface shadow-xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="seg-title">
         <div className="flex items-start justify-between gap-4 px-6 pt-5">
           <div className="min-w-0">
@@ -44,7 +45,7 @@ export function SegmentEditorDialog({ fileId, title, onClose }: { fileId: number
         {data.isError && <p className="px-6 py-5 text-sm text-red-400">{data.error.message}</p>}
         {data.data && <SegmentForm fileId={fileId} d={data.data} onClose={onClose} />}
       </div>
-    </div>
+    </AbovePage>
   )
 }
 

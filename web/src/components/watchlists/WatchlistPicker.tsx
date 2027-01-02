@@ -3,8 +3,10 @@ import { useWatchlistPicker, type WatchlistTarget } from '../../api/watchlists'
 import type { Watchlist } from '../../lib/watchlists'
 import { canUseName, failureWords, limitWords, MAX_NAME, nameProblem, removeFailedWords, saveFailedWords, titlesWords } from '../../lib/watchlists'
 import { nameInput, pickerButton } from './styles'
+import { useAbovePage } from '../above'
+import { AbovePage } from '../AbovePage'
 import { Icon } from '../Icon'
-
+import { useMedia } from '../settings/hooks'
 
 /** The bookmark the Watchlist button, the picker and its messages carry: filled, in gold, when saved. */
 export function BookmarkIcon({ filled = false, size = 16, className = '' }: { filled?: boolean; size?: number; className?: string }) {
@@ -40,6 +42,9 @@ export function WithPicker({ open, onClose, target, title, children, className =
 function WatchlistPicker({ target, title, align, onClose, anchor }: { target: WatchlistTarget; title: string; align: 'left' | 'right'; onClose: () => void; anchor: React.RefObject<HTMLSpanElement | null> }) {
   const id = useId()
   const panel = useRef<HTMLDivElement>(null)
+  // A sheet lies over the page's own bars, so it isn't drawn in the page; in a dialog it is over them already.
+  const sheet = useMedia('(max-width: 639.98px)')
+  const above = useAbovePage()
   const picker = useWatchlistPicker(target)
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
@@ -95,7 +100,7 @@ function WatchlistPicker({ target, title, align, onClose, anchor }: { target: Wa
     })
   }
 
-  return (
+  const drawn = (
     <>
       <div aria-hidden="true" className="fixed inset-0 z-40 bg-black/60 sm:hidden" />
       <div
@@ -201,4 +206,5 @@ function WatchlistPicker({ target, title, align, onClose, anchor }: { target: Wa
       </div>
     </>
   )
+  return sheet && !above ? <AbovePage className="contents">{drawn}</AbovePage> : drawn
 }

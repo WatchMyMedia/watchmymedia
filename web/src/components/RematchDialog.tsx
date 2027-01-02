@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { libraryCandidatesQuery, rematchPreviewQuery, useRematch, type RematchKind } from '../api/queries'
+import { AbovePage } from './AbovePage'
 import { Poster } from './Poster'
 import { ID_SEARCH_HINT } from '../lib/searchHint'
 import { plural } from '../lib/format'
@@ -36,7 +37,7 @@ export function RematchDialog({ kind, current, onClose }: { kind: RematchKind; c
   const p = preview.data
   const what = kind === 'show' ? 'show' : 'movie'
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:p-10" onClick={onClose}>
+    <AbovePage className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:p-10" onClick={onClose}>
       <div className="w-full max-w-3xl rounded-xl border border-line-2 bg-surface shadow-xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="rematch-title">
         <div className="flex items-start justify-between gap-4 px-6 pt-5">
           <div className="min-w-0">
@@ -191,6 +192,6 @@ export function RematchDialog({ kind, current, onClose }: { kind: RematchKind; c
           </button>
         </div>
       </div>
-    </div>
+    </AbovePage>
   )
 }

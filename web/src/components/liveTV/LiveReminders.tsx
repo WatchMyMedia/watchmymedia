@@ -12,6 +12,7 @@ import {
   dueReminders, leadText, movedTo, nextReminderAt, noticeKey, reminderNotice, reminderWhen, remindState, type LiveReminder,
 } from '../../lib/liveReminders'
 import { listedCode } from '../../lib/newEpisodes'
+import { AbovePage } from '../AbovePage'
 import { Icon, IconButton } from '../Icon'
 
 /** Remind me's bell; filled once a reminder is set. */
@@ -55,7 +56,7 @@ function NotifyExplainer({ title, lead, onAnswer }: { title: string; lead: numbe
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [onAnswer])
-  return <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/65 p-4 pt-24 sm:pt-36">
+  return <AbovePage className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/65 p-4 pt-24 sm:pt-36">
     <section role="dialog" aria-modal="true" aria-labelledby="notify-head" className="flex w-full max-w-[34rem] flex-col gap-3.5 rounded-2xl border border-line-2 bg-surface-2 p-5 shadow-2xl sm:p-6">
       <div className="flex items-start gap-3.5">
         <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent/10 text-accent"><BellIcon size={20} /></span>
@@ -70,7 +71,7 @@ function NotifyExplainer({ title, lead, onAnswer }: { title: string; lead: numbe
         <button type="button" autoFocus className={primaryAction} onClick={() => onAnswer(true)}>Continue</button>
       </div>
     </section>
-  </div>
+  </AbovePage>
 }
 
 /** The guide's Reminders list: each with its time, moved or gone, and Remove; the lead time and where reminders show. */

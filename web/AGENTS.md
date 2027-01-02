@@ -387,6 +387,12 @@ the user asks in this conversation; see Authority in the root file.
 - **Delete** is the last item of a ⋯ menu (`MoreMenu`), in plain text like
   the rest, and always asks first in a dialog that names what will go; only
   that dialog's own button is marked.
+- **What opens over the page** is a `Dialog`, or has `AbovePage`
+  (`src/components/AbovePage.tsx`) as its scrim, which draws it at the end of
+  the page, or in the part that fills the screen. Drawn where it is opened it
+  is stacked with that part: in a sticky panel, a pinned bar or a title's
+  band it goes under the app's bars whatever its z-index, as Record did on
+  the Live TV guide. `AbovePage.press.test.tsx` fails on one drawn in place.
 - **Messages with Undo** go through `showToast` (`src/lib/toast.ts`): one
   at a time, drawn once by the layout, ending on their own timer; one
   replaced or left behind by leaving the page is done, not undone.

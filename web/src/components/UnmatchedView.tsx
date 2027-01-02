@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { candidatesQuery, healthQuery, lineUpQuery, seasonQuery, seasonSuggestQuery, showQuery, unmatchedQuery, useApplyMatch, useIgnoreFiles, useMatchFiles, useMatchLibrary } from '../api/queries'
+import { AbovePage } from './AbovePage'
 import { Chips } from './Controls'
 import { Poster } from './Poster'
 import { SeasonRows } from './SeasonLineUps'
@@ -729,7 +730,7 @@ function MatchGroupDialog({
   const n = g.files.length
   const what = type === 'tv' ? 'Show' : 'Movie'
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:p-10" onClick={onClose}>
+    <AbovePage className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:p-10" onClick={onClose}>
       <div className="w-full max-w-3xl rounded-xl border border-line-2 bg-surface shadow-xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="match-group-title">
         <div className="flex items-start justify-between gap-4 px-6 pt-5">
           <div className="min-w-0">
@@ -881,6 +882,6 @@ function MatchGroupDialog({
           </button>
         </div>
       </div>
-    </div>
+    </AbovePage>
   )
 }

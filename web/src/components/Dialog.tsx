@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { isCovered } from './above'
+import { AbovePage } from './AbovePage'
 import { IconButton } from './Icon'
 import { ReadArea } from './ReadArea'
 
@@ -21,7 +23,7 @@ export function Dialog({ title, subtitle, onClose, children, width = 'max-w-xl',
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return // a native modal is above this panel
+      if (document.querySelector('dialog[open]') || isCovered(root)) return // another dialog is above this panel
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close.current(); return }
       if (e.key !== 'Tab') return
       const items = focusable(), first = items[0], last = items.at(-1)
@@ -40,7 +42,7 @@ export function Dialog({ title, subtitle, onClose, children, width = 'max-w-xl',
 
   const drawer = side === 'right'
   return (
-    <div className={drawer ? 'fixed inset-0 z-50 flex justify-end bg-black/70' : 'fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:p-10'} onClick={onClose}>
+    <AbovePage className={drawer ? 'fixed inset-0 z-50 flex justify-end bg-black/70' : 'fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 sm:p-10'} onClick={onClose}>
       <div
         ref={panel}
         tabIndex={-1}
@@ -63,6 +65,6 @@ export function Dialog({ title, subtitle, onClose, children, width = 'max-w-xl',
         {drawer ? <ReadArea labelledBy={id} className="flex-1">{children}</ReadArea> : children}
         {footer}
       </div>
-    </div>
+    </AbovePage>
   )
 }
