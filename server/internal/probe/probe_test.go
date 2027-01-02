@@ -302,9 +302,9 @@ func TestReduceDolbyVisionRecord(t *testing.T) {
 	}
 	info := reduce(raw)
 	want := []VideoStream{
-		{Index: 0, Codec: "hevc", Width: 3840, Height: 2160, HDR: "dolbyvision", DVProfile: 5, DVCompat: 0, DVLevel: 6, CodecTag: "dvh1", Detailed: true},
-		{Index: 1, Codec: "hevc", HDR: "dolbyvision", DVProfile: 8, DVCompat: 4, DVLevel: 9, CodecTag: "", Detailed: true},
-		{Index: 2, Codec: "hevc", HDR: "hdr10", CodecTag: "hvc1", Detailed: true},
+		{Index: 0, Codec: "hevc", Width: 3840, Height: 2160, HDR: "dolbyvision", DVProfile: 5, DVCompat: 0, DVLevel: 6, CodecTag: "dvh1", Detailed: true, RotationRead: true},
+		{Index: 1, Codec: "hevc", HDR: "dolbyvision", DVProfile: 8, DVCompat: 4, DVLevel: 9, CodecTag: "", Detailed: true, RotationRead: true},
+		{Index: 2, Codec: "hevc", HDR: "hdr10", CodecTag: "hvc1", Detailed: true, RotationRead: true},
 	}
 	for i, w := range want {
 		if info.Video[i] != w {
@@ -336,6 +336,52 @@ func TestReduceDolbyVisionRecord(t *testing.T) {
 		p, err := Parse(old)
 		if err != nil || p.Video[0].Detailed || p.Video[0].DVCompat != 0 || p.Video[0].CodecTag != "" {
 			t.Errorf("old probe %s = %+v, %v", old, p.Video[0], err)
+		}
+	}
+}
+
+// How far a picture is turned comes from its display matrix, which ffprobe
+// gives counterclockwise, and the stored probe tells one that isn't turned
+// from one stored before it was kept.
+func TestReduceRotation(t *testing.T) {
+	t.Parallel()
+	for deg, want := range map[float64]int{0: 0, -90: 90, 90: 270, 180: 180, -180: 180, -89.6: 90, 270: 90} {
+		var raw rawOutput
+		raw.Streams = []rawStream{{CodecType: "video", CodecName: "h264", Width: 1920, Height: 1080,
+			SideDataList: []map[string]any{{"side_data_type": "Display Matrix", "rotation": deg}}}}
+		info := reduce(raw)
+		if v := info.Video[0]; v.Rotation != want || !v.RotationRead || v.Width != 1920 {
+			t.Errorf("rotation %v: %+v, want %d", deg, v, want)
+		}
+		b, err := Encode(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if back, err := Parse(string(b)); err != nil || back.Video[0].Rotation != want || !back.Video[0].RotationRead {
+			t.Errorf("rotation %v came back as %+v (%v)", deg, back.Video[0], err)
+		}
+	}
+	old, err := Parse(`{"video":[{"index":0,"codec":"h264","width":1920,"height":1080}],"audio":[],"subtitles":[],"extra":{"startUs":0,"chapters":[],"video":[{"index":0,"codecTag":"avc1"}]}}`)
+	if err != nil || old.Video[0].RotationRead {
+		t.Errorf("an older probe says its rotation was read: %+v (%v)", old, err)
+	}
+}
+
+func TestPixelLayout(t *testing.T) {
+	t.Parallel()
+	for format, want := range map[string]struct {
+		depth  int
+		chroma string
+	}{
+		"yuv420p": {8, Chroma420}, "yuvj420p": {8, Chroma420}, "yuva420p": {8, Chroma420}, "nv12": {8, Chroma420},
+		"yuv420p10le": {10, Chroma420}, "p010le": {10, Chroma420}, "yuv420p12le": {12, Chroma420}, "gray": {8, Chroma420}, "gray10le": {10, Chroma420},
+		"yuv422p": {8, Chroma422}, "yuv422p10le": {10, Chroma422}, "p210le": {10, Chroma422},
+		"yuv444p": {8, Chroma444}, "yuv444p12le": {12, Chroma444}, "yuva444p10le": {10, Chroma444}, "gbrp": {8, Chroma444}, "gbrp10le": {10, Chroma444}, "gbrap12le": {12, Chroma444},
+		"yuv410p": {8, ChromaOther}, "yuv411p": {8, ChromaOther}, "yuv440p10le": {10, ChromaOther},
+		"": {0, ""}, "pal8": {0, ""}, "rgb24": {0, ""},
+	} {
+		if depth, chroma := PixelLayout(format); depth != want.depth || chroma != want.chroma {
+			t.Errorf("%q: %d %q, want %d %q", format, depth, chroma, want.depth, want.chroma)
 		}
 	}
 }

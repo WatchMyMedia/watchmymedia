@@ -85,6 +85,12 @@ const (
 	// vodStartTries is how many times a run whose first piece came without
 	// its audio starts again from an earlier keyframe (startEarlierLocked).
 	vodStartTries = 3
+	// vodPreRoll is how much earlier a run converting an MPEG stream reads
+	// it: more than a broadcast's groups of pictures last (half a
+	// second to two). vodLongPreRoll is for a file whose groups turn out
+	// longer: x264's default is 250 frames, ten seconds at 25 a second.
+	vodPreRoll     = 3 * time.Second
+	vodLongPreRoll = 12 * time.Second
 	// vodSeekClear is how far past its first keyframe a copy run's seek
 	// must stay: ffmpeg's 130 ms back-off (seekTarget), with room to spare.
 	vodSeekClear = 150 * time.Millisecond
@@ -99,6 +105,9 @@ const (
 // VODOptions describe the file to a VOD session.
 type VODOptions struct {
 	DurationMs int64
+	// StartUs is the time the file's own timestamps start at (ffprobe's
+	// start_time), which Keyframes count from; nil when it isn't known.
+	StartUs *int64
 	// Keyframes are the video keyframes in microseconds from the start of
 	// the file; needed when the video is copied.
 	Keyframes []int64
@@ -221,6 +230,9 @@ type vodState struct {
 	machine, initOn Machine
 	place           *Placement
 	left            bool
+	// preRoll is how much earlier runs read the file when vodPreRoll
+	// wasn't enough (readEarlierLocked).
+	preRoll time.Duration
 	// soundRuns are the packager's runs converting the sound, by start;
 	// soundRun is the latest (package_sound.go).
 	soundRuns []*vodRun
@@ -539,6 +551,10 @@ func (v *vodState) startRunLocked(k int) error {
 	r := &vodRun{n: v.runs, seg: k, from: from, startUs: v.bounds[k], next: v.bounds[k], done: make(chan struct{})}
 	spec := v.spec
 	spec.StartMs = target / 1000
+	spec.preRollMs = v.preRollLocked(from, target) / 1000
+	if spec.preRollMs > 0 && spec.Video.Copy {
+		spec.keyUs = from
+	}
 	r.ragged = spec.StartMs > 0
 	if err := v.launchLocked(r, spec, release); err != nil {
 		return err
@@ -987,6 +1003,14 @@ func (v *vodState) seekTarget(k int) (from, target int64) {
 	if from <= 0 {
 		return 0, 0
 	}
+	if seeksByBytes(v.spec.Path) {
+		// The run reads from before the keyframe (preRollLocked) and drops
+		// the sound before this, so the sound starts right at it.
+		if at, ok := v.spec.Audio.frameAtOrBefore(from); ok {
+			return from, at
+		}
+		return from, from
+	}
 	target = from + min(gap/2, 500_000)
 	// Converted audio starts on a frame boundary every run shares
 	// (AudioPlan.frameGrid): the one before the target, so that the audio
@@ -996,6 +1020,38 @@ func (v *vodState) seekTarget(k int) (from, target int64) {
 		return from, at
 	}
 	return from, target
+}
+
+// vodKeyPreRoll is how much before its keyframe a run of copied video reads
+// an MPEG stream: more than ffmpeg's 130 ms back-off (seekTarget) and the
+// video's reorder delay together, and little enough to read again.
+const vodKeyPreRoll = time.Second
+
+// preRollLocked is how much earlier than target, in µs, a run reads a file
+// ffmpeg can't seek to a keyframe in (seeksByBytes). Copied video is read
+// from a second before the run's own keyframe, and dropped until it
+// (fromKeyframe). Converted video reads from before any keyframe that its
+// first frame may need, and drops what comes before it.
+func (v *vodState) preRollLocked(from, target int64) int64 {
+	if target <= 0 || !seeksByBytes(v.spec.Path) {
+		return 0
+	}
+	if !v.spec.Video.Copy {
+		return min(max(v.preRoll, vodPreRoll).Microseconds(), target)
+	}
+	return target - max(from-vodKeyPreRoll.Microseconds(), 0)
+}
+
+// readEarlierLocked has the session's next runs read from further back, and
+// reports whether that is new: run r converted video from a file it can't
+// seek to a keyframe in, and the next keyframe came after the segment's
+// start.
+func (v *vodState) readEarlierLocked(r *vodRun) bool {
+	if v.spec.Video.Copy || r.startUs <= 0 || v.preRoll >= vodLongPreRoll || !seeksByBytes(v.spec.Path) {
+		return false
+	}
+	v.preRoll = vodLongPreRoll
+	return true
 }
 
 // runGap is the shortest gap after a keyframe that a copy run can start
@@ -1751,7 +1807,7 @@ func (v *vodState) tryChainLocked(k int, w *chainWait) ([]*vodPiece, <-chan stru
 	// A run that has ended, or gone on past this segment, without making
 	// it will not make it by waiting.
 	if r != nil && (r.finished() || (r.seg <= k && r.passed(v.bounds[k+1]))) {
-		if (r.seg == k && !r.trimmed) || w.restarted {
+		if ((r.seg == k && !r.trimmed) || w.restarted) && !v.readEarlierLocked(r) {
 			// It started here and went past this segment without making
 			// it: another run would do the same.
 			v.m.log.Warn("playback run went past a segment without making it", "session", v.s.ID, "run", r.n, "segment", k, "pieces", r.listed, "reached_ms", r.reached/1000)

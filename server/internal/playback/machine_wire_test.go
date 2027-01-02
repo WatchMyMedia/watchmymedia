@@ -39,13 +39,13 @@ func checkAllSet(t *testing.T, what string, v any, except ...string) {
 func fullPlacedSpec() Spec {
 	sp := Spec{FileID: 9, PlayID: "p", UserID: 3, Path: "/srv/library/Film (2020)/Film.mkv", Mode: ModeTranscode, StartMs: 61_000,
 		Video: VideoPlan{Codec: "hevc", Width: 1920, Height: 800, HDR: "hdr10", DVProfile: 8, BitDepth: 10, ToneMap: true, Encoder: "hevc_videotoolbox",
-			KeepDV: true, StripDV: true, Deinterlace: true},
+			KeepDV: true, StripDV: true, Deinterlace: true, Turned: true},
 		Audio: AudioPlan{Index: 2, Codec: "eac3", Channels: 6, Bitrate: 640_000, Effects: AudioEffects{Dialogue: "high", Loudness: "medium"},
 			sourceLayout: "5.1(side)", sourceChannels: 6, filters: AudioFilters{NoDialogueEnhance: true, NoCompressor: true, NoLimiter: true}, sourceRate: 48_000},
 		MaxBitrate: 8_000_000, BurnIn: 3, BurnInImage: true, BurnInSub: 1, BurnInFile: "/srv/library/Film (2020)/Film.en.srt", BurnInTimingMs: -250,
-		VOD: &VODOptions{DurationMs: 7_200_000, Keyframes: []int64{0, 6e6}, FrameRate: 23.976, Bandwidth: 9e6, VideoRange: "PQ", Codecs: "hvc1",
+		VOD: &VODOptions{DurationMs: 7_200_000, StartUs: new(int64(1_400_000)), Keyframes: []int64{0, 6e6}, FrameRate: 23.976, Bandwidth: 9e6, VideoRange: "PQ", Codecs: "hvc1",
 			SeparateAudio: true, AudioChannels: 6, AudioLanguage: "en", DeclaredAudio: "en", NoClosedCaptions: true}}
-	sp.run = 4
+	sp.run, sp.preRollMs = 4, 3000
 	return sp
 }
 
@@ -58,14 +58,14 @@ func TestJobWire(t *testing.T) {
 	spec := fullPlacedSpec()
 	// A placed play converts its video; its sound copied is tried below.
 	checkAllSet(t, "VideoPlan", spec.Video, "Copy")
-	checkAllSet(t, "AudioPlan", spec.Audio, "Copy")
+	checkAllSet(t, "AudioPlan", spec.Audio, "Copy", "None")
 	// Every field of Spec is sent, or is the server's own business, or
 	// belongs to plays that are never placed (placeable).
-	sent := []string{"Mode", "StartMs", "Video", "Audio", "MaxBitrate", "BurnIn", "BurnInImage", "BurnInSub", "BurnInFile", "BurnInTimingMs", "VOD", "run", "Path"}
+	sent := []string{"Mode", "StartMs", "Video", "Audio", "MaxBitrate", "BurnIn", "BurnInImage", "BurnInSub", "BurnInFile", "BurnInTimingMs", "VOD", "run", "Path", "preRollMs"}
 	notSent := []string{
 		"FileID", "PlayID", "UserID", "SessionID", "PreservePrevious", "caps", // this server's bookkeeping, and the machine's own capabilities
 		"Growing", "growingInputStartMs", "EventMaster", "Keyframes", "eventChunk", "eventRunUs", // event and growing plays
-		"Download", "SharedOutput", "sharedKey", "ReserveSlot", "initOnly", "initSeconds", "soundOnly", // never placed
+		"Download", "SharedOutput", "sharedKey", "ReserveSlot", "initOnly", "initSeconds", "soundOnly", "keyUs", // never placed
 	}
 	for _, f := range fieldsOf(Spec{}) {
 		if !slices.Contains(sent, f) && !slices.Contains(notSent, f) {
@@ -96,8 +96,18 @@ func TestJobWire(t *testing.T) {
 		t.Errorf("plans\n%+v\n%+v\nwant\n%+v\n%+v", g.Video, g.Audio, spec.Video, spec.Audio)
 	}
 	if g.Mode != spec.Mode || g.StartMs != spec.StartMs || g.MaxBitrate != spec.MaxBitrate || g.BurnIn != spec.BurnIn || g.BurnInImage != spec.BurnInImage ||
-		g.BurnInSub != spec.BurnInSub || g.BurnInTimingMs != spec.BurnInTimingMs || g.VOD.FrameRate != spec.VOD.FrameRate || g.run != spec.run {
+		g.BurnInSub != spec.BurnInSub || g.BurnInTimingMs != spec.BurnInTimingMs || g.VOD.FrameRate != spec.VOD.FrameRate || g.run != spec.run || g.preRollMs != spec.preRollMs || !reflect.DeepEqual(g.VOD.StartUs, spec.VOD.StartUs) {
 		t.Errorf("spec %+v", g)
+	}
+
+	// A file with no sound says so, or the machine would map its picture twice.
+	silent := spec
+	silent.Audio = AudioPlan{None: true}
+	if b, err = MarshalJob(Job{spec: silent}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := UnmarshalJob(b); err != nil || got.spec.Audio != silent.Audio {
+		t.Errorf("no sound came back as %+v (%v)", got.spec.Audio, err)
 	}
 
 	// The machine's own paths, and any capabilities: the arguments match

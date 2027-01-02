@@ -886,10 +886,13 @@ func probeOutdated(k known) bool {
 // addedAt is when a newly found file counts as added. In a library's first
 // scan it is the file's modified date, so importing a whole library keeps
 // the order files arrived in; after that it is when the scan found it, since
-// copies keep their old dates. A date in the future (a wrong clock) counts
-// as now.
-func addedAt(mtime, now time.Time, firstScan bool) time.Time {
-	if !firstScan || mtime.IsZero() || mtime.After(now) {
+// copies keep their old dates. Files of the types scans began to read later
+// (parser.LaterVideo) keep the modified date at any scan: the first scan
+// after an update finds ones that were always there, which would fill
+// Recently added and tell people about episodes they have had for years. A
+// date in the future (a wrong clock) counts as now.
+func addedAt(path string, mtime, now time.Time, firstScan bool) time.Time {
+	if (!firstScan && !parser.LaterVideo(path)) || mtime.IsZero() || mtime.After(now) {
 		return now
 	}
 	return mtime
@@ -931,7 +934,7 @@ func (s *Scanner) process(ctx context.Context, lib db.Library, j job, token int6
 		Size:      j.size,
 		Mtime:     db.FormatTime(j.mtime),
 		// Kept for a file the database already has (see UpsertMediaFile).
-		AddedAt:    db.FormatTime(addedAt(j.mtime, now, firstScan)),
+		AddedAt:    db.FormatTime(addedAt(j.path, j.mtime, now, firstScan)),
 		Parsed:     parse(lib, j.rel),
 		LastSeenAt: db.FormatTime(now),
 		SeenInScan: token,

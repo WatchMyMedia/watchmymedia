@@ -34,6 +34,13 @@ ON CONFLICT (path) DO UPDATE SET
     updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 RETURNING *;
 
+-- name: SetMediaFileProbe :execrows
+-- A file's probe read again between scans, for what an older version didn't
+-- keep of it (keepRotation in internal/api), unless a scan has found the
+-- file changed since.
+UPDATE media_files SET probe = sqlc.arg(probe)
+WHERE id = sqlc.arg(id) AND size = sqlc.arg(size) AND mtime = sqlc.arg(mtime);
+
 -- name: MarkMediaFilesSeen :execrows
 -- Files that were missing and are back unchanged, in chunks as
 -- MarkMediaFilesMissing.

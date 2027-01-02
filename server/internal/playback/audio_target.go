@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"watchmymedia/server/internal/ffexec"
 	"watchmymedia/server/internal/probe"
 )
 
@@ -174,9 +175,14 @@ func audioEncodeArgs(plan AudioPlan) []string {
 // startMs of the file, with its video copied or converted: after the
 // effects, the audio is cut to start on a frame boundary every run shares
 // (frameGrid), and the encoder is told the frame size the boundary assumes.
-func vodAudioEncodeArgs(plan AudioPlan, startMs int64, videoCopied bool) []string {
+// A run that reads the file from earlier (readEarly) is cut at its start
+// when there is no such boundary: the sound read early must not be heard.
+func vodAudioEncodeArgs(plan AudioPlan, startMs int64, videoCopied, readEarly bool) []string {
 	chain := plan.effectsFilter()
 	cut, frame := plan.frameGrid(startMs, videoCopied)
+	if cut == "" && readEarly {
+		cut = "atrim=start=" + ffexec.Seconds(startMs)
+	}
 	if cut != "" {
 		if chain != "" {
 			chain += ","

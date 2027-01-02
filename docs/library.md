@@ -122,6 +122,17 @@ Every folder is scanned at startup, when files change on disk (just the files th
 every 15 minutes for anything the watcher missed (Settings › Libraries), and on demand from
 the UI.
 
+Scans read these video files: `.mkv`, `.mk3d`, `.mp4`, `.m4v`, `.mov`, `.qt`, `.f4v`, `.3gp`,
+`.3g2`, `.webm`, `.avi`, `.wmv`, `.asf`, `.flv`, `.ts`, `.m2ts`, `.mts`, `.m2t`, `.tp`, `.trp`,
+`.mpg`, `.mpeg`, `.mpe`, `.vob`, `.vro`, `.ogv`, `.ogm`, `.divx`, `.wtv`, `.dvr-ms`,
+`.mxf`, `.dv`, `.rm` and `.rmvb`. Most devices play few of them as they are, so the server converts the rest. Files of
+the types added later count as added on the date the file was last changed, not when a scan
+first finds them, so old files don't fill Recently added after an update.
+
+A disc copied as folders (`BDMV`, `VIDEO_TS`) isn't read: its clips have no titles of their own
+and would each be listed as a film. Disc images (`.iso`) aren't read either. Make one video file
+of the film, an MKV for example, and the server lists that.
+
 ## The web app
 
 `/` home (hero, recently added and aired rows), `/tv` and `/movies` (rows plus a filterable,

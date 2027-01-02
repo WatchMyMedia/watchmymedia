@@ -100,6 +100,13 @@ type Spec struct {
 	// soundOnly has a VOD run convert the sound alone, into pieces of a
 	// second: the packager serves the video (package_sound.go).
 	soundOnly bool
+	// preRollMs is how much earlier than StartMs a VOD run reads a
+	// container ffmpeg can't seek to a keyframe in (seeksByBytes). What is
+	// before StartMs is dropped again.
+	preRollMs int64
+	// keyUs is the keyframe such a run of copied video starts at, µs: the
+	// picture read before it is dropped.
+	keyUs int64
 	// caps pins device/filter choices across this session's VOD restarts.
 	caps *Capabilities
 	// Keyframes finds keyframes in Path, so an event session of copied
@@ -1405,7 +1412,7 @@ func usesGPUFrames(caps Capabilities, enc string, spec Spec) bool {
 	// own check passed: a chain that takes 8-bit frames may refuse 10-bit
 	// ones, and a play that fails there starts again on the processor.
 	tenBitOff := spec.Video.BitDepth > 8 && !spec.Video.ToneMap && caps.tenBitOnCPU
-	if !ok || spec.Video.Copy || spec.Video.Deinterlace || hw != caps.HWAccel || !caps.GPUFilters || reshapesDolbyVision(spec) || tenBitOff {
+	if !ok || spec.Video.Copy || spec.Video.Deinterlace || spec.Video.Turned || hw != caps.HWAccel || !caps.GPUFilters || reshapesDolbyVision(spec) || tenBitOff {
 		return false
 	}
 	return (!spec.Video.ToneMap || caps.gpuToneMap) && (p.sizeExpr || spec.Video.Width > 0 || spec.Video.Height == 0)
@@ -1443,13 +1450,25 @@ func ffmpegArgs(caps Capabilities, enc string, spec Spec, f Files) []string {
 		// for codecs it cannot handle and copies frames back for filters.
 		a = append(a, "-hwaccel", "videotoolbox")
 	}
+	// -start_at_zero moves an MPEG stream by the earliest start of the
+	// tracks used from it, not by the file's: a second sound track, or a
+	// second input read for its subtitles alone, would then be out of step
+	// with the keyframes, which count from the file's start. So each input
+	// is moved by that start instead. Accurate seeking counts without the
+	// move, so it is off, and the run's own cuts do its work.
+	ownStart := spec.VOD != nil && spec.VOD.StartUs != nil && seeksByBytes(spec.Path)
 	if spec.VOD != nil {
 		// Timestamps stay the file's own, so every run's pieces share one
 		// timeline (vod.go picks the seek target).
-		if spec.StartMs > 0 {
-			a = append(a, "-ss", ffexec.Seconds(spec.StartMs))
+		if at := spec.StartMs - spec.preRollMs; at > 0 {
+			a = append(a, "-ss", ffexec.Seconds(at))
 		}
-		a = append(a, "-copyts", "-start_at_zero")
+		a = append(a, "-copyts")
+		if ownStart {
+			a = append(a, "-noaccurate_seek", "-itsoffset", inputOffset(spec, 0))
+		} else {
+			a = append(a, "-start_at_zero")
+		}
 	} else if spec.StartMs > 0 && spec.Growing == nil {
 		a = append(a, "-ss", ffexec.Seconds(spec.StartMs))
 	}
@@ -1485,6 +1504,11 @@ func ffmpegArgs(caps Capabilities, enc string, spec Spec, f Files) []string {
 			// was seeked to: shift this one back to the first's, and keep
 			// what accurate seeking would trim from before zero.
 			a = append(a, "-noaccurate_seek", "-ss", ffexec.Seconds(from), "-itsoffset", ffexec.Seconds(from-spec.StartMs+timing))
+		case ownStart:
+			if from > 0 {
+				a = append(a, "-ss", ffexec.Seconds(from))
+			}
+			a = append(a, "-noaccurate_seek", "-itsoffset", inputOffset(spec, timing))
 		case timing != 0:
 			if from > 0 {
 				a = append(a, "-ss", ffexec.Seconds(from))
@@ -1507,6 +1531,10 @@ func ffmpegArgs(caps Capabilities, enc string, spec Spec, f Files) []string {
 		// the video from the file.
 	case spec.Video.Copy:
 		a = append(a, "-map", "0:v:0", "-c:v", "copy")
+		var bsf []string
+		if spec.keyUs > 0 {
+			bsf = append(bsf, fromKeyframe(spec.keyUs))
+		}
 		switch {
 		case spec.Video.KeepDV:
 			// Players pick a Dolby Vision decoder from the configuration
@@ -1528,14 +1556,23 @@ func ffmpegArgs(caps Capabilities, enc string, spec Spec, f Files) []string {
 				a = append(a, "-tag:v", "hvc1")
 			}
 			if caps.doviStrip {
-				a = append(a, "-bsf:v", "dovi_rpu=strip=1")
+				bsf = append(bsf, "dovi_rpu=strip=1")
 			}
 		case spec.Video.Codec == "hevc":
 			a = append(a, "-tag:v", "hvc1")
 		}
+		if len(bsf) > 0 {
+			a = append(a, "-bsf:v", strings.Join(bsf, ","))
+		}
 	default:
 		burnText := spec.BurnIn >= 0 && !spec.BurnInImage && spec.BurnInFile == "" && caps.LibASS
 		burnFile := spec.BurnInFile != "" && caps.LibASS
+		if spec.preRollMs > 0 {
+			// What was read early to reach a keyframe isn't shown: the
+			// run's first frame is the one at its start. trim passes
+			// frames on the GPU through.
+			filters = append(filters, "trim=start="+ffexec.Seconds(spec.StartMs))
+		}
 		if gpu {
 			filters = append(filters, gpuChain(p, spec, burnText || burnFile || burnImage)...)
 		} else {
@@ -1630,14 +1667,30 @@ func ffmpegArgs(caps Capabilities, enc string, spec Spec, f Files) []string {
 	_ = useFilterComplex
 
 	// --- audio ---
-	a = append(a, "-map", fmt.Sprintf("0:%d", spec.Audio.Index))
+	if !spec.Audio.None {
+		a = append(a, "-map", fmt.Sprintf("0:%d", spec.Audio.Index))
+	}
 	switch {
+	case spec.Audio.None:
 	case spec.Audio.Copy:
 		a = append(a, "-c:a", "copy")
+		var bsf []string
+		if spec.Audio.Codec == "aac" && seeksByBytes(spec.Path) {
+			// Broadcasts frame AAC as ADTS, which fMP4 doesn't hold, and
+			// ffmpeg's HLS muxer stops at it. AAC framed any other way
+			// passes through.
+			bsf = append(bsf, "aac_adtstoasc")
+		}
+		if spec.preRollMs > 0 {
+			bsf = append(bsf, "noise=drop='lt(pts*tb,"+ffexec.Seconds(spec.StartMs)+")'")
+		}
+		if len(bsf) > 0 {
+			a = append(a, "-bsf:a", strings.Join(bsf, ","))
+		}
 	case spec.VOD != nil:
 		// A sound run seeks to a keyframe as a run converting the video
 		// does, and starts its sound after it as that run does.
-		a = append(a, vodAudioEncodeArgs(spec.Audio, spec.StartMs, spec.Video.Copy && !spec.soundOnly)...)
+		a = append(a, vodAudioEncodeArgs(spec.Audio, spec.StartMs, spec.Video.Copy && !spec.soundOnly, spec.preRollMs > 0)...)
 	default:
 		a = append(a, audioEncodeArgs(spec.Audio)...)
 	}
@@ -1694,6 +1747,35 @@ func ffmpegArgs(caps Capabilities, enc string, spec Spec, f Files) []string {
 		filepath.Join(f.Out, PlaylistName),
 	)
 	return a
+}
+
+// inputOffset moves an input's timestamps to count from the file's start,
+// and by ms more.
+func inputOffset(spec Spec, ms int64) string {
+	return strconv.FormatFloat(float64(ms*1000-*spec.VOD.StartUs)/1e6, 'f', 6, 64)
+}
+
+// keyTolerance is how far before its listed time a keyframe may be read at:
+// less than a frame, so the one before it is never taken for it.
+const keyTolerance = 5 * time.Millisecond
+
+// fromKeyframe is the bitstream filter that drops copied video until the
+// keyframe at keyUs. Pictures that come after it and are shown before it
+// (an open GOP's) stay, as they do where a run is seeked to a keyframe.
+func fromKeyframe(keyUs int64) string {
+	at := strconv.FormatFloat(float64(keyUs-keyTolerance.Microseconds())/1e6, 'f', 6, 64)
+	return "noise=drop='st(0,max(ld(0),key*gte(pts*tb," + at + ")));not(ld(0))'"
+}
+
+// seeksByBytes reports whether ffmpeg seeks in a file to a time and not to
+// a keyframe, as it does in MPEG transport and program streams, which have
+// no index, and in Windows Media Center's recordings (.wtv): it lands on
+// any packet before the time asked for, most often inside a group of
+// pictures, and the first picture out is the next keyframe's, after that
+// time. Every other container lands on the keyframe before.
+func seeksByBytes(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return containerOf(ext) == "mpegts" || slices.Contains([]string{".mpg", ".mpeg", ".mpe", ".vob", ".vro", ".wtv"}, ext)
 }
 
 func eventHLSFlags(spec Spec) string {

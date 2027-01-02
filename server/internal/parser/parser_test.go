@@ -176,12 +176,12 @@ func TestMovieFileName(t *testing.T) {
 }
 
 func TestIgnore(t *testing.T) {
-	for _, d := range []string{"Extras", "featurettes", ".hidden", "@eaDir", "Samples"} {
+	for _, d := range []string{"Extras", "featurettes", ".hidden", "@eaDir", "Samples", "BDMV", "VIDEO_TS", "audio_ts"} {
 		if !IgnoreDir(d) {
 			t.Errorf("IgnoreDir(%q) = false", d)
 		}
 	}
-	for _, d := range []string{"Season 01", "The Matrix (1999)"} {
+	for _, d := range []string{"Season 01", "The Matrix (1999)", "Certificate"} {
 		if IgnoreDir(d) {
 			t.Errorf("IgnoreDir(%q) = true", d)
 		}
@@ -198,6 +198,14 @@ func TestIgnore(t *testing.T) {
 	}
 	if !IsVideo("a.MKV") || IsVideo("a.srt") || IsVideo("a.jpg") {
 		t.Error("IsVideo wrong")
+	}
+	for _, f := range []string{"a.asf", "a.3GP", "a.m2t", "a.dvr-ms", "a.rmvb", "a.mxf"} {
+		if !IsVideo(f) || !LaterVideo(f) {
+			t.Errorf("%s: a video %v, of a later type %v", f, IsVideo(f), LaterVideo(f))
+		}
+	}
+	if LaterVideo("a.mkv") || IsVideo("a.m2v") || IsVideo("a.dat") {
+		t.Error("LaterVideo or IsVideo takes too much")
 	}
 }
 
@@ -228,6 +236,8 @@ func TestScanRules(t *testing.T) {
 		"Heat (1995)/.hidden/Trailers":  true,
 		`Heat (1995)\Trailers\Teasers`:  true,
 		"Heat (1995)/Featurettes":       true,
+		"Heat (1995)/BDMV/STREAM":       true,
+		"Heat (1995)/VIDEO_TS":          true,
 		"Collection/Heat (1995)/Sample": true,
 	} {
 		if got := SkipDir(rel); got != skip {

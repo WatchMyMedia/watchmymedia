@@ -179,10 +179,13 @@ type SubtitleTrack struct {
 	// that came, and Fix is how that copy's times differ from it (package
 	// subcheck). Exact marks a download made for this very file, whose
 	// timing is right.
-	File    Sidecar `json:"-"`
-	Version int64   `json:"-"`
-	Fix     Retime  `json:"-"`
-	Exact   bool    `json:"-"`
+	File Sidecar `json:"-"`
+	// stream is an embedded track's place among the file's subtitle
+	// streams, listed or not: ffmpeg's subtitles filter counts them all.
+	stream  int
+	Version int64  `json:"-"`
+	Fix     Retime `json:"-"`
+	Exact   bool   `json:"-"`
 }
 
 type VideoPlan struct {
@@ -192,7 +195,7 @@ type VideoPlan struct {
 	Height    int    `json:"height,omitempty"`
 	HDR       string `json:"hdr,omitempty" doc:"The HDR the screen gets when the video is copied: hdr10 for a Dolby Vision 8.1 base layer, hlg for 8.4, dolbyvision when Dolby Vision is kept. A transcode is made from it, and with toneMap the screen gets SDR."`
 	DVProfile int    `json:"dvProfile,omitempty" required:"false" doc:"The Dolby Vision profile sent (5, 7, 8); set only when the video is copied with its Dolby Vision. From apiLevel 8."`
-	// BitDepth is the source's, 8 or 10; the transcoder needs it to pull
+	// BitDepth is the source's, 8, 10 or 12; the transcoder needs it to pull
 	// frames back off the GPU for subtitle burn-in.
 	BitDepth int    `json:"bitDepth,omitempty"`
 	ToneMap  bool   `json:"toneMap" doc:"HDR source converted to SDR."`
@@ -206,9 +209,18 @@ type VideoPlan struct {
 	KeepDV      bool `json:"-"`
 	StripDV     bool `json:"-"`
 	Deinterlace bool `json:"-"`
+	// Turned is a picture stored on its side or upside down and turned to
+	// be shown, as phones record them. ffmpeg turns only frames in memory,
+	// so a conversion of one keeps its frames off the GPU (usesGPUFrames).
+	Turned bool `json:"-"`
 }
 
 type AudioPlan struct {
+	// None is a file with no sound: nothing is mapped or declared for it.
+	// Index is then 0, which is a stream of its own (most often the
+	// picture), and Codec and Copy say nothing. A plan with a track but no
+	// codec name is not one of these.
+	None     bool   `json:"-"`
 	Index    int    `json:"index"`
 	Codec    string `json:"codec,omitempty" doc:"The track's codec when copied; when converted, aac, or from apiLevel 31 also flac, eac3 or ac3."`
 	Copy     bool   `json:"copy"`
@@ -400,15 +412,19 @@ func HasTextSubtitle(info *probe.MediaInfo, index int) bool {
 	return false
 }
 
+// containerOf is the profile's name for the container a file's extension
+// says it is. An extension with no name here is its own container, which no
+// profile lists, so its files are never played as they are: the phones'
+// .3gp among them, an MP4 whose AMR sound few players take.
 func containerOf(ext string) string {
 	switch strings.ToLower(ext) {
-	case ".mkv":
+	case ".mkv", ".mk3d":
 		return "mkv"
-	case ".mp4", ".m4v", ".mov":
+	case ".mp4", ".m4v", ".mov", ".qt", ".f4v":
 		return "mp4"
 	case ".webm":
 		return "webm"
-	case ".ts", ".m2ts", ".mts":
+	case ".ts", ".m2ts", ".mts", ".m2t", ".tp", ".trp":
 		return "mpegts"
 	case ".avi":
 		return "avi"
@@ -433,18 +449,62 @@ func MimeType(ext string) string {
 	return "application/octet-stream"
 }
 
+// sourceDepth is a stream's bits a sample. The pixel format says them for
+// every probe; BitDepth read 10-bit from any "10" in that name before
+// PixelLayout, yuv410p's among them, and is the fallback.
+func sourceDepth(v probe.VideoStream) int {
+	if depth, _ := probe.PixelLayout(v.PixelFormat); depth > 0 {
+		return depth
+	}
+	return v.BitDepth
+}
+
 // videoKey maps a probed stream to the profile's codec vocabulary. 10-bit
 // HEVC and 10-bit H.264 have keys of their own: a decoder of the 8-bit
 // format may not decode them. For H.264 that is the rule: Cast devices,
 // Apple's decoders and most TVs decode High but not High 10, and every
 // profile lists h264. A stream that names High 10 counts as 10-bit even
 // when the probe read no bit depth.
+//
+// Those are all 4:2:0. Pictures with more color, and HEVC of 12 bits, need
+// decoders few devices have, so they have keys too: h264high422,
+// h264high444, hevcrext (HEVC's range extensions), vp9high (profiles 1 and
+// 3) and av1high (High and Professional). VP9 profile 2, 10-bit 4:2:0, is
+// still vp9, as every released app lists it. The pixel format decides,
+// which every stored probe has, and the profile's name where it is missing.
 func videoKey(v probe.VideoStream) string {
-	switch {
-	case v.Codec == "hevc" && v.BitDepth > 8:
-		return "hevc10"
-	case v.Codec == "h264" && (v.BitDepth > 8 || strings.HasPrefix(v.Profile, "High 10")):
-		return "h264high10"
+	_, chroma := probe.PixelLayout(v.PixelFormat)
+	depth := sourceDepth(v)
+	wide := chroma != "" && chroma != probe.Chroma420
+	profile := strings.ToLower(v.Profile)
+	named := func(names ...string) bool {
+		return chroma == "" && slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(profile, n) })
+	}
+	switch v.Codec {
+	case "hevc":
+		switch {
+		case wide || depth > 10 || strings.HasPrefix(profile, "rext") || named("main 12", "main 4:"):
+			return "hevcrext"
+		case depth > 8:
+			return "hevc10"
+		}
+	case "h264":
+		switch {
+		case chroma == probe.Chroma422 || named("high 4:2:2"):
+			return "h264high422"
+		case wide || named("high 4:4:4"):
+			return "h264high444"
+		case depth > 8 || strings.HasPrefix(v.Profile, "High 10"):
+			return "h264high10"
+		}
+	case "vp9":
+		if wide || named("profile 1", "profile 3") {
+			return "vp9high"
+		}
+	case "av1":
+		if wide || depth > 10 || named("high", "professional") {
+			return "av1high"
+		}
 	}
 	return v.Codec
 }
@@ -601,7 +661,20 @@ func has(list []string, v string) bool {
 	return false
 }
 
+// StreamIndex is an embedded track's place among the file's subtitle
+// streams, which ffmpeg's subtitles filter names it by.
+func (t SubtitleTrack) StreamIndex() int { return t.stream }
+
 func isTextSubtitle(codec string) bool { return probe.SubtitleKind(codec) == probe.SubtitleText }
+
+// drawable reports whether a track inside a file can be shown: as text, or
+// as pictures drawn into the video. The rest (TTML, closed captions kept as
+// a track) are left out of the list, since ffmpeg stops at one it is asked
+// to draw and can't decode. Teletext stays in it: the ffmpeg the releases
+// ship decodes it to pictures, though not every build does.
+func drawable(s probe.SubtitleStream) bool {
+	return s.Image || probe.SubtitleKind(s.Codec) != "" || s.Codec == "dvb_teletext"
+}
 
 // Decide picks the mode for a file. caps says which encoders a transcode can
 // use and how large it may be. The caller fills in URLs and the session.
@@ -618,7 +691,7 @@ func Decide(info *probe.MediaInfo, ext string, req Request, sidecars []Sidecar, 
 		d.Reasons = append(d.Reasons, "no video stream")
 	} else {
 		v = info.Video[0]
-		d.Video = VideoPlan{Codec: v.Codec, Copy: true, Width: v.Width, Height: v.Height, HDR: v.HDR, BitDepth: v.BitDepth}
+		d.Video = VideoPlan{Codec: v.Codec, Copy: true, Width: v.Width, Height: v.Height, HDR: v.HDR, BitDepth: sourceDepth(v), Turned: v.Rotation != 0}
 		sent = classify(v, p)
 		ok, why := copyable(sent, p)
 		videoOK = ok
@@ -649,6 +722,7 @@ func Decide(info *probe.MediaInfo, ext string, req Request, sidecars []Sidecar, 
 		}
 	}
 	audioOK := true
+	d.Audio.None = audio == nil
 	if audio != nil {
 		d.Audio = AudioPlan{Index: audio.Index, Codec: audio.Codec, Copy: true, Channels: audio.Channels}
 		if key := audioKey(*audio); !has(p.AudioCodecs, key) {
@@ -668,8 +742,11 @@ func Decide(info *probe.MediaInfo, ext string, req Request, sidecars []Sidecar, 
 
 	// --- subtitles ---
 	wantASS := has(p.SubtitleFormats, "ass")
-	for _, s := range info.Subtitles {
-		t := SubtitleTrack{ID: fmt.Sprintf("s%d", s.Index), Language: s.Language, Title: s.Title, Codec: s.Codec, Forced: s.Forced, Default: s.Default, Source: "embedded"}
+	for i, s := range info.Subtitles {
+		if !drawable(s) {
+			continue
+		}
+		t := SubtitleTrack{stream: i, ID: fmt.Sprintf("s%d", s.Index), Language: s.Language, Title: s.Title, Codec: s.Codec, Forced: s.Forced, Default: s.Default, Source: "embedded"}
 		switch {
 		case s.Image || !isTextSubtitle(s.Codec):
 			t.Format, t.BurnInOnly = "image", true
@@ -795,6 +872,11 @@ func Decide(info *probe.MediaInfo, ext string, req Request, sidecars []Sidecar, 
 		if kind == "dolbyvision" && !caps.DoviToneMap {
 			d.Reasons = append(d.Reasons, fmt.Sprintf("the server cannot convert Dolby Vision %d's colors, so they will be off", v.DVProfile))
 		}
+		// The picture is turned before it is scaled, so its size is the one
+		// it is shown at.
+		if v.Rotation%180 != 0 {
+			d.Video.Width, d.Video.Height = d.Video.Height, d.Video.Width
+		}
 		d.Video.Width, d.Video.Height = transcodeSize(d.Video.Width, d.Video.Height, p, caps.MaxHeight)
 		// Interlaced video is deinterlaced when it is transcoded anyway,
 		// with the filter Live TV uses. It never forces a transcode by
@@ -814,13 +896,6 @@ func Decide(info *probe.MediaInfo, ext string, req Request, sidecars []Sidecar, 
 		}
 		if why := audioReason(d.Audio); why != "" {
 			d.Reasons = append(d.Reasons, why)
-		}
-	case !d.Audio.Copy:
-		d.Audio.Codec = "aac"
-		if p.MaxAudioChannels > 0 && d.Audio.Channels > p.MaxAudioChannels {
-			d.Audio.Channels = p.MaxAudioChannels
-		} else if d.Audio.Channels > 6 {
-			d.Audio.Channels = 6
 		}
 	}
 	d.Bitrate = streamBitrate(info, d, audio, p.MaxBitrate)

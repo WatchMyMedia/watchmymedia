@@ -61,6 +61,14 @@ describe('the stream’s story', () => {
     )
   })
 
+  it('says nothing of the sound of a file with none', () => {
+    const none = { index: 0, copy: false }
+    expect(streamStory({ mode: 'transcode', reasons: ['client cannot decode hevcrext video'], video: { ...video, copy: false }, audio: none })).toBe(
+      'Converting the video for this browser, because this browser can’t play high-color HEVC video.',
+    )
+    expect(audioLine({ audio: none, audioTracks: [] })).toBe('None')
+  })
+
   it('words a repackage and a sound-only conversion', () => {
     expect(streamStory({ mode: 'remux', reasons: ['client cannot play the mkv container'], video, audio })).toBe(
       'Plays without converting the picture or sound: the server repackages the file, because this browser can’t open MKV files.',
