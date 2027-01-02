@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -116,5 +118,77 @@ func TestFailedSessionReplies(t *testing.T) {
 		if w.Code != c.status {
 			t.Errorf("%v: %d, want %d", c.err, w.Code, c.status)
 		}
+	}
+}
+
+// A file probed before the turn of its picture was kept has it read the
+// first time its video is converted, once, and not when it is copied.
+func TestTurnOfAnOldProbeIsReadOnce(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("no ffmpeg")
+	}
+	srv := newTestServer(t)
+	ctx := t.Context()
+	dir := t.TempDir()
+	flat, path := filepath.Join(dir, "flat.mp4"), filepath.Join(dir, "Upright (2020).mp4")
+	for _, args := range [][]string{
+		{"-f", "lavfi", "-i", "testsrc2=size=64x36:rate=25:duration=1", "-c:v", "mpeg4", flat},
+		{"-display_rotation", "90", "-i", flat, "-c", "copy", path},
+	} {
+		if b, err := exec.Command(ffmpeg, append([]string{"-v", "error", "-y"}, args...)...).CombinedOutput(); err != nil {
+			t.Skipf("this ffmpeg can't turn a picture: %s", b)
+		}
+	}
+	prober := &probe.Prober{}
+	old, err := prober.Probe(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := old.Video[0].Rotation
+	if turn != 90 && turn != 270 {
+		t.Fatalf("the sample is turned %d degrees", turn)
+	}
+	old.Video[0].Rotation, old.Video[0].RotationRead = 0, false
+	raw, err := probe.Encode(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := db.FormatTime(time.Now())
+	f, err := srv.q.UpsertMediaFile(ctx, db.UpsertMediaFileParams{LibraryID: srv.fileLibrary(t, path), Path: path, Size: 1, Mtime: now, AddedAt: now,
+		Parsed: "{}", Probe: new(string(raw)), LastSeenAt: now, SeenInScan: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := func() *probe.MediaInfo {
+		t.Helper()
+		row, err := srv.q.GetMediaFile(ctx, f.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := probe.Parse(*row.Probe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	deps := Deps{Queries: srv.q, Prober: prober, Log: slog.New(slog.DiscardHandler)}
+	converted := playback.Decision{Video: playback.VideoPlan{Codec: "h264"}}
+
+	info := stored()
+	if keepRotation(ctx, deps, f, info, playback.Decision{Video: playback.VideoPlan{Copy: true}}) || info.Video[0].RotationRead {
+		t.Error("read for a copied picture")
+	}
+	if !keepRotation(ctx, deps, f, info, converted) || info.Video[0].Rotation != turn {
+		t.Errorf("turn = %d, want %d", info.Video[0].Rotation, turn)
+	}
+	info = stored()
+	if !info.Video[0].RotationRead || info.Video[0].Rotation != turn {
+		t.Errorf("stored turn = %d (read %v), want %d", info.Video[0].Rotation, info.Video[0].RotationRead, turn)
+	}
+	// Any read now would fail.
+	deps.Prober = &probe.Prober{Path: "/nonexistent/ffprobe"}
+	if keepRotation(ctx, deps, f, info, converted) || info.Video[0].Rotation != turn {
+		t.Error("read a second time")
 	}
 }

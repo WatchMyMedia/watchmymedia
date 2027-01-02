@@ -39,6 +39,11 @@ const VIDEO_CODECS: Record<string, string> = {
   h264high10: '10-bit H.264',
   hevc: 'HEVC',
   hevc10: '10-bit HEVC',
+  h264high422: 'high-color H.264',
+  h264high444: 'high-color H.264',
+  hevcrext: 'high-color HEVC',
+  vp9high: 'high-color VP9',
+  av1high: 'high-color AV1',
   av1: 'AV1',
   vp9: 'VP9',
   vp8: 'VP8',
@@ -130,7 +135,8 @@ function joined(parts: string[]): string {
 export function streamStory(d: Pick<Decision, 'mode' | 'reasons' | 'video' | 'audio' | 'auto' | 'burnIn'>): string {
   const why = [...new Set(d.reasons.map(reasonWords).filter((w): w is string => !!w))]
   const because = why.length ? `, because ${joined(why)}` : ''
-  const sound = d.audio.copy ? 'Sound is untouched.' : `Sound is converted to ${audioCodecName(d.audio.codec)}${d.audio.channels ? ` ${channelWords(d.audio.channels).toLowerCase()}` : ''}.`
+  // A file with no sound has no codec to name.
+  const sound = d.audio.copy ? 'Sound is untouched.' : !d.audio.codec ? '' : `Sound is converted to ${audioCodecName(d.audio.codec)}${d.audio.channels ? ` ${channelWords(d.audio.channels).toLowerCase()}` : ''}.`
   switch (d.mode) {
     case 'direct':
       return 'Plays on this browser without converting.'
@@ -140,7 +146,7 @@ export function streamStory(d: Pick<Decision, 'mode' | 'reasons' | 'video' | 'au
       return `Converting the sound only${because}. The picture is untouched.`
     default: {
       const tone = d.video.toneMap ? ', turning its HDR into SDR' : ''
-      return `Converting the video for this browser${tone}${because}. ${sound}`
+      return `Converting the video for this browser${tone}${because}. ${sound}`.trim()
     }
   }
 }
@@ -169,6 +175,7 @@ export function audioLine(d: Pick<Decision, 'audio'> & { audioTracks: readonly A
   const track = d.audioTracks.find((a) => a.index === d.audio.index)
   const lang = knownLanguage(track?.language) ? languageName(track?.language) : ''
   const source = [[lang, track?.channels ? channelWords(track.channels).replace(' surround', '') : ''].filter(Boolean).join(' '), audioCodecName(track?.codec)].filter(Boolean).join(', ')
+  if (!source && !d.audio.copy && !d.audio.codec) return 'None'
   if (d.audio.copy) return `${source || audioCodecName(d.audio.codec)} · as it is`
   const to = [d.audio.channels ? channelWords(d.audio.channels).replace(' surround', '') : '', audioCodecName(d.audio.codec)].filter(Boolean).join(' ')
   return source ? `${source} → ${to}` : to

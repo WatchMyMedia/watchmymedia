@@ -91,6 +91,32 @@ describe('detectProfile 10-bit H.264', () => {
   })
 })
 
+describe('detectProfile high-color video', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const keys = ['h264high422', 'h264high444', 'hevcrext', 'vp9high', 'av1high']
+
+  it('lists each key where the browser takes every profile the key covers', async () => {
+    browser({ hdrScreen: false, takes: chrome })
+    expect((await detectProfile()).videoCodecs).toEqual(expect.arrayContaining(keys))
+  })
+
+  it('leaves a key out when one of its profiles is refused, and keeps the plain codec', async () => {
+    // 4:2:2 HEVC, VP9 profile 3 and AV1 Professional refused.
+    browser({ hdrScreen: false, takes: (type) => chrome(type) && !/hvc1\.4\.10\.L\d+\.9D|vp09\.03|av01\.2|avc1\.7A/.test(type) })
+    const p = await detectProfile()
+    expect(p.videoCodecs).toEqual(expect.arrayContaining(['h264', 'hevc', 'hevc10', 'vp9', 'av1', 'h264high444']))
+    for (const k of ['h264high422', 'hevcrext', 'vp9high', 'av1high']) expect(p.videoCodecs).not.toContain(k)
+    expect(p.maxHeight).toBe(2160)
+  })
+
+  it('asks Safari’s own player too', () => {
+    browser({ hdrScreen: false, takes: (type) => safari(type) && !type.includes('avc1.F4') })
+    const p = detectNativeProfile()
+    expect(p.videoCodecs).toContain('hevcrext')
+    expect(p.videoCodecs).not.toContain('h264high444')
+  })
+})
+
 describe('detectNativeProfile HDR', () => {
   afterEach(() => vi.unstubAllGlobals())
 

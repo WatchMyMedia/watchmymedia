@@ -498,6 +498,9 @@ func offlineDecide(ctx context.Context, deps Deps, row db.MediaFile, info *probe
 	// A download is kept at the person's quality, original or not.
 	req.Profile = capToViewer(ctx, deref(row.Height), req.Profile)
 	d := playback.Decide(info, filepath.Ext(row.Path), req, sidecars, caps)
+	if keepRotation(ctx, deps, row, info, d) {
+		d = playback.Decide(info, filepath.Ext(row.Path), req, sidecars, caps)
+	}
 	for _, r := range deps.OnlineSubtitles.List(ctx, row.ID) {
 		d.Subtitles = append(d.Subtitles, downloadedTrack(r))
 	}

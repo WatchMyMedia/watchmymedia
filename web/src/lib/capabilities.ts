@@ -54,6 +54,22 @@ async function showsTransfer(codec: string, transferFunction: 'pq' | 'hlg'): Pro
   }
 }
 
+/**
+ * Video with more color than the usual 4:2:0, and 12-bit HEVC, which the
+ * plain keys do not cover: few hardware decoders take it, though Chrome
+ * decodes most of it in software. Each key covers several profiles of its
+ * codec, so it is listed only where the browser takes them all. The codec
+ * strings are at a 1080p level and a 4K level.
+ */
+const HIGH_COLOR: [string, (uhd: boolean) => string[]][] = [
+  ['h264high422', (uhd) => [`avc1.7A00${uhd ? '33' : '28'}`]],
+  ['h264high444', (uhd) => [`avc1.F400${uhd ? '33' : '28'}`]],
+  // HEVC's range extensions: 12-bit 4:2:0, 10-bit 4:2:2 and 8-bit 4:4:4.
+  ['hevcrext', (uhd) => ['99.88', '9D.08', '9E.08'].map((c) => `hvc1.4.10.L${uhd ? 153 : 120}.${c}`)],
+  ['vp9high', (uhd) => ['01', '03'].map((p) => `vp09.${p}.${uhd ? 50 : 40}.${p === '01' ? '08' : '10'}.03`)],
+  ['av1high', (uhd) => [`av01.1.${uhd ? '12' : '08'}M.08`, `av01.2.${uhd ? '12' : '08'}M.10`]],
+]
+
 /** What this browser can play, detected once and cached for the session. */
 export async function detectProfile(): Promise<Profile> {
   const containers = ['mp4']
@@ -81,6 +97,10 @@ export async function detectProfile(): Promise<Profile> {
   // above set, so a browser that takes it only at 1080p doesn't lower a 4K
   // limit; it is converted to 8-bit where the browser says no.
   if (await decodable(`video/mp4; codecs="${uhd ? 'avc1.6E0033' : 'avc1.6E0028'}"`, uhd ? UHD : HD)) videoCodecs.push('h264high10')
+  for (const [name, codecs] of HIGH_COLOR) {
+    const takes = await Promise.all(codecs(uhd).map((c) => decodable(`video/mp4; codecs="${c}"`, uhd ? UHD : HD)))
+    if (takes.every(Boolean)) videoCodecs.push(name)
+  }
   if (mse('video/webm; codecs="vp9"') || mse('video/mp4; codecs="vp09.00.10.08"')) videoCodecs.push('vp9')
 
   // HDR: the kinds the screen shows, and a
@@ -143,6 +163,7 @@ export function detectNativeProfile(): Profile {
   ]
   const videoCodecs = videoTypes.filter(([, c]) => native(`video/mp4; codecs="${c}"`)).map(([n]) => n)
   if (!videoCodecs.includes('h264')) videoCodecs.unshift('h264')
+  for (const [name, codecs] of HIGH_COLOR) if (codecs(false).every((c) => native(`video/mp4; codecs="${c}"`))) videoCodecs.push(name)
   // AVPlayer shows HDR10, HLG and, where it decodes it, Dolby Vision.
   const hdr = hdrScreen()
   const decodes = (codec: string) => native(`video/mp4; codecs="${codec}"`)

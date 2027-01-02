@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -81,6 +82,9 @@ type videoExtra struct {
 	DVCompat   int    `json:"dvCompat,omitempty"`
 	DVLevel    int    `json:"dvLevel,omitempty"`
 	FieldOrder string `json:"fieldOrder,omitempty"`
+	// Rotation is a pointer so that a probe that read none (0) is told from
+	// one stored before it was kept.
+	Rotation *int `json:"rotation,omitempty"`
 }
 
 // Encode is the probe as the database keeps it.
@@ -93,7 +97,11 @@ func Encode(info *MediaInfo) ([]byte, error) {
 		}
 		for _, v := range info.Video {
 			if v.Detailed {
-				s.Extra.Video = append(s.Extra.Video, videoExtra{Index: v.Index, CodecTag: v.CodecTag, DVCompat: v.DVCompat, DVLevel: v.DVLevel, FieldOrder: v.FieldOrder})
+				var turn *int
+				if v.RotationRead {
+					turn = &v.Rotation
+				}
+				s.Extra.Video = append(s.Extra.Video, videoExtra{Index: v.Index, CodecTag: v.CodecTag, DVCompat: v.DVCompat, DVLevel: v.DVLevel, FieldOrder: v.FieldOrder, Rotation: turn})
 			}
 		}
 		for _, a := range info.Audio {
@@ -119,6 +127,9 @@ func Parse(raw string) (*MediaInfo, error) {
 				if v := &info.Video[i]; v.Index == x.Index {
 					v.CodecTag, v.DVCompat, v.DVLevel, v.Detailed = x.CodecTag, x.DVCompat, x.DVLevel, true
 					v.FieldOrder = x.FieldOrder
+					if x.Rotation != nil {
+						v.Rotation, v.RotationRead = *x.Rotation, true
+					}
 				}
 			}
 		}
@@ -166,6 +177,12 @@ type VideoStream struct {
 	// FieldOrder is ffprobe's field order. It is kept server-side so file
 	// transcodes deinterlace broadcasts without changing the public probe.
 	FieldOrder string `json:"-"`
+	// Rotation is how far the picture is turned to be shown: 0, 90, 180 or
+	// 270 degrees clockwise. Width and Height are the picture as it is
+	// stored, before that. RotationRead says it was read: probes stored
+	// before it was kept lack it.
+	Rotation     int  `json:"-"`
+	RotationRead bool `json:"-"`
 }
 
 type AudioStream struct {
@@ -489,9 +506,10 @@ func reduce(raw rawOutput) *MediaInfo {
 				Default:     s.Disposition["default"] == 1,
 				FieldOrder:  s.FieldOrder,
 			}
-			if v.BitDepth == 0 && strings.Contains(s.PixFmt, "10") {
-				v.BitDepth = 10
+			if depth, _ := PixelLayout(s.PixFmt); v.BitDepth == 0 && depth > 8 {
+				v.BitDepth = depth
 			}
+			v.Rotation, v.RotationRead = rotation(s.SideDataList), true
 			var dv doviRecord
 			v.HDR, dv = hdrKind(s.ColorTransfer, s.SideDataList)
 			v.DVProfile, v.DVCompat, v.DVLevel = dv.profile, dv.compat, dv.level
@@ -525,6 +543,74 @@ func reduce(raw rawOutput) *MediaInfo {
 		}
 	}
 	return info
+}
+
+// The chroma layouts PixelLayout names.
+const (
+	Chroma420 = "420"
+	Chroma422 = "422"
+	Chroma444 = "444"
+	// ChromaOther is any other: 4:1:1, 4:1:0, 4:4:0.
+	ChromaOther = "other"
+)
+
+// pixelFormatRe reads an ffmpeg pixel format's chroma and its bits a
+// sample: yuv420p10le, yuvj422p, yuva444p12be, gbrp10le, gray12le. Two
+// digits after the p are the bits; the digits before it are the chroma, so
+// yuv410p is 8-bit 4:1:0 and not 10-bit.
+var pixelFormatRe = regexp.MustCompile(`^(?:yuv[aj]?(\d{3})p|gbr(?:ap|p)|gray)(\d{1,2})?(?:le|be)?$`)
+
+// semiPlanarRe reads the two-plane formats: p010le, p216le, nv12.
+var semiPlanarRe = regexp.MustCompile(`^p([024])(10|12|16)(?:le|be)?$`)
+
+// PixelLayout is an ffmpeg pixel format's bits a sample and its chroma
+// (Chroma420 and the rest). Gray has no chroma and counts as 4:2:0, which
+// its decoders are. Both are zero for a format it doesn't know.
+func PixelLayout(format string) (depth int, chroma string) {
+	switch format {
+	case "nv12", "nv21":
+		return 8, Chroma420
+	case "nv16":
+		return 8, Chroma422
+	case "nv24", "nv42":
+		return 8, Chroma444
+	}
+	if m := semiPlanarRe.FindStringSubmatch(format); m != nil {
+		depth, _ = strconv.Atoi(m[2])
+		return depth, map[string]string{"0": Chroma420, "2": Chroma422, "4": Chroma444}[m[1]]
+	}
+	m := pixelFormatRe.FindStringSubmatch(format)
+	if m == nil {
+		return 0, ""
+	}
+	depth = 8
+	if m[2] != "" {
+		depth, _ = strconv.Atoi(m[2])
+	}
+	switch {
+	case strings.HasPrefix(format, "gray"), m[1] == "420":
+		return depth, Chroma420
+	case strings.HasPrefix(format, "gbr"), m[1] == "444":
+		return depth, Chroma444
+	case m[1] == "422":
+		return depth, Chroma422
+	}
+	return depth, ChromaOther
+}
+
+// rotation is how far a stream's display matrix turns its picture, in
+// degrees clockwise: 0, 90, 180 or 270. ffprobe gives it counterclockwise,
+// from -180 to 180.
+func rotation(sideData []map[string]any) int {
+	for _, sd := range sideData {
+		if t, _ := sd["side_data_type"].(string); t != "Display Matrix" {
+			continue
+		}
+		deg, _ := sd["rotation"].(float64)
+		quarters := int(math.Round(-deg/90)) % 4
+		return (quarters + 4) % 4 * 90
+	}
+	return 0
 }
 
 // doviRecord is what the server keeps of a DOVI configuration record.

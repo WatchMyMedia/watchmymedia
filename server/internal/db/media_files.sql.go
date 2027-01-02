@@ -888,6 +888,34 @@ func (q *Queries) SetMediaFileExtraOf(ctx context.Context, arg SetMediaFileExtra
 	return err
 }
 
+const setMediaFileProbe = `-- name: SetMediaFileProbe :execrows
+UPDATE media_files SET probe = ?1
+WHERE id = ?2 AND size = ?3 AND mtime = ?4
+`
+
+type SetMediaFileProbeParams struct {
+	Probe *string `json:"probe"`
+	ID    int64   `json:"id"`
+	Size  int64   `json:"size"`
+	Mtime string  `json:"mtime"`
+}
+
+// A file's probe read again between scans, for what an older version didn't
+// keep of it (keepRotation in internal/api), unless a scan has found the
+// file changed since.
+func (q *Queries) SetMediaFileProbe(ctx context.Context, arg SetMediaFileProbeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setMediaFileProbe,
+		arg.Probe,
+		arg.ID,
+		arg.Size,
+		arg.Mtime,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateMediaFileParsed = `-- name: UpdateMediaFileParsed :exec
 UPDATE media_files
 SET parsed = ?,

@@ -222,7 +222,7 @@ func streamInfo(info *probe.MediaInfo, ext string, d playback.Decision, req play
 		}
 	}
 	for _, a := range info.Audio {
-		if a.Index == d.Audio.Index {
+		if !d.Audio.None && a.Index == d.Audio.Index {
 			src.AudioCodec, src.AudioChannels, src.AudioLanguage = a.Codec, a.Channels, a.Language
 		}
 	}
@@ -256,7 +256,7 @@ func streamInfo(info *probe.MediaInfo, ext string, d playback.Decision, req play
 				out.Width, out.Height = d.Video.Width, d.Video.Height
 			}
 		}
-		if !d.Audio.Copy {
+		if !d.Audio.Copy && !d.Audio.None {
 			// What the server writes: FLAC, E-AC-3 or AC-3 since API level
 			// 31, else AAC.
 			out.AudioDecision, out.AudioCodec = "transcode", d.Audio.Codec

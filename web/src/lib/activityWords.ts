@@ -118,7 +118,7 @@ export type Decision = { chip: string; warn: boolean; why: string }
 /** The three tags a play can carry, and Stats' three parts. */
 export const KIND_WORDS = { original: 'Original quality', sound: 'Sound converted', video: 'Video converted' } as const
 
-const CODEC: Record<string, string> = { hevc: 'HEVC', hevc10: '10-bit HEVC', h265: 'HEVC', h264: 'H.264', h264high10: '10-bit H.264', avc: 'H.264', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2', eac3: 'E-AC-3', ac3: 'AC-3', dts: 'DTS', truehd: 'TrueHD', aac: 'AAC', flac: 'FLAC', opus: 'Opus' }
+const CODEC: Record<string, string> = { hevc: 'HEVC', hevc10: '10-bit HEVC', h265: 'HEVC', h264: 'H.264', h264high10: '10-bit H.264', h264high422: 'high-color H.264', h264high444: 'high-color H.264', hevcrext: 'high-color HEVC', vp9high: 'high-color VP9', av1high: 'high-color AV1', avc: 'H.264', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2', eac3: 'E-AC-3', ac3: 'AC-3', dts: 'DTS', truehd: 'TrueHD', aac: 'AAC', flac: 'FLAC', opus: 'Opus' }
 
 /** One of the server's reasons in plain words, or the reason as it is. */
 export function reasonWords(reason: string, device = 'this device'): string {

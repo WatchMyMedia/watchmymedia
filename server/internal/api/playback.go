@@ -358,6 +358,9 @@ func startFilePlayback(ctx context.Context, deps Deps, in *PlaybackInput) (*Play
 	}
 	originalRequest := in.Body
 	d, selectedRequest := decideTracks(ctx, deps, row, info, in.Body, sidecars, caps, preferences)
+	if keepRotation(ctx, deps, row, info, d) {
+		d, selectedRequest = decideTracks(ctx, deps, row, info, in.Body, sidecars, caps, preferences)
+	}
 	// A play that converts its video may go to another machine converting
 	// for this server, decided again for what that machine converts with.
 	// The session takes the place; one it doesn't take is given back. Of
@@ -669,16 +672,7 @@ func sessionSpec(row db.MediaFile, userID int64, d playback.Decision, maxBitrate
 		case strings.HasPrefix(d.BurnIn.ID, "s"):
 			spec.BurnIn, _ = strconv.Atoi(d.BurnIn.ID[1:])
 			spec.BurnInImage = d.BurnIn.Format == "image"
-			// Embedded tracks are listed in file order, so the
-			// position among them is ffmpeg's subtitle stream index.
-			for _, t := range d.Subtitles {
-				if t.ID == d.BurnIn.ID {
-					break
-				}
-				if !t.External {
-					spec.BurnInSub++
-				}
-			}
+			spec.BurnInSub = d.BurnIn.StreamIndex()
 		case strings.HasPrefix(d.BurnIn.ID, "x"):
 			if n, err := strconv.Atoi(d.BurnIn.ID[1:]); err == nil && n < len(sidecars) {
 				spec.BurnInFile = sidecars[n].Path
@@ -804,6 +798,36 @@ func analyzeChapters(ctx context.Context, deps Deps, row db.MediaFile, info *pro
 	if err := segments.Replace(ctx, deps.Conn, deps.Queries, f, "chapter", playback.ChapterAlgoVersion, found); err != nil {
 		deps.Log.Warn("could not store chapter segments", "file", row.ID, "err", err)
 	}
+}
+
+// keepRotation reads how far a file's picture is turned, when its video is
+// about to be converted and its stored probe is from before that was kept,
+// and reports whether it is turned: the decision is then made again. Only
+// the MP4 family is read, which is where phones and cameras write it, and
+// each file once, since the new probe is stored. A copied picture carries
+// its own turn, so nothing is read for one. A failed read is tried again at
+// the next play, which meanwhile converts the picture as it is stored.
+func keepRotation(ctx context.Context, deps Deps, row db.MediaFile, info *probe.MediaInfo, d playback.Decision) bool {
+	if d.Video.Copy || len(info.Video) == 0 || info.Video[0].RotationRead || info.Container != "mov" || deps.Prober == nil {
+		return false
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	fresh, err := deps.Prober.Probe(readCtx, row.Path)
+	if err != nil || len(fresh.Video) == 0 {
+		deps.Log.Warn("could not read how a picture is turned", "file", row.ID, "err", err)
+		return false
+	}
+	*info = *fresh
+	playback.MarkStart(ctx, "rotation")
+	raw, err := probe.Encode(fresh)
+	if err == nil {
+		_, err = deps.Queries.SetMediaFileProbe(ctx, db.SetMediaFileProbeParams{Probe: new(string(raw)), ID: row.ID, Size: row.Size, Mtime: row.Mtime})
+	}
+	if err != nil {
+		deps.Log.Warn("could not store a probe read again", "file", row.ID, "err", err)
+	}
+	return fresh.Video[0].Rotation != 0
 }
 
 // playableFile loads a present, probed media file.

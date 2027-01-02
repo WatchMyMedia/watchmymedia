@@ -92,6 +92,8 @@ type pkgTrack struct {
 // it: ffmpeg's runs serve it then.
 func newPackager(spec Spec, bounds []int64) (*packager, error) {
 	switch {
+	case spec.Audio.None:
+		return nil, errors.New("the file has no sound")
 	case spec.VOD == nil || !spec.Video.Copy:
 		return nil, errors.New("the video is converted")
 	case spec.Video.StripDV:
