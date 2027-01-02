@@ -25,6 +25,9 @@ func vodOptions(ctx context.Context, deps Deps, row db.MediaFile, info *probe.Me
 		return nil, errNoVOD
 	}
 	o := &playback.VODOptions{DurationMs: info.DurationMs, FrameRate: info.Video[0].FrameRate}
+	if info.Extended {
+		o.StartUs = &info.StartUs
+	}
 	if d.Video.Copy {
 		if deps.Keyframes == nil {
 			return nil, errNoVOD

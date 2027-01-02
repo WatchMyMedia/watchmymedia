@@ -105,6 +105,9 @@ const (
 // VODOptions describe the file to a VOD session.
 type VODOptions struct {
 	DurationMs int64
+	// StartUs is the time the file's own timestamps start at (ffprobe's
+	// start_time), which Keyframes count from; nil when it isn't known.
+	StartUs *int64
 	// Keyframes are the video keyframes in microseconds from the start of
 	// the file; needed when the video is copied.
 	Keyframes []int64
@@ -549,6 +552,9 @@ func (v *vodState) startRunLocked(k int) error {
 	spec := v.spec
 	spec.StartMs = target / 1000
 	spec.preRollMs = v.preRollLocked(from, target) / 1000
+	if spec.preRollMs > 0 && spec.Video.Copy {
+		spec.keyUs = from
+	}
 	r.ragged = spec.StartMs > 0
 	if err := v.launchLocked(r, spec, release); err != nil {
 		return err
@@ -1016,10 +1022,15 @@ func (v *vodState) seekTarget(k int) (from, target int64) {
 	return from, target
 }
 
-// preRollLocked is how much earlier than target, in µs, a run reads a file ffmpeg can't seek to a keyframe in (seeksByBytes).
-// Copied video reads from half way between the keyframe before the run's
-// own and that one, at most half a second early, so that its own is the
-// first it meets. Converted video reads from before any keyframe that its
+// vodKeyPreRoll is how much before its keyframe a run of copied video reads
+// an MPEG stream: more than ffmpeg's 130 ms back-off (seekTarget) and the
+// video's reorder delay together, and little enough to read again.
+const vodKeyPreRoll = time.Second
+
+// preRollLocked is how much earlier than target, in µs, a run reads a file
+// ffmpeg can't seek to a keyframe in (seeksByBytes). Copied video is read
+// from a second before the run's own keyframe, and dropped until it
+// (fromKeyframe). Converted video reads from before any keyframe that its
 // first frame may need, and drops what comes before it.
 func (v *vodState) preRollLocked(from, target int64) int64 {
 	if target <= 0 || !seeksByBytes(v.spec.Path) {
@@ -1028,16 +1039,13 @@ func (v *vodState) preRollLocked(from, target int64) int64 {
 	if !v.spec.Video.Copy {
 		return min(max(v.preRoll, vodPreRoll).Microseconds(), target)
 	}
-	before := int64(0)
-	if i := sort.Search(len(v.opts.Keyframes), func(i int) bool { return v.opts.Keyframes[i] >= from }); i > 0 {
-		before = v.opts.Keyframes[i-1]
-	}
-	return target - (from - min((from-before)/2, 500_000))
+	return target - max(from-vodKeyPreRoll.Microseconds(), 0)
 }
 
-// readEarlierLocked has the session's next runs read from further back, and reports whether that is new: run r converted video from
-// a file it can't seek to a keyframe in, and the next keyframe came after
-// the segment's start.
+// readEarlierLocked has the session's next runs read from further back, and
+// reports whether that is new: run r converted video from a file it can't
+// seek to a keyframe in, and the next keyframe came after the segment's
+// start.
 func (v *vodState) readEarlierLocked(r *vodRun) bool {
 	if v.spec.Video.Copy || r.startUs <= 0 || v.preRoll >= vodLongPreRoll || !seeksByBytes(v.spec.Path) {
 		return false

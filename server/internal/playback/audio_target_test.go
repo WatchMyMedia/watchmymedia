@@ -192,7 +192,7 @@ func TestVODAudioEncodeArgs(t *testing.T) {
 			"-af aresample=44100,atrim=start_pts=265216 -c:a aac -b:a 192k -ac 2"},
 		{"rate not known", AudioPlan{Codec: "aac", Channels: 2}, 30_000, true, "-c:a aac -b:a 192k -ac 2"},
 	} {
-		if got := strings.Join(vodAudioEncodeArgs(c.plan, c.startMs, c.copied), " "); got != c.args {
+		if got := strings.Join(vodAudioEncodeArgs(c.plan, c.startMs, c.copied, false), " "); got != c.args {
 			t.Errorf("%s: args %q, want %q", c.name, got, c.args)
 		}
 	}
@@ -203,7 +203,7 @@ func TestVODAudioEncodeArgs(t *testing.T) {
 	if chain == "" {
 		t.Fatal("no effects chain")
 	}
-	if got, want := vodAudioEncodeArgs(plan, 6_000, true)[1], chain+",aresample=48000,atrim=start_pts=288768"; got != want {
+	if got, want := vodAudioEncodeArgs(plan, 6_000, true, false)[1], chain+",aresample=48000,atrim=start_pts=288768"; got != want {
 		t.Errorf("with effects: -af %q, want %q", got, want)
 	}
 	for _, c := range []struct{ rate, channels, want int }{

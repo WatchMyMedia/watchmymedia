@@ -1,13 +1,16 @@
 package playback
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -177,6 +180,7 @@ func TestFileTypesPlay(t *testing.T) {
 		"film.asf":    wmv,
 		"film.dvr-ms": wmv,
 		"film.wtv":    append(slices.Clone(mpeg2), "-f", "wtv"),
+		"long.wtv":    {"-c:v", "mpeg2video", "-g", "100", "-sc_threshold", "1000000000", "-c:a", "mp2", "-f", "wtv"},
 		"film.m2t":    append(slices.Clone(mpeg2), "-f", "mpegts"),
 		"film.tp":     append(slices.Clone(mpeg2), "-f", "mpegts"),
 		"film.trp":    append(slices.Clone(mpeg2), "-f", "mpegts"),
@@ -275,7 +279,7 @@ func TestMPEGStreamsFromTheMiddle(t *testing.T) {
 					spec := Spec{FileID: 1, PlayID: name, UserID: 1, Path: src, Mode: ModeTranscode, BurnIn: -1, StartMs: 13_000,
 						Video: VideoPlan{Codec: "h264", Copy: video, Width: 320, Height: 180},
 						Audio: AudioPlan{Index: info.Audio[0].Index, Codec: info.Audio[0].Codec, Copy: true, Channels: 1},
-						VOD:   &VODOptions{DurationMs: info.DurationMs, FrameRate: 25}}
+						VOD:   &VODOptions{DurationMs: info.DurationMs, StartUs: &info.StartUs, FrameRate: 25}}
 					if video {
 						spec.VOD.Keyframes = keys
 					}
@@ -319,6 +323,209 @@ func TestMPEGStreamsFromTheMiddle(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// mpegSample makes an MPEG stream with ffmpeg and returns it with its probe
+// and keyframes.
+func mpegSample(t *testing.T, ffmpeg, name string, args ...string) (src string, info *probe.MediaInfo, keys []int64) {
+	t.Helper()
+	src = filepath.Join(t.TempDir(), name)
+	if b, err := exec.Command(ffmpeg, append(append([]string{"-v", "error", "-nostdin", "-y"}, args...), src)...).CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg sample: %v\n%s", err, b)
+	}
+	prober := &probe.Prober{Path: filepath.Join(filepath.Dir(ffmpeg), "ffprobe")}
+	info, err := prober.Probe(context.Background(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys, err = prober.Keyframes(context.Background(), src); err != nil {
+		t.Fatal(err)
+	}
+	return src, info, keys
+}
+
+// startsTogether starts a play of spec at atMs and checks that the picture
+// and the sound of the segment there both start where the segment does.
+func startsTogether(t *testing.T, ffmpeg, what string, spec Spec, atMs int64) {
+	t.Helper()
+	m := testManager(t, ffmpeg, "software")
+	spec.StartMs = atMs
+	s, err := m.Start(context.Background(), spec)
+	if err != nil {
+		t.Errorf("%s from %d ms: %v", what, atMs, err)
+		return
+	}
+	defer func() { m.Stop(s.ID); <-s.done }()
+	k := s.vod.segmentAt(atMs * 1000)
+	if _, _, err := s.VODFile(context.Background(), fmt.Sprintf("v%05d.m4s", k)); err != nil {
+		t.Errorf("%s from %d ms: segment %d: %v", what, atMs, k, err)
+		return
+	}
+	f, _ := fetchAll(t, s, []int{k})
+	from := float64(s.vod.bounds[k]) / 1e6
+	for _, stream := range []string{"v:0", "a:0"} {
+		pts, _ := packets(t, ffmpeg, f, stream)
+		if at := pts[0] - vodTimeOffset; at < from-0.05 || at > from+0.25 {
+			t.Errorf("%s: %s of the segment at %.3f starts at %.3f", what, stream, from, at)
+		}
+	}
+}
+
+// A play of copied video starts at any segment of an MPEG stream, also one
+// that starts a frame or a few after another keyframe: ffmpeg backs off for
+// pictures shown out of order, and read from there the run began at the
+// keyframe before, with no sound, and its sound was put at the file's start.
+func TestMPEGStreamsWithKeyframesCloseTogether(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	src, info, keys := mpegSample(t, ffmpeg, "close.ts",
+		"-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=25", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=25",
+		"-c:v", "libx264", "-preset", "veryfast", "-bf", "3", "-x264-params", "scenecut=0:keyint=1000:min-keyint=1",
+		"-force_key_frames", "0,3,5.8,6,9,11.92,12,15,17.96,18,21", "-c:a", "ac3", "-f", "mpegts")
+	if len(keys) != 11 {
+		t.Fatalf("keyframes %v", keys)
+	}
+	for _, sound := range []bool{true, false} {
+		spec := Spec{FileID: 1, PlayID: "close", UserID: 1, Path: src, Mode: ModeRemux, BurnIn: -1,
+			Video: VideoPlan{Codec: "h264", Copy: true, Width: 320, Height: 180},
+			Audio: AudioPlan{Index: info.Audio[0].Index, Codec: "ac3", Copy: sound, Channels: 1, sourceRate: 48_000},
+			VOD:   &VODOptions{DurationMs: info.DurationMs, StartUs: &info.StartUs, FrameRate: 25, Keyframes: keys}}
+		for _, b := range copyPlan(keys, info.DurationMs*1000, vodSegmentSeconds*1_000_000)[1:] {
+			if b < info.DurationMs*1000-1_000_000 {
+				startsTogether(t, ffmpeg, fmt.Sprintf("sound copied %v", sound), spec, b/1000+1)
+			}
+		}
+	}
+}
+
+// Sound converted from an MPEG stream starts with the picture when its
+// sample rate isn't known too, and not where the run began to read.
+func TestMPEGStreamsWithUnknownSampleRate(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	src, info, _ := mpegSample(t, ffmpeg, "rate.ts",
+		"-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=12", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=12",
+		"-c:v", "mpeg2video", "-g", "12", "-c:a", "mp2", "-f", "mpegts")
+	for _, start := range []*int64{&info.StartUs, nil} {
+		startsTogether(t, ffmpeg, fmt.Sprintf("start known %v", start != nil), Spec{FileID: 1, PlayID: "rate", UserID: 1, Path: src, Mode: ModeTranscode, BurnIn: -1,
+			Video: VideoPlan{Codec: "h264", Width: 320, Height: 180}, Audio: AudioPlan{Index: info.Audio[0].Index, Codec: "aac", Channels: 2},
+			VOD: &VODOptions{DurationMs: info.DurationMs, StartUs: start, FrameRate: 25}}, 8000)
+	}
+}
+
+// A play of an MPEG stream keeps to the file's own time whichever sound
+// track it uses, one that starts later than the other included.
+func TestMPEGStreamsWithALaterSoundTrack(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	src, info, keys := mpegSample(t, ffmpeg, "two.ts",
+		"-itsoffset", "0.5", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=24", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=24.5",
+		"-itsoffset", "0.5", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=24", "-map", "0:v", "-map", "1:a", "-map", "2:a", "-fps_mode", "passthrough",
+		"-c:v", "libx264", "-preset", "ultrafast", "-g", "50", "-c:a", "ac3", "-f", "mpegts")
+	for track := range 2 {
+		for _, video := range []bool{true, false} {
+			spec := Spec{FileID: 1, PlayID: "two", UserID: 1, Path: src, Mode: ModeTranscode, BurnIn: -1, Video: VideoPlan{Codec: "h264", Copy: video, Width: 320, Height: 180},
+				Audio: AudioPlan{Index: info.Audio[track].Index, Codec: "ac3", Copy: true, Channels: 1},
+				VOD:   &VODOptions{DurationMs: info.DurationMs, StartUs: &info.StartUs, FrameRate: 25}}
+			if video {
+				spec.VOD.Keyframes = keys
+			}
+			for _, at := range []int64{0, 13_000} {
+				if at == 0 && (video || track == 1) {
+					continue // the picture, or this track, starts after the first segment does
+				}
+				startsTogether(t, ffmpeg, fmt.Sprintf("track %d, video copied %v", track, video), spec, at)
+			}
+		}
+	}
+}
+
+// pgs is a Blu-ray subtitle stream that shows a white box for a second at
+// each of the times.
+func pgs(times ...float64) []byte {
+	const w, h, x, y = 100, 40, 100, 60
+	var out []byte
+	u16 := binary.BigEndian.AppendUint16
+	segment := func(at float64, kind byte, data []byte) {
+		out = append(out, 'P', 'G')
+		out = binary.BigEndian.AppendUint32(out, uint32(at*90_000))
+		out = binary.BigEndian.AppendUint32(out, 0)
+		out = u16(append(out, kind), uint16(len(data)))
+		out = append(out, data...)
+	}
+	screen := func(n int, state, objects byte) []byte {
+		return append(u16(append(u16(u16(nil, 320), 180), 0x10), uint16(n)), state, 0, 0, objects)
+	}
+	window := u16(u16(u16(u16([]byte{1, 0}, x), y), w), h)
+	for i, at := range times {
+		segment(at, 0x16, u16(u16(append(screen(2*i, 0x80, 1), 0, 0, 0, 0), x), y))
+		segment(at, 0x17, window)
+		segment(at, 0x14, []byte{0, 0, 1, 235, 128, 128, 255})
+		rle := bytes.Repeat([]byte{0, 0xC0, w, 1, 0, 0}, h)
+		object := binary.BigEndian.AppendUint32([]byte{0, 0, 0}, 0xC0<<24|uint32(len(rle)+4))
+		segment(at, 0x15, append(u16(u16(object, w), h), rle...))
+		segment(at, 0x80, nil)
+		segment(at+1, 0x16, screen(2*i+1, 0, 0))
+		segment(at+1, 0x17, window)
+		segment(at+1, 0x80, nil)
+	}
+	return out
+}
+
+// A picture subtitle burned in from an MPEG stream is shown when the file
+// shows it, after a seek too, however late the file's first one is.
+func TestMPEGStreamsWithPictureSubtitles(t *testing.T) {
+	t.Parallel()
+	ffmpeg := needFFmpeg(t)
+	sup := filepath.Join(t.TempDir(), "s.sup")
+	if err := os.WriteFile(sup, pgs(2, 10, 14), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src, info, _ := mpegSample(t, ffmpeg, "disc.m2ts",
+		"-f", "lavfi", "-i", "color=black:size=320x180:rate=25:duration=20", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=20",
+		"-itsoffset", "2", "-i", sup, // ffmpeg starts each input at 0
+		"-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "libx264", "-preset", "ultrafast", "-g", "25", "-c:a", "ac3", "-c:s", "copy", "-f", "mpegts", "-mpegts_m2ts_mode", "1")
+	if len(info.Subtitles) != 1 {
+		t.Fatalf("subtitles %+v", info.Subtitles)
+	}
+	m := testManager(t, ffmpeg, "software")
+	if !m.Capabilities().Overlay {
+		t.Skip("this ffmpeg can't overlay")
+	}
+	for _, timing := range []int64{0, 500} {
+		s, err := m.Start(context.Background(), Spec{FileID: 1, PlayID: fmt.Sprint(timing), UserID: 1, Path: src, Mode: ModeTranscode, StartMs: 7000,
+			BurnIn: info.Subtitles[0].Index, BurnInImage: true, BurnInTimingMs: timing, Video: VideoPlan{Codec: "h264", Width: 320, Height: 180},
+			Audio: AudioPlan{Index: info.Audio[0].Index, Codec: "aac", Channels: 2, sourceRate: 48_000},
+			VOD:   &VODOptions{DurationMs: info.DurationMs, StartUs: &info.StartUs, FrameRate: 25}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, _ := fetchAll(t, s, []int{1, 2})
+		b, err := exec.Command(ffmpeg, "-v", "error", "-nostdin", "-copyts", "-i", f, "-map", "0:v:0", "-vf", "signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-", "-f", "null", "-").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var shown []float64
+		at, on := 0.0, false
+		for line := range strings.Lines(string(b)) {
+			if _, v, ok := strings.Cut(line, "pts_time:"); ok {
+				at, _ = strconv.ParseFloat(strings.TrimSpace(v), 64)
+			} else if _, v, ok := strings.Cut(line, "YMAX="); ok {
+				y, _ := strconv.ParseFloat(strings.TrimSpace(v), 64)
+				if was := on; y > 100 != was {
+					if on = y > 100; on {
+						shown = append(shown, at-vodTimeOffset)
+					}
+				}
+			}
+		}
+		want := []float64{10 + float64(timing)/1000, 14 + float64(timing)/1000}
+		if len(shown) != 2 || math.Abs(shown[0]-want[0]) > 0.1 || math.Abs(shown[1]-want[1]) > 0.1 {
+			t.Errorf("timing %d ms: subtitles shown at %.3f, want %.3f", timing, shown, want)
+		}
+		m.Stop(s.ID)
+		<-s.done
 	}
 }
 

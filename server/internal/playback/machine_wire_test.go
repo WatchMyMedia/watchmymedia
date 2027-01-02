@@ -43,7 +43,7 @@ func fullPlacedSpec() Spec {
 		Audio: AudioPlan{Index: 2, Codec: "eac3", Channels: 6, Bitrate: 640_000, Effects: AudioEffects{Dialogue: "high", Loudness: "medium"},
 			sourceLayout: "5.1(side)", sourceChannels: 6, filters: AudioFilters{NoDialogueEnhance: true, NoCompressor: true, NoLimiter: true}, sourceRate: 48_000},
 		MaxBitrate: 8_000_000, BurnIn: 3, BurnInImage: true, BurnInSub: 1, BurnInFile: "/srv/library/Film (2020)/Film.en.srt", BurnInTimingMs: -250,
-		VOD: &VODOptions{DurationMs: 7_200_000, Keyframes: []int64{0, 6e6}, FrameRate: 23.976, Bandwidth: 9e6, VideoRange: "PQ", Codecs: "hvc1",
+		VOD: &VODOptions{DurationMs: 7_200_000, StartUs: new(int64(1_400_000)), Keyframes: []int64{0, 6e6}, FrameRate: 23.976, Bandwidth: 9e6, VideoRange: "PQ", Codecs: "hvc1",
 			SeparateAudio: true, AudioChannels: 6, AudioLanguage: "en", DeclaredAudio: "en", NoClosedCaptions: true}}
 	sp.run, sp.preRollMs = 4, 3000
 	return sp
@@ -65,7 +65,7 @@ func TestJobWire(t *testing.T) {
 	notSent := []string{
 		"FileID", "PlayID", "UserID", "SessionID", "PreservePrevious", "caps", // this server's bookkeeping, and the machine's own capabilities
 		"Growing", "growingInputStartMs", "EventMaster", "Keyframes", "eventChunk", "eventRunUs", // event and growing plays
-		"Download", "SharedOutput", "sharedKey", "ReserveSlot", "initOnly", "initSeconds", "soundOnly", // never placed
+		"Download", "SharedOutput", "sharedKey", "ReserveSlot", "initOnly", "initSeconds", "soundOnly", "keyUs", // never placed
 	}
 	for _, f := range fieldsOf(Spec{}) {
 		if !slices.Contains(sent, f) && !slices.Contains(notSent, f) {
@@ -96,7 +96,7 @@ func TestJobWire(t *testing.T) {
 		t.Errorf("plans\n%+v\n%+v\nwant\n%+v\n%+v", g.Video, g.Audio, spec.Video, spec.Audio)
 	}
 	if g.Mode != spec.Mode || g.StartMs != spec.StartMs || g.MaxBitrate != spec.MaxBitrate || g.BurnIn != spec.BurnIn || g.BurnInImage != spec.BurnInImage ||
-		g.BurnInSub != spec.BurnInSub || g.BurnInTimingMs != spec.BurnInTimingMs || g.VOD.FrameRate != spec.VOD.FrameRate || g.run != spec.run || g.preRollMs != spec.preRollMs {
+		g.BurnInSub != spec.BurnInSub || g.BurnInTimingMs != spec.BurnInTimingMs || g.VOD.FrameRate != spec.VOD.FrameRate || g.run != spec.run || g.preRollMs != spec.preRollMs || !reflect.DeepEqual(g.VOD.StartUs, spec.VOD.StartUs) {
 		t.Errorf("spec %+v", g)
 	}
 

@@ -542,7 +542,8 @@ internal data class LoadedText(
  * side-loaded or closed captions: by its place in [LoadedText.embedded] when
  * the player lists as many, otherwise by its place among the tracks in its
  * language, when the player lists as many of those. Media3 skips a track
- * whose codec it doesn't know, which ffprobe, and so the server, lists.
+ * whose codec it doesn't know, which ffprobe, and so the server, lists. It
+ * lists TTML tracks, which the server leaves out since it can't read them.
  */
 @OptIn(UnstableApi::class)
 internal fun textGroup(tracks: Tracks, selection: TextSelection, loaded: LoadedText = LoadedText()): Tracks.Group? {
@@ -565,11 +566,20 @@ private fun embeddedGroup(text: List<Tracks.Group>, id: String, loaded: LoadedTe
             format.sampleMimeType in CLOSED_CAPTIONS || loaded.sideloaded.any { isSideloaded(format.id, it) }
         }
     }
-    if (inFile.size == embedded.size) return inFile[ordinal]
+    // Older servers list TTML tracks and newer ones don't: count with them, then without.
+    val counts = listOf(inFile, inFile.filterNot(::isTtml))
+    counts.firstOrNull { it.size == embedded.size }?.let { return it[ordinal] }
     val language = languageOf(embedded[ordinal].language) ?: return null
     val same = embedded.filter { languageOf(it.language) == language }
-    val groups = inFile.filter { languageOf(it.getTrackFormat(0).language) == language }
-    return if (groups.size == same.size) groups[same.indexOfFirst { it.id == id }] else null
+    return counts.map { groups -> groups.filter { languageOf(it.getTrackFormat(0).language) == language } }
+        .firstOrNull { it.size == same.size }?.get(same.indexOfFirst { it.id == id })
+}
+
+/** A TTML track; one Media3 has parsed into cues keeps its own type in the format's codecs. */
+@OptIn(UnstableApi::class)
+private fun isTtml(group: Tracks.Group): Boolean {
+    val format = group.getTrackFormat(0)
+    return format.sampleMimeType == MimeTypes.APPLICATION_TTML || format.codecs == MimeTypes.APPLICATION_TTML
 }
 
 /** [selection], a file's own subtitle, is among [tracks] and this device can show it. */

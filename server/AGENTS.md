@@ -1486,18 +1486,25 @@ middle of a caption (where a live window starts) came back on another row
 two captions later.
 
 **Seeking in MPEG streams.** ffmpeg can't seek to a keyframe in a transport
-or program stream (`.ts`, `.m2ts`, `.mpg`, `.vob`; `seeksByBytes`): it lands
-on a packet before the time and the first picture is the next keyframe's,
-after it. A VOD play that started in the middle of such a file failed with
-"playback run went past a segment without making it", whether its video was
-copied or converted. A run now reads from earlier (`preRollMs`,
-`preRollLocked`) and drops the picture and sound before its start: 3 s for
-converted video, or 12 s once a file's keyframes turn out further apart
-(`readEarlierLocked`). Keep it to one input: `-start_at_zero` moves each
-input by the start of the streams used from it, and a broadcast's sound and
-picture start apart, so a second input for the sound puts them out of sync.
-AAC copied from one of these files needs `aac_adtstoasc`, or ffmpeg's HLS
-muxer stops. `TestMPEGStreamsFromTheMiddle` covers all of it.
+or program stream (`.ts`, `.m2ts`, `.mpg`, `.vob`) or in a `.wtv` recording
+(`seeksByBytes`): it lands on a packet before the time and the first picture
+is the next keyframe's, after it. A VOD play that started in the middle of
+such a file failed with "playback run went past a segment without making it",
+whether its video was copied or converted. A run now reads from earlier
+(`preRollMs`, `preRollLocked`) and drops the picture and sound before its
+start: a second for copied video, which is dropped until the run's own
+keyframe (`fromKeyframe`), and 3 s for converted video, or 12 s once a file's
+keyframes turn out further apart (`readEarlierLocked`). Don't aim the read
+between two keyframes instead: ffmpeg backs off 130 ms for video with
+B-frames, so close to another keyframe the run started at the wrong one.
+Inputs are moved by the file's own start (`VODOptions.StartUs`), with
+`-itsoffset`, and not by `-start_at_zero`, which takes the earliest start of
+the tracks used: a later sound track, or a second input for picture
+subtitles, was then out of step with the keyframes. Only files probed before
+the start was stored still get `-start_at_zero`. AAC copied from one of these
+files needs `aac_adtstoasc`, or ffmpeg's HLS muxer stops. The `TestMPEGStreams`
+tests cover all of it; give a new type a sample with keyframes seconds
+apart.
 
 **Formats the picture's layout decides.** `videoKey` gives high-color video
 keys of its own (`h264high422`, `h264high444`, `hevcrext`, `vp9high`,

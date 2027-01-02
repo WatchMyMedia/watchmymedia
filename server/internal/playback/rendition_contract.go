@@ -92,6 +92,7 @@ func renditionContract(spec Spec) (string, error) {
 		BurnInSize         int64
 		BurnInModifiedNs   int64
 		DurationMs         int64
+		StartUs            *int64
 		Keyframes          []int64
 		FrameRate          float64
 		ConstantFrameRate  bool
@@ -106,12 +107,12 @@ func renditionContract(spec Spec) (string, error) {
 		IFrames            any
 		Capabilities       any
 	}{
-		Version: 2, FileID: spec.FileID, Path: spec.Path, Size: st.Size(), ModifiedNs: st.ModTime().UnixNano(),
+		Version: 3, FileID: spec.FileID, Path: spec.Path, Size: st.Size(), ModifiedNs: st.ModTime().UnixNano(),
 		Mode: spec.Mode, Video: spec.Video, KeepDV: spec.Video.KeepDV, StripDV: spec.Video.StripDV,
 		Deinterlace: spec.Video.Deinterlace, Audio: spec.Audio, AudioFilter: spec.Audio.effectsFilter(), MaxBitrate: spec.MaxBitrate,
 		BurnIn: spec.BurnIn, BurnInImage: spec.BurnInImage, BurnInSub: spec.BurnInSub, BurnInFile: spec.BurnInFile,
 		BurnInTimingMs: spec.BurnInTimingMs, BurnInSize: burnInSize, BurnInModifiedNs: burnInModifiedNs,
-		DurationMs: spec.VOD.DurationMs, Keyframes: spec.VOD.Keyframes, FrameRate: spec.VOD.FrameRate,
+		DurationMs: spec.VOD.DurationMs, StartUs: spec.VOD.StartUs, Keyframes: spec.VOD.Keyframes, FrameRate: spec.VOD.FrameRate,
 		ConstantFrameRate: spec.ReserveSlot && !spec.Video.Copy && spec.VOD.FrameRate > 0,
 		Bandwidth:         spec.VOD.Bandwidth, VideoRange: spec.VOD.VideoRange, Codecs: spec.VOD.Codecs,
 		SupplementalCodecs: spec.VOD.SupplementalCodecs, SeparateAudio: spec.VOD.SeparateAudio,

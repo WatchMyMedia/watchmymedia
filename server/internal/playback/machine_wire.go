@@ -35,6 +35,7 @@ type jobForm struct {
 	BurnInTimingMs int64     `json:"burnInTimingMs,omitempty"`
 	FrameRate      float64   `json:"frameRate,omitempty"`
 	PreRollMs      int64     `json:"preRollMs,omitempty"`
+	FileStartUs    *int64    `json:"fileStartUs,omitempty"`
 	// Source and Sidecar are the extensions of the library file and of the
 	// subtitle file burned in ("" without one).
 	Source      string `json:"source"`
@@ -76,7 +77,7 @@ func MarshalJob(job Job) ([]byte, error) {
 		Audio: audioForm{AudioPlan: sp.Audio, None: sp.Audio.None, Bitrate: sp.Audio.Bitrate, SourceLayout: sp.Audio.sourceLayout, SourceChannels: sp.Audio.sourceChannels,
 			Filters: sp.Audio.filters, SourceRate: sp.Audio.sourceRate},
 		BurnIn: sp.BurnIn, BurnInImage: sp.BurnInImage, BurnInSub: sp.BurnInSub, BurnInTimingMs: sp.BurnInTimingMs,
-		FrameRate: sp.VOD.FrameRate, PreRollMs: sp.preRollMs, Source: filepath.Ext(sp.Path), Sidecar: filepath.Ext(sp.BurnInFile),
+		FrameRate: sp.VOD.FrameRate, PreRollMs: sp.preRollMs, FileStartUs: sp.VOD.StartUs, Source: filepath.Ext(sp.Path), Sidecar: filepath.Ext(sp.BurnInFile),
 		LowPriority: job.LowPriority, Awaited: job.Awaited,
 	})
 }
@@ -101,7 +102,7 @@ func UnmarshalJob(b []byte) (Job, error) {
 	a.Bitrate, a.sourceLayout, a.sourceChannels, a.filters, a.sourceRate = f.Audio.Bitrate, f.Audio.SourceLayout, f.Audio.SourceChannels, f.Audio.Filters, f.Audio.SourceRate
 	sp := Spec{Mode: f.Mode, StartMs: f.StartMs, MaxBitrate: f.MaxBitrate, Video: v, Audio: a,
 		BurnIn: f.BurnIn, BurnInImage: f.BurnInImage, BurnInSub: f.BurnInSub, BurnInTimingMs: f.BurnInTimingMs,
-		VOD: &VODOptions{FrameRate: f.FrameRate}, Path: "source" + f.Source, run: f.Run, preRollMs: f.PreRollMs}
+		VOD: &VODOptions{FrameRate: f.FrameRate, StartUs: f.FileStartUs}, Path: "source" + f.Source, run: f.Run, preRollMs: f.PreRollMs}
 	if f.Sidecar != "" {
 		sp.BurnInFile = "sidecar" + f.Sidecar
 	}

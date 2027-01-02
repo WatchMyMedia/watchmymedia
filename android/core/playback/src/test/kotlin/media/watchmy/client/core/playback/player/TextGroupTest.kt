@@ -111,6 +111,27 @@ class TextGroupTest {
     }
 
     @Test
+    fun aTtmlTrackTheServerLeavesOutIsNotCounted() {
+        // Media3 parses a file's TTML into cues, and keeps its own type in the codecs.
+        val tracks = tracks(
+            group("0", "3", MimeTypes.APPLICATION_MEDIA3_CUES, "en", codecs = MimeTypes.APPLICATION_TTML),
+            group("1", "4", MimeTypes.APPLICATION_MEDIA3_CUES, "en", codecs = MimeTypes.APPLICATION_TX3G),
+        )
+        val loaded = LoadedText(embedded = listOf(EmbeddedSubtitle("s3", "eng")))
+        assertEquals("1", textGroup(tracks, TextSelection.Embedded("s3"), loaded)?.mediaTrackGroup?.id)
+        val unparsed = tracks(group("0", "3", MimeTypes.APPLICATION_TTML, "en"), group("1", "4", MimeTypes.APPLICATION_TX3G, "en"))
+        assertEquals("1", textGroup(unparsed, TextSelection.Embedded("s3"), loaded)?.mediaTrackGroup?.id)
+
+        // An older server lists it.
+        val older = LoadedText(embedded = listOf(EmbeddedSubtitle("s2", "eng"), EmbeddedSubtitle("s3", "eng")))
+        assertEquals("1", textGroup(tracks, TextSelection.Embedded("s3"), older)?.mediaTrackGroup?.id)
+
+        // The places differ for another reason too: the language decides, without the TTML track.
+        val skipped = LoadedText(embedded = listOf(EmbeddedSubtitle("s2", "ger"), EmbeddedSubtitle("s3", "eng"), EmbeddedSubtitle("s4", "spa")))
+        assertEquals("1", textGroup(tracks, TextSelection.Embedded("s3"), skipped)?.mediaTrackGroup?.id)
+    }
+
+    @Test
     fun aFilesSubtitleThisDeviceCantShowIsNotSelectable() {
         val loaded = LoadedText(embedded = listOf(EmbeddedSubtitle("s2", "eng")))
         val format = Format.Builder().setId("2").setSampleMimeType("text/x-unknown").build()
@@ -119,8 +140,8 @@ class TextGroupTest {
         assertFalse(embeddedSelectable(tracks, TextSelection.Embedded("s2"), loaded))
     }
 
-    private fun group(groupId: String, formatId: String, mime: String, language: String? = null): Tracks.Group {
-        val format = Format.Builder().setId(formatId).setSampleMimeType(mime).setLanguage(language).build()
+    private fun group(groupId: String, formatId: String, mime: String, language: String? = null, codecs: String? = null): Tracks.Group {
+        val format = Format.Builder().setId(formatId).setSampleMimeType(mime).setLanguage(language).setCodecs(codecs).build()
         return Tracks.Group(TrackGroup(groupId, format), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(false))
     }
 
