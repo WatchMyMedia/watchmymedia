@@ -66,9 +66,29 @@ var videoExts = map[string]bool{
 	".mpeg": true, ".vob": true, ".ogm": true, ".ogv": true, ".divx": true,
 }
 
+// laterVideoExts are the types scans began to read after 3.7: in a library
+// scanned before then, files that were always there are found as new.
+var laterVideoExts = map[string]bool{
+	".m2t": true, ".tp": true, ".trp": true, // broadcasts and HDV tapes
+	".f4v": true, ".qt": true, ".3gp": true, ".3g2": true, // the MP4 family
+	".mk3d": true,
+	".asf":  true, ".wtv": true, ".dvr-ms": true, // Windows, and its Media Center
+	".mpe": true, ".vro": true,
+	".mxf": true, ".dv": true, // cameras and editing
+	".rm": true, ".rmvb": true,
+}
+
 // IsVideo reports whether the file name has a video extension.
 func IsVideo(name string) bool {
-	return videoExts[strings.ToLower(path.Ext(name))]
+	ext := strings.ToLower(path.Ext(name))
+	return videoExts[ext] || laterVideoExts[ext]
+}
+
+// LaterVideo reports whether a video file is of a type scans didn't read at
+// first. One found now has most likely been there for years, so a scan
+// dates it by the file rather than by when it was found.
+func LaterVideo(name string) bool {
+	return laterVideoExts[strings.ToLower(path.Ext(name))]
 }
 
 var ignoredDirs = map[string]bool{
@@ -79,6 +99,10 @@ var ignoredDirs = map[string]bool{
 	// At the root of a Windows (or Windows-formatted) drive: the Recycle
 	// Bin holds deleted videos, and the other cannot be read.
 	"$recycle.bin": true, "system volume information": true,
+	// A Blu-ray's or a DVD's folders, copied as they are on the disc: their
+	// files are clips and menus with numbers for names, which would each be
+	// a film of their own ("00800").
+	"bdmv": true, "video_ts": true, "audio_ts": true,
 }
 
 // IgnoreDir reports whether a directory (by base name) holds no library

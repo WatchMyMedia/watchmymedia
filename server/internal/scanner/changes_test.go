@@ -452,3 +452,27 @@ func TestScanWritesInBatches(t *testing.T) {
 		t.Errorf("statuses %+v, %v", counts, err)
 	}
 }
+
+// Files of the types scans began to read later count as added when they
+// were made, whenever they are found, and a disc's folder is left alone.
+func TestScanLaterTypesAndDiscFolders(t *testing.T) {
+	s, q, _, root, lib := setup(t)
+	writeOld(t, filepath.Join(root, "Heat (1995).mkv"), "a")
+	scanned(t, s, q, lib)
+
+	tape := filepath.Join(root, "Alien (1979).m2t")
+	writeOld(t, tape, "b")
+	years := time.Now().AddDate(-6, 0, 0)
+	if err := os.Chtimes(tape, years, years); err != nil {
+		t.Fatal(err)
+	}
+	for _, clip := range []string{"Up (2009)/BDMV/STREAM/00800.m2ts", "Jaws (1975)/VIDEO_TS/VTS_01_1.VOB"} {
+		writeOld(t, filepath.Join(root, filepath.FromSlash(clip)), "c")
+	}
+	if sum := scanned(t, s, q, lib); sum.Added != 1 {
+		t.Fatalf("summary %+v, want the one film and no disc's clips", sum)
+	}
+	if got := row(t, q, tape).AddedAt; got != db.FormatTime(years) {
+		t.Errorf("added %s, want the file's date, %s", got, db.FormatTime(years))
+	}
+}
