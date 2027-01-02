@@ -99,6 +99,57 @@ describe('A dialog', () => {
   })
 })
 
+/** A dialog whose own button takes the focus as it is drawn, and one that takes its place. */
+function Asks({ moves = false }: { moves?: boolean }) {
+  const [step, setStep] = useState(0)
+  const [told, setTold] = useState(false)
+  const close = () => setStep(0)
+  return (
+    <main>
+      <button type="button" onClick={(e) => { e.currentTarget.focus(); setStep(1) }}>Record</button>
+      {told && <h2 tabIndex={-1} ref={(el) => el?.focus()}>It will record</h2>}
+      {step === 1 && <Dialog title="First" onClose={close}><button type="button" autoFocus onClick={() => { if (moves) { setTold(true); close() } else setStep(2) }}>Just this one</button></Dialog>}
+      {step === 2 && <AbovePage onClick={close}><div role="dialog"><h2>Instead</h2><button type="button" autoFocus onClick={close}>OK</button></div></AbovePage>}
+    </main>
+  )
+}
+
+describe('The focus, once a dialog closes', () => {
+  it('goes back to what opened it, though a part of it took the focus as it was drawn', async () => {
+    const p = await draw(<Asks />)
+    const ways = [
+      () => key(document.activeElement!, 'Escape'),
+      () => press(dialog()!.querySelector('[aria-label="Close"]')!),
+      () => press(scrim()),
+    ]
+    for (const close of ways) {
+      await press(p.button('Record'))
+      expect(document.activeElement).toBe(p.button('Just this one'))
+      await close()
+      expect(titles()).toEqual([])
+      expect(document.activeElement).toBe(p.button('Record'))
+    }
+  })
+
+  it('goes back to what opened the first, when another took its place', async () => {
+    const p = await draw(<Asks />)
+    await press(p.button('Record'))
+    await press(p.button('Just this one'))
+    expect(titles()).toEqual(['Instead'])
+    expect(document.activeElement).toBe(p.button('OK'))
+    await press(p.button('OK'))
+    expect(document.activeElement).toBe(p.button('Record'))
+  })
+
+  it('stays where the press that closed it sent it', async () => {
+    const p = await draw(<Asks moves />)
+    await press(p.button('Record'))
+    await press(p.button('Just this one'))
+    expect(titles()).toEqual([])
+    expect(document.activeElement?.textContent).toBe('It will record')
+  })
+})
+
 describe('Save to watchlist', () => {
   const open = async (phone: boolean) => {
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: phone && query.includes('max-width'), addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList)

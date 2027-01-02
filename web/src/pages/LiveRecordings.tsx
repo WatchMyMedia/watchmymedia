@@ -363,10 +363,12 @@ function RecordingMenu({ r, name, onPicture = false }: { r: Recording; name: str
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key) }
   }, [open])
   if (!r.canDelete) return null
+  // Delete… goes with the menu: the button has the focus before the dialog opens, and gets it back when it closes.
+  const ask = () => { root.current?.querySelector('button')?.focus(); setOpen(false); setDeleting(true) }
   return <div ref={root} className="relative">
     <IconButton aria-haspopup="menu" aria-expanded={open} label={`More for ${name}: delete, or don’t record it again`} onClick={() => setOpen((o) => !o)} className={`ib ib-sm ${onPicture ? 'border-white/15 bg-ground/70' : 'ib-ghost'}`} icon="more" size={16} tip="below-end" />
     {open && <div role="menu" className="menu absolute right-0 top-[calc(100%+6px)] w-56">
-      <button type="button" role="menuitem" autoFocus onClick={() => { setOpen(false); setDeleting(true) }} className="menu-item">Delete…</button>
+      <button type="button" role="menuitem" autoFocus onClick={ask} className="menu-item">Delete…</button>
     </div>}
     {deleting && <Dialog title={`Delete ${name}?`} subtitle="This recording file is permanently deleted from the server." onClose={() => setDeleting(false)}><div className="space-y-4 p-6">
       <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={dontRecord} onChange={(e) => setDontRecord(e.target.checked)} className="h-4 w-4 accent-accent" />Don’t record it again</label>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useGuideExtras, useReminders } from './useGuideExtras'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -36,6 +36,10 @@ export function RemindControls({ programme, reminder, lead, now, primary = true,
   const [asking, setAsking] = useState(false)
   const state = remindState(programme, reminder ?? programme.reminder, lead, now)
   const set = () => change.mutate({ programmeId: programme.id })
+  // Remind me goes once the reminder is set, and its focus, which the explainer gave it back, with it.
+  const isSet = useRef<HTMLSpanElement>(null)
+  const justSet = state !== 'remind' && change.isSuccess && 'programmeId' in change.variables
+  useEffect(() => { if (justSet && document.activeElement === document.body) isSet.current?.focus() }, [justSet])
   if (state === 'remind') return <>
     <button type="button" disabled={change.isPending} className={primary ? primaryAction : secondaryAction} onClick={() => (shouldExplain() ? setAsking(true) : set())}><BellIcon />Remind me</button>
     {asking && <NotifyExplainer title={programme.title} lead={lead} onAnswer={(allow) => { setAsking(false); set(); if (allow) void askToNotify(); else noteAsked() }} />}
@@ -44,7 +48,7 @@ export function RemindControls({ programme, reminder, lead, now, primary = true,
   if (state !== 'set' && state !== 'moved') return null
   const label = state === 'moved' ? movedTo(Date.parse(programme.start), now) : compact ? 'Reminder set' : `Reminder set · ${leadText(lead)}`
   return <>
-    <span role="status" className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md border border-accent/55 px-3.5 text-sm font-semibold text-accent"><BellIcon filled />{label}</span>
+    <span ref={isSet} tabIndex={-1} role="status" className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md border border-accent/55 px-3.5 text-sm font-semibold text-accent"><BellIcon filled />{label}</span>
     <button type="button" disabled={change.isPending || !reminder} onClick={() => reminder && change.mutate({ reminderId: reminder.id })} aria-label={`Remove the reminder for ${programme.title}`} className={textAction}>Remove</button>
   </>
 }

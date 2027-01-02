@@ -15,7 +15,6 @@ export function Dialog({ title, subtitle, onClose, children, width = 'max-w-xl',
   const close = useRef(onClose)
   useEffect(() => { close.current = onClose }, [onClose])
   useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const root = panel.current
     if (!root) return
     const focusable = () => [...root.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')].filter((el) => el.getClientRects().length > 0)
@@ -36,7 +35,6 @@ export function Dialog({ title, subtitle, onClose, children, width = 'max-w-xl',
     return () => {
       document.removeEventListener('keydown', onKey, true)
       document.body.style.overflow = overflow
-      if (previous?.isConnected) previous.focus()
     }
   }, [])
 

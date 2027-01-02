@@ -393,6 +393,9 @@ the user asks in this conversation; see Authority in the root file.
   is stacked with that part: in a sticky panel, a pinned bar or a title's
   band it goes under the app's bars whatever its z-index, as Record did on
   the Live TV guide. `AbovePage.press.test.tsx` fails on one drawn in place.
+  It also gives the focus back to what opened the dialog, so a dialog keeps
+  none of that itself. An item of a menu focuses the menu's button before it
+  opens one, as `MoreMenu` does: the item is gone when the dialog closes.
 - **Messages with Undo** go through `showToast` (`src/lib/toast.ts`): one
   at a time, drawn once by the layout, ending on their own timer; one
   replaced or left behind by leaving the page is done, not undone.
